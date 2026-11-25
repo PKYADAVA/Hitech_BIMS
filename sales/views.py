@@ -834,6 +834,9 @@ def customer_ledger_report(request):
                            .select_related("account", "sector").order_by("date", "id"))
         credit_notes = list(CustomerCreditNote.objects.filter(customer=customer)
                             .select_related("account", "sector").order_by("date", "id"))
+        # Layer (egg-layer farming) sales, returns and receipts, as one flat list.
+        from layer.services import customer_feed
+        layer_events = customer_feed.events(customer=customer)
 
         # previous balance = opening + sales - receipts strictly before window
         prev_balance = opening
@@ -861,6 +864,9 @@ def customer_ledger_report(request):
         for cn in credit_notes:
             if fd and cn.date and cn.date < fd:
                 prev_balance -= _si_num(cn.amount)
+        for ev in layer_events:
+            if fd and ev.date < fd:
+                prev_balance += customer_feed.signed(ev)
 
         # in-window events, ordered by (date, kind)
         events = []
@@ -898,6 +904,10 @@ def customer_ledger_report(request):
             if cn.date and ((fd and cn.date < fd) or (td and cn.date > td)):
                 continue
             events.append((cn.date, 1, "CCN", cn))
+        for ev in layer_events:
+            if (fd and ev.date < fd) or (td and ev.date > td):
+                continue
+            events.append((ev.date, 1 if ev.kind == "debit" else 2, "LAY", ev))
         # Date first, then the type rank, then the record's own id. Without
         # that last key two rows of the same type on the same day fall back to
         # whatever order the database returned them in, and the FIFO pass
@@ -1028,6 +1038,29 @@ def customer_ledger_report(request):
                     # elsewhere in the ledger and on the Journal screen.
                     "sector": obj.sector.name if obj.sector_id else "",
                     "vehicle": "", "remarks": obj.remarks or "", "overdue": "",
+                })
+            elif kind == "LAY":
+                # Layer: an egg or spent-hen sale raises the balance; a return or a receipt lowers it.
+                amt = _si_num(obj.amount)
+                is_debit = obj.kind == "debit"
+                running += amt if is_debit else -amt
+                grp["debit" if is_debit else "credit"] += amt
+                totals["debit" if is_debit else "credit"] += amt
+                if obj.doc_type == "Layer Receipt":
+                    receipt_count += 1
+                    receipts_total += amt
+                elif is_debit:
+                    sale_count += 1
+                    sales_total += amt
+                grp["rows"].append({
+                    "date": d, "trnum": obj.number, "doc_no": "", "type": obj.doc_type,
+                    "type_slug": "sales-invoice" if is_debit else ("note" if "Return" in obj.doc_type else "receipt"),
+                    "item": obj.label, "birds": obj.birds or "", "quantity": "", "avg_weight": "", "free": "",
+                    "rate": "", "amount": amt.quantize(q2),
+                    "debit": amt.quantize(q2) if is_debit else "", "credit": "" if is_debit else amt.quantize(q2),
+                    "balance": abs(running).quantize(q2), "cr_dr": "Dr" if running >= 0 else "Cr",
+                    "sector": "Layer", "vehicle": "", "remarks": obj.remarks or "",
+                    "overdue": _cl_overdue_days(as_of, d + timedelta(days=credit_period)) if is_debit and d else "",
                 })
             else:  # RC / CRC / SR — receipt (bird / chick / sales)
                 receipt_count += 1
@@ -1263,6 +1296,8 @@ def _customer_balance_row(cust, fd, td, ref_date):
     sales_receipts = list(SalesReceipt.objects.filter(customer=cust))
     debit_notes = list(CustomerDebitNote.objects.filter(customer=cust))
     credit_notes = list(CustomerCreditNote.objects.filter(customer=cust))
+    from layer.services import customer_feed
+    layer_events = customer_feed.events(customer=cust)
 
     def before(d):
         return d and fd and d < fd
@@ -1316,6 +1351,17 @@ def _customer_balance_row(cust, fd, td, ref_date):
         v = _si_num(cn.amount)
         opening -= v if before(cn.date) else 0
         receipt += v if within(cn.date) else 0
+    # Layer sales behave like sales; Layer returns and receipts like receipts.
+    for ev in layer_events:
+        v = _si_num(ev.amount)
+        if ev.kind == "debit":
+            opening += v if before(ev.date) else 0
+            if within(ev.date):
+                amount += v
+                quantity += int(ev.birds or 0)
+        else:
+            opening -= v if before(ev.date) else 0
+            receipt += v if within(ev.date) else 0
 
     bw = amount - receipt
     closing = opening + bw
@@ -1326,12 +1372,14 @@ def _customer_balance_row(cust, fd, td, ref_date):
 
     rcpt_dates = [rc.date for rc in receipts if rc.date and (not td or rc.date <= td)] \
         + [crc.date for crc in chick_receipts if crc.date and (not td or crc.date <= td)] \
-        + [sr.date for sr in sales_receipts if sr.date and (not td or sr.date <= td)]
+        + [sr.date for sr in sales_receipts if sr.date and (not td or sr.date <= td)] \
+        + [ev.date for ev in layer_events if ev.doc_type == "Layer Receipt" and (not td or ev.date <= td)]
     if rcpt_dates:
         gap = (ref_date - max(rcpt_dates)).days
     else:
         txn_dates = ([bs.date for bs in bird_sales if bs.date] + [inv.date for inv in invoices if inv.date]
-                     + [cs.date for cs in chick_sales if cs.date])
+                     + [cs.date for cs in chick_sales if cs.date]
+                     + [ev.date for ev in layer_events if ev.kind == "debit"])
         base = min(txn_dates) if txn_dates else cust.as_on_date
         gap = (ref_date - base).days if base else 0
 
@@ -1391,6 +1439,10 @@ def _customer_closing_balances(customers):
     add(ChickSaleReceipt.objects.all(), "amount", sign=-1)
     add(SalesReceipt.objects.all(), "amount", sign=-1)
     add(CustomerCreditNote.objects.all(), "amount", sign=-1)
+    from layer.services import customer_feed
+    for ev in customer_feed.events(customer_ids=ids):
+        if ev.customer_id in closing:
+            closing[ev.customer_id] += customer_feed.signed(ev)
 
     return {
         cid: {
@@ -1448,6 +1500,10 @@ def customer_balance_timelines(customer_ids):
     add(ChickSaleReceipt.objects.all(), "amount", -1)
     add(SalesReceipt.objects.all(), "amount", -1)
     add(CustomerCreditNote.objects.all(), "amount", -1)
+    from layer.services import customer_feed
+    for ev in customer_feed.events(customer_ids=ids):
+        if ev.customer_id in timelines:
+            timelines[ev.customer_id].append((ev.date, customer_feed.signed(ev)))
 
     for cid in timelines:
         timelines[cid].sort(key=lambda t: t[0])
@@ -2294,6 +2350,8 @@ def _customer_current_balance(customer_id, exclude_sales_receipt_id=None,
     if exclude_sales_receipt_id:
         sr = sr.exclude(id=exclude_sales_receipt_id)
     bal -= _sum(sr, "amount")
+    from layer.services import customer_feed
+    bal += customer_feed.net_balance(cust)
     return bal
 
 

@@ -1,0 +1,9 @@
+{% extends "layer_doc_detail.html" %}
+{% block doc_rows %}
+<tr><th style="width:30%">Flock</th><td><a href="{% url 'layer_flock_detail' obj.flock.pk %}">{{ obj.flock.name }}</a> ({{ obj.flock.breed.name }})</td></tr>
+<tr><th>Kind</th><td>{{ obj.get_kind_display }}</td></tr>
+<tr><th>Chick receipt</th><td>{% if obj.receipt %}<a href="{% url 'layer_chick_receipt_detail' obj.receipt.pk %}">{{ obj.receipt.receipt_no }}</a>{% else %}-{% endif %}</td></tr>
+<tr><th>Farm / shed</th><td>{{ obj.shed.farm.name }} / {{ obj.shed.name }}</td></tr>
+<tr><th>Birds</th><td><b>{{ obj.quantity }}</b></td></tr>
+<tr><th>Shed capacity</th><td>{{ obj.shed.capacity|default:"No limit" }}</td></tr>
+{% endblock %}

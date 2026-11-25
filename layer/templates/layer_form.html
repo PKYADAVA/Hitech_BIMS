@@ -1,0 +1,85 @@
+{% extends "layer_base.html" %}
+{% block layer_title %}{{ title }}{% endblock %}
+
+{% block layer_content %}
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fa-solid {{ icon }}"></i>{{ title }}</div>
+  </div>
+  <div class="page-header-right">
+    <a class="btn btn-outline-secondary" href="{% url back %}"><i class="fas fa-arrow-left"></i> Back</a>
+  </div>
+</div>
+
+{% if obj and obj.reject_reason and obj.is_draft %}
+<div class="alert alert-warning">Returned for correction: {{ obj.reject_reason }}</div>
+{% endif %}
+
+<div class="card">
+  <div class="card-body">
+    <form method="post" enctype="multipart/form-data" id="layer-form" novalidate>
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+      {% if amending %}
+      <div class="alert alert-warning">
+        <strong>{{ obj }} is posted.</strong> Saving reverses its earlier entries (bird ledger and stock) and posts the
+        new figures in one step. If anything cannot be re-posted, nothing changes. The correction is logged with your reason.
+        <div class="mt-2"><label class="form-label mb-1" for="amend_reason">Reason for the correction <span class="text-danger">*</span></label>
+          <input class="form-control" id="amend_reason" name="amend_reason" maxlength="255" required value="{{ amend_reason }}"></div>
+      </div>
+      {% endif %}
+      <div class="row g-3">
+        {% for field in form %}
+        <div class="{% if field.field.widget.input_type == 'textarea' or field.name == 'narration' or field.name == 'remarks' %}col-12{% else %}col-md-4{% endif %}">
+          {% if field.field.widget.input_type == 'checkbox' %}
+          <div class="form-check mt-4">
+            {{ field }} <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+          </div>
+          {% else %}
+          <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}</label>
+          {{ field }}
+          {% endif %}
+          {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+          {% for e in field.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+        </div>
+        {% endfor %}
+      </div>
+      <div class="mt-4">
+        {% if amending %}
+        <button class="btn btn-warning" type="submit"><i class="fas fa-rotate"></i> Save correction</button>
+        {% else %}
+        <button class="btn btn-primary" type="submit"><i class="fas fa-save"></i> Save</button>
+        {% endif %}
+        {% if quick_post and can_quick_post and not amending %}
+        <button class="btn btn-success" type="submit" name="then" value="post"
+                title="Save, submit and post in one step"><i class="fas fa-check"></i> Save &amp; post</button>
+        {% endif %}
+        <a class="btn btn-outline-secondary" href="{% url back %}">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% if preview_url %}
+<div class="card mt-3"><div class="card-body py-2">
+  <div class="small text-muted">Narration - written for you as you fill the form in</div>
+  <div id="narration-preview" class="fw-semibold">...</div>
+</div></div>
+<script>
+(function () {
+  var form = document.getElementById("layer-form"), box = document.getElementById("narration-preview"), timer = null;
+  if (!form || !box) { return; }
+  function refresh() {
+    fetch("{{ preview_url }}", {method: "POST", body: new FormData(form), credentials: "same-origin",
+                                 headers: {"X-Requested-With": "XMLHttpRequest"}})
+      .then(function (r) { return r.ok ? r.json() : {narration: ""}; })
+      .then(function (d) { box.textContent = d.narration || "(fill in the details above)"; })
+      .catch(function () {});
+  }
+  function later() { clearTimeout(timer); timer = setTimeout(refresh, 400); }
+  form.addEventListener("input", later); form.addEventListener("change", later);
+  refresh();
+})();
+</script>
+{% endif %}
+{% block form_extra %}{% endblock %}
+{% endblock %}

@@ -1,0 +1,170 @@
+"""The Layer screens driven in a real browser.
+
+The server tests prove what is rendered and saved; they cannot see the
+placement form's dependent dropdowns (JavaScript) or press the workflow
+buttons. This walks the whole procure -> receive -> place -> post path the way a
+farm clerk would, and fails if the page renders but does nothing.
+
+Skipped automatically when Playwright or Chromium is absent. Set
+LAYER_UI_SHOTS to a folder to keep screenshots of each step.
+"""
+import os
+import unittest
+from datetime import date
+
+from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_KEY
+from django.contrib.sessions.backends.db import SessionStore
+from django.contrib.staticfiles.testing import StaticLiveServerTestCase
+from django.urls import reverse
+
+from layer.models import LayerChickReceipt, LayerFlock, LayerPlacement, WorkflowDocument
+from layer.tests.factories import make_receipt, make_world, post, superuser
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:                                   # pragma: no cover
+    sync_playwright = None
+
+
+def _chromium_available():
+    if sync_playwright is None:
+        return False
+    try:
+        with sync_playwright() as p:
+            p.chromium.launch().close()
+        return True
+    except Exception:
+        return False
+
+
+@unittest.skipUnless(_chromium_available(), "Playwright chromium not installed")
+class LayerPlacementFlowTests(StaticLiveServerTestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._async_unsafe = os.environ.get("DJANGO_ALLOW_ASYNC_UNSAFE")
+        os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = "1"
+        super().setUpClass()
+        cls._pw = sync_playwright().start()
+        cls._browser = cls._pw.chromium.launch()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._browser.close()
+        cls._pw.stop()
+        super().tearDownClass()
+        if cls._async_unsafe is None:
+            os.environ.pop("DJANGO_ALLOW_ASYNC_UNSAFE", None)
+        else:
+            os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = cls._async_unsafe
+
+    def setUp(self):
+        self.admin = superuser("ui_boss")
+        self.w = make_world(capacity=6000)
+        self.receipt = post(make_receipt(self.w, qty=10000, free=100, dead=50), self.admin)
+        session = SessionStore()
+        session[SESSION_KEY] = str(self.admin.pk)
+        session[BACKEND_SESSION_KEY] = "django.contrib.auth.backends.ModelBackend"
+        session[HASH_SESSION_KEY] = self.admin.get_session_auth_hash()
+        session.create()
+        self.context = self._browser.new_context(viewport={"width": 1400, "height": 900})
+        self.context.add_cookies([{"name": "sessionid", "value": session.session_key,
+                                   "url": self.live_server_url}])
+        self.page = self.context.new_page()
+        self.errors = []
+        self.page.on("pageerror", lambda e: self.errors.append(str(e)))
+
+    def tearDown(self):
+        self.context.close()
+
+    def _shot(self, name):
+        folder = os.environ.get("LAYER_UI_SHOTS")
+        if folder:
+            os.makedirs(folder, exist_ok=True)
+            self.page.screenshot(path=os.path.join(folder, f"{name}.png"), full_page=True)
+
+    def _url(self, name, *args):
+        return self.live_server_url + reverse(name, args=args)
+
+    def test_place_birds_through_the_form_and_post_them(self):
+        page = self.page
+        page.on("dialog", lambda d: d.accept())
+
+        # The module is reachable from the top navigation.
+        page.goto(self._url("layer_dashboard"))
+        self.assertTrue(page.locator("#layerDd").is_visible())
+        self._shot("1-dashboard")
+
+        # Choosing a flock fills the shed and receipt lists from the server.
+        page.goto(self._url("layer_placement_add") + f"?flock={self.w['flock'].pk}")
+        page.wait_for_function("document.querySelectorAll('#id_shed option').length > 2")
+        shed_labels = page.locator("#id_shed option").all_inner_texts()
+        self.assertTrue(any("Shed A" in t and "6000 free" in t for t in shed_labels), shed_labels)
+        page.wait_for_function(
+            "[...document.querySelectorAll('#id_receipt option')].some(o => o.textContent.includes('left'))")
+        receipt_labels = page.locator("#id_receipt option").all_inner_texts()
+        self.assertTrue(any(self.receipt.receipt_no in t and "10050 left" in t for t in receipt_labels),
+                        receipt_labels)
+
+        page.select_option("#id_receipt", str(self.receipt.pk))
+        page.select_option("#id_shed", str(self.w["shed_a"].pk))
+        page.fill("#id_quantity", "6000")
+        self._shot("2-placement-form")
+        page.click("#layer-form button[type=submit]")
+        page.wait_for_url("**/layer/placements/*/")
+        self.assertIn("Draft", page.locator(".page-header-title .badge").first.inner_text())
+
+        placement = LayerPlacement.objects.get()
+        self.assertEqual((placement.quantity, placement.status), (6000, WorkflowDocument.DRAFT))
+        self.assertIn("Placed 6,000 birds of flock", placement.narration)
+
+        # Submit, then post, with the real buttons.
+        page.click("button:has-text('Submit')")
+        page.wait_for_selector(".page-header-title .badge:has-text('Submitted')")
+        page.click("button:has-text('Post')")
+        page.wait_for_selector(".page-header-title .badge:has-text('Posted')")
+        self._shot("3-posted")
+
+        flock = LayerFlock.objects.get(pk=self.w["flock"].pk)
+        self.assertEqual(flock.live_birds(), 6000)
+        self.assertEqual(flock.status, LayerFlock.ACTIVE)
+
+        # The flock page, the dashboard and the receipt all agree.
+        page.goto(self._url("layer_flock_detail", flock.pk))
+        self.assertIn("6000", page.locator(".fs-3").first.inner_text())
+        page.goto(self._url("layer_chick_receipt_detail", self.receipt.pk))
+        self.assertIn("Left to place: 4050", page.locator("text=Left to place").first.inner_text())
+        self._shot("4-receipt")
+        self.assertEqual(self.errors, [])
+
+    def test_over_capacity_post_is_refused_in_the_browser(self):
+        page = self.page
+        page.on("dialog", lambda d: d.accept())
+        draft = LayerPlacement.objects.create(
+            date=date(2026, 3, 2), flock=self.w["flock"], kind="receipt", receipt=self.receipt,
+            shed=self.w["shed_a"], quantity=7000)               # shed holds 6,000
+        page.goto(self._url("layer_placement_detail", draft.pk))
+        page.click("button:has-text('Submit')")
+        page.wait_for_selector(".page-header-title .badge:has-text('Submitted')")
+        page.click("button:has-text('Post')")
+        page.wait_for_selector("text=exceed its capacity")
+        self._shot("5-capacity-refused")
+        draft.refresh_from_db()
+        self.assertEqual(draft.status, WorkflowDocument.SUBMITTED)
+        self.assertEqual(self.w["flock"].live_birds(), 0)
+
+    def test_production_standard_values_can_be_pasted_saved_and_activated(self):
+        page = self.page
+        page.on("dialog", lambda d: d.accept())
+        from layer.models import LayerProductionStandard
+        std = LayerProductionStandard.objects.create(breed=self.w["breed"], name="Guide 2026")
+        page.goto(self._url("layer_standard_lines", std.pk))
+        page.fill("textarea[name=rows]", "18,5,0.4,43,1450,88,0.7\n19,22,1.9,45,1520,95,0.8")
+        page.click("button:has-text('Save values')")
+        page.wait_for_selector("text=2 weekly rows saved")
+        self._shot("6-standard-lines")
+        page.goto(self._url("layer_standard_list"))
+        page.click("button:has-text('Activate')")
+        page.wait_for_selector(".badge:has-text('Active')")
+        std.refresh_from_db()
+        self.assertEqual(std.status, "active")
+        self.assertEqual(self.errors, [])

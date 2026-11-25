@@ -1,0 +1,62 @@
+{% extends "layer_base.html" %}
+{% block layer_title %}Production Standard{% endblock %}
+
+{% block layer_content %}
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fa-solid fa-chart-line"></i>Production Standard</div>
+    <div class="page-header-subtitle">Versioned breed benchmarks: weekly hen-day %, eggs per hen housed, egg and body weight, feed and mortality. A version is editable while Draft and is replaced, never altered, once Active.</div>
+  </div>
+  <div class="page-header-right">
+    {% if tp.add %}<a class="btn btn-primary" href="{% url 'layer_standard_add' %}"><i class="fas fa-plus"></i> Add</a>{% endif %}
+  </div>
+</div>
+
+<form method="get" class="row g-2 mb-3">
+  <div class="col-md-3">
+    <select class="form-select" name="breed">
+      <option value="">All breeds</option>
+      {% for b in breeds %}<option value="{{ b.pk }}" {% if b.pk == breed %}selected{% endif %}>{{ b.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto"><button class="btn btn-outline-secondary">Filter</button></div>
+</form>
+
+<div class="card"><div class="card-body p-0"><div class="table-responsive">
+  <table class="table table-hover table-bordered mb-0 ds-grid">
+    <thead><tr><th>Breed</th><th>Version</th><th>Name</th><th>Effective from</th><th>Weeks</th><th>Status</th><th class="text-center">Action</th></tr></thead>
+    <tbody>
+    {% for s in page_obj %}
+      <tr>
+        <td>{{ s.breed.name }}</td><td>v{{ s.version }}</td><td>{{ s.name|default:"-" }}</td>
+        <td>{{ s.effective_from|date:"d-M-Y"|default:"-" }}</td><td>{{ s.n }}</td>
+        <td>{% if s.status == 'active' %}<span class="badge bg-success">Active</span>
+            {% elif s.status == 'draft' %}<span class="badge bg-warning text-dark">Draft</span>
+            {% else %}<span class="badge bg-secondary">Retired</span>{% endif %}</td>
+        <td class="text-center text-nowrap">
+          <a class="btn btn-sm btn-outline-primary" href="{% url 'layer_standard_lines' s.pk %}">{% if s.status == 'draft' and tp.edit %}Edit values{% else %}View{% endif %}</a>
+          {% if s.status == 'draft' and tp.edit %}
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'layer_standard_edit' s.pk %}">Header</a>
+            <form method="post" action="{% url 'layer_standard_activate' s.pk %}" class="d-inline"
+                  onsubmit="return confirm('Make v{{ s.version }} the standard in force for {{ s.breed.name|escapejs }}? Any active version is retired.');">{% csrf_token %}
+              <button class="btn btn-sm btn-success">Activate</button></form>
+          {% endif %}
+          {% if tp.add %}
+            <form method="post" action="{% url 'layer_standard_new_version' s.pk %}" class="d-inline">{% csrf_token %}
+              <button class="btn btn-sm btn-outline-secondary">New version</button></form>
+          {% endif %}
+          {% if s.status == 'draft' and tp.delete %}
+            <form method="post" action="{% url 'layer_standard_delete' s.pk %}" class="d-inline"
+                  onsubmit="return confirm('Delete this draft?');">{% csrf_token %}
+              <button class="btn btn-sm btn-outline-danger">Delete</button></form>
+          {% endif %}
+        </td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="7" class="text-center text-muted py-4">No production standards yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div></div></div>
+{% include '_layer_pager.html' %}
+{% endblock %}

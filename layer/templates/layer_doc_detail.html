@@ -1,0 +1,95 @@
+{% extends "layer_base.html" %}
+{% block layer_title %}{{ obj }}{% endblock %}
+
+{% block layer_content %}
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fa-solid {{ cfg.icon }}"></i>{{ cfg.title }} {{ obj }}
+      <span class="badge {% if obj.status == 'posted' %}bg-success{% elif obj.status == 'cancelled' %}bg-secondary{% elif obj.status == 'draft' %}bg-warning text-dark{% else %}bg-info text-dark{% endif %} ms-2">{{ obj.get_status_display }}</span></div>
+    <div class="page-header-subtitle">{% if obj.flock %}{{ obj.flock.name }}{% else %}{{ obj.farm.name }}{% endif %} &middot; {{ obj.date|date:"d-M-Y" }}</div>
+  </div>
+  <div class="page-header-right">
+    <a class="btn btn-outline-secondary" href="{% url 'layer_'|add:key|add:'_list' %}"><i class="fas fa-arrow-left"></i> Back</a>
+    {% if obj.is_draft %}
+      {% if tp.edit %}<a class="btn btn-outline-primary" href="{% url 'layer_'|add:key|add:'_edit' obj.pk %}">Edit</a>{% endif %}
+      {% if tp.delete %}
+      <form method="post" action="{% url 'layer_'|add:key|add:'_delete' obj.pk %}" class="d-inline" onsubmit="return confirm('Delete this draft?');">{% csrf_token %}
+        <button class="btn btn-outline-danger">Delete</button></form>
+      {% endif %}
+    {% elif can_amend and tp.edit %}
+      <a class="btn btn-outline-primary" href="{% url 'layer_'|add:key|add:'_edit' obj.pk %}"><i class="fas fa-pen"></i> Edit</a>
+    {% endif %}
+    {% if tp.print %}<a class="btn btn-outline-danger" href="?export=pdf"><i class="fas fa-file-pdf"></i> PDF</a>{% endif %}
+    <button class="btn btn-outline-secondary" onclick="window.print()"><i class="fas fa-print"></i> Print</button>
+  </div>
+</div>
+
+{% if obj.reject_reason and obj.is_draft %}<div class="alert alert-warning">Returned for correction: {{ obj.reject_reason }}</div>{% endif %}
+{% if obj.status == 'cancelled' %}<div class="alert alert-secondary">Cancelled{% if obj.cancelled_by %} by {{ obj.cancelled_by.get_username }}{% endif %}: {{ obj.cancel_reason }}</div>{% endif %}
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card mb-3"><div class="card-header">Details</div><div class="card-body p-0">
+      <table class="table table-sm mb-0"><tbody>
+        {% block doc_rows %}{% for label, value in detail_rows %}
+        <tr><th style="width:30%">{{ label }}</th><td>{{ value }}</td></tr>{% endfor %}{% endblock %}
+        <tr><th style="width:30%">Narration</th><td>{{ obj.narration|default:"-" }}</td></tr>
+        {% if obj.remarks %}<tr><th>Remarks</th><td>{{ obj.remarks }}</td></tr>{% endif %}
+      </tbody></table></div></div>
+    {% if stock_links %}
+    <div class="card mb-3"><div class="card-header">Inventory documents generated</div><div class="card-body p-0">
+      <table class="table table-sm mb-0"><thead><tr><th>Kind</th><th>Document</th><th>Item</th><th class="text-end">Qty</th><th class="text-end">Rate</th><th class="text-end">Amount</th></tr></thead><tbody>
+      {% for l in stock_links %}<tr><td>{{ l.get_kind_display }}</td><td>{{ l.stock_document }}</td><td>{{ l.item.description|default:l.item.item_code }}</td>
+        <td class="text-end">{{ l.quantity }}</td><td class="text-end">{{ l.rate }}</td><td class="text-end">{{ l.amount }}</td></tr>{% endfor %}
+      </tbody></table></div></div>
+    {% endif %}
+    {% block doc_extra %}{% endblock %}
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card mb-3"><div class="card-header">Workflow</div><div class="card-body">
+      <p class="small text-muted mb-2">Draft &rarr; Submitted{% if wf.require_verify %} &rarr; Verified{% endif %}{% if wf.require_approve %} &rarr; Approved{% endif %} &rarr; Posted</p>
+      <ul class="list-unstyled small mb-3">
+        <li>Created {{ obj.created_at|date:"d-M-Y H:i" }}{% if obj.created_by %} by {{ obj.created_by.get_username }}{% endif %}</li>
+        {% if obj.submitted_at %}<li>Submitted {{ obj.submitted_at|date:"d-M-Y H:i" }} by {{ obj.submitted_by.get_username }}</li>{% endif %}
+        {% if obj.verified_at %}<li>Verified {{ obj.verified_at|date:"d-M-Y H:i" }} by {{ obj.verified_by.get_username }}</li>{% endif %}
+        {% if obj.approved_at %}<li>Approved {{ obj.approved_at|date:"d-M-Y H:i" }} by {{ obj.approved_by.get_username }}</li>{% endif %}
+        {% if obj.posted_at %}<li>Posted {{ obj.posted_at|date:"d-M-Y H:i" }} by {{ obj.posted_by.get_username }}</li>{% endif %}
+      </ul>
+      {% for a in actions %}
+      <form method="post" action="{% url 'layer_'|add:key|add:'_action' obj.pk %}" class="mb-2"
+            {% if a == 'post' or a == 'cancel' %}onsubmit="return confirm('Are you sure you want to {{ a }} this document?');"{% endif %}>
+        {% csrf_token %}<input type="hidden" name="action" value="{{ a }}">
+        {% if a == 'reject' or a == 'cancel' %}<input class="form-control form-control-sm mb-1" name="reason" placeholder="Reason (required)" required maxlength="255">{% endif %}
+        <button class="btn btn-sm w-100 {% if a == 'post' %}btn-success{% elif a == 'cancel' %}btn-outline-danger{% elif a == 'reject' %}btn-outline-warning{% else %}btn-primary{% endif %}">
+          {% if a == 'reject' %}Return to draft{% else %}{{ a|capfirst }}{% endif %}</button>
+      </form>
+      {% empty %}
+      <div class="text-muted small">No action available to you on a {{ obj.get_status_display|lower }} document.</div>
+      {% endfor %}
+    </div></div>
+
+    {% if can_remove and tp.delete %}
+    <div class="card mb-3 border-danger"><div class="card-header text-danger">Delete this {{ obj.get_status_display|lower }} entry</div><div class="card-body">
+      <p class="small text-muted mb-2">{% if obj.status == 'posted' %}Its bird-ledger and stock effects are reversed first, then it is removed.{% else %}It is removed from the register.{% endif %}
+        The reversing entries and a log line stay on record.</p>
+      <form method="post" action="{% url 'layer_'|add:key|add:'_delete' obj.pk %}"
+            onsubmit="return confirm('Delete {{ obj }}? This cannot be undone.');">{% csrf_token %}
+        <input class="form-control form-control-sm mb-2" name="reason" placeholder="Reason (required)" required maxlength="255">
+        <button class="btn btn-sm btn-danger w-100"><i class="fas fa-trash"></i> Delete</button>
+      </form>
+    </div></div>
+    {% endif %}
+
+    {% if history %}
+    <div class="card mb-3"><div class="card-header">Change history</div><div class="card-body p-0">
+      <ul class="list-group list-group-flush small">
+      {% for h in history %}
+        <li class="list-group-item"><strong>{{ h.get_action_display }}</strong> {{ h.at|date:"d-M-Y H:i" }}{% if h.user %} by {{ h.user.get_username }}{% endif %}
+          <div class="text-muted">{{ h.reason }}</div>{% if h.detail %}<div style="white-space:pre-line">{{ h.detail }}</div>{% endif %}</li>
+      {% endfor %}
+      </ul></div></div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

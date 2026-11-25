@@ -37,7 +37,8 @@ window.BIMS_MODULE_INTRO = {
   user: "Who may see and do what: users, groups, access and the dashboards they land on.",
   notifications: "Messages to farmers and staff: templates, sending and delivery history.",
   alerts: "What needs attention: rules, the alert feed and who is told.",
-  tracking: "Where the field team went: devices, trips and routes."
+  tracking: "Where the field team went: devices, trips and routes.",
+  layer: "Egg-layer flocks from placement to closure: rearing records, egg collection, grading and packing, egg and spent-hen sales, and what each flock costs."
 };
 
 (function () {

@@ -1,0 +1,19 @@
+{% extends "layer_rearing_form.html" %}
+
+{% block rearing_js %}
+<script>
+(function () {
+  // Picking a scheduled vaccination fills in its usual product, route and withdrawal.
+  var defaults = {{ schedule_defaults_json|default:"{}"|safe }};
+  var $sched = $('#id_schedule');
+  $sched.on('change', function () {
+    var d = defaults[$sched.val()];
+    if (!d) { return; }
+    $('#id_kind').val('vaccination').trigger('change');
+    if (d.item) { $('#id_item').val(d.item).trigger('change'); }
+    $('#id_route').val(d.route).trigger('change');
+    $('#id_withdrawal_days').val(d.withdrawal);
+  });
+})();
+</script>
+{% endblock %}

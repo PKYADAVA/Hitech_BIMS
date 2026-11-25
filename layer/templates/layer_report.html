@@ -1,0 +1,44 @@
+{% extends "layer_base.html" %}
+{% block layer_title %}{{ title }}{% endblock %}
+
+{% block layer_content %}
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fa-solid fa-table-list"></i>{{ title }}</div>
+    <div class="page-header-subtitle">{{ criteria }}</div>
+  </div>
+  <div class="page-header-right">
+    {% if tp.print %}<a class="btn btn-outline-success" href="?{{ qs_keep }}export=excel"><i class="fas fa-file-excel"></i> Excel</a>
+    <a class="btn btn-outline-danger" href="?{{ qs_keep }}export=pdf"><i class="fas fa-file-pdf"></i> PDF</a>{% endif %}
+    <button class="btn btn-outline-secondary" onclick="window.print()"><i class="fas fa-print"></i> Print</button>
+  </div>
+</div>
+
+<form method="get" class="row g-2 mb-3 d-print-none">
+  {% if 'farm' in show %}<div class="col-md-3"><select class="form-select" name="farm"><option value="">All farms</option>
+    {% for x in farms %}<option value="{{ x.pk }}" {% if f.farm == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>{% endif %}
+  {% if 'customer' in show %}<div class="col-md-3"><select class="form-select" name="customer"><option value="">All customers</option>
+    {% for x in customers %}<option value="{{ x.pk }}" {% if f.customer == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>{% endif %}
+  {% if 'flock' in show %}<div class="col-md-3"><select class="form-select" name="flock"><option value="">All flocks</option>
+    {% for x in flocks %}<option value="{{ x.pk }}" {% if f.flock == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>{% endif %}
+  {% if 'breed' in show %}<div class="col-md-2"><select class="form-select" name="breed"><option value="">All breeds</option>
+    {% for x in breeds %}<option value="{{ x.pk }}" {% if f.breed == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>{% endif %}
+  {% if 'status' in show %}<div class="col-md-2"><select class="form-select" name="status"><option value="">All status</option>
+    {% for v, l in statuses %}<option value="{{ v }}" {% if f.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>{% endif %}
+  {% if 'dates' in show %}<div class="col-md-2"><input type="date" class="form-control" name="from" value="{{ f.from }}" title="From"></div>
+    <div class="col-md-2"><input type="date" class="form-control" name="to" value="{{ f.to }}" title="To"></div>{% endif %}
+  {% if 'as_of' in show %}<div class="col-md-2"><input type="date" class="form-control" name="as_of" value="{{ as_of }}" title="As of"></div>{% endif %}
+  <div class="col-auto"><button class="btn btn-outline-secondary">Run</button></div>
+</form>
+
+<div class="card"><div class="card-body p-0"><div class="table-responsive">
+  <table class="table table-sm table-bordered mb-0 ds-grid">
+    <thead><tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for r in rows %}<tr>{% for c in r %}<td>{{ c }}</td>{% endfor %}</tr>
+    {% empty %}<tr><td colspan="{{ headers|length }}" class="text-center text-muted py-4">Nothing matches these filters.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div></div></div>
+{% include '_layer_pager.html' %}
+{% endblock %}

@@ -1,0 +1,51 @@
+{% extends "layer_base.html" %}
+{% block layer_title %}{{ cfg.title }}{% endblock %}
+
+{% block layer_content %}
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fa-solid {{ cfg.icon }}"></i>{{ cfg.title }}</div>
+    <div class="page-header-subtitle">Draft, submit and post. A posted entry can be corrected (edited or deleted) by users who hold that right; the earlier entries are reversed and logged.</div>
+  </div>
+  <div class="page-header-right">
+    {% if tp.add %}<a class="btn btn-primary" href="{% url 'layer_'|add:key|add:'_add' %}"><i class="fas fa-plus"></i> Add</a>{% endif %}
+  </div>
+</div>
+
+<form method="get" class="row g-2 mb-3">
+  <div class="col-md-2"><input class="form-control" name="q" value="{{ f.q }}" placeholder="Number"></div>
+  {% if cfg.has_flock is not False %}<div class="col-md-3"><select class="form-select" name="flock"><option value="">All flocks</option>
+    {% for x in flocks %}<option value="{{ x.pk }}" {% if f.flock == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>{% endif %}
+  <div class="col-md-2"><select class="form-select" name="status"><option value="">All status</option>
+    {% for v, l in statuses %}<option value="{{ v }}" {% if f.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><input type="date" class="form-control" name="from" value="{{ f.from }}" title="From"></div>
+  <div class="col-md-2"><input type="date" class="form-control" name="to" value="{{ f.to }}" title="To"></div>
+  <div class="col-auto"><button class="btn btn-outline-secondary">Filter</button></div>
+</form>
+
+<div class="card"><div class="card-body p-0"><div class="table-responsive">
+  <table class="table table-hover table-bordered mb-0 ds-grid">
+    <thead><tr>{% for h in cfg.headers %}<th>{{ h }}</th>{% endfor %}<th>Status</th><th class="text-center">Action</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        {% for c in r.cells %}<td>{% if forloop.first %}<a href="{% url 'layer_'|add:key|add:'_detail' r.obj.pk %}">{{ c }}</a>{% else %}{{ c }}{% endif %}</td>{% endfor %}
+        <td><span class="badge {% if r.obj.status == 'posted' %}bg-success{% elif r.obj.status == 'cancelled' %}bg-secondary{% elif r.obj.status == 'draft' %}bg-warning text-dark{% else %}bg-info text-dark{% endif %}">{{ r.obj.get_status_display }}</span></td>
+        <td class="text-center text-nowrap"><a class="btn btn-sm btn-outline-primary" href="{% url 'layer_'|add:key|add:'_detail' r.obj.pk %}">Open</a>
+          {% if tp.edit and r.obj.status == 'draft' or tp.edit and r.amend %}<a class="btn btn-sm btn-outline-secondary" title="Edit" href="{% url 'layer_'|add:key|add:'_edit' r.obj.pk %}"><i class="fas fa-pen"></i></a>{% endif %}
+          {% if tp.delete and r.obj.status == 'draft' %}
+          <form method="post" action="{% url 'layer_'|add:key|add:'_delete' r.obj.pk %}" class="d-inline" onsubmit="return confirm('Delete this draft?');">{% csrf_token %}
+            <button class="btn btn-sm btn-outline-danger" title="Delete"><i class="fas fa-trash"></i></button></form>
+          {% elif tp.delete and r.remove %}
+          <form method="post" action="{% url 'layer_'|add:key|add:'_delete' r.obj.pk %}" class="d-inline"
+                onsubmit="var why = prompt('Reason for deleting {{ r.obj }} (required):'); if (!why || !why.trim()) { return false; } this.reason.value = why.trim(); return true;">{% csrf_token %}
+            <input type="hidden" name="reason" value="">
+            <button class="btn btn-sm btn-outline-danger" title="Delete"><i class="fas fa-trash"></i></button></form>
+          {% endif %}</td>
+      </tr>
+    {% empty %}<tr><td colspan="{{ cfg.headers|length|add:2 }}" class="text-center text-muted py-4">No records found.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div></div></div>
+{% include '_layer_pager.html' %}
+{% endblock %}

@@ -16,8 +16,8 @@ logger = logging.getLogger(__name__)
 # static, third-party) is not this middleware's business.
 GUARDED_APPS = {
     "account", "alerts", "broiler", "environmental_monitoring", "hatchery",
-    "hr", "inventory", "notification", "purchase", "sales", "tracking", "user",
-    "api",
+    "hr", "inventory", "layer", "notification", "purchase", "sales", "tracking",
+    "user", "api",
 }
 
 # One audit row per (url, method, user) per this many seconds. The point is to

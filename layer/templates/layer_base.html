@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% comment %}
+  Shell for every Layer page: the module's top-nav entry stays highlighted, the
+  section sub-navigation is drawn from the Web-Access registry, and a page only
+  fills `layer_content` (plus optional `layer_js`).
+{% endcomment %}
+
+{% block title %}{% block layer_title %}Layer{% endblock %} - Layer Farming{% endblock %}
+
+{% block nav %}
+{% include 'main_top_navbar.html' with active_tab='layer' %}
+{% endblock nav %}
+
+{% block content %}
+{% include '_layer_subnav.html' %}
+{% block layer_content %}{% endblock %}
+{% endblock content %}
+
+{% block js %}{% block layer_js %}{% endblock %}{% endblock %}

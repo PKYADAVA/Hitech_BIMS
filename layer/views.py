@@ -1,0 +1,1941 @@
+"""Layer module views.
+
+Masters and the two workflow documents are built from small factories so each
+entity gets the same list / form / delete behaviour, permission naming and
+data scoping without being written out four times. The url-names the factories
+register are the contract with the Web-Access matrix - see ``layer.registry``.
+"""
+import csv
+import io
+from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.models import Group
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import Paginator
+from django.db import transaction
+from django.db.models import Count, ProtectedError, Q, Sum
+from django.http import Http404, JsonResponse
+from django.shortcuts import get_object_or_404, redirect
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from layer import workflow
+from layer.exports import excel_response
+from layer.forms import (LayerBranchForm, LayerBreedForm, LayerChickReceiptForm,
+                         LayerCollectionRoundForm, LayerDailyRecordForm, LayerEggCollectionForm,
+                         LayerEggGradeForm, LayerEggGradingForm, LayerEggInspectionForm,
+                         LayerEggPackingForm, LayerPackUnitForm, LayerFarmForm,
+                         LayerFeedConsumptionForm,
+                         LayerFlockForm, LayerHealthEventForm, LayerPlacementForm, LayerShedForm,
+                         LayerShedSensorForm, LayerStandardForm, LayerVaccinationScheduleForm,
+                         LayerWeightRecordForm, scoped_branches, scoped_farms, scoped_flocks)
+from layer.forms import LayerExpenseCategoryForm, LayerFlockExpenseForm
+from layer.forms import LayerBirdTransferForm, LayerEggTransferForm, LayerStockVerificationForm
+from layer.forms import LayerSalesOrderForm, LayerFlockBudgetForm
+from layer.forms import LayerEquipmentForm, LayerFeedScheduleForm
+from layer.models import LayerEquipment, LayerFeedSchedule
+from layer.exports import document_pdf_response, pdf_response
+from layer.services import feedplan
+from layer.models import LayerFlockBudget
+from layer.models import SALES_ORDER, LayerSalesOrder
+from layer.models import (BIRD_TRANSFER, EGG_TRANSFER, STOCK_VERIFICATION, LayerBirdTransfer, LayerEggTransfer,
+                          LayerStockVerification)
+from layer.models import FLOCK_EXPENSE, LayerExpenseCategory, LayerFlockExpense
+from layer.services import costing
+from layer.forms import (LayerBirdSaleForm, LayerCustomerReceiptForm, LayerEggRateForm, LayerEggSaleForm,
+                         LayerEggSaleReturnForm, LayerFlockClosureForm)
+from layer.models import (BIRD_SALE, CUSTOMER_RECEIPT, EGG_SALE, EGG_SALE_RETURN, FLOCK_CLOSURE,
+                          LayerBirdSale, LayerCustomerReceipt, LayerEggRate, LayerEggSale,
+                          LayerEggSaleReturn, LayerFlockClosure, LayerPostingSettings)
+from layer.models import (CHICK_RECEIPT, DAILY_RECORD, DOC_TYPES, EGG_COLLECTION, EGG_GRADING,
+                          EGG_INSPECTION, EGG_PACKING, FEED_CONSUMPTION, HEALTH_EVENT,
+                          PLACEMENT, WEIGHT_RECORD, LayerBirdLedger, LayerBranch,
+                          LayerCollectionRound, LayerEggCollection, LayerEggGrade, LayerEggGrading,
+                          LayerEggInspection, LayerEggPacking, LayerPackUnit,
+                          LayerBranchAccess, LayerBreed, LayerChickReceipt, LayerDailyRecord,
+                          LayerDocumentLog,
+                          LayerFarm, LayerFeedConsumption, LayerHealthEvent, LayerShedSensor,
+                          LayerStockLink, LayerStockSettings, LayerVaccinationSchedule,
+                          LayerWeightRecord, LayerFlock,
+                          LayerPlacement, LayerProductionStandard,
+                          LayerProductionStandardLine, LayerShed,
+                          LayerWorkflowConfig, LayerWorkflowPermission,
+                          WorkflowDocument)
+from layer.scoping import scope
+from layer.services import flock as flock_svc
+from layer.services import eggs as egg_svc
+from layer.services import rearing
+from layer.services.standards import line_for, standard_for, variance_pct
+from layer.ui import flash_validation, page, parse_int
+
+PAGE_SIZE = 25
+
+
+def _scoped_sheds(user):
+    return scope(user, LayerShed.objects.select_related("farm"), "farm__branch_id")
+
+
+def _paginate(request, qs):
+    return Paginator(qs, PAGE_SIZE).get_page(request.GET.get("page"))
+
+
+def _stamp(obj, user, creating):
+    if creating:
+        obj.created_by = user
+    obj.modified_by = user
+
+
+# ==========================================================================
+# masters: farm, shed, breed
+# ==========================================================================
+def _farm_row(o):
+    return [o.code, o.name, o.branch.name, o.sheds.count(),
+            o.supervisor.full_name if o.supervisor_id else "-"]
+
+
+def _branch_row(o):
+    return [o.code, o.name, o.farms.count(), o.manager.full_name if o.manager_id else "-",
+            o.address or "-"]
+
+
+MASTERS = {
+    "branch": dict(
+        model=LayerBranch, form=LayerBranchForm, tab="layer_branch_list", title="Layer Unit",
+        icon="fa-sitemap", headers=["Code", "Unit", "Farms", "Manager", "Address"],
+        row=_branch_row, wants_user=True,
+        queryset=lambda u: scoped_branches(u).prefetch_related("farms").select_related("manager"),
+        search=("code", "name", "address")),
+    "farm": dict(
+        model=LayerFarm, form=LayerFarmForm, tab="layer_farm_list", title="Layer Farm",
+        icon="fa-tractor", headers=["Code", "Name", "Unit", "Sheds", "Supervisor"],
+        row=_farm_row, wants_user=True,
+        queryset=lambda u: scoped_farms(u).prefetch_related("sheds").select_related("supervisor"),
+        search=("code", "name", "branch__name")),
+    "shed": dict(
+        model=LayerShed, form=LayerShedForm, tab="layer_shed_list", title="Layer Shed",
+        icon="fa-warehouse",
+        headers=["Code", "Shed", "Farm", "Type", "Housing", "Area (sq ft)", "Capacity", "Birds"],
+        row=lambda o: [o.code, o.name, o.farm.name, o.get_shed_type_display(),
+                       o.get_housing_display(), o.area_sqft or "-", o.capacity or "No limit",
+                       flock_svc.shed_birds(o.pk)],
+        wants_user=True, queryset=_scoped_sheds, search=("code", "name", "farm__name")),
+    "breed": dict(
+        model=LayerBreed, form=LayerBreedForm, tab="layer_breed_list", title="Layer Breed",
+        icon="fa-dna", headers=["Code", "Breed", "Strain", "Egg colour"],
+        row=lambda o: [o.code, o.name, o.strain or "-", o.get_egg_colour_display()],
+        wants_user=False, queryset=lambda u: LayerBreed.objects.all(), search=("code", "name", "strain")),
+}
+
+
+def _master_views(key, cfg):
+    model, tab = cfg["model"], cfg["tab"]
+
+    @login_required
+    def list_view(request):
+        qs = cfg["queryset"](request.user)
+        q = (request.GET.get("q") or "").strip()
+        if q:
+            cond = Q()
+            for f in cfg["search"]:
+                cond |= Q(**{f"{f}__icontains": q})
+            qs = qs.filter(cond)
+        status = request.GET.get("status", "")
+        if status in ("active", "inactive"):
+            qs = qs.filter(is_active=(status == "active"))
+        pg = _paginate(request, qs)
+        rows = [{"obj": o, "cells": cfg["row"](o)} for o in pg]
+        return page(request, "layer_master_list.html", tab, {
+            "cfg": cfg, "key": key, "rows": rows, "page_obj": pg, "q": q, "status": status})
+
+    @login_required
+    def form_view(request, pk=None):
+        obj = get_object_or_404(cfg["queryset"](request.user), pk=pk) if pk else None
+        kwargs = {"user": request.user} if cfg["wants_user"] else {}
+        form = cfg["form"](request.POST or None, instance=obj, **kwargs)
+        if request.method == "POST" and form.is_valid():
+            inst = form.save(commit=False)
+            _stamp(inst, request.user, creating=obj is None)
+            inst.save()
+            form.save_m2m()
+            messages.success(request, f"{cfg['title']} {inst} saved.")
+            return redirect(tab)
+        return page(request, "layer_form.html", tab, {
+            "form": form, "title": f"{'Edit' if obj else 'Add'} {cfg['title']}",
+            "back": tab, "icon": cfg["icon"], "obj": obj})
+
+    @login_required
+    @require_POST
+    def toggle_view(request, pk):
+        obj = get_object_or_404(cfg["queryset"](request.user), pk=pk)
+        obj.is_active = not obj.is_active
+        _stamp(obj, request.user, creating=False)
+        obj.save()
+        messages.success(request, f"{obj} is now {'active' if obj.is_active else 'inactive'}.")
+        return redirect(tab)
+
+    @login_required
+    @require_POST
+    def delete_view(request, pk):
+        obj = get_object_or_404(cfg["queryset"](request.user), pk=pk)
+        try:
+            label = str(obj)
+            obj.delete()
+            messages.success(request, f"{label} deleted.")
+        except ProtectedError:
+            messages.error(request, f"{obj} is in use and cannot be deleted. Make it inactive instead.")
+        return redirect(tab)
+
+    return list_view, form_view, toggle_view, delete_view
+
+
+def _sensor_row(o):
+    s = o.sensor
+    reading = (f"{s.temperature_c} C / {s.humidity_pct}%" if s.temperature_c is not None else "-")
+    return [o.shed.farm.name, o.shed.name, s.alias or s.device_id, reading,
+            f"{s.last_update:%d-%b-%Y %H:%M}" if s.last_update else "-"]
+
+
+MASTERS["collection_round"] = dict(
+    model=LayerCollectionRound, form=LayerCollectionRoundForm, tab="layer_collection_round_list",
+    title="Collection Round", icon="fa-clock",
+    headers=["Round", "Starts at", "Order"],
+    row=lambda o: [o.name, f"{o.start_time:%H:%M}" if o.start_time else "-", o.sort_order],
+    wants_user=False, queryset=lambda u: LayerCollectionRound.objects.all(), search=("name",))
+MASTERS["egg_grade"] = dict(
+    model=LayerEggGrade, form=LayerEggGradeForm, tab="layer_egg_grade_list",
+    title="Egg Grade", icon="fa-egg",
+    headers=["Code", "Grade", "Weight band (g)", "Inventory item", "Order"],
+    row=lambda o: [o.code, o.name, f"{o.min_weight_g} - {o.max_weight_g or 'and above'}",
+                   f"{o.item.item_code} - {o.item.description}", o.sort_order],
+    wants_user=False, queryset=lambda u: LayerEggGrade.objects.select_related("item"),
+    search=("code", "name", "item__description"))
+MASTERS["pack_unit"] = dict(
+    model=LayerPackUnit, form=LayerPackUnitForm, tab="layer_pack_unit_list",
+    title="Pack Unit", icon="fa-box",
+    headers=["Pack", "Eggs it holds"], row=lambda o: [o.name, o.eggs_per_unit],
+    wants_user=False, queryset=lambda u: LayerPackUnit.objects.all(), search=("name",))
+MASTERS["vaccination_schedule"] = dict(
+    model=LayerVaccinationSchedule, form=LayerVaccinationScheduleForm, tab="layer_vaccination_schedule_list",
+    title="Vaccination Schedule", icon="fa-syringe",
+    headers=["Vaccination", "Breed", "Due at (days)", "Route", "Usual product", "Withdrawal (days)"],
+    row=lambda o: [o.name, o.breed.name if o.breed_id else "All breeds", o.age_days, o.get_route_display(),
+                   (o.item.description or o.item.item_code) if o.item_id else "-", o.withdrawal_days],
+    wants_user=False, queryset=lambda u: LayerVaccinationSchedule.objects.select_related("breed", "item"),
+    search=("name", "breed__name", "item__description"))
+MASTERS["shed_sensor"] = dict(
+    model=LayerShedSensor, form=LayerShedSensorForm, tab="layer_shed_sensor_list",
+    title="Shed Sensor", icon="fa-temperature-half",
+    headers=["Farm", "Shed", "Sensor", "Latest reading", "Updated"],
+    row=_sensor_row, wants_user=True,
+    queryset=lambda u: scope(u, LayerShedSensor.objects.select_related("shed__farm", "sensor"),
+                             "shed__farm__branch_id"),
+    search=("shed__name", "shed__farm__name", "sensor__alias", "sensor__device_id"))
+
+branch_list, branch_form, branch_toggle, branch_delete = _master_views("branch", MASTERS["branch"])
+farm_list, farm_form, farm_toggle, farm_delete = _master_views("farm", MASTERS["farm"])
+shed_list, shed_form, shed_toggle, shed_delete = _master_views("shed", MASTERS["shed"])
+breed_list, breed_form, breed_toggle, breed_delete = _master_views("breed", MASTERS["breed"])
+(collection_round_list, collection_round_form, collection_round_toggle,
+ collection_round_delete) = _master_views("collection_round", MASTERS["collection_round"])
+egg_grade_list, egg_grade_form, egg_grade_toggle, egg_grade_delete = _master_views(
+    "egg_grade", MASTERS["egg_grade"])
+pack_unit_list, pack_unit_form, pack_unit_toggle, pack_unit_delete = _master_views(
+    "pack_unit", MASTERS["pack_unit"])
+(vaccination_schedule_list, vaccination_schedule_form, vaccination_schedule_toggle,
+ vaccination_schedule_delete) = _master_views("vaccination_schedule", MASTERS["vaccination_schedule"])
+shed_sensor_list, shed_sensor_form, shed_sensor_toggle, shed_sensor_delete = _master_views(
+    "shed_sensor", MASTERS["shed_sensor"])
+
+
+# ==========================================================================
+# production standards (versioned)
+# ==========================================================================
+STANDARD_COLUMNS = ["age_weeks", "hen_day_pct", "hen_housed_eggs", "egg_weight_g",
+                    "body_weight_g", "feed_g_per_bird_day", "cum_mortality_pct", "lighting_hours"]
+
+
+@login_required
+def standard_list(request):
+    qs = (LayerProductionStandard.objects.select_related("breed").annotate(n=Count("lines"))
+          .order_by("breed__name", "-version"))
+    breed = parse_int(request.GET.get("breed"))
+    if breed:
+        qs = qs.filter(breed_id=breed)
+    return page(request, "layer_standard_list.html", "layer_standard_list", {
+        "page_obj": _paginate(request, qs), "breeds": LayerBreed.objects.all(), "breed": breed})
+
+
+@login_required
+def standard_form(request, pk=None):
+    obj = get_object_or_404(LayerProductionStandard, pk=pk) if pk else None
+    if obj and not obj.is_editable:
+        messages.error(request, f"{obj} is {obj.get_status_display().lower()} and can no longer be edited. "
+                                "Create a new version instead.")
+        return redirect("layer_standard_list")
+    form = LayerStandardForm(request.POST or None, instance=obj)
+    if request.method == "POST" and form.is_valid():
+        inst = form.save(commit=False)
+        _stamp(inst, request.user, creating=obj is None)
+        inst.save()
+        messages.success(request, f"{inst} saved. Now enter its weekly values.")
+        return redirect("layer_standard_lines", pk=inst.pk)
+    return page(request, "layer_form.html", "layer_standard_list", {
+        "form": form, "title": f"{'Edit' if obj else 'Add'} Production Standard",
+        "back": "layer_standard_list", "icon": "fa-chart-line", "obj": obj})
+
+
+def _num(text, label, row):
+    text = (text or "").strip()
+    if text in ("", "-", "NA", "na", "N/A"):
+        return None
+    try:
+        return Decimal(text)
+    except InvalidOperation:
+        raise ValidationError(f"Row {row}: {label} '{text}' is not a number.")
+
+
+def parse_standard_rows(text):
+    """Turn pasted/typed rows into line objects (unsaved), or raise ValidationError."""
+    lines, seen, errors = [], set(), []
+    reader = csv.reader(io.StringIO(text.replace("\t", ",")), skipinitialspace=True)
+    for n, cells in enumerate(reader, start=1):
+        cells = [c.strip() for c in cells]
+        if not any(cells):
+            continue
+        if not cells[0].replace(".", "", 1).isdigit():
+            if n == 1:
+                continue                      # a header row
+            errors.append(f"Row {n}: the first value must be the age in weeks.")
+            continue
+        cells += [""] * (len(STANDARD_COLUMNS) - len(cells))
+        try:
+            week = int(Decimal(cells[0]))
+            values = {c: _num(v, c, n) for c, v in zip(STANDARD_COLUMNS[1:], cells[1:len(STANDARD_COLUMNS)])}
+        except ValidationError as e:
+            errors.extend(e.messages)
+            continue
+        if week in seen:
+            errors.append(f"Row {n}: week {week} appears twice.")
+            continue
+        seen.add(week)
+        if all(v is None for v in values.values()):
+            errors.append(f"Row {n}: week {week} has no values.")
+            continue
+        line = LayerProductionStandardLine(age_weeks=week, **values)
+        try:
+            line.full_clean(exclude=["standard"])
+        except ValidationError as e:
+            for field, msgs in e.message_dict.items():
+                errors.extend(f"Row {n}: {field.replace('_', ' ')} - {m}" for m in msgs)
+            continue
+        lines.append(line)
+    if errors:
+        raise ValidationError(errors)
+    if not lines:
+        raise ValidationError("Enter at least one weekly row.")
+    return lines
+
+
+def _lines_as_text(standard):
+    def f(v):
+        return "" if v is None else format(v.normalize(), "f")
+    return "\n".join(",".join([str(l.age_weeks)] + [f(getattr(l, c)) for c in STANDARD_COLUMNS[1:]])
+                     for l in standard.lines.all())
+
+
+@login_required
+def standard_lines(request, pk):
+    std = get_object_or_404(LayerProductionStandard.objects.select_related("breed"), pk=pk)
+    text = _lines_as_text(std)
+    if request.method == "POST":
+        if not std.is_editable:
+            messages.error(request, "Only a draft standard can be changed.")
+            return redirect("layer_standard_lines", pk=std.pk)
+        text = request.POST.get("rows", "")
+        try:
+            new_lines = parse_standard_rows(text)
+        except ValidationError as e:
+            for m in e.messages[:10]:
+                messages.error(request, m)
+        else:
+            with transaction.atomic():
+                std.lines.all().delete()
+                LayerProductionStandardLine.objects.bulk_create(
+                    [LayerProductionStandardLine(standard=std, **{
+                        c: getattr(l, c) for c in STANDARD_COLUMNS}) for l in new_lines])
+                std.modified_by = request.user
+                std.save()
+            messages.success(request, f"{len(new_lines)} weekly rows saved.")
+            return redirect("layer_standard_lines", pk=std.pk)
+    return page(request, "layer_standard_lines.html", "layer_standard_list", {
+        "std": std, "rows_text": text, "lines": std.lines.all(), "columns": STANDARD_COLUMNS})
+
+
+@login_required
+@require_POST
+def standard_activate(request, pk):
+    with transaction.atomic():
+        std = get_object_or_404(LayerProductionStandard.objects.select_for_update(), pk=pk)
+        if std.status != LayerProductionStandard.DRAFT:
+            messages.error(request, "Only a draft standard can be activated.")
+        elif not std.lines.exists():
+            messages.error(request, "Enter the weekly values before activating.")
+        else:
+            LayerProductionStandard.objects.filter(
+                breed=std.breed, status=LayerProductionStandard.ACTIVE).update(
+                status=LayerProductionStandard.RETIRED)
+            std.status = LayerProductionStandard.ACTIVE
+            std.activated_at = timezone.now()
+            std.modified_by = request.user
+            std.save()
+            messages.success(request, f"{std} is now the standard in force for {std.breed.name}.")
+    return redirect("layer_standard_list")
+
+
+@login_required
+@require_POST
+def standard_new_version(request, pk):
+    src = get_object_or_404(LayerProductionStandard, pk=pk)
+    with transaction.atomic():
+        new = LayerProductionStandard.objects.create(
+            breed=src.breed, name=src.name, remarks=src.remarks, created_by=request.user,
+            modified_by=request.user, brooding_weeks=src.brooding_weeks,
+            laying_start_week=src.laying_start_week, transfer_age_weeks=src.transfer_age_weeks,
+            min_uniformity_pct=src.min_uniformity_pct, weight_tolerance_pct=src.weight_tolerance_pct)
+        LayerProductionStandardLine.objects.bulk_create(
+            [LayerProductionStandardLine(standard=new, **{c: getattr(l, c) for c in STANDARD_COLUMNS})
+             for l in src.lines.all()])
+    messages.success(request, f"{new} created as a draft copy of {src}.")
+    return redirect("layer_standard_lines", pk=new.pk)
+
+
+@login_required
+@require_POST
+def standard_delete(request, pk):
+    std = get_object_or_404(LayerProductionStandard, pk=pk)
+    if std.status != LayerProductionStandard.DRAFT:
+        messages.error(request, "Only a draft standard can be deleted; active and retired versions are kept.")
+    else:
+        std.delete()
+        messages.success(request, "Draft standard deleted.")
+    return redirect("layer_standard_list")
+
+
+# ==========================================================================
+# flocks
+# ==========================================================================
+@login_required
+def flock_list(request):
+    qs = scoped_flocks(request.user)
+    f = {k: request.GET.get(k, "") for k in ("farm", "breed", "status", "q")}
+    if parse_int(f["farm"]):
+        qs = qs.filter(farm_id=int(f["farm"]))
+    if parse_int(f["breed"]):
+        qs = qs.filter(breed_id=int(f["breed"]))
+    if f["status"] in dict(LayerFlock.STATUSES):
+        qs = qs.filter(status=f["status"])
+    if f["q"].strip():
+        qs = qs.filter(Q(name__icontains=f["q"].strip()) | Q(code__icontains=f["q"].strip()))
+    pg = _paginate(request, qs)
+    rows = [{"obj": o, "live": o.live_birds(), "weeks": o.age_weeks()} for o in pg]
+    return page(request, "layer_flock_list.html", "layer_flock_list", {
+        "rows": rows, "page_obj": pg, "f": f, "farms": scoped_farms(request.user),
+        "breeds": LayerBreed.objects.all(), "statuses": LayerFlock.STATUSES})
+
+
+@login_required
+def flock_form(request, pk=None):
+    obj = get_object_or_404(scoped_flocks(request.user), pk=pk) if pk else None
+    if obj and obj.status == LayerFlock.CLOSED:
+        messages.error(request, "A closed flock cannot be edited.")
+        return redirect("layer_flock_detail", pk=obj.pk)
+    form = LayerFlockForm(request.POST or None, instance=obj, user=request.user)
+    if request.method == "POST" and form.is_valid():
+        inst = form.save(commit=False)
+        _stamp(inst, request.user, creating=obj is None)
+        inst.save()
+        messages.success(request, f"Flock {inst.name} saved.")
+        return redirect("layer_flock_detail", pk=inst.pk)
+    return page(request, "layer_form.html", "layer_flock_list", {
+        "form": form, "title": f"{'Edit' if obj else 'Add'} Flock", "back": "layer_flock_list",
+        "icon": "fa-feather", "obj": obj})
+
+
+@login_required
+def flock_detail(request, pk):
+    flock = get_object_or_404(scoped_flocks(request.user), pk=pk)
+    standard = (LayerProductionStandard.objects
+                .filter(breed=flock.breed, status=LayerProductionStandard.ACTIVE).first())
+    ledger = flock.ledger.select_related("shed").order_by("-date", "-id")[:25]
+    return page(request, "layer_flock_detail.html", "layer_flock_list", {
+        "flock": flock, "live": flock.live_birds(), "housed": flock.birds_housed(),
+        "allocations": flock_svc.flock_allocations(flock),
+        "receipts": flock.receipts.all(), "placements": flock.placements.select_related("shed"),
+        "ledger": ledger, "standard": standard, "age_days": flock.age_days(),
+        "age_weeks": flock.age_weeks(), "rearing": rearing.summary(flock) if flock.age_days() is not None else None,
+        "laying": egg_svc.summary(flock), "costing": costing.summary(flock)})
+
+
+@login_required
+@require_POST
+def flock_delete(request, pk):
+    flock = get_object_or_404(scoped_flocks(request.user), pk=pk)
+    if flock.receipts.exists() or flock.placements.exists() or flock.ledger.exists():
+        messages.error(request, "This flock has receipts or placements and cannot be deleted.")
+        return redirect("layer_flock_detail", pk=flock.pk)
+    flock.delete()
+    messages.success(request, "Flock deleted.")
+    return redirect("layer_flock_list")
+
+
+# ==========================================================================
+# workflow documents: chick receipt, placement
+# ==========================================================================
+def _receipt_cells(o):
+    return [o.receipt_no, f"{o.date:%d-%b-%Y}", o.flock.name, o.supplier.name,
+            o.qty_received, o.net_birds, o.amount]
+
+
+def _placement_cells(o):
+    return [o.placement_no, f"{o.date:%d-%b-%Y}", o.flock.name, o.shed.name,
+            o.get_kind_display(), o.quantity]
+
+
+DOCS = {
+    "chick_receipt": dict(
+        model=LayerChickReceipt, form=LayerChickReceiptForm, tab="layer_chick_receipt_list",
+        doc_type=CHICK_RECEIPT, title="Chick Receipt", icon="fa-truck-ramp-box",
+        headers=["Receipt No", "Date", "Flock", "Supplier", "Received", "Net live", "Amount"],
+        cells=_receipt_cells, number="receipt_no", flock_path="flock",
+        select=("flock", "supplier")),
+    "placement": dict(
+        model=LayerPlacement, form=LayerPlacementForm, tab="layer_placement_list",
+        doc_type=PLACEMENT, title="Placement", icon="fa-people-roof",
+        headers=["Placement No", "Date", "Flock", "Shed", "Kind", "Birds"],
+        cells=_placement_cells, number="placement_no", flock_path="flock",
+        select=("flock", "shed", "receipt")),
+}
+
+
+def _shown(field, value):
+    """A form value as the user would read it (a foreign key by name, not by id)."""
+    if value in (None, "", []):
+        return "-"
+    queryset = getattr(field, "queryset", None)
+    if queryset is not None and not isinstance(value, (list, tuple)):
+        found = queryset.model.objects.filter(pk=getattr(value, "pk", value)).first()
+        if found is not None:
+            return str(found)
+    return str(value)
+
+
+def _changed_names(form):
+    """The fields whose submitted value differs from what the document held.
+
+    Compared directly rather than through ``form.changed_data``: a field whose model
+    default is a callable (a date defaulting to today) is only reported there when the
+    page also posted a hidden "initial" copy, which must not decide whether an edit
+    counts as a change."""
+    return [name for name, field in form.fields.items()
+            if field.has_changed(form.get_initial_for_field(field, name),
+                                 field.widget.value_from_datadict(form.data, form.files, form.add_prefix(name)))]
+
+
+def _changes(form):
+    """What an edit changed, one line per field, for the document log."""
+    lines = []
+    for name in _changed_names(form):
+        field = form.fields[name]
+        lines.append(f"{field.label or name}: {_shown(field, form.initial.get(name))} "
+                     f"-> {_shown(field, form.cleaned_data.get(name))}")
+    return "\n".join(lines)
+
+
+def _preview_url(key, cfg, form, obj):
+    """Where the page asks for a live narration - only for documents whose narration is written
+    for the user (not the two that let the user type their own)."""
+    from django.urls import reverse
+    if not hasattr(cfg["model"], "build_narration") or "narration" in form.fields:
+        return ""
+    return reverse("layer_narration_preview", args=[key]) + (f"?pk={obj.pk}" if obj else "")
+
+
+@login_required
+@require_POST
+def narration_preview(request, key):
+    """The narration a document would get, from the form as it stands, without saving anything.
+    Header details only: a narration that names the lines is completed when the document is saved."""
+    cfg = DOCS.get(key)
+    if cfg is None or not hasattr(cfg["model"], "build_narration"):
+        raise Http404
+    pk = parse_int(request.GET.get("pk"))
+    obj = None
+    if pk:
+        obj = get_object_or_404(scope(request.user, cfg["model"].objects.all(),
+                                      cfg.get("scope_field") or f"{cfg['flock_path']}__farm__branch_id"), pk=pk)
+    form = cfg["form"](request.POST, instance=obj, user=request.user)
+    form.is_valid()                                   # builds form.instance from whatever is valid so far
+    try:
+        text = form.instance.build_narration() or ""
+    except Exception:
+        text = ""
+    return JsonResponse({"narration": text})
+
+
+def _doc_views(key, cfg):
+    model, tab = cfg["model"], cfg["tab"]
+    doc_type = cfg["doc_type"]
+
+    scope_field = cfg.get("scope_field") or f"{cfg['flock_path']}__farm__branch_id"
+
+    def scoped(user):
+        return scope(user, model.objects.select_related(*cfg["select"]), scope_field)
+
+    @login_required
+    def list_view(request):
+        qs = scoped(request.user)
+        f = {k: request.GET.get(k, "") for k in ("status", "flock", "from", "to", "q")}
+        if f["status"] in dict(WorkflowDocument.STATUSES):
+            qs = qs.filter(status=f["status"])
+        if parse_int(f["flock"]) and cfg.get("has_flock", True):
+            qs = qs.filter(flock_id=int(f["flock"]))
+        if f["from"]:
+            qs = qs.filter(date__gte=f["from"])
+        if f["to"]:
+            qs = qs.filter(date__lte=f["to"])
+        if f["q"].strip():
+            qs = qs.filter(**{f"{cfg['number']}__icontains": f["q"].strip()})
+        pg = _paginate(request, qs)
+        may_amend = workflow.can(request.user, doc_type, "edit")
+        may_remove = workflow.can(request.user, doc_type, "delete")
+        rows = [{"obj": o, "cells": cfg["cells"](o),
+                 "amend": may_amend and o.status == WorkflowDocument.POSTED,
+                 "remove": may_remove and o.status != WorkflowDocument.DRAFT} for o in pg]
+        return page(request, "layer_doc_list.html", tab, {
+            "cfg": cfg, "key": key, "rows": rows, "page_obj": pg, "f": f,
+            "flocks": scoped_flocks(request.user), "statuses": WorkflowDocument.STATUSES})
+
+    @login_required
+    def form_view(request, pk=None):
+        obj = get_object_or_404(scoped(request.user), pk=pk) if pk else None
+        amending = bool(obj and not obj.is_draft)
+        if amending and not workflow.can_amend(obj, request.user):
+            if obj.status == WorkflowDocument.POSTED:
+                messages.error(request, f"{obj} is posted. You do not have the right to edit a posted document.")
+            else:
+                messages.error(request, f"{obj} is {obj.get_status_display().lower()}; "
+                                        "return it to draft before editing it.")
+            return redirect(f"layer_{key}_detail", pk=obj.pk)
+        initial = {} if obj else {k: v for k, v in request.GET.items() if k in ("flock", "farm", "order") and v.isdigit()}
+        form = cfg["form"](request.POST or None, request.FILES or None, instance=obj,
+                           user=request.user, initial=initial)
+        if amending and request.method == "POST" and form.is_valid():
+            if not _changed_names(form):
+                messages.info(request, "Nothing was changed.")
+                return redirect(f"layer_{key}_detail", pk=obj.pk)
+            inst = form.save(commit=False)
+            _stamp(inst, request.user, creating=False)
+
+            def persist():
+                inst.save()
+                if hasattr(form, "save_related"):
+                    form.save_related(inst)
+
+            try:
+                workflow.amend(inst, request.user, request.POST.get("amend_reason", ""), persist,
+                               changes=_changes(form))
+            except PermissionDenied as e:
+                messages.error(request, str(e))
+            except ValidationError as e:
+                flash_validation(request, e)
+            else:
+                messages.success(request, f"{cfg['title']} {getattr(inst, cfg['number'])} corrected. "
+                                          "Its earlier entries were reversed and the new figures posted.")
+                return redirect(f"layer_{key}_detail", pk=inst.pk)
+        elif request.method == "POST" and not amending and form.is_valid():
+            inst = form.save(commit=False)
+            _stamp(inst, request.user, creating=obj is None)
+            try:
+                with transaction.atomic():
+                    inst.full_clean()
+                    inst.save()
+                    if hasattr(form, "save_related"):
+                        form.save_related(inst)
+            except ValidationError as e:
+                flash_validation(request, e)
+            else:
+                label = getattr(inst, cfg["number"])
+                if cfg.get("quick_post") and request.POST.get("then") == "post":
+                    try:
+                        workflow.transition(inst, "submit", request.user)
+                        inst = workflow.transition(inst, "post", request.user)
+                    except (PermissionDenied, ValidationError) as e:
+                        flash_validation(request, e)
+                        inst = type(inst).objects.get(pk=inst.pk)
+                        if inst.status == WorkflowDocument.SUBMITTED:
+                            # Submitted but would not post: hand it back for correction
+                            # instead of leaving it locked in a state nobody can edit.
+                            try:
+                                inst = workflow.transition(inst, "reject", request.user,
+                                                           reason="Could not be posted; returned to draft.")
+                            except (PermissionDenied, ValidationError):
+                                inst = type(inst).objects.get(pk=inst.pk)
+                        messages.warning(
+                            request, f"{label} was saved as {inst.get_status_display().lower()}; "
+                                     "it has not been posted.")
+                    else:
+                        messages.success(request, f"{cfg['title']} {label} posted.")
+                else:
+                    messages.success(request, f"{cfg['title']} {label} saved as a draft.")
+                return redirect(f"layer_{key}_detail", pk=inst.pk)
+        extra = cfg["context"](request) if cfg.get("context") else {}
+        return page(request, [f"layer_{key}_form.html", "layer_form.html"], tab, {
+            "form": form, "title": f"{'Correct posted' if amending else 'Edit' if obj else 'Add'} {cfg['title']}",
+            "back": tab, "amending": amending, "amend_reason": request.POST.get("amend_reason", ""),
+            "preview_url": _preview_url(key, cfg, form, obj),
+            "icon": cfg["icon"], "obj": obj, "key": key, "quick_post": cfg.get("quick_post"),
+            "can_quick_post": workflow.can(request.user, cfg["doc_type"], "submit")
+            and workflow.can(request.user, cfg["doc_type"], "post"), **extra})
+
+    @login_required
+    def detail_view(request, pk):
+        obj = get_object_or_404(scoped(request.user), pk=pk)
+        if (request.GET.get("export") or "").lower() == "pdf":
+            detail = cfg["detail_rows"](obj) if cfg.get("detail_rows") else []
+            stamps = [(label, f"{when:%d-%b-%Y %H:%M}" + (f" by {who.get_username()}" if who else ""))
+                      for label, when, who in (("Created", obj.created_at, obj.created_by),
+                                               ("Submitted", obj.submitted_at, obj.submitted_by),
+                                               ("Verified", obj.verified_at, obj.verified_by),
+                                               ("Approved", obj.approved_at, obj.approved_by),
+                                               ("Posted", obj.posted_at, obj.posted_by),
+                                               ("Cancelled", obj.cancelled_at, obj.cancelled_by)) if when]
+            links = [(l.get_kind_display(), f"{l.stock_document} - {l.item.description or l.item.item_code} "
+                                            f"x {l.quantity} @ {l.rate}")
+                     for l in (obj.stock_links() if hasattr(obj, "stock_links") else [])]
+            who = obj.flock.name if getattr(obj, "flock_id", None) else getattr(getattr(obj, "farm", None), "name", "")
+            return document_pdf_response(cfg["title"], str(obj), obj.get_status_display(),
+                                         f"{who} - {obj.date:%d-%b-%Y}".strip(" -"), detail,
+                                         narration=getattr(obj, "narration", ""), stamps=stamps, links=links)
+        return page(request, [f"layer_{key}_detail.html", "layer_doc_detail.html"], tab, {
+            "cfg": cfg, "key": key, "obj": obj,
+            "detail_rows": cfg["detail_rows"](obj) if cfg.get("detail_rows") else [],
+            "stock_links": obj.stock_links() if hasattr(obj, "stock_links") else [],
+            "actions": workflow.available_actions(obj, request.user),
+            "wf": LayerWorkflowConfig.for_doc(cfg["doc_type"]),
+            "can_edit": obj.is_draft,
+            "can_amend": workflow.can_amend(obj, request.user),
+            "can_remove": workflow.can_remove(obj, request.user),
+            "history": LayerDocumentLog.objects.filter(doc_type=doc_type, doc_id=obj.pk).select_related("user")})
+
+    @login_required
+    @require_POST
+    def action_view(request, pk):
+        obj = get_object_or_404(scoped(request.user), pk=pk)
+        action = request.POST.get("action", "")
+        try:
+            done = workflow.transition(obj, action, request.user, reason=request.POST.get("reason", ""))
+        except PermissionDenied as e:
+            messages.error(request, str(e))
+        except ValidationError as e:
+            flash_validation(request, e)
+        except ValueError:
+            messages.error(request, "Unknown action.")
+        else:
+            messages.success(request, f"{done} is now {done.get_status_display().lower()}.")
+        return redirect(f"layer_{key}_detail", pk=obj.pk)
+
+    @login_required
+    @require_POST
+    def delete_view(request, pk):
+        obj = get_object_or_404(scoped(request.user), pk=pk)
+        if not obj.is_draft:
+            label = str(obj)
+            try:
+                workflow.remove(obj, request.user, request.POST.get("reason", ""))
+            except PermissionDenied as e:
+                messages.error(request, str(e))
+            except ValidationError as e:
+                flash_validation(request, e)
+            else:
+                messages.success(request, f"{label} deleted. Its effects were reversed first; "
+                                          "the reversing entries and a log entry remain.")
+                return redirect(tab)
+            return redirect(f"layer_{key}_detail", pk=obj.pk)
+        try:
+            label = str(obj)
+            obj.delete()
+        except ValidationError as e:
+            flash_validation(request, e)
+            return redirect(f"layer_{key}_detail", pk=obj.pk)
+        except ProtectedError:
+            messages.error(request, f"{obj} is referenced elsewhere and cannot be deleted.")
+            return redirect(f"layer_{key}_detail", pk=obj.pk)
+        messages.success(request, f"{label} deleted.")
+        return redirect(tab)
+
+    return list_view, form_view, detail_view, action_view, delete_view
+
+
+def _date(o):
+    return f"{o.date:%d-%b-%Y}"
+
+
+def _health_context(request):
+    import json
+    return {"schedule_defaults_json": json.dumps({
+        str(sc.pk): {"item": sc.item_id or "", "route": sc.route, "withdrawal": sc.withdrawal_days}
+        for sc in LayerVaccinationSchedule.objects.filter(is_active=True)})}
+
+
+DOCS["daily_record"] = dict(
+    model=LayerDailyRecord, form=LayerDailyRecordForm, tab="layer_daily_record_list",
+    doc_type=DAILY_RECORD, title="Daily Record", icon="fa-clipboard-list", quick_post=True,
+    headers=["Record No", "Date", "Flock", "Shed", "Dead", "Culled", "Closing birds"],
+    cells=lambda o: [o.record_no, _date(o), o.flock.name, o.shed.name, o.mortality, o.culls,
+                     o.closing_birds],
+    number="record_no", flock_path="flock", select=("flock", "shed"),
+    detail_rows=lambda o: [
+        ("Flock", f"{o.flock.name} ({o.flock.breed.name})"), ("Shed", f"{o.shed.farm.name} / {o.shed.name}"),
+        ("Opening birds", o.opening_birds), ("Mortality", o.mortality), ("Culling", o.culls),
+        ("Closing birds", o.closing_birds),
+        ("Mortality % of opening", f"{o.mortality_pct}%" if o.mortality_pct is not None else "-"),
+        ("Water (litres)", o.water_litres if o.water_litres is not None else "-"),
+        ("Temperature (C)", f"{o.temp_min_c} - {o.temp_max_c}" if o.temp_min_c is not None else "-"),
+        ("Humidity", f"{o.humidity_pct}%" if o.humidity_pct is not None else "-"),
+        ("Lighting (hours)", o.lighting_hours if o.lighting_hours is not None else "-"),
+        ("Supervisor", o.supervisor.full_name if o.supervisor_id else "-")])
+DOCS["feed_consumption"] = dict(
+    model=LayerFeedConsumption, form=LayerFeedConsumptionForm, tab="layer_feed_consumption_list",
+    doc_type=FEED_CONSUMPTION, title="Feed Consumption", icon="fa-wheat-awn", quick_post=True,
+    headers=["Consumption No", "Date", "Flock", "Shed", "Feed", "Kg", "g / bird"],
+    cells=lambda o: [o.consumption_no, _date(o), o.flock.name, o.shed.name,
+                     o.item.description or o.item.item_code, o.quantity_kg,
+                     o.grams_per_bird if o.grams_per_bird is not None else "-"],
+    number="consumption_no", flock_path="flock", select=("flock", "shed", "item"),
+    detail_rows=lambda o: [
+        ("Flock", f"{o.flock.name} ({o.flock.breed.name})"), ("Shed", f"{o.shed.farm.name} / {o.shed.name}"),
+        ("Feed item", f"{o.item.item_code} - {o.item.description}"), ("Quantity (kg)", o.quantity_kg),
+        ("Birds in shed", o.birds_in_shed()),
+        ("Grams per bird", o.grams_per_bird if o.grams_per_bird is not None else "-"),
+        ("Issued from", o.flock.farm.feed_store or "-")])
+DOCS["weight_record"] = dict(
+    model=LayerWeightRecord, form=LayerWeightRecordForm, tab="layer_weight_record_list",
+    doc_type=WEIGHT_RECORD, title="Weight Record", icon="fa-weight-scale", quick_post=True,
+    headers=["Record No", "Date", "Flock", "Shed", "Sample", "Avg (g)", "Uniformity %"],
+    cells=lambda o: [o.record_no, _date(o), o.flock.name, o.shed.name, o.sample_size, o.avg_weight_g,
+                     o.uniformity_pct if o.uniformity_pct is not None else "-"],
+    number="record_no", flock_path="flock", select=("flock", "shed"),
+    detail_rows=lambda o: _weight_rows(o))
+DOCS["health_event"] = dict(
+    model=LayerHealthEvent, form=LayerHealthEventForm, tab="layer_health_event_list",
+    doc_type=HEALTH_EVENT, title="Vaccination & Medicine", icon="fa-syringe", quick_post=True,
+    headers=["Event No", "Date", "Flock", "Shed", "Kind", "Product", "Birds"],
+    cells=lambda o: [o.event_no, _date(o), o.flock.name, o.shed.name, o.get_kind_display(),
+                     o.item.description or o.item.item_code, o.birds_treated],
+    number="event_no", flock_path="flock", select=("flock", "shed", "item"), context=_health_context,
+    detail_rows=lambda o: [
+        ("Flock", f"{o.flock.name} ({o.flock.breed.name})"), ("Shed", f"{o.shed.farm.name} / {o.shed.name}"),
+        ("Kind", o.get_kind_display()), ("Scheduled vaccination", o.schedule or "-"),
+        ("Product", f"{o.item.item_code} - {o.item.description}"), ("Quantity", o.quantity),
+        ("Birds treated", o.birds_treated), ("Route", o.get_route_display()),
+        ("Reason", o.reason or "-"), ("Veterinarian", o.veterinarian or "-"),
+        ("Batch no", o.batch_no or "-"),
+        ("Egg withdrawal",
+         f"{o.withdrawal_days} days, until {o.withdrawal_until:%d-%b-%Y}" if o.withdrawal_days else "None")])
+
+
+def _weight_rows(o):
+    line, var = rearing.weight_vs_standard(o)
+    std = standard_for(o.flock.breed, o.date)
+    rows = [("Flock", f"{o.flock.name} ({o.flock.breed.name})"),
+            ("Shed", f"{o.shed.farm.name} / {o.shed.name}"),
+            ("Age at weighing", f"{o.flock.age_weeks(o.date)} weeks"),
+            ("Birds weighed", o.sample_size), ("Average weight (g)", o.avg_weight_g),
+            ("Lightest / heaviest (g)", f"{o.min_weight_g or '-'} / {o.max_weight_g or '-'}"),
+            ("Uniformity", f"{o.uniformity_pct}%" if o.uniformity_pct is not None else "-")]
+    if line and line.body_weight_g:
+        rows.append(("Standard weight (g)", f"{line.body_weight_g} ({std})"))
+        rows.append(("Against standard", f"{var:+}%" if var is not None else "-"))
+    else:
+        rows.append(("Standard weight (g)", "No standard row for this age"))
+    return rows
+
+
+def _egg_collection_rows(o):
+    rows = [("Flock", f"{o.flock.name} ({o.flock.breed.name})"), ("Shed", f"{o.shed.farm.name} / {o.shed.name}"),
+            ("Round", o.round.name)]
+    rows += [(f.replace("_", " ").capitalize() + " eggs", getattr(o, f)) for f in
+             LayerEggCollection.GRADEABLE + LayerEggCollection.WASTAGE]
+    rows += [("For grading", o.gradeable), ("Wasted", f"{o.wastage} ({o.wastage_pct}%)" if o.total else 0),
+             ("Total laid", o.total),
+             ("Birds in the shed that day", o.birds_laying()),
+             ("Supervisor", o.supervisor.full_name if o.supervisor_id else "-")]
+    return rows
+
+
+def _grading_rows(o):
+    rows = [("Farm", o.farm.name), ("Egg store", o.farm.egg_store or "-"),
+            ("Ungraded eggs used", o.ungraded_used)]
+    rows += [(f"Grade {l.grade.code} - {l.grade.name}", l.quantity) for l in o.lines.select_related("grade")]
+    rows += [("Graded in total", o.graded_total), ("Wasted in grading", o.wastage),
+             ("Unaccounted", o.unaccounted)]
+    return rows
+
+
+DOCS["egg_collection"] = dict(
+    model=LayerEggCollection, form=LayerEggCollectionForm, tab="layer_egg_collection_list",
+    doc_type=EGG_COLLECTION, title="Egg Collection", icon="fa-egg", quick_post=True,
+    headers=["Collection No", "Date", "Flock", "Shed", "Round", "For grading", "Wasted"],
+    cells=lambda o: [o.collection_no, _date(o), o.flock.name, o.shed.name, o.round.name, o.gradeable, o.wastage],
+    number="collection_no", flock_path="flock", select=("flock", "shed", "round"),
+    detail_rows=_egg_collection_rows)
+DOCS["egg_grading"] = dict(
+    model=LayerEggGrading, form=LayerEggGradingForm, tab="layer_egg_grading_list",
+    doc_type=EGG_GRADING, title="Egg Grading", icon="fa-sort", quick_post=True, has_flock=False,
+    scope_field="farm__branch_id", flock_path="farm",
+    headers=["Grading No", "Date", "Farm", "Eggs used", "Graded", "Wasted"],
+    cells=lambda o: [o.grading_no, _date(o), o.farm.name, o.ungraded_used, o.graded_total, o.wastage],
+    number="grading_no", select=("farm",), detail_rows=_grading_rows)
+DOCS["egg_inspection"] = dict(
+    model=LayerEggInspection, form=LayerEggInspectionForm, tab="layer_egg_inspection_list",
+    doc_type=EGG_INSPECTION, title="Egg Inspection", icon="fa-magnifying-glass", quick_post=True,
+    headers=["Inspection No", "Date", "Flock", "Shed", "Sample", "Defects %", "Result"],
+    cells=lambda o: [o.inspection_no, _date(o), o.flock.name, o.shed.name, o.sample_size,
+                     o.defect_pct, "Pass" if o.passed else "Fail"],
+    number="inspection_no", flock_path="flock", select=("flock", "shed"),
+    detail_rows=lambda o: [
+        ("Flock", f"{o.flock.name} ({o.flock.breed.name})"), ("Shed", f"{o.shed.farm.name} / {o.shed.name}"),
+        ("Eggs inspected", o.sample_size), ("Cracked", o.cracked), ("Dirty", o.dirty),
+        ("Blood spots", o.blood_spots), ("Weak shell", o.weak_shell), ("Defective in all", o.defects),
+        ("Defect rate", f"{o.defect_pct}% (limit {LayerStockSettings.get_solo().max_defect_pct}%)"),
+        ("Result", "Pass" if o.passed else "Fail"),
+        ("Average egg weight (g)", o.avg_egg_weight_g if o.avg_egg_weight_g is not None else "-")])
+DOCS["egg_packing"] = dict(
+    model=LayerEggPacking, form=LayerEggPackingForm, tab="layer_egg_packing_list",
+    doc_type=EGG_PACKING, title="Egg Packing", icon="fa-box-open", quick_post=True, has_flock=False,
+    scope_field="farm__branch_id", flock_path="farm",
+    headers=["Packing No", "Date", "Farm", "Grade", "Pack", "Packs", "Eggs"],
+    cells=lambda o: [o.packing_no, _date(o), o.farm.name, o.grade.code, o.pack_unit.name, o.packs, o.eggs],
+    number="packing_no", select=("farm", "grade", "pack_unit"),
+    detail_rows=lambda o: [
+        ("Farm", o.farm.name), ("Egg store", o.farm.egg_store or "-"), ("Grade", f"{o.grade.code} - {o.grade.name}"),
+        ("Pack", str(o.pack_unit)), ("Packs", o.packs), ("Eggs packed", o.eggs),
+        ("Packing material", f"{o.material_item.description or o.material_item.item_code} x {o.material_qty}"
+         if o.material_item_id else "-")])
+
+(receipt_list, receipt_form, receipt_detail, receipt_action, receipt_delete
+ ) = _doc_views("chick_receipt", DOCS["chick_receipt"])
+(egg_collection_list, egg_collection_form, egg_collection_detail, egg_collection_action,
+ egg_collection_delete) = _doc_views("egg_collection", DOCS["egg_collection"])
+(egg_grading_list, egg_grading_form, egg_grading_detail, egg_grading_action,
+ egg_grading_delete) = _doc_views("egg_grading", DOCS["egg_grading"])
+(egg_inspection_list, egg_inspection_form, egg_inspection_detail, egg_inspection_action,
+ egg_inspection_delete) = _doc_views("egg_inspection", DOCS["egg_inspection"])
+(egg_packing_list, egg_packing_form, egg_packing_detail, egg_packing_action,
+ egg_packing_delete) = _doc_views("egg_packing", DOCS["egg_packing"])
+(daily_record_list, daily_record_form, daily_record_detail, daily_record_action,
+ daily_record_delete) = _doc_views("daily_record", DOCS["daily_record"])
+(feed_consumption_list, feed_consumption_form, feed_consumption_detail, feed_consumption_action,
+ feed_consumption_delete) = _doc_views("feed_consumption", DOCS["feed_consumption"])
+(weight_record_list, weight_record_form, weight_record_detail, weight_record_action,
+ weight_record_delete) = _doc_views("weight_record", DOCS["weight_record"])
+(health_event_list, health_event_form, health_event_detail, health_event_action,
+ health_event_delete) = _doc_views("health_event", DOCS["health_event"])
+(placement_list, placement_form, placement_detail, placement_action, placement_delete
+ ) = _doc_views("placement", DOCS["placement"])
+
+
+@login_required
+def shed_options(request):
+    """Sheds of a flock's farm, with room left - feeds the placement form."""
+    flock = get_object_or_404(scoped_flocks(request.user), pk=parse_int(request.GET.get("flock"), 0))
+    out = []
+    occupied_only = request.GET.get("occupied") == "1"
+    for s in LayerShed.objects.filter(farm_id=flock.farm_id, is_active=True).order_by("name"):
+        held = flock_svc.shed_birds(s.pk)
+        mine = (LayerBirdLedger.objects.filter(flock=flock, shed=s).aggregate(t=Sum("quantity"))["t"] or 0)
+        if occupied_only and mine <= 0:
+            continue
+        out.append({"id": s.pk, "label": s.name, "held": held, "capacity": s.capacity,
+                    "free": (s.capacity - held) if s.capacity else None, "flock_birds": mine})
+    return JsonResponse({"sheds": out, "opening": flock.is_opening_balance})
+
+
+@login_required
+def shed_climate(request):
+    """Latest reading of the sensors mapped to a shed, as a hint for the daily record."""
+    shed = get_object_or_404(_scoped_sheds(request.user), pk=parse_int(request.GET.get("shed"), 0))
+    for m in LayerShedSensor.objects.filter(shed=shed, is_active=True).select_related("sensor"):
+        s = m.sensor
+        if s.temperature_c is not None:
+            return JsonResponse({"found": True, "sensor": s.alias or s.device_id,
+                                 "temperature": str(s.temperature_c),
+                                 "humidity": str(s.humidity_pct) if s.humidity_pct is not None else None,
+                                 "at": s.last_update.isoformat() if s.last_update else None})
+    return JsonResponse({"found": False})
+
+
+@login_required
+def receipt_options(request):
+    """Posted receipts of a flock that still have birds to place."""
+    flock = get_object_or_404(scoped_flocks(request.user), pk=parse_int(request.GET.get("flock"), 0))
+    out = []
+    for r in flock.receipts.filter(status=WorkflowDocument.POSTED):
+        left = r.unplaced_birds()
+        if left > 0:
+            out.append({"id": r.pk, "label": f"{r.receipt_no} ({r.date:%d-%b-%Y})", "left": left})
+    return JsonResponse({"receipts": out})
+
+
+# ==========================================================================
+# dashboard
+# ==========================================================================
+@login_required
+def dashboard(request):
+    user = request.user
+    farms = list(scoped_farms(user).filter(is_active=True))
+    farm_ids = [f.pk for f in farms]
+    per_shed = {r["shed_id"]: r["birds"] for r in
+                LayerBirdLedger.objects.filter(shed__farm_id__in=farm_ids)
+                .values("shed_id").annotate(birds=Sum("quantity"))}
+    sheds = LayerShed.objects.filter(farm_id__in=farm_ids).select_related("farm").order_by("farm__name", "name")
+    shed_rows, farm_totals = [], {f.pk: 0 for f in farms}
+    for s in sheds:
+        birds = per_shed.get(s.pk, 0)
+        farm_totals[s.farm_id] += birds
+        flocks = (LayerFlock.objects.filter(ledger__shed=s).distinct().values_list("name", flat=True)
+                  if birds else [])
+        shed_rows.append({"shed": s, "birds": birds, "flocks": ", ".join(flocks),
+                          "util": round(birds * 100 / s.capacity, 1) if s.capacity else None})
+    active = scoped_flocks(user).filter(status=LayerFlock.ACTIVE)
+    pending = {
+        "Chick receipts awaiting action": LayerChickReceipt.objects.filter(
+            status__in=[WorkflowDocument.SUBMITTED, WorkflowDocument.VERIFIED, WorkflowDocument.APPROVED]
+        ).count(),
+        "Placements awaiting action": LayerPlacement.objects.filter(
+            status__in=[WorkflowDocument.SUBMITTED, WorkflowDocument.VERIFIED, WorkflowDocument.APPROVED]
+        ).count(),
+    }
+    today = timezone.localdate()
+    scoped_records = scope(user, LayerDailyRecord.objects.filter(
+        status=WorkflowDocument.POSTED, date=today), "flock__farm__branch_id")
+    overdue = held = 0
+    for fl in active:
+        overdue += sum(1 for r in rearing.vaccinations_due(fl) if r["status"] == "overdue")
+        held += 1 if rearing.egg_sale_blocked_until(fl) else 0
+    rearing_cards = {
+        "Dead today": scoped_records.aggregate(t=Sum("mortality"))["t"] or 0,
+        "Culled today": scoped_records.aggregate(t=Sum("culls"))["t"] or 0,
+        "Feed today (kg)": scope(user, LayerFeedConsumption.objects.filter(
+            status=WorkflowDocument.POSTED, date=today), "flock__farm__branch_id"
+        ).aggregate(t=Sum("quantity_kg"))["t"] or 0,
+        "Vaccinations overdue": overdue, "Flocks on egg withdrawal": held}
+    egg_today = egg_svc.egg_counts(scope(user, LayerEggCollection.objects.filter(
+        status=WorkflowDocument.POSTED, date=today), "flock__farm__branch_id"))
+    laying_cards = {"Eggs today": egg_today["total"], "For grading": egg_today["gradeable"],
+                    "Wasted today": egg_today["wastage"]}
+    stock = egg_svc.stock_by_grade()
+    laying_cards["Graded eggs in stock"] = sum(v for k, v in stock["totals"].items() if k != "Ungraded")
+    return page(request, "layer_dashboard.html", "layer_dashboard", {
+        "rearing_cards": rearing_cards, "laying_cards": laying_cards,
+        "active_flocks": active.count(), "live_birds": sum(farm_totals.values()),
+        "farm_rows": [{"farm": f, "birds": farm_totals[f.pk],
+                       "sheds": sum(1 for s in sheds if s.farm_id == f.pk)} for f in farms],
+        "shed_rows": shed_rows, "pending": pending})
+
+
+# ==========================================================================
+# reports
+# ==========================================================================
+def _report(request, tab, title, headers, rows, filters_ctx, criteria):
+    kind = (request.GET.get("export") or "").lower()
+    if kind == "excel":
+        return excel_response(title, headers, rows, criteria)
+    if kind == "pdf":
+        return pdf_response(title, headers, rows, criteria)
+    pg = _paginate(request, rows)
+    return page(request, "layer_report.html", tab, {
+        "title": title, "headers": headers, "page_obj": pg, "rows": pg.object_list,
+        "total_rows": len(rows), "criteria": criteria, **filters_ctx})
+
+
+@login_required
+def flock_register_report(request):
+    qs = scoped_flocks(request.user)
+    farm, breed, status = (parse_int(request.GET.get("farm")), parse_int(request.GET.get("breed")),
+                           request.GET.get("status", ""))
+    if farm:
+        qs = qs.filter(farm_id=farm)
+    if breed:
+        qs = qs.filter(breed_id=breed)
+    if status in dict(LayerFlock.STATUSES):
+        qs = qs.filter(status=status)
+    rows = [[f.code, f.name, f.farm.name, f.breed.name,
+             f.hatch_date.strftime("%d-%b-%Y") if f.hatch_date else "-",
+             f.age_weeks() if f.age_weeks() is not None else "-", f.birds_housed(),
+             f.live_birds(), f.get_status_display()] for f in qs]
+    return _report(request, "layer_flock_register_report", "Flock Register",
+                   ["Code", "Flock", "Farm", "Breed", "Hatch date", "Age (wks)", "Housed", "Live", "Status"],
+                   rows, {"farms": scoped_farms(request.user), "breeds": LayerBreed.objects.all(),
+                          "statuses": LayerFlock.STATUSES, "show": ("farm", "breed", "status"),
+                          "f": request.GET},
+                   f"Farm: {farm or 'All'}  Breed: {breed or 'All'}  Status: {status or 'All'}")
+
+
+@login_required
+def placement_report(request):
+    qs = scope(request.user,
+               LayerPlacement.objects.select_related("flock", "shed", "receipt", "shed__farm"),
+               "flock__farm__branch_id").filter(status=WorkflowDocument.POSTED)
+    d_from, d_to = request.GET.get("from", ""), request.GET.get("to", "")
+    farm = parse_int(request.GET.get("farm"))
+    if d_from:
+        qs = qs.filter(date__gte=d_from)
+    if d_to:
+        qs = qs.filter(date__lte=d_to)
+    if farm:
+        qs = qs.filter(shed__farm_id=farm)
+    rows = [[p.date.strftime("%d-%b-%Y"), p.placement_no, p.flock.name, p.shed.farm.name, p.shed.name,
+             p.get_kind_display(), p.receipt.receipt_no if p.receipt_id else "-", p.quantity]
+            for p in qs.order_by("date", "id")]
+    total = sum(r[-1] for r in rows)
+    rows.append(["", "", "", "", "", "", "Total", total]) if rows else None
+    return _report(request, "layer_placement_report", "Placement Report",
+                   ["Date", "Placement", "Flock", "Farm", "Shed", "Kind", "Receipt", "Birds"],
+                   rows, {"farms": scoped_farms(request.user), "show": ("farm", "dates"), "f": request.GET},
+                   f"From: {d_from or '-'}  To: {d_to or '-'}  Farm: {farm or 'All'}")
+
+
+@login_required
+def population_report(request):
+    as_of = request.GET.get("as_of") or timezone.localdate().isoformat()
+    farm = parse_int(request.GET.get("farm"))
+    qs = LayerBirdLedger.objects.filter(date__lte=as_of).filter(
+        shed__in=_scoped_sheds(request.user))
+    if farm:
+        qs = qs.filter(shed__farm_id=farm)
+    agg = (qs.values("shed__farm__name", "shed__name", "shed__capacity", "flock__name",
+                     "flock__breed__name").annotate(birds=Sum("quantity"))
+           .order_by("shed__farm__name", "shed__name", "flock__name"))
+    rows = [[a["shed__farm__name"], a["shed__name"], a["flock__name"], a["flock__breed__name"],
+             a["birds"], a["shed__capacity"] or "No limit"] for a in agg if a["birds"]]
+    if rows:
+        rows.append(["", "", "", "Total", sum(r[4] for r in rows), ""])
+    return _report(request, "layer_population_report", "Bird Population",
+                   ["Farm", "Shed", "Flock", "Breed", "Live birds", "Shed capacity"], rows,
+                   {"farms": scoped_farms(request.user), "show": ("farm", "as_of"), "f": request.GET,
+                    "as_of": as_of}, f"As of: {as_of}  Farm: {farm or 'All'}")
+
+
+def _doc_report_filters(request, qs):
+    """Farm / flock / date filters shared by the rearing reports."""
+    farm, flock = parse_int(request.GET.get("farm")), parse_int(request.GET.get("flock"))
+    d_from, d_to = request.GET.get("from", ""), request.GET.get("to", "")
+    if farm:
+        qs = qs.filter(shed__farm_id=farm)
+    if flock:
+        qs = qs.filter(flock_id=flock)
+    if d_from:
+        qs = qs.filter(date__gte=d_from)
+    if d_to:
+        qs = qs.filter(date__lte=d_to)
+    crit = f"From: {d_from or '-'}  To: {d_to or '-'}  Farm: {farm or 'All'}  Flock: {flock or 'All'}"
+    return qs, crit
+
+
+def _rearing_ctx(request, show=("farm", "flock", "dates")):
+    return {"farms": scoped_farms(request.user), "flocks": scoped_flocks(request.user),
+            "show": show, "f": request.GET}
+
+
+@login_required
+def mortality_report(request):
+    qs = scope(request.user, LayerDailyRecord.objects.select_related("flock", "shed", "shed__farm")
+               .filter(status=WorkflowDocument.POSTED), "flock__farm__branch_id")
+    qs, crit = _doc_report_filters(request, qs)
+    rows, dead, culled = [], 0, 0
+    for r in qs.order_by("date", "id"):
+        pct = r.mortality_pct
+        rows.append([r.date.strftime("%d-%b-%Y"), r.flock.name, r.shed.farm.name, r.shed.name,
+                     r.opening_birds, r.mortality, r.culls, r.closing_birds,
+                     f"{pct}%" if pct is not None else "-"])
+        dead += r.mortality
+        culled += r.culls
+    if rows:
+        rows.append(["Total", "", "", "", "", dead, culled, "", ""])
+    return _report(request, "layer_mortality_report", "Mortality and Culling",
+                   ["Date", "Flock", "Farm", "Shed", "Opening", "Dead", "Culled", "Closing", "Dead %"],
+                   rows, _rearing_ctx(request), crit)
+
+
+@login_required
+def feed_report(request):
+    qs = scope(request.user, LayerFeedConsumption.objects.select_related(
+        "flock", "flock__breed", "shed", "shed__farm", "item").filter(status=WorkflowDocument.POSTED),
+        "flock__farm__branch_id")
+    qs, crit = _doc_report_filters(request, qs)
+    rows, total = [], Decimal("0")
+    for r in qs.order_by("date", "id"):
+        std = standard_for(r.flock.breed, r.date)
+        line = line_for(std, r.flock.age_weeks(r.date))
+        target = line.feed_g_per_bird_day if line else None
+        gpb = r.grams_per_bird
+        var = variance_pct(gpb, target)
+        rows.append([r.date.strftime("%d-%b-%Y"), r.flock.name, r.shed.name,
+                     r.item.description or r.item.item_code, r.quantity_kg, r.birds_in_shed(),
+                     gpb if gpb is not None else "-", target if target is not None else "-",
+                     f"{var:+}%" if var is not None else "-"])
+        total += r.quantity_kg
+    if rows:
+        rows.append(["Total", "", "", "", total, "", "", "", ""])
+    return _report(request, "layer_feed_report", "Feed Consumption",
+                   ["Date", "Flock", "Shed", "Feed", "Kg", "Birds", "g / bird", "Standard g / bird", "Against standard"],
+                   rows, _rearing_ctx(request), crit)
+
+
+@login_required
+def weight_report(request):
+    qs = scope(request.user, LayerWeightRecord.objects.select_related("flock", "flock__breed", "shed")
+               .filter(status=WorkflowDocument.POSTED), "flock__farm__branch_id")
+    qs, crit = _doc_report_filters(request, qs)
+    rows = []
+    for r in qs.order_by("date", "id"):
+        line, var = rearing.weight_vs_standard(r)
+        std = standard_for(r.flock.breed, r.date)
+        flag = ""
+        if var is not None and std and var < -std.weight_tolerance_pct:
+            flag = "Below tolerance"
+        rows.append([r.date.strftime("%d-%b-%Y"), r.flock.name, r.shed.name, r.flock.age_weeks(r.date),
+                     r.sample_size, r.avg_weight_g, line.body_weight_g if line and line.body_weight_g else "-",
+                     f"{var:+}%" if var is not None else "-",
+                     r.uniformity_pct if r.uniformity_pct is not None else "-", flag])
+    return _report(request, "layer_weight_report", "Weight against Standard",
+                   ["Date", "Flock", "Shed", "Age (wks)", "Sample", "Avg (g)", "Standard (g)",
+                    "Against standard", "Uniformity %", "Flag"], rows, _rearing_ctx(request), crit)
+
+
+@login_required
+def vaccination_due_report(request):
+    flocks = scoped_flocks(request.user).filter(status=LayerFlock.ACTIVE)
+    farm = parse_int(request.GET.get("farm"))
+    flock = parse_int(request.GET.get("flock"))
+    if farm:
+        flocks = flocks.filter(farm_id=farm)
+    if flock:
+        flocks = flocks.filter(pk=flock)
+    rows = []
+    for fl in flocks:
+        for r in rearing.vaccinations_due(fl):
+            rows.append([fl.name, fl.farm.name, fl.age_weeks(), r["schedule"].name,
+                         r["schedule"].get_route_display(), r["due_date"].strftime("%d-%b-%Y"),
+                         r["status"].capitalize(), r["days_late"] or "-"])
+    order = {"Overdue": 0, "Due": 1, "Upcoming": 2}
+    rows.sort(key=lambda r: (order.get(r[6], 3), r[5]))
+    return _report(request, "layer_vaccination_due_report", "Vaccinations Due",
+                   ["Flock", "Farm", "Age (wks)", "Vaccination", "Route", "Due date", "Status", "Days late"],
+                   rows, _rearing_ctx(request, show=("farm", "flock")),
+                   f"Farm: {farm or 'All'}  Flock: {flock or 'All'}")
+
+
+def _collections_in_scope(request):
+    qs = scope(request.user, LayerEggCollection.objects.select_related("flock", "shed", "shed__farm", "round")
+               .filter(status=WorkflowDocument.POSTED), "flock__farm__branch_id")
+    return _doc_report_filters(request, qs)
+
+
+@login_required
+def egg_production_report(request):
+    """Hen-day production by flock and day, against the standard. Rounds add up;
+    the birds are counted once per day."""
+    qs, crit = _collections_in_scope(request)
+    keys = sorted({(c.flock_id, c.date) for c in qs}, key=lambda k: (k[1], k[0]))
+    flocks = LayerFlock.objects.select_related("breed").in_bulk({k[0] for k in keys})
+    rows, tot_eggs = [], 0
+    for flock_id, day in keys:
+        flock = flocks[flock_id]
+        counts = egg_svc.egg_counts(qs.filter(flock=flock, date=day))
+        hd = egg_svc.hen_day_pct(flock, day)
+        line = line_for(standard_for(flock.breed, day), flock.age_weeks(day))
+        std = line.hen_day_pct if line else None
+        var = variance_pct(hd, std)
+        rows.append([day.strftime("%d-%b-%Y"), flock.name, flock.age_weeks(day), qs.filter(flock=flock, date=day).count(),
+                     counts["total"], counts["gradeable"], counts["wastage"],
+                     f"{hd}%" if hd is not None else "-", f"{std}%" if std is not None else "-",
+                     f"{var:+}%" if var is not None else "-"])
+        tot_eggs += counts["total"]
+    if rows:
+        rows.append(["Total", "", "", "", tot_eggs, "", "", "", "", ""])
+    return _report(request, "layer_egg_production_report", "Egg Production and Hen-Day",
+                   ["Date", "Flock", "Age (wks)", "Rounds", "Eggs laid", "For grading", "Wasted",
+                    "Hen-day", "Standard", "Against standard"], rows, _rearing_ctx(request), crit)
+
+
+@login_required
+def egg_wastage_report(request):
+    qs, crit = _collections_in_scope(request)
+    classes = LayerEggCollection.WASTAGE
+    rows, tot = [], {c: 0 for c in classes}
+    for c in qs.order_by("date", "id"):
+        if not c.wastage:
+            continue
+        rows.append([c.date.strftime("%d-%b-%Y"), c.flock.name, c.shed.name, c.round.name]
+                    + [getattr(c, f) for f in classes] + [c.wastage, f"{c.wastage_pct}%"])
+        for f in classes:
+            tot[f] += getattr(c, f)
+    if rows:
+        rows.append(["Total", "", "", ""] + [tot[f] for f in classes] + [sum(tot.values()), ""])
+    return _report(request, "layer_egg_wastage_report", "Egg Breakage and Wastage",
+                   ["Date", "Flock", "Shed", "Round"] + [f.replace("_", " ").capitalize() for f in classes]
+                   + ["Total", "% of laid"], rows, _rearing_ctx(request), crit)
+
+
+@login_required
+def egg_grading_report(request):
+    qs = scope(request.user, LayerEggGrading.objects.select_related("farm").prefetch_related("lines__grade")
+               .filter(status=WorkflowDocument.POSTED), "farm__branch_id")
+    d_from, d_to, farm = request.GET.get("from", ""), request.GET.get("to", ""), parse_int(request.GET.get("farm"))
+    if d_from:
+        qs = qs.filter(date__gte=d_from)
+    if d_to:
+        qs = qs.filter(date__lte=d_to)
+    if farm:
+        qs = qs.filter(farm_id=farm)
+    grades = list(LayerEggGrade.objects.filter(is_active=True))
+    rows, tot = [], {g.pk: 0 for g in grades}
+    used = wasted = 0
+    for g in qs.order_by("date", "id"):
+        by = {l.grade_id: l.quantity for l in g.lines.all()}
+        rows.append([g.date.strftime("%d-%b-%Y"), g.grading_no, g.farm.name, g.ungraded_used]
+                    + [by.get(x.pk, 0) for x in grades] + [g.wastage])
+        for x in grades:
+            tot[x.pk] += by.get(x.pk, 0)
+        used += g.ungraded_used
+        wasted += g.wastage
+    if rows:
+        rows.append(["Total", "", "", used] + [tot[x.pk] for x in grades] + [wasted])
+    return _report(request, "layer_egg_grading_report", "Egg Grading",
+                   ["Date", "Grading", "Farm", "Ungraded used"] + [f"Grade {x.code}" for x in grades] + ["Wasted"],
+                   rows, {"farms": scoped_farms(request.user), "show": ("farm", "dates"), "f": request.GET},
+                   f"From: {d_from or '-'}  To: {d_to or '-'}  Farm: {farm or 'All'}")
+
+
+@login_required
+def egg_stock_report(request):
+    """Egg stock by grade and store: read from the inventory, not kept by Layer."""
+    farm = parse_int(request.GET.get("farm"))
+    farms = scoped_farms(request.user).filter(is_active=True, egg_store__isnull=False)
+    chosen = farms.filter(pk=farm).first() if farm else None
+    if chosen is not None:
+        data = egg_svc.stock_by_grade(chosen)
+    else:
+        # one row per egg store the user may see
+        stores = {}
+        for f in farms:
+            stores.setdefault(f.egg_store_id, f)
+        merged = {"labels": [], "rows": [], "totals": {}}
+        for f in stores.values():
+            part = egg_svc.stock_by_grade(f)
+            merged["labels"] = part["labels"]
+            merged["rows"] += part["rows"]
+            for k, v in part["totals"].items():
+                merged["totals"][k] = merged["totals"].get(k, 0) + v
+        data = merged
+    rows = [[r["store"].name] + list(r["cells"]) for r in data["rows"]]
+    if rows:
+        rows.append(["Total"] + [data["totals"].get(l, 0) for l in data["labels"]])
+    return _report(request, "layer_egg_stock_report", "Egg Stock",
+                   ["Egg store"] + data["labels"], rows,
+                   {"farms": scoped_farms(request.user), "show": ("farm",), "f": request.GET},
+                   f"Farm: {farm or 'All'}  (read from Inventory)")
+
+
+@login_required
+def reconciliation_report(request):
+    """The daily flock reconciliation: opening + moved in - dead - culled = closing,
+    with the day's eggs, and a check against the posted daily records."""
+    flocks = scoped_flocks(request.user)
+    flock = flocks.filter(pk=parse_int(request.GET.get("flock"))).first() or flocks.filter(
+        status=LayerFlock.ACTIVE).order_by("id").first()
+    today = timezone.localdate()
+    d_from = request.GET.get("from") or (today - timedelta(days=13)).isoformat()
+    d_to = request.GET.get("to") or today.isoformat()
+    rows = []
+    if flock:
+        for r in egg_svc.daily_reconciliation(flock, d_from, d_to):
+            hd = f"{r['hen_day']}%" if r["hen_day"] is not None else "-"
+            rows.append([r["date"].strftime("%d-%b-%Y"), r["shed"].name, r["opening"], r["in"], r["dead"],
+                         r["culled"], r["closing"], r["eggs"]["total"], hd,
+                         "Yes" if r["has_record"] else "No", r["check"]])
+    return _report(request, "layer_reconciliation_report", "Daily Flock Reconciliation",
+                   ["Date", "Shed", "Opening", "In", "Dead", "Culled", "Closing", "Eggs", "Hen-day",
+                    "Daily record", "Check"], rows,
+                   {"flocks": scoped_flocks(request.user), "show": ("flock", "dates"),
+                    "f": {"flock": str(flock.pk) if flock else "", "from": d_from, "to": d_to}},
+                   f"Flock: {flock.name if flock else '-'}  From: {d_from}  To: {d_to}")
+
+
+# ==========================================================================
+# workflow settings
+# ==========================================================================
+@login_required
+def workflow_settings(request):
+    groups = list(Group.objects.order_by("name"))
+    perms = {(p.group_id, p.doc_type): p for p in LayerWorkflowPermission.objects.all()}
+    rows = []
+    for g in groups:
+        cells = []
+        for code, label in DOC_TYPES:
+            p = perms.get((g.pk, code))
+            cells.append({"doc": code, "label": label, "actions": [
+                {"name": a, "on": bool(p and getattr(p, f"can_{a}"))}
+                for a in LayerWorkflowPermission.ACTIONS]})
+        rows.append({"group": g, "cells": cells})
+    access = {a.group_id: {b.pk for b in a.branches.all()}
+              for a in LayerBranchAccess.objects.prefetch_related("branches")}
+    branches = list(LayerBranch.objects.order_by("name"))
+    for r in rows:
+        selected = access.get(r["group"].pk)
+        r["restricted"] = selected is not None
+        r["branch_choices"] = [{"branch": b, "on": selected is not None and b.pk in selected}
+                               for b in branches]
+    from account.models import ChartOfAccount
+    from inventory.models import Item
+    return page(request, "layer_workflow_settings.html", "layer_workflow_settings", {
+        "stock_settings": LayerStockSettings.get_solo(),
+        "posting": LayerPostingSettings.get_solo(),
+        "accounts": ChartOfAccount.objects.filter(is_postable=True).order_by("code"),
+        "items": Item.objects.active().order_by("item_code"),
+        "configs": [{"code": c, "label": l, "cfg": LayerWorkflowConfig.for_doc(c)} for c, l in DOC_TYPES],
+        "rows": rows, "actions": LayerWorkflowPermission.ACTIONS, "doc_types": DOC_TYPES,
+        "branches": branches})
+
+
+@login_required
+@require_POST
+def workflow_settings_save(request):
+    post = request.POST
+    with transaction.atomic():
+        for code, _label in DOC_TYPES:
+            cfg = LayerWorkflowConfig.for_doc(code)
+            cfg.require_verify = f"verify_{code}" in post
+            cfg.require_approve = f"approve_{code}" in post
+            cfg.save()
+        for g in Group.objects.all():
+            for code, _label in DOC_TYPES:
+                flags = {f"can_{a}": f"perm_{g.pk}_{code}_{a}" in post
+                         for a in LayerWorkflowPermission.ACTIONS}
+                if any(flags.values()):
+                    LayerWorkflowPermission.objects.update_or_create(
+                        group=g, doc_type=code, defaults=flags)
+                else:
+                    LayerWorkflowPermission.objects.filter(group=g, doc_type=code).delete()
+            # Branch access: a group is restricted only while "restrict" is ticked.
+            if f"restrict_{g.pk}" in post:
+                chosen = LayerBranch.objects.filter(pk__in=[
+                    int(x) for x in post.getlist(f"branches_{g.pk}") if x.isdigit()])
+                row, _ = LayerBranchAccess.objects.get_or_create(group=g)
+                row.branches.set(chosen)
+            else:
+                LayerBranchAccess.objects.filter(group=g).delete()
+        from account.models import ChartOfAccount
+        stock = LayerStockSettings.get_solo()
+        for field in ("feed_account", "medicine_account", "egg_account", "packing_account"):
+            raw = post.get(field, "")
+            account = ChartOfAccount.objects.filter(pk=raw, is_postable=True).first() if raw.isdigit() else None
+            setattr(stock, field, account)
+        from inventory.models import Item
+        raw_item = post.get("ungraded_egg_item", "")
+        stock.ungraded_egg_item = Item.objects.filter(pk=raw_item).first() if raw_item.isdigit() else None
+        try:
+            limit = Decimal(post.get("max_defect_pct", "") or stock.max_defect_pct)
+            if 0 <= limit <= 100:
+                stock.max_defect_pct = limit
+        except InvalidOperation:
+            pass
+        stock.save()
+        posting = LayerPostingSettings.get_solo()
+        posting.enabled = "posting_enabled" in post
+        raw_cutoff = (post.get("posting_cutoff") or "").strip()
+        try:
+            posting.cutoff_date = date.fromisoformat(raw_cutoff) if raw_cutoff else None
+        except ValueError:
+            messages.error(request, "The posting cutoff date was not a valid date; it was left as it was.")
+        for field in ("egg_sales_account", "bird_sales_account", "returns_account", "tax_account", "freight_account",
+                      "expense_credit_account"):
+            raw = post.get(field, "")
+            setattr(posting, field,
+                    ChartOfAccount.objects.filter(pk=raw, is_postable=True).first() if raw.isdigit() else None)
+        posting.save()
+    messages.success(request, "Settings saved.")
+    return redirect("layer_workflow_settings")
+
+
+
+# ==========================================================================
+# Phase 4: commercial - rates, sales, returns, receipts, spent hens, closure
+# ==========================================================================
+def _money(value):
+    return f"{Decimal(value or 0):,.2f}"
+
+
+MASTERS["egg_rate"] = dict(
+    model=LayerEggRate, form=LayerEggRateForm, tab="layer_egg_rate_list",
+    title="Egg Rate", icon="fa-indian-rupee-sign",
+    headers=["Grade", "Customer", "From", "Rate per egg"],
+    row=lambda o: [f"{o.grade.code} - {o.grade.name}", o.customer.name if o.customer_id else "All customers",
+                   f"{o.effective_from:%d-%b-%Y}", o.rate_per_egg],
+    wants_user=False, queryset=lambda u: LayerEggRate.objects.select_related("grade", "customer"),
+    search=("grade__code", "grade__name", "customer__name"))
+egg_rate_list, egg_rate_form, egg_rate_toggle, egg_rate_delete = _master_views("egg_rate", MASTERS["egg_rate"])
+
+
+def _sale_rows(o):
+    rows = [("Farm", o.farm.name), ("Egg store", o.farm.egg_store or "-"), ("Customer", o.customer.name),
+            ("Sales order", o.order.order_no if o.order_id else "-"),
+            ("Vehicle", o.vehicle or "-"), ("Driver", o.driver or "-")]
+    rows += [(f"Grade {l.grade.code} - {l.grade.name}",
+              f"{l.quantity:,} eggs @ {l.rate} = {_money(l.amount)}"
+              + (f" + tax {l.tax_percent}% {_money(l.tax_amount)}" if l.tax_percent else ""))
+             for l in o.lines.select_related("grade")]
+    rows += [("Total eggs", f"{o.total_eggs:,}"), ("Eggs before tax", _money(o.taxable_amount))]
+    if o.tax_amount:
+        rows.append(("Tax", _money(o.tax_amount)))
+    if o.freight_amount:
+        rows.append(("Freight", f"{_money(o.freight_amount)} ({o.get_freight_type_display().lower()})"))
+    rows.append(("Total amount", _money(o.total_amount)))
+    if o.hold_override_reason:
+        rows.append(("Withdrawal override", o.hold_override_reason))
+    returned = o.returns.exclude(status=WorkflowDocument.CANCELLED)
+    if returned.exists():
+        rows.append(("Returns", ", ".join(f"{r.return_no} ({_money(r.total_amount)})" for r in returned)))
+    return rows
+
+
+def _return_rows(o):
+    rows = [("Against sale", f"{o.sale.sale_no} ({o.sale.date:%d-%b-%Y})"), ("Customer", o.sale.customer.name),
+            ("Farm", o.sale.farm.name), ("Reason", o.reason or "-")]
+    rows += [(f"Grade {l.grade.code}", f"{l.quantity:,} eggs @ {l.rate} = {_money(l.amount)}")
+             for l in o.lines.select_related("grade")]
+    if o.tax_amount:
+        rows.append(("Tax credited", _money(o.tax_amount)))
+    rows.append(("Credit amount", _money(o.total_amount)))
+    return rows
+
+
+DOCS["egg_sale"] = dict(
+    model=LayerEggSale, form=LayerEggSaleForm, tab="layer_egg_sale_list", doc_type=EGG_SALE,
+    title="Egg Sale", icon="fa-cart-shopping", quick_post=True, has_flock=False,
+    scope_field="farm__branch_id", flock_path="farm",
+    headers=["Sale No", "Date", "Farm", "Customer", "Eggs", "Amount"],
+    cells=lambda o: [o.sale_no, _date(o), o.farm.name, o.customer.name, f"{o.total_eggs:,}", _money(o.total_amount)],
+    number="sale_no", select=("farm", "customer"), detail_rows=_sale_rows)
+DOCS["egg_sale_return"] = dict(
+    model=LayerEggSaleReturn, form=LayerEggSaleReturnForm, tab="layer_egg_sale_return_list",
+    doc_type=EGG_SALE_RETURN, title="Egg Sale Return", icon="fa-rotate-left", quick_post=True, has_flock=False,
+    scope_field="sale__farm__branch_id", flock_path="sale",
+    headers=["Return No", "Date", "Sale", "Customer", "Credit amount"],
+    cells=lambda o: [o.return_no, _date(o), o.sale.sale_no, o.sale.customer.name, _money(o.total_amount)],
+    number="return_no", select=("sale", "sale__customer", "sale__farm"), detail_rows=_return_rows)
+DOCS["customer_receipt"] = dict(
+    model=LayerCustomerReceipt, form=LayerCustomerReceiptForm, tab="layer_customer_receipt_list",
+    doc_type=CUSTOMER_RECEIPT, title="Customer Receipt", icon="fa-hand-holding-dollar", quick_post=True,
+    has_flock=False, scope_field="farm__branch_id", flock_path="farm",
+    headers=["Receipt No", "Date", "Farm", "Customer", "Mode", "Amount"],
+    cells=lambda o: [o.receipt_no, _date(o), o.farm.name, o.customer.name, o.mode, _money(o.amount)],
+    number="receipt_no", select=("farm", "customer", "account"),
+    detail_rows=lambda o: [("Farm", o.farm.name), ("Customer", o.customer.name), ("Amount", _money(o.amount)),
+                           ("Mode", o.mode), ("Received into", o.account), ("Reference", o.reference or "-")])
+DOCS["bird_sale"] = dict(
+    model=LayerBirdSale, form=LayerBirdSaleForm, tab="layer_bird_sale_list", doc_type=BIRD_SALE,
+    title="Spent Hen Sale", icon="fa-drumstick-bite", quick_post=True,
+    headers=["Sale No", "Date", "Flock", "Shed", "Customer", "Birds", "Amount"],
+    cells=lambda o: [o.sale_no, _date(o), o.flock.name, o.shed.name, o.customer.name, f"{o.birds:,}",
+                     _money(o.total_amount)],
+    number="sale_no", flock_path="flock", select=("flock", "shed", "customer"),
+    detail_rows=lambda o: [
+        ("Flock", f"{o.flock.name} ({o.flock.breed.name})"), ("Shed", f"{o.shed.farm.name} / {o.shed.name}"),
+        ("Customer", o.customer.name), ("Birds sold", f"{o.birds:,}"),
+        ("Live weight (kg)", o.weight_kg if o.weight_kg is not None else "-"),
+        ("Rate", f"{o.rate} {o.get_rate_basis_display().lower()}"), ("Birds at the rate", _money(o.amount)),
+        ("Tax", f"{_money(o.tax_amount)} ({o.tax_percent}%)" if o.tax_percent else "-"),
+        ("Freight", f"{_money(o.freight_amount)} ({o.get_freight_type_display().lower()})" if o.freight_amount else "-"),
+        ("Total amount", _money(o.total_amount)), ("Vehicle", o.vehicle or "-")])
+DOCS["flock_closure"] = dict(
+    model=LayerFlockClosure, form=LayerFlockClosureForm, tab="layer_flock_closure_list", doc_type=FLOCK_CLOSURE,
+    title="Flock Closure", icon="fa-flag-checkered", quick_post=True,
+    headers=["Closure No", "Date", "Flock", "Reason"],
+    cells=lambda o: [o.closure_no, _date(o), o.flock.name, o.get_reason_display()],
+    number="closure_no", flock_path="flock", select=("flock",),
+    detail_rows=lambda o: [("Flock", f"{o.flock.name} ({o.flock.breed.name})"),
+                           ("Reason", o.get_reason_display()), ("Birds housed", f"{o.flock.birds_housed():,}")])
+
+(egg_sale_list, egg_sale_form, egg_sale_detail, egg_sale_action, egg_sale_delete
+ ) = _doc_views("egg_sale", DOCS["egg_sale"])
+(egg_sale_return_list, egg_sale_return_form, egg_sale_return_detail, egg_sale_return_action,
+ egg_sale_return_delete) = _doc_views("egg_sale_return", DOCS["egg_sale_return"])
+(customer_receipt_list, customer_receipt_form, customer_receipt_detail, customer_receipt_action,
+ customer_receipt_delete) = _doc_views("customer_receipt", DOCS["customer_receipt"])
+(bird_sale_list, bird_sale_form, bird_sale_detail, bird_sale_action, bird_sale_delete
+ ) = _doc_views("bird_sale", DOCS["bird_sale"])
+(flock_closure_list, flock_closure_form, flock_closure_detail, flock_closure_action,
+ flock_closure_delete) = _doc_views("flock_closure", DOCS["flock_closure"])
+
+
+def _posted(model, user, scope_field):
+    return scope(user, model.objects.filter(status=WorkflowDocument.POSTED), scope_field)
+
+
+@login_required
+def sales_report(request):
+    """Every posted sale and return, one line each, with the net."""
+    d_from, d_to = request.GET.get("from", ""), request.GET.get("to", "")
+    farm, customer = parse_int(request.GET.get("farm")), parse_int(request.GET.get("customer"))
+    eggs = _posted(LayerEggSale, request.user, "farm__branch_id").select_related("farm", "customer")
+    returns = _posted(LayerEggSaleReturn, request.user, "sale__farm__branch_id").select_related("sale__farm", "sale__customer")
+    birds = _posted(LayerBirdSale, request.user, "flock__farm__branch_id").select_related("flock__farm", "customer")
+    if d_from:
+        eggs, returns, birds = (q.filter(date__gte=d_from) for q in (eggs, returns, birds))
+    if d_to:
+        eggs, returns, birds = (q.filter(date__lte=d_to) for q in (eggs, returns, birds))
+    if farm:
+        eggs, returns, birds = (eggs.filter(farm_id=farm), returns.filter(sale__farm_id=farm),
+                                birds.filter(flock__farm_id=farm))
+    if customer:
+        eggs, returns, birds = (eggs.filter(customer_id=customer), returns.filter(sale__customer_id=customer),
+                                birds.filter(customer_id=customer))
+    lines = ([(o.date, o.sale_no, "Eggs", o.farm.name, o.customer.name, o.total_eggs, o.total_amount) for o in eggs]
+             + [(o.date, o.sale_no, "Spent hens", o.flock.farm.name, o.customer.name, o.birds, o.total_amount) for o in birds]
+             + [(o.date, o.return_no, "Egg return", o.sale.farm.name, o.sale.customer.name,
+                 -sum(l.quantity for l in o.lines.all()), -o.total_amount) for o in returns])
+    lines.sort(key=lambda r: (r[0], r[1]))
+    rows = [[d.strftime("%d-%b-%Y"), no, kind, farm_name, cust, f"{qty:,}", _money(amt)]
+            for d, no, kind, farm_name, cust, qty, amt in lines]
+    if lines:
+        rows.append(["Net", "", "", "", "", "", _money(sum(r[6] for r in lines))])
+    from sales.models import Customer
+    return _report(request, "layer_sales_report", "Layer Sales Register",
+                   ["Date", "Document", "Type", "Farm", "Customer", "Quantity", "Amount"], rows,
+                   {"farms": scoped_farms(request.user), "customers": Customer.objects.order_by("name"),
+                    "show": ("farm", "customer", "dates"), "f": request.GET},
+                   f"From: {d_from or '-'}  To: {d_to or '-'}  Farm: {farm or 'All'}  Customer: {customer or 'All'}")
+
+
+def customer_balances(user, upto=None):
+    """What each customer owes on Layer sales: sales + spent hens - returns - receipts.
+    Only posted documents count. Returns {customer: dict}, scoped to the user's branches."""
+    def keep(qs):
+        return qs.filter(date__lte=upto) if upto else qs
+
+    out = {}
+
+    def add(customer, key, amount):
+        row = out.setdefault(customer.pk, {"customer": customer, "eggs": Decimal("0"), "birds": Decimal("0"),
+                                           "returns": Decimal("0"), "receipts": Decimal("0")})
+        row[key] += Decimal(amount or 0)
+
+    for o in keep(_posted(LayerEggSale, user, "farm__branch_id").select_related("customer")):
+        add(o.customer, "eggs", o.total_amount)
+    for o in keep(_posted(LayerBirdSale, user, "flock__farm__branch_id").select_related("customer")):
+        add(o.customer, "birds", o.total_amount)
+    for o in keep(_posted(LayerEggSaleReturn, user, "sale__farm__branch_id").select_related("sale__customer")):
+        add(o.sale.customer, "returns", o.total_amount)
+    for o in keep(_posted(LayerCustomerReceipt, user, "farm__branch_id").select_related("customer")):
+        add(o.customer, "receipts", o.amount)
+    for row in out.values():
+        row["balance"] = row["eggs"] + row["birds"] - row["returns"] - row["receipts"]
+    return sorted(out.values(), key=lambda r: r["customer"].name)
+
+
+@login_required
+def customer_outstanding_report(request):
+    upto = request.GET.get("as_of", "") or None
+    balances = customer_balances(request.user, upto=upto)
+    rows = [[b["customer"].name, _money(b["eggs"]), _money(b["birds"]), _money(b["returns"]),
+             _money(b["receipts"]), _money(b["balance"])] for b in balances]
+    if rows:
+        tot = lambda k: sum((b[k] for b in balances), Decimal("0"))
+        rows.append(["Total", _money(tot("eggs")), _money(tot("birds")), _money(tot("returns")),
+                     _money(tot("receipts")), _money(tot("balance"))])
+    return _report(request, "layer_customer_outstanding_report", "Layer Customer Outstanding",
+                   ["Customer", "Egg sales", "Spent hen sales", "Egg returns", "Receipts", "Outstanding"], rows,
+                   {"show": ("as_of",), "as_of": upto or "", "f": request.GET},
+                   f"As of: {upto or 'today'}. Layer sales only - the shared Customer screens do not include them.")
+
+
+
+# ==========================================================================
+# Phase 5: costing
+# ==========================================================================
+MASTERS["expense_category"] = dict(
+    model=LayerExpenseCategory, form=LayerExpenseCategoryForm, tab="layer_expense_category_list",
+    title="Expense Category", icon="fa-tags", headers=["Category", "Expense account"],
+    row=lambda o: [o.name, str(o.ledger_account) if o.ledger_account_id else "- (not set)"],
+    wants_user=False, queryset=lambda u: LayerExpenseCategory.objects.select_related("ledger_account"), search=("name",))
+(expense_category_list, expense_category_form, expense_category_toggle,
+ expense_category_delete) = _master_views("expense_category", MASTERS["expense_category"])
+
+DOCS["flock_expense"] = dict(
+    model=LayerFlockExpense, form=LayerFlockExpenseForm, tab="layer_flock_expense_list", doc_type=FLOCK_EXPENSE,
+    title="Flock Expense", icon="fa-receipt", quick_post=True,
+    headers=["Expense No", "Date", "Flock", "Category", "Paid to", "Amount"],
+    cells=lambda o: [o.expense_no, _date(o), o.flock.name, o.category.name, o.payee or "-", _money(o.amount)],
+    number="expense_no", flock_path="flock", select=("flock", "category"),
+    detail_rows=lambda o: [("Flock", f"{o.flock.name} ({o.flock.breed.name})"), ("Category", o.category.name),
+                           ("Amount", _money(o.amount)), ("Paid to / bill reference", o.payee or "-")])
+(flock_expense_list, flock_expense_form, flock_expense_detail, flock_expense_action,
+ flock_expense_delete) = _doc_views("flock_expense", DOCS["flock_expense"])
+
+
+def _pct_or_dash(value, places="0.01"):
+    return "-" if value is None else f"{value:,}"
+
+
+@login_required
+def flock_cost_ledger_report(request):
+    flocks = scoped_flocks(request.user)
+    flock = flocks.filter(pk=parse_int(request.GET.get("flock"))).first() if parse_int(request.GET.get("flock")) else None
+    d_from, d_to = request.GET.get("from", ""), request.GET.get("to", "")
+    rows = []
+    if flock:
+        running = Decimal("0")
+        for e in costing.cost_entries(flock, start=d_from or None, end=d_to or None):
+            running += e["amount"]
+            rows.append([e["date"].strftime("%d-%b-%Y"), e["kind"], e["doc"], e["label"],
+                         _money(e["amount"]), _money(running)])
+        if rows:
+            rows.append(["Total", "", "", "", _money(running), ""])
+    return _report(request, "layer_flock_cost_ledger_report", "Flock Cost Ledger",
+                   ["Date", "Cost", "Document", "Detail", "Amount", "Running total"], rows,
+                   {"flocks": flocks, "show": ("flock", "dates"),
+                    "f": {"flock": str(flock.pk) if flock else "", "from": d_from, "to": d_to}},
+                   f"Flock: {flock.name if flock else '-'}  From: {d_from or '-'}  To: {d_to or '-'}"
+                   + ("" if flock else "  (choose a flock)"))
+
+
+@login_required
+def flock_profit_report(request):
+    qs = scoped_flocks(request.user)
+    farm, status = parse_int(request.GET.get("farm")), request.GET.get("status", "")
+    d_to = request.GET.get("as_of", "") or None
+    if farm:
+        qs = qs.filter(farm_id=farm)
+    if status in dict(LayerFlock.STATUSES):
+        qs = qs.filter(status=status)
+    rows, tot = [], {k: Decimal("0") for k in ("chicks", "feed", "med", "other", "cost", "rev", "profit")}
+    for f in qs.order_by("name"):
+        r = costing.summary(f, end=d_to)
+        k = r["by_kind"]
+        rows.append([f.name, f.farm.name, f"{r['housed']:,}", _money(k["Chicks"]), _money(k["Feed"]),
+                     _money(k["Medicine"]), _money(k["Other"]), _money(r["cost"]), f"{r['laid']:,}",
+                     _pct_or_dash(r["cost_per_egg"]), _pct_or_dash(r["cost_per_dozen"]), _money(r["revenue"]),
+                     _money(r["profit"]), _pct_or_dash(r["profit_per_bird"]),
+                     "-" if r["stock_value"] is None else _money(r["stock_value"]),
+                     "-" if r["profit_with_stock"] is None else _money(r["profit_with_stock"])])
+        for key, val in (("chicks", k["Chicks"]), ("feed", k["Feed"]), ("med", k["Medicine"]),
+                         ("other", k["Other"]), ("cost", r["cost"]), ("rev", r["revenue"]),
+                         ("profit", r["profit"])):
+            tot[key] += val
+    if rows:
+        rows.append(["Total", "", "", _money(tot["chicks"]), _money(tot["feed"]), _money(tot["med"]),
+                     _money(tot["other"]), _money(tot["cost"]), "", "", "", _money(tot["rev"]),
+                     _money(tot["profit"]), "", "", ""])
+    return _report(request, "layer_flock_profit_report", "Flock Cost & Profitability",
+                   ["Flock", "Farm", "Birds housed", "Chicks", "Feed", "Medicine", "Other", "Total cost",
+                    "Eggs laid", "Cost / egg", "Cost / dozen", "Revenue", "Profit", "Profit / bird",
+                    "Unsold egg stock", "Profit incl. stock"], rows,
+                   {"farms": scoped_farms(request.user), "statuses": LayerFlock.STATUSES,
+                    "show": ("farm", "status", "as_of"), "as_of": d_to or "", "f": request.GET},
+                   "Egg revenue is each sale (net of returns) shared between the farm's flocks by the eggs "
+                   "they had collected - an allocation, not a measurement. Profit is realised profit; the last two "
+                   "columns add the farm's unsold eggs at book value, shared the same way. Live birds are not "
+                   "valued and packing material is not charged to a flock.")
+
+
+@login_required
+def weekly_cost_report(request):
+    flocks = scoped_flocks(request.user)
+    flock = flocks.filter(pk=parse_int(request.GET.get("flock"))).first() if parse_int(request.GET.get("flock")) else None
+    rows = []
+    if flock:
+        for w in costing.weekly(flock):
+            rows.append([w["start"].strftime("%d-%b-%Y"), f"{w['eggs']:,}", w["feed_kg"], _money(w["cost"]),
+                         _pct_or_dash(w["per_egg"]), _pct_or_dash(w["feed_per_egg_g"])])
+    return _report(request, "layer_weekly_cost_report", "Weekly Cost per Egg",
+                   ["Week from (Mon)", "Eggs laid", "Feed (kg)", "Operating cost", "Cost / egg", "Feed g / egg"],
+                   rows, {"flocks": flocks, "show": ("flock",),
+                          "f": {"flock": str(flock.pk) if flock else ""}},
+                   f"Flock: {flock.name if flock else '-'}. Operating cost = feed + medicine + other "
+                   "expenses; the chicks are a one-off and are left out." + ("" if flock else "  (choose a flock)"))
+
+
+
+# ==========================================================================
+# Phase 7: movements and counts
+# ==========================================================================
+DOCS["bird_transfer"] = dict(
+    model=LayerBirdTransfer, form=LayerBirdTransferForm, tab="layer_bird_transfer_list", doc_type=BIRD_TRANSFER,
+    title="Bird Transfer", icon="fa-right-left", quick_post=True,
+    headers=["Transfer No", "Date", "Flock", "From", "To", "Birds"],
+    cells=lambda o: [o.transfer_no, _date(o), o.flock.name, o.from_shed.name, o.to_shed.name, f"{o.quantity:,}"],
+    number="transfer_no", flock_path="flock", select=("flock", "from_shed", "to_shed"),
+    detail_rows=lambda o: [("Flock", f"{o.flock.name} ({o.flock.breed.name})"), ("From shed", o.from_shed),
+                           ("To shed", o.to_shed), ("Birds moved", f"{o.quantity:,}"), ("Reason", o.reason or "-"),
+                           ("Now in " + o.to_shed.name, f"{o._count(o.to_shed):,}")])
+DOCS["egg_transfer"] = dict(
+    model=LayerEggTransfer, form=LayerEggTransferForm, tab="layer_egg_transfer_list", doc_type=EGG_TRANSFER,
+    title="Egg Transfer", icon="fa-truck-fast", quick_post=True, has_flock=False,
+    scope_field="from_farm__branch_id", flock_path="from_farm",
+    headers=["Transfer No", "Date", "From farm", "To farm", "Eggs"],
+    cells=lambda o: [o.transfer_no, _date(o), o.from_farm.name, o.to_farm.name, f"{o.total_eggs:,}"],
+    number="transfer_no", select=("from_farm", "to_farm"),
+    detail_rows=lambda o: ([("From", f"{o.from_farm.name} ({o.from_farm.egg_store or 'no egg store'})"),
+                            ("To", f"{o.to_farm.name} ({o.to_farm.egg_store or 'no egg store'})"),
+                            ("Vehicle", o.vehicle or "-")]
+                           + [(f"Grade {l.grade.code} - {l.grade.name}", f"{l.quantity:,} eggs")
+                              for l in o.lines.select_related("grade")]
+                           + [("Ungraded", f"{o.ungraded_qty:,} eggs"), ("Total eggs", f"{o.total_eggs:,}")]))
+DOCS["stock_verification"] = dict(
+    model=LayerStockVerification, form=LayerStockVerificationForm, tab="layer_stock_verification_list",
+    doc_type=STOCK_VERIFICATION, title="Stock Verification", icon="fa-clipboard-check", quick_post=True,
+    has_flock=False, scope_field="farm__branch_id", flock_path="farm",
+    headers=["Verification No", "Date", "Farm", "Items counted", "Net difference"],
+    cells=lambda o: [o.verification_no, _date(o), o.farm.name, o.lines.count(), f"{o.difference_total:+,.3f}"],
+    number="verification_no", select=("farm",),
+    detail_rows=lambda o: ([("Farm", o.farm.name), ("Egg store", o.farm.egg_store or "-"),
+                            ("Feed store", o.farm.feed_store or "-")]
+                           + [(l.item.description or l.item.item_code,
+                               f"counted {l.counted_qty:,.3f} - books {l.book_qty:,.3f} = {l.difference:+,.3f}")
+                              for l in o.lines.select_related("item")]))
+
+(bird_transfer_list, bird_transfer_form, bird_transfer_detail, bird_transfer_action, bird_transfer_delete
+ ) = _doc_views("bird_transfer", DOCS["bird_transfer"])
+(egg_transfer_list, egg_transfer_form, egg_transfer_detail, egg_transfer_action, egg_transfer_delete
+ ) = _doc_views("egg_transfer", DOCS["egg_transfer"])
+(stock_verification_list, stock_verification_form, stock_verification_detail, stock_verification_action,
+ stock_verification_delete) = _doc_views("stock_verification", DOCS["stock_verification"])
+
+
+
+# ==========================================================================
+# Phase 7: sales orders and the delivery challan
+# ==========================================================================
+DOCS["sales_order"] = dict(
+    model=LayerSalesOrder, form=LayerSalesOrderForm, tab="layer_sales_order_list", doc_type=SALES_ORDER,
+    title="Sales Order", icon="fa-clipboard-list", quick_post=True, has_flock=False,
+    scope_field="farm__branch_id", flock_path="farm",
+    headers=["Order No", "Date", "Farm", "Customer", "Eggs", "Value", "Deliver by"],
+    cells=lambda o: [o.order_no, _date(o), o.farm.name, o.customer.name, f"{o.total_eggs:,}", _money(o.total_amount),
+                     f"{o.delivery_date:%d-%b-%Y}" if o.delivery_date else "-"],
+    number="order_no", select=("farm", "customer"),
+    detail_rows=lambda o: [("Farm", o.farm.name), ("Customer", o.customer.name),
+                           ("Deliver by", f"{o.delivery_date:%d-%b-%Y}" if o.delivery_date else "-"),
+                           ("Total eggs", f"{o.total_eggs:,}"), ("Value before tax", _money(o.total_amount))])
+(sales_order_list, sales_order_form, sales_order_detail, sales_order_action, sales_order_delete
+ ) = _doc_views("sales_order", DOCS["sales_order"])
+
+
+@login_required
+def egg_sale_challan(request, pk):
+    """A printable delivery challan for a posted egg sale: what went, to whom, in which vehicle.
+    It carries no prices. The sale itself issued the eggs, so the challan moves nothing."""
+    from account.models import CompanyProfile
+    sale = get_object_or_404(scope(request.user, LayerEggSale.objects.select_related("farm", "customer", "order"),
+                                   "farm__branch_id"), pk=pk)
+    if sale.status != WorkflowDocument.POSTED:
+        messages.error(request, "A delivery challan is printed for a posted sale.")
+        return redirect("layer_egg_sale_detail", pk=sale.pk)
+    return page(request, "layer_egg_sale_challan.html", "layer_egg_sale_list", {
+        "sale": sale, "lines": sale.lines.select_related("grade"), "company": CompanyProfile.get_solo()})
+
+
+
+MASTERS["flock_budget"] = dict(
+    model=LayerFlockBudget, form=LayerFlockBudgetForm, tab="layer_flock_budget_list",
+    title="Flock Budget", icon="fa-bullseye",
+    headers=["Flock", "Chicks", "Feed", "Medicine", "Other", "Total cost", "Eggs expected", "Revenue expected"],
+    row=lambda o: [o.flock.name, _money(o.chicks), _money(o.feed), _money(o.medicine), _money(o.other),
+                   _money(o.cost), f"{o.eggs:,}", _money(o.revenue)],
+    wants_user=True,
+    queryset=lambda u: scope(u, LayerFlockBudget.objects.select_related("flock", "flock__farm"), "flock__farm__branch_id"),
+    search=("flock__name", "flock__farm__name"))
+(flock_budget_list, flock_budget_form, flock_budget_toggle, flock_budget_delete
+ ) = _master_views("flock_budget", MASTERS["flock_budget"])
+
+
+@login_required
+def budget_report(request):
+    """Budget against actual. Without a flock: one line per budgeted flock. With one: every line
+    of its budget with the variance (actual less budget; for costs, positive is an overspend)."""
+    flocks = scoped_flocks(request.user)
+    flock = flocks.filter(pk=parse_int(request.GET.get("flock"))).first() if parse_int(request.GET.get("flock")) else None
+    if flock is not None:
+        data = costing.budget_rows(flock)
+        rows = []
+        for r in (data or []):
+            money = r["label"] != "Eggs laid"
+            fmt = _money if money else (lambda x: f"{int(x):,}")
+            rows.append([r["label"], fmt(r["budget"]), fmt(r["actual"]), fmt(r["variance"]),
+                         "-" if r["used_pct"] is None else f"{r['used_pct']}%"])
+        headers = ["Line", "Budget", "Actual", "Variance (actual - budget)", "Budget used"]
+        note = f"Flock: {flock.name}" + ("" if data else " - no active budget set for this flock.")
+    else:
+        rows = []
+        for b in LayerFlockBudget.objects.filter(is_active=True, flock__in=flocks).select_related("flock"):
+            r = costing.summary(b.flock)
+            rows.append([b.flock.name, _money(b.cost), _money(r["cost"]), _money(r["cost"] - b.cost),
+                         f"{b.eggs:,}", f"{r['laid']:,}", _money(b.revenue), _money(r["revenue"])])
+        headers = ["Flock", "Budget cost", "Actual cost", "Over / (under)", "Eggs expected", "Eggs laid",
+                   "Revenue expected", "Actual revenue"]
+        note = "Choose a flock for every line of its budget."
+    return _report(request, "layer_budget_report", "Budget vs Actual", headers, rows,
+                   {"flocks": flocks, "show": ("flock",), "f": {"flock": str(flock.pk) if flock else ""}}, note)
+
+
+
+# ==========================================================================
+# Phase 7: feed schedule, equipment, feed plan vs actual
+# ==========================================================================
+MASTERS["feed_schedule"] = dict(
+    model=LayerFeedSchedule, form=LayerFeedScheduleForm, tab="layer_feed_schedule_list",
+    title="Feed Schedule", icon="fa-wheat-awn",
+    headers=["Name", "Breed", "Age (weeks)", "Feed", "g / bird / day", "Protein %", "Energy kcal/kg"],
+    row=lambda o: [o.name, o.breed.name if o.breed_id else "All breeds", f"{o.from_week} - {o.to_week}",
+                   o.item.description or o.item.item_code, o.grams_per_bird_day,
+                   o.protein_pct if o.protein_pct is not None else "-", o.energy_kcal or "-"],
+    wants_user=False, queryset=lambda u: LayerFeedSchedule.objects.select_related("breed", "item"),
+    search=("name", "breed__name", "item__description"))
+(feed_schedule_list, feed_schedule_form, feed_schedule_toggle, feed_schedule_delete
+ ) = _master_views("feed_schedule", MASTERS["feed_schedule"])
+
+MASTERS["equipment"] = dict(
+    model=LayerEquipment, form=LayerEquipmentForm, tab="layer_equipment_list",
+    title="Equipment", icon="fa-screwdriver-wrench",
+    headers=["Equipment", "Type", "Farm", "Shed", "Serial no", "Installed", "Status"],
+    row=lambda o: [o.name, o.get_equipment_type_display(), o.farm.name, o.shed.name if o.shed_id else "-",
+                   o.serial_no or "-", f"{o.installed_on:%d-%b-%Y}" if o.installed_on else "-",
+                   o.get_status_display()],
+    wants_user=True,
+    queryset=lambda u: scope(u, LayerEquipment.objects.select_related("farm", "shed"), "farm__branch_id"),
+    search=("name", "serial_no", "farm__name", "shed__name"))
+equipment_list, equipment_form, equipment_toggle, equipment_delete = _master_views("equipment", MASTERS["equipment"])
+
+
+@login_required
+def feed_plan_report(request):
+    flocks = scoped_flocks(request.user)
+    flock = flocks.filter(pk=parse_int(request.GET.get("flock"))).first() if parse_int(request.GET.get("flock")) else None
+    rows = []
+    if flock:
+        for r in feedplan.plan_vs_actual(flock):
+            rows.append([r["week"], r["planned_item"] or "no schedule", r["planned_g"] if r["planned_g"] is not None else "-",
+                         r["fed_items"] + (" (differs from plan)" if r["item_differs"] else ""),
+                         r["actual_g"] if r["actual_g"] is not None else "-", r["kg"],
+                         "-" if r["variance_pct"] is None else f"{r['variance_pct']:+}%"])
+    return _report(request, "layer_feed_plan_report", "Feed Plan vs Actual",
+                   ["Age (weeks)", "Planned feed", "Planned g/bird/day", "Fed", "Actual g/bird/day", "Kg fed",
+                    "Against plan"], rows,
+                   {"flocks": flocks, "show": ("flock",), "f": {"flock": str(flock.pk) if flock else ""}},
+                   f"Flock: {flock.name if flock else '-'}" + ("" if flock else "  (choose a flock)"))

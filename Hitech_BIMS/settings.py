@@ -104,6 +104,7 @@ INSTALLED_APPS = [
     "notification",
     "environmental_monitoring",
     "tracking",
+    "layer",
     "picklist",
     "alerts",
     # Business alerting (thresholds, notification centre). Distinct from

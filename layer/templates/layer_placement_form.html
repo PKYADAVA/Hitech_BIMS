@@ -1,0 +1,48 @@
+{% extends "layer_form.html" %}
+
+{% block layer_js %}
+<script>
+(function () {
+  var $flock = $('#id_flock'), $shed = $('#id_shed'), $receipt = $('#id_receipt'), $kind = $('#id_kind'),
+      $qty = $('#id_quantity');
+  var shedUrl = "{% url 'layer_shed_options' %}", receiptUrl = "{% url 'layer_receipt_options' %}";
+
+  function fill($sel, items, keep, blank) {
+    $sel.empty();
+    if (blank) { $sel.append($('<option>').val('').text('---------')); }
+    items.forEach(function (it) { $sel.append($('<option>').val(it.id).text(it.label)); });
+    if (keep && $sel.find('option[value="' + keep + '"]').length) { $sel.val(keep); } else { $sel.val(''); }
+    $sel.trigger('change');
+  }
+
+  function toggleKind() {
+    var opening = $kind.val() === 'opening';
+    $receipt.closest('div[class^="col-"]').toggle(!opening);
+    if (opening) { $receipt.val('').trigger('change'); }
+  }
+
+  function loadFlock() {
+    var id = $flock.val();
+    if (!id) { fill($shed, [], null, true); fill($receipt, [], null, true); return; }
+    $.getJSON(shedUrl, {flock: id}, function (d) {
+      fill($shed, d.sheds.map(function (s) {
+        var room = s.free === null ? 'no limit' : s.free + ' free';
+        return {id: s.id, label: s.label + ' (' + s.held + ' held, ' + room + ')'};
+      }), $shed.val(), true);
+      if (d.opening) { $kind.val('opening').trigger('change'); }
+    });
+    $.getJSON(receiptUrl, {flock: id}, function (d) {
+      var keep = $receipt.val();
+      fill($receipt, d.receipts.map(function (r) {
+        return {id: r.id, label: r.label + ' - ' + r.left + ' left'};
+      }), keep, true);
+    });
+  }
+
+  $flock.on('change', loadFlock);
+  $kind.on('change', toggleKind);
+  toggleKind();
+  if ($flock.val()) { loadFlock(); }
+})();
+</script>
+{% endblock %}

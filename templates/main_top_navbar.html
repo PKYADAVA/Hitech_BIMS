@@ -538,6 +538,130 @@ layouts open it from the account menu.
       </li>
       {% endif %}
 
+      <!-- Layer Farming (separate module: own farms, sheds, flocks) -->
+      {% if 'layer' in allowed_nav %}
+      <li class="nav-item dropdown">
+        <a class="nav-link dropdown-toggle {% if active_tab == 'layer' %}active{% endif %}"
+           href="#" id="layerDd" data-bs-toggle="dropdown">
+          <i class="fa-solid fa-feather me-1"></i>Layer
+        </a>
+        <ul class="dropdown-menu" aria-labelledby="layerDd">
+          {% if 'layer_dashboard' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_dashboard' %}">
+            <i class="fas fa-gauge-high"></i>Dashboard
+          </a></li>{% endif %}
+
+          {% if 'layer_master' in allowed_sections %}
+          <li class="dropdown-submenu">
+            <a class="dropdown-item dropdown-toggle" href="#" id="layerMasterDd">
+              <i class="fas fa-sliders-h"></i>Master
+            </a>
+            <ul class="dropdown-menu">
+              {% if 'layer_branch_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_branch_list' %}"><i class="fas fa-sitemap"></i>Layer Unit</a></li>{% endif %}
+              {% if 'layer_farm_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_farm_list' %}"><i class="fas fa-tractor"></i>Layer Farm</a></li>{% endif %}
+              {% if 'layer_shed_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_shed_list' %}"><i class="fas fa-warehouse"></i>Layer Shed</a></li>{% endif %}
+              {% if 'layer_breed_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_breed_list' %}"><i class="fa-solid fa-dna"></i>Layer Breed</a></li>{% endif %}
+              {% if 'layer_standard_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_standard_list' %}"><i class="fa-solid fa-chart-line"></i>Production Standard</a></li>{% endif %}
+              {% if 'layer_vaccination_schedule_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_vaccination_schedule_list' %}"><i class="fa-solid fa-syringe"></i>Vaccination Schedule</a></li>{% endif %}
+              {% if 'layer_shed_sensor_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_shed_sensor_list' %}"><i class="fa-solid fa-temperature-half"></i>Shed Sensors</a></li>{% endif %}
+              {% if 'layer_collection_round_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_collection_round_list' %}"><i class="fa-solid fa-clock"></i>Collection Round</a></li>{% endif %}
+              {% if 'layer_egg_grade_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_egg_grade_list' %}"><i class="fa-solid fa-egg"></i>Egg Grade</a></li>{% endif %}
+              {% if 'layer_pack_unit_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_pack_unit_list' %}"><i class="fa-solid fa-box"></i>Pack Unit</a></li>{% endif %}
+              {% if 'layer_egg_rate_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_egg_rate_list' %}"><i class="fa-solid fa-indian-rupee-sign"></i>Egg Rate</a></li>{% endif %}
+              {% if 'layer_expense_category_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_expense_category_list' %}"><i class="fa-solid fa-tags"></i>Expense Category</a></li>{% endif %}
+              {% if 'layer_flock_budget_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_flock_budget_list' %}"><i class="fa-solid fa-bullseye"></i>Flock Budget</a></li>{% endif %}
+              {% if 'layer_feed_schedule_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_feed_schedule_list' %}"><i class="fa-solid fa-wheat-awn"></i>Feed Schedule</a></li>{% endif %}
+              {% if 'layer_equipment_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_equipment_list' %}"><i class="fa-solid fa-screwdriver-wrench"></i>Equipment</a></li>{% endif %}
+            </ul>
+          </li>
+          {% endif %}
+
+          {% if 'layer_flock_and_rearing' in allowed_sections %}
+          <li class="dropdown-submenu">
+            <a class="dropdown-item dropdown-toggle" href="#" id="layerFlockDd">
+              <i class="fas fa-exchange-alt"></i>Flock &amp; Rearing
+            </a>
+            <ul class="dropdown-menu">
+              {% if 'layer_flock_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_flock_list' %}"><i class="fa-solid fa-feather"></i>Flock Master</a></li>{% endif %}
+              {% if 'layer_chick_receipt_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_chick_receipt_list' %}"><i class="fa-solid fa-truck-ramp-box"></i>Chick Receipt</a></li>{% endif %}
+              {% if 'layer_placement_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_placement_list' %}"><i class="fa-solid fa-people-roof"></i>Placement</a></li>{% endif %}
+              {% if 'layer_bird_transfer_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_bird_transfer_list' %}"><i class="fa-solid fa-right-left"></i>Bird Transfer</a></li>{% endif %}
+              {% if 'layer_flock_closure_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_flock_closure_list' %}"><i class="fa-solid fa-flag-checkered"></i>Flock Closure</a></li>{% endif %}
+              {% if 'layer_flock_expense_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_flock_expense_list' %}"><i class="fa-solid fa-receipt"></i>Flock Expense</a></li>{% endif %}
+              {% if 'layer_daily_record_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_daily_record_list' %}"><i class="fa-solid fa-clipboard-list"></i>Daily Record</a></li>{% endif %}
+              {% if 'layer_feed_consumption_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_feed_consumption_list' %}"><i class="fa-solid fa-wheat-awn"></i>Feed Consumption</a></li>{% endif %}
+              {% if 'layer_weight_record_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_weight_record_list' %}"><i class="fa-solid fa-weight-scale"></i>Weight Monitoring</a></li>{% endif %}
+              {% if 'layer_health_event_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_health_event_list' %}"><i class="fa-solid fa-syringe"></i>Vaccination &amp; Medicine</a></li>{% endif %}
+            </ul>
+          </li>
+          {% endif %}
+
+          {% if 'layer_sales' in allowed_sections %}
+          <li class="dropdown-submenu">
+            <a class="dropdown-item dropdown-toggle" href="#" id="layerSalesDd">
+              <i class="fas fa-cart-shopping"></i>Sales
+            </a>
+            <ul class="dropdown-menu">
+              {% if 'layer_egg_sale_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_egg_sale_list' %}"><i class="fa-solid fa-cart-shopping"></i>Egg Sale</a></li>{% endif %}
+              {% if 'layer_egg_sale_return_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_egg_sale_return_list' %}"><i class="fa-solid fa-rotate-left"></i>Egg Sale Return</a></li>{% endif %}
+              {% if 'layer_customer_receipt_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_customer_receipt_list' %}"><i class="fa-solid fa-hand-holding-dollar"></i>Customer Receipt</a></li>{% endif %}
+              {% if 'layer_bird_sale_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_bird_sale_list' %}"><i class="fa-solid fa-drumstick-bite"></i>Spent Hen Sale</a></li>{% endif %}
+              {% if 'layer_sales_order_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_sales_order_list' %}"><i class="fa-solid fa-clipboard-list"></i>Sales Order</a></li>{% endif %}
+            </ul>
+          </li>
+          {% endif %}
+
+          {% if 'layer_egg_production' in allowed_sections %}
+          <li class="dropdown-submenu">
+            <a class="dropdown-item dropdown-toggle" href="#" id="layerEggDd">
+              <i class="fas fa-egg"></i>Egg Production
+            </a>
+            <ul class="dropdown-menu">
+              {% if 'layer_egg_collection_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_egg_collection_list' %}"><i class="fa-solid fa-egg"></i>Egg Collection</a></li>{% endif %}
+              {% if 'layer_egg_grading_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_egg_grading_list' %}"><i class="fa-solid fa-sort"></i>Egg Grading</a></li>{% endif %}
+              {% if 'layer_egg_inspection_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_egg_inspection_list' %}"><i class="fa-solid fa-magnifying-glass"></i>Egg Inspection</a></li>{% endif %}
+              {% if 'layer_egg_packing_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_egg_packing_list' %}"><i class="fa-solid fa-box-open"></i>Egg Packing</a></li>{% endif %}
+              {% if 'layer_egg_transfer_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_egg_transfer_list' %}"><i class="fa-solid fa-truck-fast"></i>Egg Transfer</a></li>{% endif %}
+              {% if 'layer_stock_verification_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_stock_verification_list' %}"><i class="fa-solid fa-clipboard-check"></i>Stock Verification</a></li>{% endif %}
+            </ul>
+          </li>
+          {% endif %}
+
+          {% if 'layer_reports' in allowed_sections %}
+          <li class="dropdown-submenu">
+            <a class="dropdown-item dropdown-toggle" href="#" id="layerReportsDd">
+              <i class="fas fa-chart-bar"></i>Reports
+            </a>
+            <ul class="dropdown-menu">
+              {% if 'layer_flock_register_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_flock_register_report' %}"><i class="fas fa-table-list"></i>Flock Register</a></li>{% endif %}
+              {% if 'layer_placement_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_placement_report' %}"><i class="fas fa-people-roof"></i>Placement Report</a></li>{% endif %}
+              {% if 'layer_population_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_population_report' %}"><i class="fas fa-kiwi-bird"></i>Bird Population</a></li>{% endif %}
+              {% if 'layer_mortality_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_mortality_report' %}"><i class="fas fa-skull-crossbones"></i>Mortality &amp; Culling</a></li>{% endif %}
+              {% if 'layer_feed_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_feed_report' %}"><i class="fas fa-wheat-awn"></i>Feed Consumption Report</a></li>{% endif %}
+              {% if 'layer_weight_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_weight_report' %}"><i class="fas fa-weight-scale"></i>Weight vs Standard</a></li>{% endif %}
+              {% if 'layer_vaccination_due_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_vaccination_due_report' %}"><i class="fas fa-syringe"></i>Vaccinations Due</a></li>{% endif %}
+              {% if 'layer_egg_production_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_egg_production_report' %}"><i class="fas fa-egg"></i>Egg Production (Hen-Day)</a></li>{% endif %}
+              {% if 'layer_egg_grading_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_egg_grading_report' %}"><i class="fas fa-sort"></i>Egg Grading Report</a></li>{% endif %}
+              {% if 'layer_egg_stock_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_egg_stock_report' %}"><i class="fas fa-boxes-stacked"></i>Egg Stock</a></li>{% endif %}
+              {% if 'layer_egg_wastage_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_egg_wastage_report' %}"><i class="fas fa-egg"></i>Egg Breakage &amp; Wastage</a></li>{% endif %}
+              {% if 'layer_reconciliation_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_reconciliation_report' %}"><i class="fas fa-scale-balanced"></i>Daily Flock Reconciliation</a></li>{% endif %}
+              {% if 'layer_sales_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_sales_report' %}"><i class="fas fa-cart-shopping"></i>Layer Sales Register</a></li>{% endif %}
+              {% if 'layer_customer_outstanding_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_customer_outstanding_report' %}"><i class="fas fa-scale-unbalanced"></i>Layer Customer Outstanding</a></li>{% endif %}
+              {% if 'layer_flock_cost_ledger_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_flock_cost_ledger_report' %}"><i class="fas fa-list-ol"></i>Flock Cost Ledger</a></li>{% endif %}
+              {% if 'layer_flock_profit_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_flock_profit_report' %}"><i class="fas fa-chart-pie"></i>Flock Cost &amp; Profitability</a></li>{% endif %}
+              {% if 'layer_weekly_cost_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_weekly_cost_report' %}"><i class="fas fa-calendar-week"></i>Weekly Cost per Egg</a></li>{% endif %}
+              {% if 'layer_budget_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_budget_report' %}"><i class="fa-solid fa-scale-balanced"></i>Budget vs Actual</a></li>{% endif %}
+              {% if 'layer_feed_plan_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_feed_plan_report' %}"><i class="fa-solid fa-wheat-awn"></i>Feed Plan vs Actual</a></li>{% endif %}
+            </ul>
+          </li>
+          {% endif %}
+
+          {% if 'layer_workflow_settings' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_workflow_settings' %}">
+            <i class="fa-solid fa-diagram-project"></i>Access &amp; Workflow Settings
+          </a></li>{% endif %}
+        </ul>
+      </li>
+      {% endif %}
+
       <!-- Purchase -->
       {% if 'purchase' in allowed_nav %}
       <li class="nav-item dropdown">

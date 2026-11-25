@@ -26,6 +26,7 @@ NAV_ICONS = {
     # of them is the bird this module is about.
     "broiler": "bims-ico bims-ico-hen",
     "hatchery": "fa-solid fa-egg",
+    "layer": "fa-solid fa-feather",
     "purchase": "fa-solid fa-cart-shopping",
     "sales": "fa-solid fa-indian-rupee-sign",
     "account": "fa-solid fa-file-invoice",

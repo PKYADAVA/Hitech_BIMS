@@ -1,0 +1,119 @@
+{% extends "layer_base.html" %}
+{% block layer_title %}Access & Workflow Settings{% endblock %}
+
+{% block layer_content %}
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fa-solid fa-diagram-project"></i>Access &amp; Workflow Settings</div>
+    <div class="page-header-subtitle">Choose which approval steps each document type needs, which groups may take each step, and which Layer units each group can see. Administrators can always do everything.</div>
+  </div>
+</div>
+
+<form method="post" action="{% url 'layer_workflow_settings_save' %}">{% csrf_token %}
+  <div class="card mb-3"><div class="card-header">Approval steps</div><div class="card-body">
+    <p class="small text-muted">Every document is drafted and submitted, then posted. Tick a step to make it mandatory before posting.</p>
+    {% for c in configs %}
+    <div class="row align-items-center mb-2">
+      <div class="col-md-3 fw-semibold">{{ c.label }}</div>
+      <div class="col-auto"><div class="form-check"><input class="form-check-input" type="checkbox" name="verify_{{ c.code }}" id="v_{{ c.code }}" {% if c.cfg.require_verify %}checked{% endif %}{% if not tp.edit %} disabled{% endif %}><label class="form-check-label" for="v_{{ c.code }}">Verification</label></div></div>
+      <div class="col-auto"><div class="form-check"><input class="form-check-input" type="checkbox" name="approve_{{ c.code }}" id="a_{{ c.code }}" {% if c.cfg.require_approve %}checked{% endif %}{% if not tp.edit %} disabled{% endif %}><label class="form-check-label" for="a_{{ c.code }}">Approval</label></div></div>
+    </div>
+    {% endfor %}
+  </div></div>
+
+  <div class="card mb-3"><div class="card-header">Who may do what</div><div class="card-body p-0"><div class="table-responsive">
+    <table class="table table-sm table-bordered mb-0 align-middle">
+      <thead><tr><th>Group</th><th>Document</th>{% for a in actions %}<th class="text-center">{% if a == "edit" %}Edit posted{% elif a == "delete" %}Delete posted{% else %}{{ a|capfirst }}{% endif %}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for r in rows %}{% for cell in r.cells %}
+        <tr>
+          {% if forloop.first %}<td rowspan="{{ r.cells|length }}" class="fw-semibold">{{ r.group.name }}</td>{% endif %}
+          <td>{{ cell.label }}</td>
+          {% for a in cell.actions %}<td class="text-center"><input type="checkbox" class="form-check-input"
+              name="perm_{{ r.group.pk }}_{{ cell.doc }}_{{ a.name }}" {% if a.on %}checked{% endif %}{% if not tp.edit %} disabled{% endif %}></td>{% endfor %}
+        </tr>
+      {% endfor %}{% empty %}
+        <tr><td colspan="{{ actions|length|add:2 }}" class="text-center text-muted py-3">No user groups exist yet.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div></div></div>
+  <div class="card mb-3"><div class="card-header">Stock accounts</div><div class="card-body">
+    <p class="small text-muted">Feed, vaccine and medicine issued to flocks is recorded as an ordinary Stock Issue in Inventory, which needs an account. Posting a feed or health record is refused until the matching account is chosen.</p>
+    <div class="row g-3">
+      <div class="col-md-6"><label class="form-label" for="feed_account">Feed issues</label>
+        <select class="form-select" name="feed_account" id="feed_account"{% if not tp.edit %} disabled{% endif %}><option value="">---------</option>
+          {% for a in accounts %}<option value="{{ a.pk }}" {% if stock_settings.feed_account_id == a.pk %}selected{% endif %}>{{ a.code }} - {{ a.description }}</option>{% endfor %}</select></div>
+      <div class="col-md-6"><label class="form-label" for="medicine_account">Vaccine and medicine issues</label>
+        <select class="form-select" name="medicine_account" id="medicine_account"{% if not tp.edit %} disabled{% endif %}><option value="">---------</option>
+          {% for a in accounts %}<option value="{{ a.pk }}" {% if stock_settings.medicine_account_id == a.pk %}selected{% endif %}>{{ a.code }} - {{ a.description }}</option>{% endfor %}</select></div>
+    </div>
+  </div></div>
+
+  <div class="card mb-3"><div class="card-header">Egg stock</div><div class="card-body">
+    <p class="small text-muted">Eggs are inventory. Collected eggs are received into the farm's egg store as the ungraded-egg item, and grading turns them into the grade items set on each Egg Grade. Posting is refused until the item and account are chosen and the farm has an egg store.</p>
+    <div class="row g-3">
+      <div class="col-md-6"><label class="form-label" for="ungraded_egg_item">Ungraded egg item</label>
+        <select class="form-select" name="ungraded_egg_item" id="ungraded_egg_item"{% if not tp.edit %} disabled{% endif %}><option value="">---------</option>
+          {% for i in items %}<option value="{{ i.pk }}" {% if stock_settings.ungraded_egg_item_id == i.pk %}selected{% endif %}>{{ i.item_code }} - {{ i.description }}</option>{% endfor %}</select></div>
+      <div class="col-md-6"><label class="form-label" for="egg_account">Egg receipts and issues</label>
+        <select class="form-select" name="egg_account" id="egg_account"{% if not tp.edit %} disabled{% endif %}><option value="">---------</option>
+          {% for a in accounts %}<option value="{{ a.pk }}" {% if stock_settings.egg_account_id == a.pk %}selected{% endif %}>{{ a.code }} - {{ a.description }}</option>{% endfor %}</select></div>
+      <div class="col-md-6"><label class="form-label" for="packing_account">Packing material issues</label>
+        <select class="form-select" name="packing_account" id="packing_account"{% if not tp.edit %} disabled{% endif %}><option value="">---------</option>
+          {% for a in accounts %}<option value="{{ a.pk }}" {% if stock_settings.packing_account_id == a.pk %}selected{% endif %}>{{ a.code }} - {{ a.description }}</option>{% endfor %}</select></div>
+      <div class="col-md-3"><label class="form-label" for="max_defect_pct">Inspection defect limit (%)</label>
+        <input class="form-control" type="number" step="0.01" min="0" max="100" name="max_defect_pct" id="max_defect_pct" value="{{ stock_settings.max_defect_pct }}"{% if not tp.edit %} disabled{% endif %}></div>
+    </div>
+  </div></div>
+
+  <div class="card mb-3"><div class="card-header">Ledger posting</div><div class="card-body">
+    <p class="small text-muted">When on, Layer egg sales, spent-hen sales, egg returns and customer receipts post vouchers
+      (Dr the customer's receivable ledger / Cr the income, tax and freight accounts; returns and receipts are the reverse). Flock expenses post Dr the category's expense account / Cr the account chosen here. Stock and bird counts move either way.
+      Nothing dated before the cutoff is ever posted. Cancelling a document cancels its voucher whether or not this is on.</p>
+    <div class="row g-3">
+      <div class="col-md-4"><div class="form-check mt-4"><input class="form-check-input" type="checkbox" name="posting_enabled" id="posting_enabled" {% if posting.enabled %}checked{% endif %}{% if not tp.edit %} disabled{% endif %}>
+        <label class="form-check-label" for="posting_enabled">Post Layer sales and receipts to the ledger</label></div></div>
+      <div class="col-md-4"><label class="form-label" for="posting_cutoff">Do not post anything dated before</label>
+        <input class="form-control" type="date" name="posting_cutoff" id="posting_cutoff" value="{{ posting.cutoff_date|date:'Y-m-d' }}"{% if not tp.edit %} disabled{% endif %}></div>
+      <div class="col-md-4"><label class="form-label" for="egg_sales_account">Egg sales income account</label>
+        <select class="form-select" name="egg_sales_account" id="egg_sales_account"{% if not tp.edit %} disabled{% endif %}><option value="">---------</option>
+          {% for a in accounts %}<option value="{{ a.pk }}" {% if posting.egg_sales_account_id == a.pk %}selected{% endif %}>{{ a.code }} - {{ a.description }}</option>{% endfor %}</select></div>
+      <div class="col-md-4"><label class="form-label" for="bird_sales_account">Spent-hen sales income account</label>
+        <select class="form-select" name="bird_sales_account" id="bird_sales_account"{% if not tp.edit %} disabled{% endif %}><option value="">---------</option>
+          {% for a in accounts %}<option value="{{ a.pk }}" {% if posting.bird_sales_account_id == a.pk %}selected{% endif %}>{{ a.code }} - {{ a.description }}</option>{% endfor %}</select></div>
+      <div class="col-md-4"><label class="form-label" for="returns_account">Egg returns account (debited)</label>
+        <select class="form-select" name="returns_account" id="returns_account"{% if not tp.edit %} disabled{% endif %}><option value="">---------</option>
+          {% for a in accounts %}<option value="{{ a.pk }}" {% if posting.returns_account_id == a.pk %}selected{% endif %}>{{ a.code }} - {{ a.description }}</option>{% endfor %}</select></div>
+      <div class="col-md-4"><label class="form-label" for="tax_account">Output tax (GST) payable account</label>
+        <select class="form-select" name="tax_account" id="tax_account"{% if not tp.edit %} disabled{% endif %}><option value="">---------</option>
+          {% for a in accounts %}<option value="{{ a.pk }}" {% if posting.tax_account_id == a.pk %}selected{% endif %}>{{ a.code }} - {{ a.description }}</option>{% endfor %}</select></div>
+      <div class="col-md-4"><label class="form-label" for="freight_account">Freight income account</label>
+        <select class="form-select" name="freight_account" id="freight_account"{% if not tp.edit %} disabled{% endif %}><option value="">---------</option>
+          {% for a in accounts %}<option value="{{ a.pk }}" {% if posting.freight_account_id == a.pk %}selected{% endif %}>{{ a.code }} - {{ a.description }}</option>{% endfor %}</select></div>
+      <div class="col-md-4"><label class="form-label" for="expense_credit_account">Flock expenses credited to (cash / bank / payable)</label>
+        <select class="form-select" name="expense_credit_account" id="expense_credit_account"{% if not tp.edit %} disabled{% endif %}><option value="">---------</option>
+          {% for a in accounts %}<option value="{{ a.pk }}" {% if posting.expense_credit_account_id == a.pk %}selected{% endif %}>{{ a.code }} - {{ a.description }}</option>{% endfor %}</select></div>
+    </div>
+  </div></div>
+
+  <div class="card mb-3"><div class="card-header">Unit access</div><div class="card-body">
+    <p class="small text-muted">A group with nothing ticked sees every Layer unit. Tick <b>Restrict</b> and choose units to limit a group to those units and everything under them (farms, sheds, flocks, documents, reports). Restricting a group to no unit at all shows it nothing.</p>
+    {% for r in rows %}
+    <div class="border rounded p-2 mb-2">
+      <div class="form-check mb-1">
+        <input class="form-check-input" type="checkbox" name="restrict_{{ r.group.pk }}" id="restrict_{{ r.group.pk }}" {% if r.restricted %}checked{% endif %}{% if not tp.edit %} disabled{% endif %}>
+        <label class="form-check-label fw-semibold" for="restrict_{{ r.group.pk }}">{{ r.group.name }} - restrict to selected units</label>
+      </div>
+      <div class="d-flex flex-wrap gap-3 ps-4">
+        {% for c in r.branch_choices %}
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="branches_{{ r.group.pk }}" value="{{ c.branch.pk }}" id="b_{{ r.group.pk }}_{{ c.branch.pk }}" {% if c.on %}checked{% endif %}{% if not tp.edit %} disabled{% endif %}>
+          <label class="form-check-label" for="b_{{ r.group.pk }}_{{ c.branch.pk }}">{{ c.branch.name }}</label></div>
+        {% empty %}<span class="text-muted small">No Layer units exist yet.</span>{% endfor %}
+      </div>
+    </div>
+    {% empty %}<div class="text-muted small">No user groups exist yet.</div>{% endfor %}
+  </div></div>
+  {% if tp.edit %}<button class="btn btn-primary"><i class="fas fa-save"></i> Save settings</button>{% endif %}
+</form>
+{% endblock %}

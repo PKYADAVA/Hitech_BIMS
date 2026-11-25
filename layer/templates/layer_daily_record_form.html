@@ -1,0 +1,26 @@
+{% extends "layer_rearing_form.html" %}
+
+{% block form_extra %}
+<div id="climate-hint" class="alert alert-info mt-3 d-none"></div>
+{% endblock %}
+
+{% block rearing_js %}
+<script>
+(function () {
+  var $shed = $('#id_shed'), $hint = $('#climate-hint');
+  var url = "{% url 'layer_shed_climate' %}";
+  $shed.on('change', function () {
+    var id = $shed.val();
+    $hint.addClass('d-none');
+    if (!id) { return; }
+    $.getJSON(url, {shed: id}, function (d) {
+      if (!d.found) { return; }
+      var when = d.at ? new Date(d.at).toLocaleString() : 'unknown time';
+      $hint.text('Sensor ' + d.sensor + ' last read ' + d.temperature + ' C' +
+                 (d.humidity ? ' and ' + d.humidity + '% humidity' : '') + ' (' + when + ').')
+           .removeClass('d-none');
+    });
+  });
+})();
+</script>
+{% endblock %}

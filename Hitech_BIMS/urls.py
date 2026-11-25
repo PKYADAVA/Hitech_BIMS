@@ -34,6 +34,8 @@ urlpatterns = [
     path("", include("notification.urls")),
     path("", include("environmental_monitoring.urls")),
     path("", include("tracking.urls")),
+    # Layer Farming: a self-contained module (own masters, flocks, workflow).
+    path("", include("layer.urls")),
     path("", include("picklist.urls")),
     # Alert & Audit module: /alerts/center/ page + /api/alerts/ REST API.
     path("", include("alerts.urls")),

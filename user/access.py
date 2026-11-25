@@ -619,6 +619,15 @@ MODULE_REGISTRY = [
     },
 ]
 
+# The Layer module is a separate app that declares its own tabs; they are slotted
+# in directly after Hatchery so the navbar and sidebar read in business order.
+from layer import registry as _layer_registry  # noqa: E402  (pure data, no models)
+
+MODULE_REGISTRY.insert(
+    next(i for i, m in enumerate(MODULE_REGISTRY) if m["nav"] == "hatchery") + 1,
+    _layer_registry.MODULE,
+)
+
 
 def iter_tabs():
     """Yield ``(nav, section_label, code, label, extra_urls)`` for every tab."""
@@ -968,6 +977,10 @@ _ACTION_URL_OVERRIDES = {
     "delete_employee": ("employee_list", "delete"),
     "relieve_employee": ("employee_list", "edit"),
 }
+
+# Layer module: its add/edit/delete bases and non-conforming endpoints.
+_ACTION_BASE_TO_TAB.update(_layer_registry.ACTION_BASES)
+_ACTION_URL_OVERRIDES.update(_layer_registry.URL_OVERRIDES)
 
 
 # Suffixes an endpoint name carries when it is the data behind a tab, and the

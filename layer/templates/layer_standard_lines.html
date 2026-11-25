@@ -1,0 +1,45 @@
+{% extends "layer_base.html" %}
+{% block layer_title %}{{ std }}{% endblock %}
+
+{% block layer_content %}
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fa-solid fa-chart-line"></i>{{ std.breed.name }} - version {{ std.version }}
+      {% if std.status == 'active' %}<span class="badge bg-success ms-2">Active</span>{% elif std.status == 'draft' %}<span class="badge bg-warning text-dark ms-2">Draft</span>{% else %}<span class="badge bg-secondary ms-2">Retired</span>{% endif %}</div>
+    <div class="page-header-subtitle">{{ std.name|default:"" }} &middot; brooding to week {{ std.brooding_weeks }}, laying from week {{ std.laying_start_week }}, transfer-ready from week {{ std.transfer_age_weeks }} (uniformity {{ std.min_uniformity_pct }}%, weight tolerance -{{ std.weight_tolerance_pct }}%)</div>
+  </div>
+  <div class="page-header-right"><a class="btn btn-outline-secondary" href="{% url 'layer_standard_list' %}"><i class="fas fa-arrow-left"></i> Back</a></div>
+</div>
+
+{% if std.is_editable and tp.edit %}
+<div class="card mb-3">
+  <div class="card-header">Weekly values</div>
+  <div class="card-body">
+    <p class="small text-muted mb-2">One row per week, comma or tab separated, in this order:
+      <b>age_weeks, hen_day_pct, hen_housed_eggs, egg_weight_g, body_weight_g, feed_g_per_bird_day, cum_mortality_pct, lighting_hours</b>.
+      Leave a value empty (or use -) when the guide gives none for that week. You can paste straight from a spreadsheet.
+      Saving replaces every row of this draft.</p>
+    <form method="post">{% csrf_token %}
+      <textarea name="rows" class="form-control font-monospace" rows="14" placeholder="18,5,0.3,42,1470,85,0.3&#10;19,22,1.8,44,1540,92,0.4">{{ rows_text }}</textarea>
+      <button class="btn btn-primary mt-3"><i class="fas fa-save"></i> Save values</button>
+    </form>
+  </div>
+</div>
+{% else %}
+<div class="alert alert-info">This version is {{ std.get_status_display|lower }} and read-only. Use <b>New version</b> on the list to copy it into an editable draft.</div>
+{% endif %}
+
+<div class="card"><div class="card-header">Saved values ({{ lines|length }} weeks)</div>
+<div class="card-body p-0"><div class="table-responsive">
+  <table class="table table-sm table-bordered mb-0 ds-grid">
+    <thead><tr><th>Week</th><th>Hen-day %</th><th>Eggs / hen housed</th><th>Egg wt (g)</th><th>Body wt (g)</th><th>Feed g/bird/day</th><th>Cum. mortality %</th><th>Light (h)</th></tr></thead>
+    <tbody>
+    {% for l in lines %}
+      <tr><td>{{ l.age_weeks }}</td><td>{{ l.hen_day_pct|default_if_none:"-" }}</td><td>{{ l.hen_housed_eggs|default_if_none:"-" }}</td>
+          <td>{{ l.egg_weight_g|default_if_none:"-" }}</td><td>{{ l.body_weight_g|default_if_none:"-" }}</td>
+          <td>{{ l.feed_g_per_bird_day|default_if_none:"-" }}</td><td>{{ l.cum_mortality_pct|default_if_none:"-" }}</td><td>{{ l.lighting_hours|default_if_none:"-" }}</td></tr>
+    {% empty %}<tr><td colspan="8" class="text-center text-muted py-3">No values entered yet.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div></div></div>
+{% endblock %}

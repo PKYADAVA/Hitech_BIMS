@@ -1,0 +1,15 @@
+{% if layer_subnav %}
+<nav class="module-subnav">
+  <button class="btn btn-sm btn-secondary d-lg-none me-2" type="button"
+          data-bs-toggle="collapse" data-bs-target="#layer-subnav">
+    <i class="fas fa-bars"></i>
+  </button>
+  <div class="collapse d-lg-flex" id="layer-subnav" style="width:100%;">
+    <ul class="subnav-tabs">
+      {% for t in layer_subnav %}
+      <li class="subnav-tab"><a class="{% if t.active %}active{% endif %} activate" href="{{ t.url }}">{{ t.label }}</a></li>
+      {% endfor %}
+    </ul>
+  </div>
+</nav>
+{% endif %}

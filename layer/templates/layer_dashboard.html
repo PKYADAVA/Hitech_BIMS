@@ -1,0 +1,44 @@
+{% extends "layer_base.html" %}
+{% block layer_title %}Layer Dashboard{% endblock %}
+
+{% block layer_content %}
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fa-solid fa-feather"></i>Layer Dashboard</div>
+    <div class="page-header-subtitle">Flocks and birds across your layer farms, and today's rearing figures. Egg production and sales widgets appear as those records are built.</div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="text-muted small">Active flocks</div><div class="fs-2 fw-semibold">{{ active_flocks }}</div></div></div></div>
+  <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="text-muted small">Live birds</div><div class="fs-2 fw-semibold">{{ live_birds }}</div></div></div></div>
+  {% for label, n in pending.items %}
+  <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="text-muted small">{{ label }}</div><div class="fs-2 fw-semibold {% if n %}text-warning{% endif %}">{{ n }}</div></div></div></div>
+  {% endfor %}
+</div>
+
+<div class="row g-3 mb-3">
+  {% for label, n in rearing_cards.items %}
+  <div class="col-6 col-md"><div class="card"><div class="card-body"><div class="text-muted small">{{ label }}</div><div class="fs-4 fw-semibold {% if n and label == 'Vaccinations overdue' %}text-danger{% elif n and label == 'Flocks on egg withdrawal' %}text-warning{% endif %}">{{ n }}</div></div></div></div>
+  {% endfor %}
+</div>
+
+<div class="row g-3 mb-3">
+  {% for label, n in laying_cards.items %}
+  <div class="col-6 col-md"><div class="card"><div class="card-body"><div class="text-muted small">{{ label }}</div><div class="fs-4 fw-semibold">{{ n }}</div></div></div></div>
+  {% endfor %}
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-5"><div class="card"><div class="card-header">Farm-wise bird population</div><div class="card-body p-0">
+    <table class="table table-sm mb-0"><thead><tr><th>Unit</th><th>Farm</th><th class="text-end">Sheds</th><th class="text-end">Birds</th></tr></thead><tbody>
+    {% for r in farm_rows %}<tr><td>{{ r.farm.branch.name }}</td><td>{{ r.farm.name }}</td><td class="text-end">{{ r.sheds }}</td><td class="text-end">{{ r.birds }}</td></tr>
+    {% empty %}<tr><td colspan="4" class="text-center text-muted py-3">No layer farms yet.</td></tr>{% endfor %}</tbody></table></div></div></div>
+  <div class="col-lg-7"><div class="card"><div class="card-header">Shed-wise bird population</div><div class="card-body p-0">
+    <table class="table table-sm mb-0"><thead><tr><th>Farm / shed</th><th>Flock</th><th class="text-end">Birds</th><th class="text-end">Capacity</th><th style="width:22%">Used</th></tr></thead><tbody>
+    {% for r in shed_rows %}<tr><td>{{ r.shed.farm.name }} / {{ r.shed.name }}</td><td>{{ r.flocks|default:"-" }}</td>
+      <td class="text-end">{{ r.birds }}</td><td class="text-end">{{ r.shed.capacity|default:"-" }}</td>
+      <td>{% if r.util is not None %}<div class="progress" style="height:14px"><div class="progress-bar {% if r.util > 100 %}bg-danger{% endif %}" style="width:{% if r.util > 100 %}100{% else %}{{ r.util }}{% endif %}%">{{ r.util }}%</div></div>{% else %}-{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="5" class="text-center text-muted py-3">No sheds yet.</td></tr>{% endfor %}</tbody></table></div></div></div>
+</div>
+{% endblock %}

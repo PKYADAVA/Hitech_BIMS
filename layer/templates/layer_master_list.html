@@ -1,0 +1,66 @@
+{% extends "layer_base.html" %}
+{% block layer_title %}{{ cfg.title }}{% endblock %}
+
+{% block layer_content %}
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fa-solid {{ cfg.icon }}"></i>{{ cfg.title }}</div>
+    <div class="page-header-subtitle">Add and manage {{ cfg.title|lower }} records</div>
+  </div>
+  <div class="page-header-right">
+    {% if tp.add %}<a class="btn btn-primary" href="{% url 'layer_'|add:key|add:'_add' %}"><i class="fas fa-plus"></i> Add</a>{% endif %}
+  </div>
+</div>
+
+<form method="get" class="row g-2 mb-3">
+  <div class="col-md-4"><input class="form-control" name="q" value="{{ q }}" placeholder="Search"></div>
+  <div class="col-md-2">
+    <select class="form-select" name="status">
+      <option value="">All status</option>
+      <option value="active" {% if status == 'active' %}selected{% endif %}>Active</option>
+      <option value="inactive" {% if status == 'inactive' %}selected{% endif %}>Inactive</option>
+    </select>
+  </div>
+  <div class="col-auto"><button class="btn btn-outline-secondary">Filter</button></div>
+</form>
+
+<div class="card">
+  <div class="card-header"><i class="fas fa-table"></i> {{ cfg.title }} List</div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover table-bordered mb-0 ds-grid">
+        <thead><tr>
+          {% for h in cfg.headers %}<th>{{ h }}</th>{% endfor %}
+          <th>Status</th><th class="ds-mid text-center">Action</th>
+        </tr></thead>
+        <tbody>
+          {% for r in rows %}
+          <tr>
+            {% for c in r.cells %}<td>{{ c }}</td>{% endfor %}
+            <td>{% if r.obj.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-secondary">Inactive</span>{% endif %}</td>
+            <td class="text-center text-nowrap">
+              {% if tp.edit %}
+              <a class="btn btn-sm btn-outline-primary" href="{% url 'layer_'|add:key|add:'_edit' r.obj.pk %}">Edit</a>
+              <form method="post" action="{% url 'layer_'|add:key|add:'_toggle_active' r.obj.pk %}" class="d-inline">{% csrf_token %}
+                <button class="btn btn-sm btn-outline-secondary">{% if r.obj.is_active %}Deactivate{% else %}Activate{% endif %}</button>
+              </form>
+              {% endif %}
+              {% if tp.delete %}
+              <form method="post" action="{% url 'layer_'|add:key|add:'_delete' r.obj.pk %}" class="d-inline"
+                    onsubmit="return confirm('Delete {{ r.obj|escapejs }}?');">{% csrf_token %}
+                <button class="btn btn-sm btn-outline-danger">Delete</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="{{ cfg.headers|length|add:2 }}" class="text-center text-muted py-4">
+            No records yet.{% if tp.add %} Use Add to create the first one.{% endif %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% include '_layer_pager.html' %}
+{% endblock %}

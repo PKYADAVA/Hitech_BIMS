@@ -1,0 +1,37 @@
+{% extends "layer_form.html" %}
+{% comment %}
+  Shared entry form for the daily rearing documents. Choosing a flock narrows the
+  shed list to the sheds that flock actually occupies (with its bird count there).
+  Server-side validation re-checks everything; this only makes the form pleasant.
+{% endcomment %}
+
+{% block layer_js %}
+<script>
+(function () {
+  var $flock = $('#id_flock'), $shed = $('#id_shed');
+  var shedUrl = "{% url 'layer_shed_options' %}";
+
+  function fillSheds(items, keep) {
+    $shed.empty().append($('<option>').val('').text('---------'));
+    items.forEach(function (it) { $shed.append($('<option>').val(it.id).text(it.label)); });
+    if (keep && $shed.find('option[value="' + keep + '"]').length) { $shed.val(keep); } else { $shed.val(''); }
+    $shed.trigger('change');
+  }
+
+  function loadSheds() {
+    var id = $flock.val(), keep = $shed.val();
+    if (!id) { fillSheds([], null); return; }
+    $.getJSON(shedUrl, {flock: id, occupied: 1}, function (d) {
+      fillSheds(d.sheds.map(function (s) {
+        return {id: s.id, label: s.label + ' (' + s.flock_birds + ' of this flock)'};
+      }), keep);
+    });
+  }
+
+  $flock.on('change', loadSheds);
+  if ($flock.val()) { loadSheds(); }
+  window.layerRearing = {shed: $shed, flock: $flock};
+})();
+</script>
+{% block rearing_js %}{% endblock %}
+{% endblock %}
