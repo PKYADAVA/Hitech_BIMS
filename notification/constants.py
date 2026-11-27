@@ -46,6 +46,7 @@ class SmsModule:
     PURCHASE = "purchase"
     ACCOUNT = "account"
     INVENTORY = "inventory"
+    LAYER = "layer"
 
 
 SMS_MODULE_CHOICES = (
@@ -57,6 +58,7 @@ SMS_MODULE_CHOICES = (
     (SmsModule.PURCHASE, "Purchase"),
     (SmsModule.ACCOUNT, "Account"),
     (SmsModule.INVENTORY, "Inventory"),
+    (SmsModule.LAYER, "Layer"),
 )
 
 # Sub-transactions per module a template can be tagged to. Blank on a

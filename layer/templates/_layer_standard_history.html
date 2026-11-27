@@ -1,0 +1,15 @@
+{% if history %}
+<div class="card mt-3"><div class="card-header"><i class="fas fa-clock-rotate-left"></i> Changes to standards in use</div>
+  <div class="card-body p-0"><div class="table-responsive">
+    <table class="table table-sm table-bordered mb-0">
+      <thead><tr><th>When</th><th>Standard</th><th>What</th><th>By</th><th>Reason</th><th>Figures kept</th></tr></thead>
+      <tbody>
+      {% for h in history %}
+        <tr><td class="text-nowrap">{{ h.at|date:"d-M-Y H:i" }}</td><td>{{ h.doc_no }}</td><td>{{ h.get_action_display }}</td>
+          <td>{{ h.user.get_username|default:"-" }}</td><td>{{ h.reason }}</td>
+          <td><details><summary class="small">Show</summary><pre class="small mb-0" style="white-space:pre-wrap">{{ h.detail }}</pre></details></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div></div></div>
+{% endif %}

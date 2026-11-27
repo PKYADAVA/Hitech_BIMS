@@ -46,6 +46,7 @@ import { NotificationsScreen } from "@/screens/NotificationsScreen";
 import { ReportScreen } from "@/screens/ReportScreen";
 import { ReportWebViewScreen } from "@/screens/ReportWebViewScreen";
 import { SyncStatusChip } from "@/components/SyncStatusChip";
+import { LayerStack } from "@/layer/LayerStack";
 import { SyncCenterScreen } from "@/screens/SyncCenterScreen";
 import { ReportsHubScreen, ReportsStackParams } from "@/screens/ReportsHubScreen";
 import { ResourceListScreen } from "@/screens/ResourceListScreen";
@@ -408,6 +409,8 @@ export function RootNavigator() {
             <Root.Screen name="HrModule" component={HrStack} />
             <Root.Screen name="UserModule" component={UserStack} />
             <Root.Screen name="ChangeRequestModule" component={ChangeRequestStack} />
+            {/* Layer: its own stack, drawn from the server's description (src/layer). */}
+            <Root.Screen name="LayerModule" component={LayerStack} />
             <Root.Screen name="ReportsModule" component={ReportsStack} />
             {/* Not a module: what this phone has saved that the ERP has not
                 seen yet. Reachable from the sidebar whatever screen is open,

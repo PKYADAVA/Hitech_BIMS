@@ -8,7 +8,7 @@
     <div class="page-header-subtitle">Draft, submit and post. A posted entry can be corrected (edited or deleted) by users who hold that right; the earlier entries are reversed and logged.</div>
   </div>
   <div class="page-header-right">
-    {% if tp.add %}<a class="btn btn-primary" href="{% url 'layer_'|add:key|add:'_add' %}"><i class="fas fa-plus"></i> Add</a>{% endif %}
+    {% if tp.add %}<a class="btn btn-primary" href="{% if multi_url %}{{ multi_url }}{% else %}{% url 'layer_'|add:key|add:'_add' %}{% endif %}"><i class="fas fa-plus"></i> Add</a>{% endif %}
   </div>
 </div>
 
@@ -25,14 +25,17 @@
 
 <div class="card"><div class="card-body p-0"><div class="table-responsive">
   <table class="table table-hover table-bordered mb-0 ds-grid">
-    <thead><tr>{% for h in cfg.headers %}<th>{{ h }}</th>{% endfor %}<th>Status</th><th class="text-center">Action</th></tr></thead>
+    <thead><tr>{% for h in cfg.headers %}<th>{{ h }}</th>{% endfor %}<th>Status</th><th class="text-center">Attachments</th><th class="text-center">Action</th></tr></thead>
     <tbody>
     {% for r in rows %}
       <tr>
         {% for c in r.cells %}<td>{% if forloop.first %}<a href="{% url 'layer_'|add:key|add:'_detail' r.obj.pk %}">{{ c }}</a>{% else %}{{ c }}{% endif %}</td>{% endfor %}
         <td><span class="badge {% if r.obj.status == 'posted' %}bg-success{% elif r.obj.status == 'cancelled' %}bg-secondary{% elif r.obj.status == 'draft' %}bg-warning text-dark{% else %}bg-info text-dark{% endif %}">{{ r.obj.get_status_display }}</span></td>
+        {% url 'layer_'|add:key|add:'_attachments' r.obj.pk as att_url %}
+        <td class="text-center text-nowrap">{% include "_layer_attach_cell.html" with files=r.files att_url=att_url att_title=r.obj %}</td>
         <td class="text-center text-nowrap"><a class="btn btn-sm btn-outline-primary" href="{% url 'layer_'|add:key|add:'_detail' r.obj.pk %}">Open</a>
-          {% if tp.edit and r.obj.status == 'draft' or tp.edit and r.amend %}<a class="btn btn-sm btn-outline-secondary" title="Edit" href="{% url 'layer_'|add:key|add:'_edit' r.obj.pk %}"><i class="fas fa-pen"></i></a>{% endif %}
+          {% if tp.add and not r.locked %}<button type="button" class="btn btn-sm btn-outline-success lat-upload" data-url="{{ att_url }}" data-title="{{ r.obj }}" title="Upload attachment"><i class="fas fa-paperclip"></i></button>{% endif %}
+          {% if not r.locked %}{% if tp.edit and r.obj.status == 'draft' or tp.edit and r.amend %}<a class="btn btn-sm btn-outline-secondary" title="Edit" href="{% url 'layer_'|add:key|add:'_edit' r.obj.pk %}"><i class="fas fa-pen"></i></a>{% endif %}
           {% if tp.delete and r.obj.status == 'draft' %}
           <form method="post" action="{% url 'layer_'|add:key|add:'_delete' r.obj.pk %}" class="d-inline" onsubmit="return confirm('Delete this draft?');">{% csrf_token %}
             <button class="btn btn-sm btn-outline-danger" title="Delete"><i class="fas fa-trash"></i></button></form>
@@ -41,11 +44,12 @@
                 onsubmit="var why = prompt('Reason for deleting {{ r.obj }} (required):'); if (!why || !why.trim()) { return false; } this.reason.value = why.trim(); return true;">{% csrf_token %}
             <input type="hidden" name="reason" value="">
             <button class="btn btn-sm btn-outline-danger" title="Delete"><i class="fas fa-trash"></i></button></form>
-          {% endif %}</td>
+          {% endif %}{% else %}<span class="text-muted small" title="Needs access to a farm or shed outside yours">View only</span>{% endif %}</td>
       </tr>
-    {% empty %}<tr><td colspan="{{ cfg.headers|length|add:2 }}" class="text-center text-muted py-4">No records found.</td></tr>{% endfor %}
+    {% empty %}<tr><td colspan="{{ cfg.headers|length|add:3 }}" class="text-center text-muted py-4">No records found.</td></tr>{% endfor %}
     </tbody>
   </table>
 </div></div></div>
 {% include '_layer_pager.html' %}
+{% include "_layer_attach_modals.html" with can_remove=tp.edit %}
 {% endblock %}

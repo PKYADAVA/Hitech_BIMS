@@ -69,15 +69,19 @@ def egg_counts(qs):
     return counts
 
 
-def hen_day_pct(flock, day, shed=None):
-    """Hen-day production for one day, for one shed or the whole flock.
+def hen_day_pct(flock, day, shed=None, shed_ids=None):
+    """Hen-day production for one day, for one shed, some sheds (``shed_ids``) or the whole flock.
 
     The numerator is every egg laid (all rounds, all classes); the denominator is
     the average live birds, counted once however many rounds there were.
     """
     sheds = [shed] if shed is not None else list(
         LayerShed.objects.filter(pk__in=flock.ledger.values_list("shed_id", flat=True)))
-    eggs = egg_counts(_collections(flock, day=day, shed=shed))["total"]
+    collections = _collections(flock, day=day, shed=shed)
+    if shed_ids is not None:
+        sheds = [s for s in sheds if s.pk in shed_ids]
+        collections = collections.filter(shed_id__in=shed_ids)
+    eggs = egg_counts(collections)["total"]
     birds = sum(average_birds(flock, s, day) for s in sheds)
     return _pct(eggs, birds)
 
@@ -153,15 +157,18 @@ def daily_reconciliation(flock, start, end, shed=None):
     return rows
 
 
-def stock_by_grade(farm=None):
-    """Egg stock now, by grade and by egg store, straight from the inventory.
+def stock_by_grade(farm=None, farms=None, as_of=None):
+    """Egg stock now (or at the end of ``as_of``), by grade and by egg store, straight from the inventory.
 
     Returns (rows, totals_by_grade). Layer holds no egg stock of its own: this reads
     the same figures the Inventory stock reports do.
     """
     from inventory.models import warehouse_item_stock
 
-    farms = [farm] if farm is not None else list(LayerFarm.objects.filter(is_active=True, egg_store__isnull=False))
+    if farm is not None:
+        farms = [farm]
+    elif farms is None:                                  # none given means every farm; an empty list means none
+        farms = list(LayerFarm.objects.filter(is_active=True, egg_store__isnull=False))
     stores = {}
     for f in farms:
         if f.egg_store_id:
@@ -173,7 +180,7 @@ def stock_by_grade(farm=None):
     for store in stores.values():
         row = {"store": store, "cells": []}
         for label, item in columns:
-            qty = warehouse_item_stock(item.pk, store.pk)
+            qty = warehouse_item_stock(item.pk, store.pk, as_of_date=as_of)
             row["cells"].append(qty)
             totals[label] += qty
         rows.append(row)

@@ -6,7 +6,7 @@
   <div class="page-header-main">
     <div class="page-header-title"><i class="fa-solid fa-feather"></i>{{ flock.name }}
       <span class="badge {% if flock.status == 'active' %}bg-success{% elif flock.status == 'closed' %}bg-secondary{% else %}bg-info text-dark{% endif %} ms-2">{{ flock.get_status_display }}</span></div>
-    <div class="page-header-subtitle">{{ flock.code }} &middot; {{ flock.farm.name }} &middot; {{ flock.breed.name }}</div>
+    <div class="page-header-subtitle">{{ flock.code }} &middot; {{ flock.farm_label }} &middot; {{ flock.breed.name }}</div>
   </div>
   <div class="page-header-right">
     <a class="btn btn-outline-secondary" href="{% url 'layer_flock_list' %}"><i class="fas fa-arrow-left"></i> Back</a>
@@ -36,7 +36,7 @@
     <div class="col-6 col-md-3"><div class="text-muted small">Dead (cumulative)</div>
       <div class="fs-5 fw-semibold">{{ rearing.mortality.mortality }}
         {% if rearing.mortality.mortality_pct is not None %}<small class="text-muted">({{ rearing.mortality.mortality_pct }}%)</small>{% endif %}</div>
-      <div class="small text-muted">{% if rearing.standard_line.cum_mortality_pct is not None %}standard {{ rearing.standard_line.cum_mortality_pct }}%{% endif %} &middot; culled {{ rearing.mortality.culls }}</div></div>
+      <div class="small text-muted">{% if rearing.standard_line.cum_mortality_pct is not None %}standard {{ rearing.standard_line.cum_mortality_pct }}%{% endif %} &middot; culled {{ rearing.mortality.culls }}{% if rearing.mortality.in_transit %} &middot; {{ rearing.mortality.in_transit }} of the dead on the way between farms{% endif %}</div></div>
     <div class="col-6 col-md-3"><div class="text-muted small">Feed, last 7 days</div>
       <div class="fs-5 fw-semibold">{% if rearing.feed_g_per_bird_day %}{{ rearing.feed_g_per_bird_day }} g/bird/day{% else %}-{% endif %}</div>
       <div class="small text-muted">{% if rearing.standard_line.feed_g_per_bird_day %}standard {{ rearing.standard_line.feed_g_per_bird_day }} g{% if rearing.feed_vs_standard is not None %} ({{ rearing.feed_vs_standard }}%){% endif %}{% endif %} &middot; total {{ rearing.feed_kg_total }} kg</div></div>
@@ -54,18 +54,18 @@
 <div class="row g-3 mb-3">
   <div class="col-lg-6"><div class="card h-100"><div class="card-header">Ready for a layer house?
       <span class="badge {% if rearing.readiness.ready %}bg-success{% else %}bg-secondary{% endif %} ms-2">{% if rearing.readiness.ready %}Ready{% else %}Not yet{% endif %}</span></div>
-    <div class="card-body p-0"><table class="table table-sm mb-0"><tbody>
+    <div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0"><tbody>
     {% for c in rearing.readiness.checks %}<tr><td style="width:28px">{% if c.ok %}<i class="fas fa-circle-check text-success"></i>{% else %}<i class="fas fa-circle-xmark text-danger"></i>{% endif %}</td>
       <td><b>{{ c.label }}</b><div class="small text-muted">{{ c.detail }}</div></td></tr>{% endfor %}
-    </tbody></table>
+    </tbody></table></div>
     <div class="p-2 small text-muted">Advice only. Nothing changes until someone moves the birds.</div></div></div></div>
   <div class="col-lg-6"><div class="card h-100"><div class="card-header">Vaccinations due</div>
-    <div class="card-body p-0"><table class="table table-sm mb-0"><thead><tr><th>Vaccination</th><th>Due</th><th>Status</th></tr></thead><tbody>
+    <div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0 text-nowrap"><thead><tr><th>Vaccination</th><th>Due</th><th>Status</th></tr></thead><tbody>
     {% for v in rearing.vaccinations %}<tr><td>{{ v.schedule.name }}<div class="small text-muted">{{ v.schedule.get_route_display }}</div></td><td>{{ v.due_date|date:"d-M-Y" }}</td>
       <td><span class="badge {% if v.status == 'overdue' %}bg-danger{% elif v.status == 'due' %}bg-warning text-dark{% else %}bg-info text-dark{% endif %}">{{ v.status|capfirst }}</span>
           {% if v.days_late %}<small class="text-muted"> {{ v.days_late }} d late</small>{% endif %}</td></tr>
     {% empty %}<tr><td colspan="3" class="text-center text-muted py-3">Nothing outstanding.</td></tr>{% endfor %}
-    </tbody></table></div></div></div>
+    </tbody></table></div></div></div></div>
 </div>
 {% endif %}
 
@@ -100,29 +100,31 @@
   </div></div></div>
 {% endif %}
 
+{% if flock_gone %}<p class="small text-muted">This flock is no longer on a farm you can open. Your farm's past records stay open to you; the flock's totals and costs cover its whole life.</p>{% endif %}
+{% if shed_limited %}<p class="small text-muted">Your access is limited to some sheds. The sheds, placements and ledger below show those only; the flock's own totals cover all of its sheds.</p>{% endif %}
 <div class="card mb-3"><div class="card-header">Where the birds are</div><div class="card-body p-0">
-  <table class="table table-sm mb-0"><thead><tr><th>Shed</th><th>Farm</th><th class="text-end">Birds</th></tr></thead><tbody>
+  <div class="table-responsive"><table class="table table-sm mb-0 text-nowrap"><thead><tr><th>Shed</th><th>Farm</th><th class="text-end">Birds</th></tr></thead><tbody>
   {% for a in allocations %}<tr><td>{{ a.shed.name }}</td><td>{{ a.shed.farm.name }}</td><td class="text-end">{{ a.birds }}</td></tr>
   {% empty %}<tr><td colspan="3" class="text-center text-muted py-3">No birds placed yet.</td></tr>{% endfor %}
-  </tbody></table></div></div>
+  </tbody></table></div></div></div>
 
 <div class="row g-3">
   <div class="col-lg-6"><div class="card"><div class="card-header d-flex justify-content-between">Chick receipts
     {% if flock.status != 'closed' and not flock.is_opening_balance %}<a href="{% url 'layer_chick_receipt_add' %}?flock={{ flock.pk }}" class="small">+ New</a>{% endif %}</div>
-    <div class="card-body p-0"><table class="table table-sm mb-0"><thead><tr><th>No</th><th>Date</th><th class="text-end">Net live</th><th>Status</th></tr></thead><tbody>
+    <div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0 text-nowrap"><thead><tr><th>No</th><th>Date</th><th class="text-end">Net live</th><th>Status</th></tr></thead><tbody>
     {% for r in receipts %}<tr><td><a href="{% url 'layer_chick_receipt_detail' r.pk %}">{{ r.receipt_no }}</a></td><td>{{ r.date|date:"d-M-Y" }}</td><td class="text-end">{{ r.net_birds }}</td><td>{{ r.get_status_display }}</td></tr>
-    {% empty %}<tr><td colspan="4" class="text-center text-muted py-3">None</td></tr>{% endfor %}</tbody></table></div></div></div>
+    {% empty %}<tr><td colspan="4" class="text-center text-muted py-3">None</td></tr>{% endfor %}</tbody></table></div></div></div></div>
   <div class="col-lg-6"><div class="card"><div class="card-header d-flex justify-content-between">Placements
     {% if flock.status != 'closed' %}<a href="{% url 'layer_placement_add' %}?flock={{ flock.pk }}" class="small">+ New</a>{% endif %}</div>
-    <div class="card-body p-0"><table class="table table-sm mb-0"><thead><tr><th>No</th><th>Date</th><th>Shed</th><th class="text-end">Birds</th><th>Status</th></tr></thead><tbody>
+    <div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0 text-nowrap"><thead><tr><th>No</th><th>Date</th><th>Shed</th><th class="text-end">Birds</th><th>Status</th></tr></thead><tbody>
     {% for p in placements %}<tr><td><a href="{% url 'layer_placement_detail' p.pk %}">{{ p.placement_no }}</a></td><td>{{ p.date|date:"d-M-Y" }}</td><td>{{ p.shed.name }}</td><td class="text-end">{{ p.quantity }}</td><td>{{ p.get_status_display }}</td></tr>
-    {% empty %}<tr><td colspan="5" class="text-center text-muted py-3">None</td></tr>{% endfor %}</tbody></table></div></div></div>
+    {% empty %}<tr><td colspan="5" class="text-center text-muted py-3">None</td></tr>{% endfor %}</tbody></table></div></div></div></div>
 </div>
 
 <div class="card mt-3"><div class="card-header">Bird ledger (latest 25 movements)</div><div class="card-body p-0">
-  <table class="table table-sm mb-0"><thead><tr><th>Date</th><th>Shed</th><th>Movement</th><th class="text-end">Birds</th><th>Source</th></tr></thead><tbody>
+  <div class="table-responsive"><table class="table table-sm mb-0 text-nowrap"><thead><tr><th>Date</th><th>Shed</th><th>Movement</th><th class="text-end">Birds</th><th>Source</th></tr></thead><tbody>
   {% for e in ledger %}<tr><td>{{ e.date|date:"d-M-Y" }}</td><td>{{ e.shed.name }}</td>
     <td>{{ e.get_movement_type_display }}{% if e.is_reversal %} <span class="badge bg-warning text-dark">reversal</span>{% endif %}</td>
     <td class="text-end">{{ e.quantity }}</td><td>{{ e.source|default:"(document since deleted)" }}</td></tr>
-  {% empty %}<tr><td colspan="5" class="text-center text-muted py-3">No movements.</td></tr>{% endfor %}</tbody></table></div></div>
+  {% empty %}<tr><td colspan="5" class="text-center text-muted py-3">No movements.</td></tr>{% endfor %}</tbody></table></div></div></div>
 {% endblock %}

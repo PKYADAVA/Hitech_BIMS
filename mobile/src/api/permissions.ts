@@ -162,6 +162,7 @@ export const REPORT_TABS: Record<string, string> = {
 export const MODULE_NAV: Record<string, string> = {
   broiler: "broiler",
   hatchery: "hatchery",
+  layer: "layer",
   sms: "notifications",
   account: "account",
   inventory: "inventory",

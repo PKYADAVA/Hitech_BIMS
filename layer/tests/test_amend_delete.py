@@ -245,7 +245,8 @@ class AmendTests(TestCase):
         self.assertContains(resp, "Edit posted")
         self.assertContains(resp, "Delete posted")
         self.client.post(reverse("layer_workflow_settings_save"), {
-            f"perm_{group.pk}_{DAILY_RECORD}_edit": "on", f"perm_{group.pk}_{DAILY_RECORD}_delete": "on"})
+            "section": "access", "group": group.pk,
+            f"wf_{DAILY_RECORD}_edit": "on", f"wf_{DAILY_RECORD}_delete": "on"})
         perm = LayerWorkflowPermission.objects.get(group=group, doc_type=DAILY_RECORD)
         self.assertTrue(perm.can_edit and perm.can_delete)
         self.assertFalse(perm.can_post)

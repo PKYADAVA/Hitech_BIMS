@@ -32,8 +32,9 @@ import { http } from "@/api/client";
 import { resetDatabase } from "./db";
 import { runSync, retryEntry, resolveConflict, discardEntry, humanError } from "./engine";
 import { nextOfflineNumber } from "./identity";
-import { listEntries, sendableEntries, setQueueUser, summarise } from "./queue";
+import { listEntries, pruneSynced, sendableEntries, setQueueUser, summarise } from "./queue";
 import { saveOffline } from "./save";
+import { isWarned, WARNING_PREFIX } from "./types";
 
 const post = http.post as jest.Mock;
 
@@ -264,6 +265,55 @@ describe("syncing", () => {
 
     setQueueUser("7");
     expect((await summarise(true, false)).pending).toBe(1);
+  });
+});
+
+describe("an entry the ERP took with a warning", () => {
+  const queueAndSend = async (warnings?: string[]) => {
+    onlineManager.setOnline(false);
+    const queued = await save();
+    if (!queued.queued) throw new Error("expected it to queue");
+    onlineManager.setOnline(true);
+    post.mockResolvedValue({ data: { data: { id: 42, warnings } } });
+    await runSync();
+    return queued;
+  };
+
+  it("keeps the warning in front of the person who filed it", async () => {
+    await queueAndSend(["Shed A holds only 3 birds."]);
+    const [entry] = await listEntries();
+    expect(entry.sync_status).toBe("synced");
+    expect(entry.sync_error).toBe(`${WARNING_PREFIX}Shed A holds only 3 birds.`);
+    expect(isWarned(entry)).toBe(true);
+    expect((await summarise(true, false)).warned).toBe(1);
+  });
+
+  it("is not tidied away with the ordinary sent entries", async () => {
+    await queueAndSend(["Not posted."]);
+    expect(await pruneSynced(-1)).toBe(0);
+    expect(await listEntries()).toHaveLength(1);
+  });
+
+  it("goes when it is dismissed", async () => {
+    const queued = await queueAndSend(["Not posted."]);
+    await discardEntry(queued.localId);
+    expect((await summarise(true, false)).warned).toBe(0);
+  });
+
+  it("is left to be tidied when there is nothing to say", async () => {
+    await queueAndSend([]);
+    const [entry] = await listEntries();
+    expect(entry.sync_error).toBeNull();
+    expect((await summarise(true, false)).warned).toBe(0);
+    expect(await pruneSynced(-1)).toBe(1);
+  });
+
+  it("is not confused with a conflict settled in the ERP's favour", async () => {
+    onlineManager.setOnline(false);
+    const queued = await save();
+    if (!queued.queued) throw new Error("expected it to queue");
+    await resolveConflict(queued.localId, "server");
+    expect((await summarise(true, false)).warned).toBe(0);
   });
 });
 

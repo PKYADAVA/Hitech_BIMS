@@ -131,8 +131,10 @@ class SeedRearingTests(TestCase):
         h = E.hen_housed(flock, TODAY)
         self.assertEqual(h["opening"], 3_300_000)
         self.assertTrue(400 < h["per_hen"] < 440)                       # near the guide's figure for this age
-        self.assertEqual(flock.live_birds(), 8000 - sum(
-            r.mortality + r.culls for r in LayerDailyRecord.objects.filter(flock=flock, status="posted")))
+        lost = sum(r.mortality + r.culls for r in LayerDailyRecord.objects.filter(flock=flock, status="posted"))
+        from layer.services import rearing
+        self.assertEqual(rearing.mortality_totals(flock)["in_transit"], 3)       # the demo move to the second farm
+        self.assertEqual(flock.live_birds(), 8000 - lost - 3)
 
     def test_the_egg_demo_inspections_and_packing(self):
         inspections = LayerEggInspection.objects.filter(status=WorkflowDocument.POSTED)

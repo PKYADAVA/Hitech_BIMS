@@ -2,16 +2,33 @@
 {% block layer_title %}Access & Workflow Settings{% endblock %}
 
 {% block layer_content %}
+{% include "_layer_master_ui.html" %}
 <div class="page-header">
   <div class="page-header-main">
-    <div class="page-header-title"><i class="fa-solid fa-diagram-project"></i>Access &amp; Workflow Settings</div>
-    <div class="page-header-subtitle">Choose which approval steps each document type needs, which groups may take each step, and which Layer units each group can see. Administrators can always do everything.</div>
+    <div class="page-header-title"><i class="fa-solid fa-user-shield"></i>Access Control Management</div>
+    <div class="page-header-subtitle">Who may do what in Layer, which farms they reach, and how documents are approved and posted. Administrators can always do everything.</div>
   </div>
+  {% if current == "access" %}
+  <div class="page-header-right">
+    {% if selected %}<button class="btn btn-outline-primary" type="button" data-bs-toggle="offcanvas" data-bs-target="#acTemplateDrawer"><i class="fas fa-layer-group"></i> Permission templates</button>{% endif %}
+    {% if may_new_group %}<a class="btn btn-primary" href="{% url 'user_groups' %}?new=1"><i class="fas fa-plus"></i> New group</a>{% endif %}
+  </div>
+  {% endif %}
 </div>
 
-<form method="post" action="{% url 'layer_workflow_settings_save' %}">{% csrf_token %}
+<ul class="nav nav-tabs mb-3 flex-nowrap overflow-auto">
+  {% for key, label, icon in pages %}
+  <li class="nav-item"><a class="nav-link text-nowrap{% if key == current %} active{% endif %}" href="{% url 'layer_workflow_settings' %}?tab={{ key }}"><i class="fas {{ icon }} me-1"></i>{{ label }}</a></li>
+  {% endfor %}
+</ul>
+
+{% if current == "access" %}
+  {% include "_layer_access_panel.html" %}
+
+{% elif current == "steps" %}
+<form method="post" action="{% url 'layer_workflow_settings_save' %}">{% csrf_token %}<input type="hidden" name="section" value="steps">
   <div class="card mb-3"><div class="card-header">Approval steps</div><div class="card-body">
-    <p class="small text-muted">Every document is drafted and submitted, then posted. Tick a step to make it mandatory before posting.</p>
+    <p class="small text-muted">Every document is drafted and submitted, then posted. Tick a step to make it mandatory before posting. Who may take each step is set on the Group Permissions tab.</p>
     {% for c in configs %}
     <div class="row align-items-center mb-2">
       <div class="col-md-3 fw-semibold">{{ c.label }}</div>
@@ -20,24 +37,11 @@
     </div>
     {% endfor %}
   </div></div>
+  {% if tp.edit %}<button class="btn btn-primary"><i class="fas fa-save"></i> Save approval steps</button>{% endif %}
+</form>
 
-  <div class="card mb-3"><div class="card-header">Who may do what</div><div class="card-body p-0"><div class="table-responsive">
-    <table class="table table-sm table-bordered mb-0 align-middle">
-      <thead><tr><th>Group</th><th>Document</th>{% for a in actions %}<th class="text-center">{% if a == "edit" %}Edit posted{% elif a == "delete" %}Delete posted{% else %}{{ a|capfirst }}{% endif %}</th>{% endfor %}</tr></thead>
-      <tbody>
-      {% for r in rows %}{% for cell in r.cells %}
-        <tr>
-          {% if forloop.first %}<td rowspan="{{ r.cells|length }}" class="fw-semibold">{{ r.group.name }}</td>{% endif %}
-          <td>{{ cell.label }}</td>
-          {% for a in cell.actions %}<td class="text-center"><input type="checkbox" class="form-check-input"
-              name="perm_{{ r.group.pk }}_{{ cell.doc }}_{{ a.name }}" {% if a.on %}checked{% endif %}{% if not tp.edit %} disabled{% endif %}></td>{% endfor %}
-        </tr>
-      {% endfor %}{% empty %}
-        <tr><td colspan="{{ actions|length|add:2 }}" class="text-center text-muted py-3">No user groups exist yet.</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div></div></div>
+{% elif current == "accounts" %}
+<form method="post" action="{% url 'layer_workflow_settings_save' %}">{% csrf_token %}<input type="hidden" name="section" value="accounts">
   <div class="card mb-3"><div class="card-header">Stock accounts</div><div class="card-body">
     <p class="small text-muted">Feed, vaccine and medicine issued to flocks is recorded as an ordinary Stock Issue in Inventory, which needs an account. Posting a feed or health record is refused until the matching account is chosen.</p>
     <div class="row g-3">
@@ -66,7 +70,11 @@
         <input class="form-control" type="number" step="0.01" min="0" max="100" name="max_defect_pct" id="max_defect_pct" value="{{ stock_settings.max_defect_pct }}"{% if not tp.edit %} disabled{% endif %}></div>
     </div>
   </div></div>
+  {% if tp.edit %}<button class="btn btn-primary"><i class="fas fa-save"></i> Save stock and egg settings</button>{% endif %}
+</form>
 
+{% elif current == "posting" %}
+<form method="post" action="{% url 'layer_workflow_settings_save' %}">{% csrf_token %}<input type="hidden" name="section" value="posting">
   <div class="card mb-3"><div class="card-header">Ledger posting</div><div class="card-body">
     <p class="small text-muted">When on, Layer egg sales, spent-hen sales, egg returns and customer receipts post vouchers
       (Dr the customer's receivable ledger / Cr the income, tax and freight accounts; returns and receipts are the reverse). Flock expenses post Dr the category's expense account / Cr the account chosen here. Stock and bird counts move either way.
@@ -96,24 +104,36 @@
           {% for a in accounts %}<option value="{{ a.pk }}" {% if posting.expense_credit_account_id == a.pk %}selected{% endif %}>{{ a.code }} - {{ a.description }}</option>{% endfor %}</select></div>
     </div>
   </div></div>
-
-  <div class="card mb-3"><div class="card-header">Unit access</div><div class="card-body">
-    <p class="small text-muted">A group with nothing ticked sees every Layer unit. Tick <b>Restrict</b> and choose units to limit a group to those units and everything under them (farms, sheds, flocks, documents, reports). Restricting a group to no unit at all shows it nothing.</p>
-    {% for r in rows %}
-    <div class="border rounded p-2 mb-2">
-      <div class="form-check mb-1">
-        <input class="form-check-input" type="checkbox" name="restrict_{{ r.group.pk }}" id="restrict_{{ r.group.pk }}" {% if r.restricted %}checked{% endif %}{% if not tp.edit %} disabled{% endif %}>
-        <label class="form-check-label fw-semibold" for="restrict_{{ r.group.pk }}">{{ r.group.name }} - restrict to selected units</label>
-      </div>
-      <div class="d-flex flex-wrap gap-3 ps-4">
-        {% for c in r.branch_choices %}
-        <div class="form-check"><input class="form-check-input" type="checkbox" name="branches_{{ r.group.pk }}" value="{{ c.branch.pk }}" id="b_{{ r.group.pk }}_{{ c.branch.pk }}" {% if c.on %}checked{% endif %}{% if not tp.edit %} disabled{% endif %}>
-          <label class="form-check-label" for="b_{{ r.group.pk }}_{{ c.branch.pk }}">{{ c.branch.name }}</label></div>
-        {% empty %}<span class="text-muted small">No Layer units exist yet.</span>{% endfor %}
-      </div>
-    </div>
-    {% empty %}<div class="text-muted small">No user groups exist yet.</div>{% endfor %}
-  </div></div>
-  {% if tp.edit %}<button class="btn btn-primary"><i class="fas fa-save"></i> Save settings</button>{% endif %}
+  {% if tp.edit %}<button class="btn btn-primary"><i class="fas fa-save"></i> Save ledger posting</button>{% endif %}
 </form>
+
+{% else %}
+<form method="post" action="{% url 'layer_workflow_settings_save' %}">{% csrf_token %}<input type="hidden" name="section" value="summary">
+  <div class="card mb-3"><div class="card-header">Daily WhatsApp summary</div><div class="card-body">
+    <p class="small text-muted">Once a day, from the time below, the people listed get a short WhatsApp summary of <b>all</b> layer farms: birds, deaths, hen-day, eggs collected and sold. Farm and shed access does not narrow it. It is sent through the ERP's WhatsApp settings, so those must be on. Business-started messages need an approved WhatsApp template: register it with <code>seed_layer_whatsapp_template</code>, or recipients who have not written to you in the last 24 hours will not receive the plain-text version.</p>
+    <div class="row g-3">
+      <div class="col-md-3"><div class="form-check mt-4"><input class="form-check-input" type="checkbox" name="summary_enabled" id="summary_enabled" {% if summary_cfg.enabled %}checked{% endif %}{% if not tp.edit %} disabled{% endif %}>
+        <label class="form-check-label" for="summary_enabled">Send the daily summary</label></div></div>
+      <div class="col-md-3"><label class="form-label" for="summary_send_at">Send from</label>
+        <input class="form-control" type="time" name="summary_send_at" id="summary_send_at" value="{{ summary_cfg.send_at|time:'H:i' }}"{% if not tp.edit %} disabled{% endif %}></div>
+      <div class="col-md-6"><label class="form-label" for="summary_template_key">WhatsApp template key</label>
+        <input class="form-control" name="summary_template_key" id="summary_template_key" value="{{ summary_cfg.template_key }}"{% if not tp.edit %} disabled{% endif %}></div>
+      <div class="col-md-6"><label class="form-label" for="summary_recipients">Recipients (one per line: a number, or a name then a number)</label>
+        <textarea class="form-control" rows="4" name="summary_recipients" id="summary_recipients"{% if not tp.edit %} disabled{% endif %}>{{ summary_cfg.recipients }}</textarea>
+        {% if summary_cfg.last_sent_on %}<div class="small text-muted mt-1">Last sent for {{ summary_cfg.last_sent_on|date:"d-M-Y" }}.</div>{% endif %}</div>
+      <div class="col-md-6"><label class="form-label">Today's summary would read</label>
+        <pre class="border rounded p-2 small mb-0" style="white-space:pre-wrap">{{ summary_preview }}</pre></div>
+    </div>
+  </div></div>
+  {% if tp.edit %}<button class="btn btn-primary"><i class="fas fa-save"></i> Save summary settings</button>{% endif %}
+</form>
+{% if tp.edit %}
+<form method="post" action="{% url 'layer_summary_send' %}" class="mt-3">{% csrf_token %}
+  <button class="btn btn-outline-secondary"><i class="fab fa-whatsapp"></i> Send today's summary now</button>
+  <span class="small text-muted ms-2">Sends to the saved recipients, even while the daily summary is off.</span>
+</form>
+{% endif %}
+{% endif %}
 {% endblock %}
+
+{% block layer_js %}{% if current == "access" and selected %}{% include "_layer_access_js.html" %}{% endif %}{% endblock %}

@@ -79,9 +79,10 @@ export const MODULE_SHORTCUT: Partial<Record<ModuleKey, ModuleShortcut>> = {
  * Sales and a lorry for Purchase — the two were not merely different, they
  * were crossed.
  */
-export const MODULE_ICON: Record<ModuleKey, string> = {
+export const MODULE_ICON: Record<ModuleKey | "layer", string> = {
   broiler: "bird",                       // fa-kiwi-bird
   hatchery: "egg",                       // fa-egg
+  layer: "egg-outline",                  // fa-egg
   inventory: "package-variant-closed",   // fa-boxes-stacked
   sales: "cart",                         // fa-cart-shopping
   purchase: "truck",                     // fa-truck

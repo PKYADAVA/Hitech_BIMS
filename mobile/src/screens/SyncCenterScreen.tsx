@@ -8,7 +8,7 @@ import {
   discardEntry, resolveConflict, retryAllFailed, retryEntry, runSync,
 } from "@/offline/engine";
 import { listEntries, subscribeToQueue } from "@/offline/queue";
-import { OfflineEntry, SyncStatus } from "@/offline/types";
+import { isWarned, OfflineEntry, SyncStatus } from "@/offline/types";
 import { checkStorage, StorageState } from "@/offline/storage";
 import { useSyncProgress, useSyncSummary } from "@/offline/useSync";
 import { makeStyles, radius, spacing, type } from "@/theme";
@@ -85,12 +85,15 @@ export function SyncCenterScreen() {
 
   if (entries === null) return <Loading label="Reading your entries…" />;
 
-  const groups: { status: SyncStatus; title: string; note?: string }[] = [
+  const groups: { status: SyncStatus; title: string; note?: string; warned?: boolean }[] = [
     { status: "conflict", title: "Needs your decision",
       note: "The ERP already holds a different figure. Nothing is overwritten " +
             "until you choose." },
     { status: "failed", title: "Could not be sent",
       note: "Still stored on this phone. Fix the cause on the ERP, then try again." },
+    { status: "synced", title: "Sent, but check these", warned: true,
+      note: "The ERP has these, but could not do everything asked. Open the entry on the ERP or in " +
+            "its module, put it right, then dismiss it here." },
     { status: "syncing", title: "Sending" },
     { status: "pending", title: "Waiting to sync" },
     { status: "synced", title: "Sent to the ERP" },
@@ -182,11 +185,11 @@ export function SyncCenterScreen() {
         </View>
       ) : null}
 
-      {groups.map(({ status, title, note }) => {
-        const rows = entries.filter((e) => e.sync_status === status);
+      {groups.map(({ status, title, note, warned }) => {
+        const rows = entries.filter((e) => e.sync_status === status && isWarned(e) === !!warned);
         if (!rows.length) return null;
         return (
-          <View key={status}>
+          <View key={title}>
             <Text style={styles.section}>{title}</Text>
             {note ? <Text style={styles.sectionNote}>{note}</Text> : null}
             {rows.map((e) => (
@@ -194,6 +197,8 @@ export function SyncCenterScreen() {
                 key={e.local_id}
                 entry={e}
                 onDiscard={() => drop(e)}
+                // Dismissing removes only this phone's note; the ERP's record is untouched.
+                onDismiss={warned ? () => discardEntry(e.local_id) : undefined}
                 onRetry={status === "failed" ? () => retryEntry(e.local_id) : undefined}
                 onResolve={status === "conflict"
                   ? (choice) => resolveConflict(e.local_id, choice)
@@ -227,10 +232,11 @@ function shortTime(iso: string): string {
 }
 
 function EntryCard({
-  entry, onDiscard, onRetry, onResolve,
+  entry, onDiscard, onDismiss, onRetry, onResolve,
 }: {
   entry: OfflineEntry;
   onDiscard: () => void;
+  onDismiss?: () => void;
   onRetry?: () => void;
   onResolve?: (choice: "server" | "local") => void;
 }) {
@@ -278,7 +284,8 @@ function EntryCard({
         </Text>
       ) : null}
       {entry.sync_error ? (
-        <Text style={styles.entryError} numberOfLines={3}>{entry.sync_error}</Text>
+        // A warning is the reason the card is here, so it is shown in full.
+        <Text style={styles.entryError} numberOfLines={onDismiss ? undefined : 3}>{entry.sync_error}</Text>
       ) : null}
 
       {entry.conflict ? (
@@ -308,6 +315,12 @@ function EntryCard({
           <Pressable onPress={onRetry} style={styles.action}>
             <AppIcon name="refresh" size={14} color="#2563eb" />
             <Text style={styles.actionText}>Try again</Text>
+          </Pressable>
+        ) : null}
+        {onDismiss ? (
+          <Pressable onPress={onDismiss} style={styles.action} accessibilityRole="button">
+            <AppIcon name="check" size={14} color="#2563eb" />
+            <Text style={styles.actionText}>Dismiss</Text>
           </Pressable>
         ) : null}
         {entry.sync_status !== "synced" ? (

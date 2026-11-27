@@ -1,0 +1,11 @@
+{# One form field in the Layer master forms: label, control, help and errors. Pass field= and col= (a grid class). #}
+<div class="{{ col|default:'col-md-4' }}">
+  {% if field.field.widget.input_type == 'checkbox' %}
+  <div class="form-check mt-4">{{ field }} <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>
+  {% else %}
+  <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}</label>
+  {{ field }}
+  {% endif %}
+  {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+  {% for e in field.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+</div>

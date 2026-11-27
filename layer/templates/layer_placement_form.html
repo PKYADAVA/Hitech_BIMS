@@ -7,10 +7,20 @@
       $qty = $('#id_quantity');
   var shedUrl = "{% url 'layer_shed_options' %}", receiptUrl = "{% url 'layer_receipt_options' %}";
 
+  // Editing a saved placement: its own shed and receipt stay on offer, though no longer open to a new one.
+  var saved = {};
+  {% if obj %}[$('#id_shed'), $('#id_receipt')].forEach(function ($s) {
+    if ($s.val()) { saved[$s.attr('id')] = {flock: $('#id_flock').val(), id: $s.val(), label: $s.find('option:selected').text()}; }
+  });{% endif %}
+
   function fill($sel, items, keep, blank) {
     $sel.empty();
     if (blank) { $sel.append($('<option>').val('').text('---------')); }
     items.forEach(function (it) { $sel.append($('<option>').val(it.id).text(it.label)); });
+    var own = saved[$sel.attr('id')];
+    if (own && $('#id_flock').val() === own.flock && !$sel.find('option[value="' + own.id + '"]').length) {
+      $sel.append($('<option>').val(own.id).text(own.label));
+    }
     if (keep && $sel.find('option[value="' + keep + '"]').length) { $sel.val(keep); } else { $sel.val(''); }
     $sel.trigger('change');
   }

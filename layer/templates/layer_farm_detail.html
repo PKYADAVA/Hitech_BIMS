@@ -1,0 +1,173 @@
+{% extends "layer_base.html" %}
+{% load static %}
+{% block css %}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endblock %}
+{% block layer_title %}{{ farm.name }}{% endblock %}
+
+{% block layer_content %}
+{% include "_layer_master_ui.html" %}
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fa-solid fa-tractor"></i>{{ farm.name }}
+      {% if farm.is_active %}<span class="badge bg-success ms-2">Active</span>{% else %}<span class="badge bg-secondary ms-2">Inactive</span>{% endif %}
+      <span class="lm-pill pill-{{ farm.farm_type }} ms-1">{{ farm.get_farm_type_display }}</span></div>
+    <div class="page-header-subtitle">{{ farm.code }} &middot; {{ farm.branch.name }} &middot; {{ farm.get_category_display }}</div>
+  </div>
+  <div class="page-header-right">
+    <a class="btn btn-outline-secondary" href="{% url 'layer_farm_list' %}"><i class="fas fa-arrow-left"></i> Back</a>
+    {% if tp.edit %}
+    <a class="btn btn-outline-primary" href="{% url 'layer_farm_edit' farm.pk %}"><i class="fas fa-pen"></i> Edit</a>
+    <form method="post" action="{% url 'layer_farm_toggle_active' farm.pk %}" class="d-inline"
+          onsubmit="return confirm('{% if farm.is_active %}Deactivate{% else %}Activate{% endif %} {{ farm.name|escapejs }}?');">{% csrf_token %}
+      <button class="btn btn-outline-secondary">{% if farm.is_active %}Deactivate{% else %}Activate{% endif %}</button></form>
+    {% endif %}
+    {% if tp.delete %}
+    <form method="post" action="{% url 'layer_farm_delete' farm.pk %}" class="d-inline"
+          onsubmit="return confirm('Delete {{ farm.name|escapejs }}? A farm that has sheds or flocks cannot be deleted.');">{% csrf_token %}
+      <button class="btn btn-outline-danger">Delete</button></form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="lm-kpis">
+  <div class="lm-kpi kpi-teal"><div><div class="kpi-num">{{ farm.shed_count }}</div><div class="kpi-label">Sheds</div></div><div class="kpi-icon"><i class="fa-solid fa-warehouse"></i></div></div>
+  <div class="lm-kpi kpi-amber"><div><div class="kpi-num">{{ farm.total_capacity|floatformat:0 }}</div><div class="kpi-label">Total capacity (birds)</div></div><div class="kpi-icon"><i class="fa-solid fa-cubes"></i></div></div>
+  <div class="lm-kpi kpi-green"><div><div class="kpi-num">{{ farm.live_birds|floatformat:0 }}</div><div class="kpi-label">Live birds</div></div><div class="kpi-icon"><i class="fa-solid fa-feather"></i></div></div>
+  <div class="lm-kpi kpi-blue"><div><div class="kpi-num">{% if utilisation is not None %}{{ utilisation }}%{% else %}-{% endif %}</div><div class="kpi-label">Capacity used</div></div><div class="kpi-icon"><i class="fa-solid fa-gauge-high"></i></div></div>
+  <div class="lm-kpi kpi-violet"><div><div class="kpi-num">{{ farm.active_flocks }}</div><div class="kpi-label">Active flocks</div></div><div class="kpi-icon"><i class="fa-solid fa-layer-group"></i></div></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card h-100"><div class="card-header">About this farm</div><div class="card-body">
+      <dl class="lm-kv mb-0">
+        <dt>Unit</dt><dd>{{ farm.branch.name }}</dd>
+        <dt>Location</dt><dd>{{ farm.address|default:"-"|linebreaksbr }}</dd>
+        <dt>State / district</dt><dd>{{ farm.state|default:"-" }}{% if farm.district %} / {{ farm.district }}{% endif %}</dd>
+        <dt>GPS</dt><dd>{% if farm.latitude is not None %}{{ farm.latitude }}, {{ farm.longitude }}{% else %}-{% endif %}</dd>
+        <dt>Manager</dt><dd>{{ farm.manager.full_name|default:"-" }}</dd>
+        <dt>Supervisor</dt><dd>{{ farm.supervisor.full_name|default:"-" }}</dd>
+        <dt>Total area</dt><dd>{% if farm.total_area_acres is not None %}{{ farm.total_area_acres }} acres{% else %}-{% endif %}</dd>
+        <dt>Water source</dt><dd>{{ farm.get_water_source_display|default:"-" }}</dd>
+        <dt>Electricity</dt><dd>{{ farm.electricity_details|default:"-" }}</dd>
+        <dt>Biosecurity</dt><dd><span class="lm-pill pill-{{ farm.biosecurity_class }}">{{ farm.get_biosecurity_class_display }}</span></dd>
+        <dt>Feed store</dt><dd>{{ farm.feed_store|default:"-" }}</dd>
+        <dt>Egg store</dt><dd>{{ farm.egg_store|default:"-" }}</dd>
+        <dt>Remarks</dt><dd>{{ farm.remarks|default:"-"|linebreaksbr }}</dd>
+      </dl>
+    </div></div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card h-100"><div class="card-header">Map</div><div class="card-body">
+      {% if farm.latitude is not None %}<div id="farm-map" class="lm-map small"></div>
+      <div class="small text-muted mt-2">{{ farm.latitude }}, {{ farm.longitude }}</div>
+      {% else %}<div class="text-muted small">No location pinned yet.{% if tp.edit %} <a href="{% url 'layer_farm_edit' farm.pk %}">Pin it on the map</a>.{% endif %}</div>{% endif %}
+    </div></div>
+  </div>
+</div>
+
+<div class="lm-section-title">Sheds</div>
+{% if shed_limited %}<p class="small text-muted mb-2">Your access is limited to some sheds, so the sheds, capacity and bird figures here cover those only.</p>{% endif %}
+<div class="card"><div class="card-body p-0"><div class="table-responsive">
+  <table class="table table-hover table-bordered mb-0 ds-grid lm-table lm-mid">
+    <thead><tr><th class="col-code">Code</th><th>Shed</th><th>Type</th><th>Housing</th><th class="col-num">Capacity</th>
+      <th class="col-num">Live birds</th><th>Used</th><th>Flock(s)</th></tr></thead>
+    <tbody>
+    {% for r in sheds %}
+      <tr>
+        <td>{{ r.shed.code }}</td><td><a href="{% url 'layer_shed_detail' r.shed.pk %}">{{ r.shed.name }}</a>{% if not r.shed.is_active %} <span class="badge bg-secondary">Inactive</span>{% endif %}</td>
+        <td>{{ r.shed.get_shed_type_display }}</td><td>{{ r.shed.get_housing_display }}</td>
+        <td class="col-num">{% if r.shed.capacity %}{{ r.shed.capacity|floatformat:0 }}{% else %}No limit{% endif %}</td>
+        <td class="col-num">{{ r.live|floatformat:0 }}</td>
+        <td>{% if r.util is not None %}<div class="lm-util"><div class="bar"><div class="fill {% if r.util >= 95 %}high{% elif r.util >= 80 %}mid{% endif %}" style="width:{% if r.util > 100 %}100{% else %}{{ r.util }}{% endif %}%"></div></div><span class="small">{{ r.util }}%</span></div>{% else %}-{% endif %}</td>
+        <td>{% for name, n in r.flocks %}{{ name }} ({{ n|floatformat:0 }}){% if not forloop.last %}, {% endif %}{% empty %}<span class="text-muted">Empty</span>{% endfor %}</td>
+      </tr>
+    {% empty %}<tr><td colspan="8" class="text-center text-muted py-3">No sheds yet. Add them in Shed Master.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div></div></div>
+
+<div class="lm-section-title">Active flocks</div>
+<div class="card"><div class="card-body p-0"><div class="table-responsive">
+  <table class="table table-hover table-bordered mb-0 ds-grid lm-table lm-narrow">
+    <thead><tr><th class="col-code">Code</th><th>Flock</th><th>Breed</th><th class="col-num">Live birds</th></tr></thead>
+    <tbody>
+    {% for r in flocks %}
+      <tr><td>{{ r.flock.code }}</td><td><a href="{% url 'layer_flock_detail' r.flock.pk %}">{{ r.flock.name }}</a></td>
+        <td>{{ r.flock.breed.name }}</td><td class="col-num">{{ r.live|floatformat:0 }}</td></tr>
+    {% empty %}<tr><td colspan="4" class="text-center text-muted py-3">No active flocks on this farm.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div></div></div>
+
+<div class="lm-section-title">Photographs</div>
+<div class="card"><div class="card-body">
+  {% if tp.edit %}
+  <form method="post" action="{% url 'layer_farm_photo_add' farm.pk %}" enctype="multipart/form-data" class="row g-2 mb-3">{% csrf_token %}
+    <div class="col-md-5"><input class="form-control" type="file" name="images" accept="image/*" multiple required data-paste-drop="plain"></div>
+    <div class="col-md-5"><input class="form-control" name="caption" maxlength="120" placeholder="Caption (optional)"></div>
+    <div class="col-md-2"><button class="btn btn-outline-primary w-100"><i class="fas fa-camera"></i> Add photos</button></div>
+  </form>
+  {% endif %}
+  <div class="row g-2">
+    {% for p in photos %}
+    <div class="col-6 col-md-3 col-lg-2"><div class="lm-photo">
+      <a href="{{ p.image.url }}" target="_blank" rel="noopener"><img src="{{ p.image.url }}" alt="{{ p.caption|default:farm.name }}" loading="lazy"></a>
+      {% if p.caption %}<div class="cap">{{ p.caption }}</div>{% endif %}
+      {% if tp.edit %}<form method="post" action="{% url 'layer_farm_photo_delete' farm.pk p.pk %}" onsubmit="return confirm('Remove this photo?');">{% csrf_token %}
+        <button class="btn btn-sm btn-danger" title="Remove"><i class="fas fa-trash"></i></button></form>{% endif %}
+    </div></div>
+    {% empty %}<div class="col-12 text-muted small">No photographs yet.</div>{% endfor %}
+  </div>
+</div></div>
+
+<div class="lm-section-title">Documents</div>
+<div class="card"><div class="card-body">
+  {% if tp.edit %}
+  <form method="post" action="{% url 'layer_farm_document_add' farm.pk %}" enctype="multipart/form-data" class="row g-2 mb-3">{% csrf_token %}
+    <div class="col-md-2">{{ doc_form.doc_type }}</div>
+    <div class="col-md-3">{{ doc_form.title }}</div>
+    <div class="col-md-3">{{ doc_form.file }}</div>
+    <div class="col-md-2">{{ doc_form.valid_until }}</div>
+    <div class="col-md-2"><button class="btn btn-outline-primary w-100"><i class="fas fa-file-arrow-up"></i> Add</button></div>
+    <div class="col-12 small text-muted">PDF, image, Word or Excel, up to 10 MB. Documents are kept private; only people who may open this farm can download them.</div>
+  </form>
+  {% endif %}
+  <div class="table-responsive"><table class="table table-bordered mb-0 lm-table lm-mid">
+    <thead><tr><th>Type</th><th>Title</th><th>Valid until</th><th>Added</th><th class="col-act text-center">Actions</th></tr></thead>
+    <tbody>
+    {% for d in documents %}
+      <tr><td>{{ d.get_doc_type_display }}</td><td>{{ d.title }}</td>
+        <td>{% if d.valid_until %}{{ d.valid_until|date:"d-M-Y" }}{% if d.expired %} <span class="badge bg-danger">Expired</span>{% endif %}{% else %}-{% endif %}</td>
+        <td class="small">{{ d.uploaded_at|date:"d-M-Y" }}{% if d.uploaded_by %} by {{ d.uploaded_by.get_username }}{% endif %}</td>
+        <td class="text-center text-nowrap">
+          <a class="btn btn-sm btn-outline-secondary" href="{% url 'layer_farm_document_download' farm.pk d.pk %}"><i class="fas fa-download"></i> Download</a>
+          {% if tp.edit %}<form method="post" action="{% url 'layer_farm_document_delete' farm.pk d.pk %}" class="d-inline" onsubmit="return confirm('Remove this document?');">{% csrf_token %}
+            <button class="btn btn-sm btn-outline-danger">Remove</button></form>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="5" class="text-center text-muted py-3">No documents yet.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div></div>
+
+<div class="lm-section-title">Audit</div>
+<div class="small text-muted mb-4">
+  Created {{ farm.created_at|date:"d-M-Y H:i" }}{% if farm.created_by %} by {{ farm.created_by.get_username }}{% endif %}
+  &middot; last changed {{ farm.updated_at|date:"d-M-Y H:i" }}{% if farm.modified_by %} by {{ farm.modified_by.get_username }}{% endif %}.
+</div>
+{% endblock %}
+
+{% block layer_js %}
+{% if farm.latitude is not None %}
+<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
+<script>
+(function () {
+  var box = document.getElementById("farm-map");
+  if (!box || typeof L === "undefined") { return; }
+  var p = [{{ farm.latitude|stringformat:"f" }}, {{ farm.longitude|stringformat:"f" }}];
+  var map = L.map(box, {scrollWheelZoom: false}).setView(p, 15);
+  L.tileLayer(window.BIMS_MAP.url, {maxZoom: window.BIMS_MAP.maxZoom, attribution: window.BIMS_MAP.attribution}).addTo(map);
+  L.marker(p).addTo(map);
+  setTimeout(function () { map.invalidateSize(); }, 200);
+})();
+</script>
+{% endif %}
+{% endblock %}

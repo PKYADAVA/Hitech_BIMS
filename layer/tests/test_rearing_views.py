@@ -161,10 +161,10 @@ class RearingPagesTests(TestCase):
             company=self.w["account"].company, code="599999", description="Other",
             account_type=self.w["account"].account_type)
         self.client.post(reverse("layer_workflow_settings_save"),
-                         {"feed_account": other.pk, "medicine_account": self.w["account"].pk})
+                         {"section": "accounts", "feed_account": other.pk, "medicine_account": self.w["account"].pk})
         s = LayerStockSettings.get_solo()
         self.assertEqual((s.feed_account, s.medicine_account), (other, self.w["account"]))
-        self.client.post(reverse("layer_workflow_settings_save"), {})
+        self.client.post(reverse("layer_workflow_settings_save"), {"section": "accounts"})
         s.refresh_from_db()
         self.assertIsNone(s.feed_account)
 

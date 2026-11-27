@@ -8,7 +8,7 @@ import {
   currentQueueUser, deleteEntry, entryProducing, getEntry, listEntries,
   pruneSynced, sendableEntries, updateEntry,
 } from "./queue";
-import { OfflineEntry, SyncConflict } from "./types";
+import { OfflineEntry, SyncConflict, WARNING_PREFIX } from "./types";
 
 /**
  * Sending what the phone holds, in the order the ERP needs it.
@@ -134,6 +134,13 @@ async function send(entry: OfflineEntry, ids: Resolved): Promise<unknown> {
   }
   const method = entry.method.toLowerCase() as "post" | "put" | "patch";
   return (await http[method](path, body, { headers })).data?.data;
+}
+
+/** What the ERP said it could not do, if it accepted the write with a warning. */
+function warningText(result: unknown): string | null {
+  const list = (result as { warnings?: unknown } | undefined)?.warnings;
+  if (!Array.isArray(list) || !list.length) return null;
+  return WARNING_PREFIX + list.map(String).join(" ");
 }
 
 // --- reading a failure -----------------------------------------------------
@@ -280,7 +287,7 @@ async function sendBatch(
           sync_status: "synced",
           server_id: serverId != null ? String(serverId) : null,
           last_sync_at: new Date().toISOString(),
-          sync_error: null,
+          sync_error: warningText(result),
           files: [],
         });
         outcome.sent += 1;

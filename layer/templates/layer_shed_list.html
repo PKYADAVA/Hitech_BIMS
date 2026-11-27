@@ -1,0 +1,119 @@
+{% extends "layer_base.html" %}
+{% block layer_title %}Shed Master{% endblock %}
+
+{% block layer_content %}
+{% include "_layer_master_ui.html" %}
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fa-solid fa-warehouse"></i>Shed Master</div>
+    <div class="page-header-subtitle">Birds housed: placed or moved in, less moved out, for the flocks in the shed now. The gap to live birds is deaths, culls and sales.</div>
+  </div>
+  <div class="page-header-right">
+    {% if tp.add and may_add_here %}
+    <button class="btn btn-outline-primary" type="button" data-bs-toggle="offcanvas" data-bs-target="#shedDrawer"><i class="fas fa-bolt"></i> Quick add</button>
+    <a class="btn btn-primary" href="{{ multi_url }}"><i class="fas fa-plus"></i> Add</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="lm-kpis">
+  <div class="lm-kpi kpi-teal"><div><div class="kpi-num">{{ kpis.sheds }}</div><div class="kpi-label">Sheds ({{ kpis.active }} active)</div></div><div class="kpi-icon"><i class="fa-solid fa-warehouse"></i></div></div>
+  <div class="lm-kpi kpi-blue"><div><div class="kpi-num">{{ kpis.occupied }}</div><div class="kpi-label">Occupied ({{ kpis.empty }} empty)</div></div><div class="kpi-icon"><i class="fa-solid fa-door-closed"></i></div></div>
+  <div class="lm-kpi kpi-amber"><div><div class="kpi-num">{{ kpis.capacity|floatformat:0 }}</div><div class="kpi-label">Total capacity (birds)</div></div><div class="kpi-icon"><i class="fa-solid fa-cubes"></i></div></div>
+  <div class="lm-kpi kpi-green"><div><div class="kpi-num">{{ kpis.birds|floatformat:0 }}</div><div class="kpi-label">Live birds</div></div><div class="kpi-icon"><i class="fa-solid fa-feather"></i></div></div>
+  <div class="lm-kpi kpi-violet"><div><div class="kpi-num">{% if kpis.utilisation is not None %}{{ kpis.utilisation }}%{% else %}-{% endif %}</div><div class="kpi-label">Capacity used{% if kpis.over %} ({{ kpis.over }} over){% endif %}</div></div><div class="kpi-icon"><i class="fa-solid fa-gauge-high"></i></div></div>
+</div>
+
+<form method="get" class="row g-2 mb-3 lm-filters">
+  <div class="col-12 col-md-4 col-xl-3"><input class="form-control" name="q" value="{{ f.q }}" placeholder="Search code, shed, farm, unit..."></div>
+  <div class="col-6 col-md-2"><select class="form-select" name="unit"><option value="">All units</option>
+    {% for u in units %}<option value="{{ u.pk }}" {% if f.unit == u.pk|stringformat:"s" %}selected{% endif %}>{{ u.name }}</option>{% endfor %}</select></div>
+  <div class="col-6 col-md-2"><select class="form-select" name="farm"><option value="">All farms</option>
+    {% for farm in farms %}<option value="{{ farm.pk }}" {% if f.farm == farm.pk|stringformat:"s" %}selected{% endif %}>{{ farm.name }}</option>{% endfor %}</select></div>
+  <div class="col-6 col-md-2"><select class="form-select" name="shed_type"><option value="">All shed types</option>
+    {% for k, label in shed_types %}<option value="{{ k }}" {% if f.shed_type == k %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+  <div class="col-6 col-md-2"><select class="form-select" name="housing"><option value="">All housing</option>
+    {% for k, label in housings %}<option value="{{ k }}" {% if f.housing == k %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+  <div class="col-6 col-md-2"><select class="form-select" name="occupancy"><option value="">Occupied and empty</option>
+    <option value="occupied" {% if f.occupancy == 'occupied' %}selected{% endif %}>Occupied</option>
+    <option value="empty" {% if f.occupancy == 'empty' %}selected{% endif %}>Empty</option></select></div>
+  <div class="col-6 col-md-2"><select class="form-select" name="status"><option value="">Status</option>
+    <option value="active" {% if f.status == 'active' %}selected{% endif %}>Active</option>
+    <option value="inactive" {% if f.status == 'inactive' %}selected{% endif %}>Inactive</option></select></div>
+  <div class="col-12 col-md-2 col-xl-1 d-flex gap-2"><button class="btn btn-outline-secondary flex-fill" title="Apply filters"><i class="fas fa-filter"></i></button>
+    <a class="btn btn-outline-secondary" href="{% url 'layer_shed_list' %}" title="Clear filters"><i class="fas fa-xmark"></i></a></div>
+</form>
+
+<div class="card">
+  <div class="card-header"><i class="fas fa-table"></i> Sheds</div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover table-bordered mb-0 ds-grid lm-table lm-wide">
+        <thead><tr>
+          <th class="col-code">Code</th><th>Shed</th><th>Farm</th><th>Unit</th>
+          <th class="col-num">Capacity</th><th class="col-num">Birds housed</th><th class="col-num">Live birds</th>
+          <th>Active flock</th><th>Status</th><th class="col-act text-center">Actions</th>
+        </tr></thead>
+        <tbody>
+        {% for r in rows %}{% with shed=r.shed %}
+          <tr>
+            <td>{{ shed.code }}</td>
+            <td><a class="fw-semibold" href="{% url 'layer_shed_detail' shed.pk %}">{{ shed.name }}</a>
+              <div class="small text-muted">{{ shed.get_shed_type_display }} &middot; {{ shed.get_housing_display }}</div></td>
+            <td><a href="{% url 'layer_farm_detail' shed.farm_id %}">{{ shed.farm.name }}</a></td>
+            <td>{{ shed.farm.branch.name }}</td>
+            <td class="col-num">{% if shed.capacity %}{{ shed.capacity|floatformat:0 }}{% else %}No limit{% endif %}</td>
+            <td class="col-num">{{ r.housed|floatformat:0 }}</td>
+            <td class="col-num">{{ r.live|floatformat:0 }}{% if r.used is not None %}<div class="small text-muted">{{ r.used }}% used</div>{% endif %}</td>
+            <td>{% for h in r.flocks %}<a href="{% url 'layer_flock_detail' h.flock.pk %}">{{ h.flock.name }}</a>{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-muted">Empty</span>{% endfor %}</td>
+            <td>{% if shed.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-secondary">Inactive</span>{% endif %}
+              {% if r.over %}<span class="badge bg-danger">Over capacity</span>{% endif %}</td>
+            <td class="text-center text-nowrap">
+              <a class="btn btn-sm btn-outline-secondary" href="{% url 'layer_shed_detail' shed.pk %}" title="View"><i class="fas fa-eye"></i></a>
+              {% if tp.edit %}
+              <a class="btn btn-sm btn-outline-primary" href="{% url 'layer_shed_edit' shed.pk %}" title="Edit"><i class="fas fa-pen"></i></a>
+              <form method="post" action="{% url 'layer_shed_toggle_active' shed.pk %}" class="d-inline"
+                    onsubmit="return confirm('{% if shed.is_active %}Deactivate{% else %}Activate{% endif %} {{ shed.name|escapejs }}?');">{% csrf_token %}
+                <button class="btn btn-sm btn-outline-secondary" title="{% if shed.is_active %}Deactivate{% else %}Activate{% endif %}"><i class="fas {% if shed.is_active %}fa-ban{% else %}fa-circle-check{% endif %}"></i></button></form>
+              {% endif %}
+              {% if tp.delete %}
+              <form method="post" action="{% url 'layer_shed_delete' shed.pk %}" class="d-inline"
+                    onsubmit="return confirm('Delete {{ shed.name|escapejs }}? A shed that birds or equipment are recorded against cannot be deleted.');">{% csrf_token %}
+                <button class="btn btn-sm btn-outline-danger" title="Delete"><i class="fas fa-trash"></i></button></form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endwith %}{% empty %}
+          <tr><td colspan="10" class="text-center text-muted py-4">No sheds match.{% if tp.add and may_add_here %} Use Add to create some.{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% include '_layer_pager.html' %}
+
+{% if tp.add and may_add_here %}
+<div class="offcanvas offcanvas-end lm-drawer" tabindex="-1" id="shedDrawer" aria-labelledby="shedDrawerLabel">
+  <div class="offcanvas-header">
+    <h5 class="offcanvas-title" id="shedDrawerLabel"><i class="fas fa-bolt me-2"></i>Quick add shed</h5>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+  </div>
+  <div class="offcanvas-body">
+    <p class="small text-muted">One shed, the essentials only. Size, feeders, drinkers and egg collection can be filled in from the shed's page afterwards.</p>
+    <form method="post" action="{% url 'layer_shed_add' %}">{% csrf_token %}
+      <div class="mb-3"><label class="form-label">{{ quick_form.farm.label }} <span class="text-danger">*</span></label>{{ quick_form.farm }}</div>
+      <div class="mb-3"><label class="form-label">{{ quick_form.name.label }} <span class="text-danger">*</span></label>{{ quick_form.name }}</div>
+      <div class="row g-2">
+        <div class="col-6 mb-3"><label class="form-label">{{ quick_form.shed_type.label }}</label>{{ quick_form.shed_type }}</div>
+        <div class="col-6 mb-3"><label class="form-label">{{ quick_form.housing.label }}</label>{{ quick_form.housing }}</div>
+      </div>
+      <div class="mb-3"><label class="form-label">{{ quick_form.capacity.label }}</label>{{ quick_form.capacity }}
+        <div class="form-text">{{ quick_form.capacity.help_text }}</div></div>
+      <input type="hidden" name="is_active" value="on">
+      <button class="btn btn-primary w-100"><i class="fas fa-save"></i> Create shed</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

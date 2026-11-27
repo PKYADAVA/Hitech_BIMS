@@ -1,0 +1,246 @@
+<script>
+(function () {
+  var form = document.getElementById("acForm");
+  if (!form) return;
+  function all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  var templates = JSON.parse(document.getElementById("acTemplates").textContent);
+  var sectionSelect = document.getElementById("acSection"), search = document.getElementById("acSearch");
+  var confirmBox = document.getElementById("acConfirm"), notice = document.getElementById("acNotice");
+  var dirty = false;
+
+  function say(text) { notice.textContent = text; notice.classList.remove("ac-hidden"); }
+
+  /* a header or switch that stands for several ticks: on, off, or some */
+  function stand(box, boxes) {
+    var on = boxes.filter(function (b) { return b.checked; }).length;
+    box.checked = boxes.length > 0 && on === boxes.length;
+    box.indeterminate = on > 0 && on < boxes.length;
+  }
+
+  function sync() {
+    all("tbody[data-section]", form).forEach(function (body) {
+      all(".ac-col", body).forEach(function (col) {
+        var boxes = all('.ac-web[data-action="' + col.dataset.action + '"]', body);
+        col.classList.toggle("ac-hidden", !boxes.length);
+        stand(col, boxes);
+      });
+      all(".ac-row", body).forEach(function (row) {
+        var badge = row.querySelector(".ac-flow-toggle .badge"), flow = row.nextElementSibling;
+        if (!badge) return;
+        var count = all(".ac-wf:checked", flow).length;
+        badge.textContent = count;
+        badge.className = "badge text-bg-" + (count ? "primary" : "light");
+      });
+    });
+    all("[data-posted-all]", form).forEach(function (box) {
+      stand(box, all('.ac-wf[data-posted="1"][data-action="' + box.dataset.postedAll + '"]', form));
+    });
+  }
+
+  /* any right on a screen includes seeing it; taking View away takes the rest with it */
+  function follow(box) {
+    var row = box.closest("tr");
+    if (box.dataset.action === "view") {
+      if (!box.checked) all(".ac-web", row).forEach(function (b) { b.checked = false; });
+    } else if (box.checked) {
+      var view = row.querySelector('.ac-web[data-action="view"]');
+      if (view) view.checked = true;
+    }
+  }
+
+  function show() {
+    var q = search.value.trim().toLowerCase(), only = sectionSelect.value;
+    all("tbody[data-section]", form).forEach(function (body) {
+      var head = body.querySelector(".ac-section"), collapsed = body.dataset.collapsed === "1" && !q;
+      var any = false;
+      all(".ac-row", body).forEach(function (row) {
+        var match = !q || row.dataset.label.indexOf(q) !== -1;
+        any = any || match;
+        row.classList.toggle("ac-hidden", !match || collapsed);
+        var flow = row.nextElementSibling;
+        if (flow && flow.classList.contains("ac-flow")) {
+          flow.classList.toggle("ac-hidden", !match || collapsed || row.dataset.open !== "1");
+        }
+      });
+      body.classList.toggle("ac-hidden", !any || (only !== "" && body.dataset.section !== only));
+      head.querySelector("i").className = "fas me-1 fa-chevron-" + (collapsed ? "right" : "down");
+      head.querySelector(".ac-section-toggle").setAttribute("aria-expanded", collapsed ? "false" : "true");
+    });
+  }
+
+  function organisation() {
+    var chosen = {};
+    ["units", "farms", "sheds"].forEach(function (key) {
+      var level = form.querySelector('.ac-level[data-level="' + key + '"]');
+      var some = level.querySelector('.ac-mode[value="some"]').checked;
+      level.querySelector(".ac-pick").classList.toggle("ac-hidden", !some);
+      var parents = key === "farms" ? chosen.units : key === "sheds" ? chosen.farms : null;
+      var allowed = {};                                   /* what this level lets through to the next */
+      all(".ac-item", level).forEach(function (item) {
+        var box = item.querySelector("input");
+        var outside = !!parents && !parents[item.dataset.parent];
+        item.classList.toggle("outside", some && outside);
+        item.title = some && outside ? "Outside the list above, so it gives nothing" : "";
+        if (!outside && (!some || box.checked)) allowed[box.value] = true;
+      });
+      chosen[key] = allowed;
+      var chips = level.querySelector(".ac-chips");
+      chips.textContent = "";
+      if (!some) return;
+      var picked = all(".ac-item input:checked", level);
+      if (!picked.length) {
+        var none = document.createElement("span");
+        none.className = "small text-danger";
+        none.textContent = "Nothing chosen: this permits nothing.";
+        chips.appendChild(none);
+      }
+      picked.forEach(function (box) {
+        var chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "ac-chip";
+        chip.textContent = box.dataset.name + (box.disabled ? "" : " ×");
+        chip.disabled = box.disabled;
+        chip.addEventListener("click", function () { box.checked = false; dirty = true; organisation(); });
+        chips.appendChild(chip);
+      });
+    });
+  }
+
+  function unlock() {
+    if (!confirmBox) return;
+    all(".ac-web, .ac-col, .ac-web-marker", form).forEach(function (el) {
+      el.disabled = !confirmBox.checked;
+      if (!confirmBox.checked && el.type === "checkbox") el.checked = false;
+    });
+  }
+
+  form.addEventListener("change", function (e) {
+    var box = e.target;
+    if (box === sectionSelect) return;
+    dirty = true;
+    if (box.classList.contains("ac-web")) follow(box);
+    if (box.classList.contains("ac-col")) {
+      all('.ac-web[data-action="' + box.dataset.action + '"]', box.closest("tbody")).forEach(function (b) {
+        b.checked = box.checked;
+        follow(b);
+      });
+    }
+    if (box.dataset.postedAll) {
+      all('.ac-wf[data-posted="1"][data-action="' + box.dataset.postedAll + '"]', form).forEach(function (b) {
+        b.checked = box.checked;
+      });
+    }
+    if (box === confirmBox) unlock();
+    sync();
+    if (box.closest(".ac-level")) organisation();
+  });
+
+  form.addEventListener("click", function (e) {
+    var section = e.target.closest(".ac-section-toggle"), flow = e.target.closest(".ac-flow-toggle");
+    if (section) {
+      var body = section.closest("tbody");
+      body.dataset.collapsed = body.dataset.collapsed === "1" ? "0" : "1";
+      show();
+    }
+    if (flow) {
+      var row = flow.closest("tr");
+      row.dataset.open = row.dataset.open === "1" ? "0" : "1";
+      flow.setAttribute("aria-expanded", row.dataset.open === "1" ? "true" : "false");
+      show();
+    }
+  });
+
+  document.getElementById("acExpand").addEventListener("click", function () {
+    all("tbody[data-section]", form).forEach(function (b) { b.dataset.collapsed = "0"; });
+    show();
+  });
+  document.getElementById("acCollapse").addEventListener("click", function () {
+    all("tbody[data-section]", form).forEach(function (b) { b.dataset.collapsed = "1"; });
+    show();
+  });
+  /* neither is a setting: typing or filtering must not count as a change */
+  search.addEventListener("input", show);
+  search.addEventListener("keydown", function (e) { if (e.key === "Enter") e.preventDefault(); });
+  sectionSelect.addEventListener("change", show);
+
+  var reset = document.getElementById("acReset");
+  if (reset) reset.addEventListener("click", function () {
+    var section = sectionSelect.value, text = search.value;
+    form.reset();
+    sectionSelect.value = section;
+    search.value = text;
+    unlock();
+    sync();
+    organisation();
+    show();
+    notice.classList.add("ac-hidden");
+    dirty = false;
+  });
+
+  all(".ac-apply").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var t = templates[button.dataset.key], screens = 0;
+      all(".ac-web", form).forEach(function (b) {
+        if (b.disabled) return;
+        b.checked = (t.tabs[b.dataset.code] || []).indexOf(b.dataset.action) !== -1;
+        screens++;
+      });
+      all(".ac-wf", form).forEach(function (b) {
+        if (!b.disabled) b.checked = (t.workflow[b.dataset.doc] || []).indexOf(b.dataset.action) !== -1;
+      });
+      dirty = true;
+      sync();
+      say("Template “" + t.name + "” filled in. Nothing is saved until you press Save permissions."
+        + (screens ? "" : (confirmBox ? " Screen ticks were left alone: tick “Limit this group” first to fill them."
+                                      : " Screen ticks are read-only here, so only approval rights were filled.")));
+    });
+  });
+
+  var templateForm = document.getElementById("acTemplateForm");
+  if (templateForm) templateForm.addEventListener("submit", function () {
+    var holder = document.getElementById("acTemplateItems");
+    holder.textContent = "";
+    function add(value) {
+      var input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "items";
+      input.value = value;
+      holder.appendChild(input);
+    }
+    all(".ac-web:checked", form).forEach(function (b) { add("tab:" + b.dataset.code + ":" + b.dataset.action); });
+    all(".ac-wf:checked", form).forEach(function (b) { add("wf:" + b.dataset.doc + ":" + b.dataset.action); });
+  });
+
+  form.addEventListener("submit", function (e) {
+    if (confirmBox && confirmBox.checked) {
+      var lose = Number(form.dataset.lose);
+      var text = "Members of " + form.dataset.group + " will be limited, in EVERY module of the ERP, to the screens "
+        + "ticked here (plus what their other groups allow)."
+        + (lose ? "\n\n" + lose + " active user(s) will lose access to everything else." : "")
+        + "\n\nSave?";
+      if (!window.confirm(text)) { e.preventDefault(); return; }
+    }
+    dirty = false;
+  });
+
+  all(".ac-group-link").forEach(function (link) {
+    link.addEventListener("click", function (e) {
+      if (dirty && !window.confirm("Leave without saving the changes to " + form.dataset.group + "?")) e.preventDefault();
+    });
+  });
+
+  var groupSearch = document.getElementById("acGroupSearch");
+  groupSearch.addEventListener("input", function () {
+    var q = groupSearch.value.trim().toLowerCase();
+    all(".ac-group").forEach(function (item) {
+      item.classList.toggle("ac-hidden", item.dataset.name.indexOf(q) === -1);
+    });
+  });
+
+  unlock();
+  sync();
+  organisation();
+  show();
+  dirty = false;
+})();
+</script>

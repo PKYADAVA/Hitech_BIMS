@@ -41,6 +41,7 @@ from inventory.api import register as register_inventory
 from inventory.api_write import write_urls as inventory_write_urls
 from inventory.models import Item, Warehouse
 from hr.api import register as register_hr
+from layer.api import layer_urls
 from hr.api_write import write_urls as hr_write_urls
 from purchase.api import register as register_purchase
 from purchase.api_write import write_urls as purchase_write_urls
@@ -250,6 +251,8 @@ urlpatterns = [
     *broiler_route_urls(),
     *hatchery_write_urls(),
     *hr_write_urls(),
+    # Layer: server-described screens (see layer/api.py) - the phone app draws what it is told.
+    *layer_urls(),
     *inventory_write_urls(),
     *purchase_write_urls(),
     *sales_write_urls(),

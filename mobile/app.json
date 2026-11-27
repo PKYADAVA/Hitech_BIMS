@@ -69,6 +69,18 @@
       ],
       "expo-sqlite"
     ],
-    "owner": "prabhatexpo"
+    "owner": "prabhatexpo",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/5d635b88-b87b-4998-97e9-818546c72b9e",
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "requestHeaders": {
+        "expo-channel-name": "production"
+      }
+    }
   }
 }

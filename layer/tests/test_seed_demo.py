@@ -62,7 +62,9 @@ class SeedDemoTests(TestCase):
         self.assertGreater(lost, 0)
         self.assertEqual(main.birds_housed(), 13050)
         self.assertEqual(main.live_birds(), 13050 - lost)
-        self.assertEqual(ob.live_birds(), 8000)
+        # 8,000 opening birds, less the 3 that died when 600 of them moved to the second farm
+        self.assertEqual((ob.birds_housed(), ob.live_birds()), (8000, 7997))
+        self.assertEqual(ob.farm_label(), "Sunrise Layer Farm + Green Valley Layer Farm")
         self.assertEqual((main.status, ob.status, planned.status), ("active", "active", "planned"))
         self.assertEqual(planned.live_birds(), 0)
 
@@ -92,6 +94,13 @@ class SeedDemoTests(TestCase):
     def test_data_entered_before_the_second_branch_existed_only_gains_that_branch(self):
         self._run()
         farm = LayerFarm.objects.get(name="Green Valley Layer Farm")
+        # an install that old has no move to a farm it does not have
+        from django.contrib.contenttypes.models import ContentType
+        from layer.models import LayerBirdTransfer
+        moves = LayerBirdTransfer.objects.filter(to_shed__farm=farm)
+        LayerBirdLedger.objects.filter(source_content_type=ContentType.objects.get_for_model(LayerBirdTransfer),
+                                       source_object_id__in=list(moves.values_list("pk", flat=True))).delete()
+        moves.delete()
         farm.sheds.all().delete()
         farm.delete()
         LayerBranch.objects.filter(name="Gorakhpur Layer Unit").delete()

@@ -1,0 +1,127 @@
+{# The View and Upload attachment pop-ups every Layer register and record page shares. Pass can_remove=; kinds= and default_kind= only where the uploader must say what the file is. #}
+<style>
+  .lat-thumbs { position:relative; display:inline-flex; padding:0; border:0; background:none; vertical-align:middle; cursor:zoom-in; }
+  .lat-thumbs img, .lat-thumbs .lat-file { width:28px; height:28px; object-fit:cover; border-radius:4px; border:1px solid var(--bs-border-color,#dee2e6); background:#f1f5f9; }
+  .lat-thumbs .lat-file { display:inline-flex; align-items:center; justify-content:center; color:#c0392b; }
+  .lat-thumbs:hover img, .lat-thumbs:hover .lat-file { border-color:var(--bs-primary,#2563eb); }
+  .lat-thumbs .lat-more { position:absolute; bottom:-5px; right:-5px; min-width:15px; height:15px; padding:0 3px; border-radius:999px; display:inline-flex; align-items:center; justify-content:center; font-size:.6rem; line-height:1; font-weight:700; color:#fff; background:#2563eb; border:1.5px solid #fff; }
+  .lat-tile img { max-height:150px; object-fit:contain; }
+  .lat-tile .lat-name { word-break:break-all; }
+</style>
+
+<div class="modal fade" id="latViewModal" tabindex="-1" aria-hidden="true" data-can-remove="{% if can_remove %}1{% endif %}">
+  <div class="modal-dialog modal-lg"><div class="modal-content">
+    <div class="modal-header"><h5 class="modal-title">Attachments &mdash; <span id="latViewTitle"></span></h5>
+      <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+    <div class="modal-body" style="max-height:70vh; overflow-y:auto;"><div id="latViewList" class="row g-3"></div></div>
+  </div></div>
+</div>
+
+<div class="modal fade" id="latUploadModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog"><div class="modal-content">
+    <form id="latUploadForm">{% csrf_token %}
+      <div class="modal-header"><h5 class="modal-title">Upload Attachment &mdash; <span id="latUploadTitle"></span></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+      <div class="modal-body">
+        {% if kinds %}<div class="mb-3"><label class="form-label" for="latKind">What is it?</label>
+          <select class="form-select" id="latKind" name="kind">{% for k, label in kinds %}<option value="{{ k }}"{% if k == default_kind %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+          <div class="form-text">Papers are kept private. Only choose Photograph for pictures of the place.</div></div>{% endif %}
+        <div class="mb-3"><label class="form-label" for="latFiles">File(s)</label>
+          <input type="file" class="form-control" id="latFiles" name="files" multiple data-paste-drop accept="{% if kinds %}image/*,application/pdf,.doc,.docx,.xls,.xlsx{% else %}image/*,application/pdf{% endif %}">
+          <div class="form-text">{% if kinds %}Pictures, PDF, Word or Excel.{% else %}Pictures and PDF, up to 10 MB each.{% endif %} You can also paste (Ctrl+V) or drag &amp; drop.</div></div>
+        <div class="mb-1"><label class="form-label" for="latCaption">Caption (optional)</label>
+          <input type="text" class="form-control" id="latCaption" name="caption" maxlength="150"></div>
+        <div class="text-danger small" id="latError" role="alert"></div>
+      </div>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-success"><i class="fas fa-upload me-1"></i>Upload</button></div>
+    </form>
+  </div></div>
+</div>
+
+<script>
+(function () {
+  if (window.latWired) { return; }
+  window.latWired = true;
+  var uploadUrl = "";
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) { node.className = cls; }
+    if (text) { node.textContent = text; }
+    return node;
+  }
+  function modal(id) { return bootstrap.Modal.getOrCreateInstance(document.getElementById(id)); }
+  function token() { return document.querySelector('#latUploadForm [name="csrfmiddlewaretoken"]').value; }
+  function say(text) { if (window.showToast) { window.showToast("danger", text); } else { alert(text); } }
+  function answer(response) {
+    return response.json().catch(function () { return {}; }).then(function (body) {
+      if (!response.ok) { throw new Error(body.error || "That did not work (" + response.status + ")."); }
+      return body;
+    });
+  }
+  function tile(url, a) {
+    var column = el("div", "col-6 col-md-4"), box = el("div", "border rounded p-2 text-center lat-tile");
+    var link = el("a", a.image ? "" : "btn btn-outline-secondary w-100 lat-name");
+    link.href = a.url; link.target = "_blank"; link.rel = "noopener";
+    if (a.image) {
+      var picture = el("img", "img-fluid rounded border");
+      picture.src = a.url; picture.alt = a.name; link.appendChild(picture);
+    } else {
+      link.appendChild(el("i", "fas fa-file-arrow-down me-1"));
+      link.appendChild(document.createTextNode(a.name));
+    }
+    box.appendChild(link);
+    box.appendChild(el("div", "small text-muted mt-1", a.caption));
+    box.appendChild(el("div", "small text-muted", (a.uploaded_by + " " + a.uploaded_at).trim()));
+    if (document.getElementById("latViewModal").dataset.canRemove) {
+      var remove = el("button", "btn btn-outline-danger btn-sm mt-1 lat-del");
+      remove.type = "button"; remove.title = "Delete attachment";
+      remove.dataset.url = url; remove.dataset.id = a.id;
+      remove.appendChild(el("i", "fas fa-trash"));
+      box.appendChild(remove);
+    }
+    column.appendChild(box);
+    return column;
+  }
+  document.addEventListener("click", function (event) {
+    var view = event.target.closest(".lat-view"), upload = event.target.closest(".lat-upload"),
+        remove = event.target.closest(".lat-del");
+    if (view) {
+      event.preventDefault();
+      fetch(view.dataset.url, {credentials: "same-origin", headers: {"Accept": "application/json"}})
+        .then(answer).then(function (rows) {
+          var list = document.getElementById("latViewList");
+          list.textContent = "";
+          if (!rows.length) { list.appendChild(el("div", "col-12 text-muted", "No attachments yet.")); }
+          rows.forEach(function (a) { list.appendChild(tile(view.dataset.url, a)); });
+          document.getElementById("latViewTitle").textContent = view.dataset.title;
+          modal("latViewModal").show();
+        }).catch(function (e) { say(e.message); });
+    } else if (upload) {
+      event.preventDefault();
+      uploadUrl = upload.dataset.url;
+      document.getElementById("latUploadForm").reset();
+      document.getElementById("latFiles").dispatchEvent(new Event("change", {bubbles: true}));
+      document.getElementById("latError").textContent = "";
+      document.getElementById("latUploadTitle").textContent = upload.dataset.title;
+      modal("latUploadModal").show();
+    } else if (remove) {
+      event.preventDefault();
+      if (!confirm("Delete this attachment?")) { return; }
+      fetch(remove.dataset.url + "?attachment=" + encodeURIComponent(remove.dataset.id),
+            {method: "DELETE", credentials: "same-origin", headers: {"X-CSRFToken": token(), "Accept": "application/json"}})
+        .then(answer).then(function () { location.reload(); }).catch(function (e) { say(e.message); });
+    }
+  });
+  document.getElementById("latUploadForm").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var form = event.target, button = form.querySelector('[type="submit"]'), problem = document.getElementById("latError");
+    if (!document.getElementById("latFiles").files.length) { problem.textContent = "Choose at least one file."; return; }
+    button.disabled = true; problem.textContent = "";
+    fetch(uploadUrl, {method: "POST", body: new FormData(form), credentials: "same-origin",
+                      headers: {"X-CSRFToken": token(), "Accept": "application/json"}})
+      .then(answer).then(function () { location.reload(); })
+      .catch(function (e) { problem.textContent = e.message; button.disabled = false; });
+  });
+})();
+</script>

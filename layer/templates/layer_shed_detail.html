@@ -1,0 +1,131 @@
+{% extends "layer_base.html" %}
+{% block layer_title %}{{ shed.name }}{% endblock %}
+
+{% block layer_content %}
+{% include "_layer_master_ui.html" %}
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fa-solid fa-warehouse"></i>{{ shed.name }}
+      {% if shed.is_active %}<span class="badge bg-success ms-2">Active</span>{% else %}<span class="badge bg-secondary ms-2">Inactive</span>{% endif %}
+      {% if row.live %}<span class="badge bg-primary ms-1">Occupied</span>{% else %}<span class="badge bg-light text-dark border ms-1">Empty</span>{% endif %}
+      {% if row.over %}<span class="badge bg-danger ms-1">Over capacity</span>{% endif %}</div>
+    <div class="page-header-subtitle">{{ shed.code }} &middot; {{ shed.farm.name }} &middot; {{ shed.farm.branch.name }} &middot; {{ shed.get_shed_type_display }}</div>
+  </div>
+  <div class="page-header-right">
+    <a class="btn btn-outline-secondary" href="{% url 'layer_shed_list' %}"><i class="fas fa-arrow-left"></i> Back</a>
+    {% if tp.edit %}
+    <a class="btn btn-outline-primary" href="{% url 'layer_shed_edit' shed.pk %}"><i class="fas fa-pen"></i> Edit</a>
+    <form method="post" action="{% url 'layer_shed_toggle_active' shed.pk %}" class="d-inline"
+          onsubmit="return confirm('{% if shed.is_active %}Deactivate{% else %}Activate{% endif %} {{ shed.name|escapejs }}?');">{% csrf_token %}
+      <button class="btn btn-outline-secondary">{% if shed.is_active %}Deactivate{% else %}Activate{% endif %}</button></form>
+    {% endif %}
+    {% if tp.delete %}
+    <form method="post" action="{% url 'layer_shed_delete' shed.pk %}" class="d-inline"
+          onsubmit="return confirm('Delete {{ shed.name|escapejs }}? A shed that birds or equipment are recorded against cannot be deleted.');">{% csrf_token %}
+      <button class="btn btn-outline-danger">Delete</button></form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="lm-kpis">
+  <div class="lm-kpi kpi-amber"><div><div class="kpi-num">{% if shed.capacity %}{{ shed.capacity|floatformat:0 }}{% else %}No limit{% endif %}</div><div class="kpi-label">Capacity (birds)</div></div><div class="kpi-icon"><i class="fa-solid fa-cubes"></i></div></div>
+  <div class="lm-kpi kpi-teal"><div><div class="kpi-num">{{ row.housed|floatformat:0 }}</div><div class="kpi-label">Birds housed</div></div><div class="kpi-icon"><i class="fa-solid fa-right-to-bracket"></i></div></div>
+  <div class="lm-kpi kpi-green"><div><div class="kpi-num">{{ row.live|floatformat:0 }}</div><div class="kpi-label">Live birds</div></div><div class="kpi-icon"><i class="fa-solid fa-feather"></i></div></div>
+  <div class="lm-kpi kpi-blue"><div><div class="kpi-num">{% if row.used is not None %}{{ row.used }}%{% else %}-{% endif %}</div><div class="kpi-label">Capacity used</div></div><div class="kpi-icon"><i class="fa-solid fa-gauge-high"></i></div></div>
+  <div class="lm-kpi kpi-violet"><div><div class="kpi-num">{% if free is not None %}{{ free|floatformat:0 }}{% else %}-{% endif %}</div><div class="kpi-label">Room for more birds</div></div><div class="kpi-icon"><i class="fa-solid fa-plus"></i></div></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="card h-100"><div class="card-header">About this shed</div><div class="card-body">
+      <dl class="lm-kv mb-0">
+        <dt>Farm</dt><dd><a href="{% url 'layer_farm_detail' shed.farm_id %}">{{ shed.farm.name }}</a></dd>
+        <dt>Unit</dt><dd>{{ shed.farm.branch.name }}</dd>
+        <dt>Shed type</dt><dd>{{ shed.get_shed_type_display }}</dd>
+        <dt>Housing</dt><dd>{{ shed.get_housing_display }}</dd>
+        <dt>Length x width</dt><dd>{% if shed.length_ft and shed.width_ft %}{{ shed.length_ft }} x {{ shed.width_ft }} ft{% else %}-{% endif %}</dd>
+        <dt>Area</dt><dd>{% if shed.area_sqft %}{{ shed.area_sqft }} sq ft{% else %}-{% endif %}</dd>
+        <dt>Remarks</dt><dd>{{ shed.remarks|default:"-"|linebreaksbr }}</dd>
+      </dl>
+    </div></div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card h-100"><div class="card-header">Feeding, water and eggs</div><div class="card-body">
+      <dl class="lm-kv mb-0">
+        <dt>Feeder type</dt><dd>{{ shed.get_feeder_type_display|default:"-" }}</dd>
+        <dt>Feeders</dt><dd>{{ shed.feeder_count|default_if_none:"-" }}</dd>
+        <dt>Drinker type</dt><dd>{{ shed.get_drinker_type_display|default:"-" }}</dd>
+        <dt>Drinkers</dt><dd>{{ shed.drinker_count|default_if_none:"-" }}</dd>
+        <dt>Egg collection</dt><dd>{{ shed.get_egg_collection_system_display|default:"-" }}</dd>
+      </dl>
+    </div></div>
+  </div>
+</div>
+
+<div class="lm-section-title">Flocks in this shed</div>
+<div class="card"><div class="card-body p-0"><div class="table-responsive">
+  <table class="table table-hover table-bordered mb-0 ds-grid lm-table lm-mid">
+    <thead><tr><th class="col-code">Code</th><th>Flock</th><th>Breed</th><th class="col-num">Age (weeks)</th>
+      <th class="col-num">Birds housed</th><th class="col-num">Live birds</th></tr></thead>
+    <tbody>
+    {% for h in row.flocks %}
+      <tr><td>{{ h.flock.code }}</td><td><a href="{% url 'layer_flock_detail' h.flock.pk %}">{{ h.flock.name }}</a></td>
+        <td>{{ h.flock.breed.name }}</td><td class="col-num">{{ h.age_weeks|default_if_none:"-" }}</td>
+        <td class="col-num">{{ h.housed|floatformat:0 }}</td><td class="col-num">{{ h.live|floatformat:0 }}</td></tr>
+    {% empty %}<tr><td colspan="6" class="text-center text-muted py-3">The shed is empty.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div></div></div>
+
+<div class="lm-section-title d-flex justify-content-between align-items-center">Equipment
+  <a class="small" style="text-transform:none" href="{% url 'layer_equipment_list' %}">Equipment Master</a></div>
+<div class="card"><div class="card-body p-0"><div class="table-responsive">
+  <table class="table table-bordered mb-0 lm-table lm-mid">
+    <thead><tr><th>Equipment</th><th>Type</th><th>Serial no.</th><th>Installed</th><th>Condition</th></tr></thead>
+    <tbody>
+    {% for e in equipment %}
+      <tr><td>{{ e.name }}</td><td>{{ e.get_equipment_type_display }}</td><td>{{ e.serial_no|default:"-" }}</td>
+        <td>{{ e.installed_on|date:"d-M-Y"|default:"-" }}</td>
+        <td><span class="badge {% if e.status == 'working' %}bg-success{% elif e.status == 'needs_repair' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ e.get_status_display }}</span></td></tr>
+    {% empty %}<tr><td colspan="5" class="text-center text-muted py-3">No equipment is recorded against this shed. In Equipment Master, choose this shed on the item.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div></div></div>
+
+<div class="lm-section-title d-flex justify-content-between align-items-center">Sensors
+  <a class="small" style="text-transform:none" href="{% url 'layer_shed_sensor_list' %}">Shed Sensors</a></div>
+<div class="card"><div class="card-body p-0"><div class="table-responsive">
+  <table class="table table-bordered mb-0 lm-table lm-mid">
+    <thead><tr><th>Sensor</th><th class="col-num">Temp. (&deg;C)</th><th class="col-num">Humidity (%)</th><th>Last reading</th></tr></thead>
+    <tbody>
+    {% for m in sensors %}
+      <tr><td>{{ m.sensor.alias|default:m.sensor.device_id }}</td>
+        <td class="col-num">{{ m.sensor.temperature_c|default_if_none:"-" }}</td>
+        <td class="col-num">{{ m.sensor.humidity_pct|default_if_none:"-" }}</td>
+        <td>{{ m.sensor.last_update|date:"d-M-Y H:i"|default:"-" }}</td></tr>
+    {% empty %}<tr><td colspan="4" class="text-center text-muted py-3">No sensor is mapped to this shed. Map one in Shed Sensors.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div></div></div>
+
+<div class="lm-section-title">Latest bird movements</div>
+<div class="card"><div class="card-body p-0"><div class="table-responsive">
+  <table class="table table-bordered mb-0 lm-table lm-mid">
+    <thead><tr><th>Date</th><th>Flock</th><th>Movement</th><th class="col-num">Birds</th><th>Entry</th><th>By</th></tr></thead>
+    <tbody>
+    {% for m in movements %}
+      <tr><td>{{ m.date|date:"d-M-Y" }}</td><td>{{ m.flock.name }}</td>
+        <td>{{ m.get_movement_type_display }}{% if m.is_reversal %} <span class="badge bg-warning text-dark">Reversal</span>{% endif %}</td>
+        <td class="col-num">{% if m.quantity > 0 %}+{% endif %}{{ m.quantity|floatformat:0 }}</td>
+        <td>{{ m.source|default:"-" }}</td><td>{{ m.created_by.get_username|default:"-" }}</td></tr>
+    {% empty %}<tr><td colspan="6" class="text-center text-muted py-3">No birds have been recorded in this shed.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div></div></div>
+
+<div class="lm-section-title">Audit</div>
+<div class="small text-muted mb-4">
+  Created {{ shed.created_at|date:"d-M-Y H:i" }}{% if shed.created_by %} by {{ shed.created_by.get_username }}{% endif %}
+  &middot; last changed {{ shed.updated_at|date:"d-M-Y H:i" }}{% if shed.modified_by %} by {{ shed.modified_by.get_username }}{% endif %}.
+</div>
+{% endblock %}

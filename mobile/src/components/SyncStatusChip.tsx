@@ -26,6 +26,7 @@ export function SyncStatusChip({ tint = "#fff" }: { tint?: string }) {
     : s.syncing ? "syncing"
     : s.conflicts ? "conflict"
     : s.failed ? "failed"
+    : s.warned ? "warned"
     : waiting ? "pending"
     : "online";
 
@@ -34,6 +35,7 @@ export function SyncStatusChip({ tint = "#fff" }: { tint?: string }) {
     syncing: `Syncing ${s.pending}…`,
     conflict: `${s.conflicts} conflict${s.conflicts === 1 ? "" : "s"}`,
     failed: `${s.failed} failed`,
+    warned: `${s.warned} to check`,
     pending: `${waiting} pending`,
     online: "Online",
   }[state];
@@ -43,6 +45,7 @@ export function SyncStatusChip({ tint = "#fff" }: { tint?: string }) {
     syncing: styles.dotSyncing,
     conflict: styles.dotFailed,
     failed: styles.dotFailed,
+    warned: styles.dotPending,
     pending: styles.dotPending,
     online: styles.dotOnline,
   }[state];

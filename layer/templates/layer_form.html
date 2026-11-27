@@ -17,13 +17,18 @@
 
 <div class="card">
   <div class="card-body">
-    <form method="post" enctype="multipart/form-data" id="layer-form" novalidate>
+    <form method="post" enctype="multipart/form-data" id="layer-form" novalidate{% if amend_warnings %}
+          onsubmit="return confirm('{{ obj|escapejs }} is in use. Past reports and alerts will use the new figures. Save the change?');"{% endif %}>
       {% csrf_token %}
       {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
       {% if amending %}
       <div class="alert alert-warning">
+        {% if amend_warnings %}<strong><i class="fas fa-triangle-exclamation"></i> Warning: {{ obj }} is in use.</strong>
+        <ul class="mb-1">{% for w in amend_warnings %}<li>{{ w }}</li>{% endfor %}</ul>
+        {% else %}
         <strong>{{ obj }} is posted.</strong> Saving reverses its earlier entries (bird ledger and stock) and posts the
         new figures in one step. If anything cannot be re-posted, nothing changes. The correction is logged with your reason.
+        {% endif %}
         <div class="mt-2"><label class="form-label mb-1" for="amend_reason">Reason for the correction <span class="text-danger">*</span></label>
           <input class="form-control" id="amend_reason" name="amend_reason" maxlength="255" required value="{{ amend_reason }}"></div>
       </div>
@@ -44,6 +49,19 @@
         </div>
         {% endfor %}
       </div>
+      {% if attach_box and tp.add %}
+      <hr class="my-4">
+      <div class="row g-3">
+        <div class="col-md-6"><label class="form-label" for="layer-attachments"><i class="fas fa-paperclip me-1"></i>Attachments</label>
+          <input type="file" class="form-control" name="attachments" id="layer-attachments" multiple accept="image/*,application/pdf" data-paste-drop>
+          <div class="form-text">Pictures and PDF, up to 10 MB each. They are saved with the entry. You can also paste (Ctrl+V) or drag &amp; drop.</div></div>
+        <div class="col-md-4"><label class="form-label" for="layer-attachment-caption">Caption (optional)</label>
+          <input type="text" class="form-control" name="attachment_caption" id="layer-attachment-caption" maxlength="150"></div>
+        {% if att_list %}<div class="col-12 small">Already attached:
+          {% for a in att_list %}<a class="me-3" href="{{ a.url }}" target="_blank" rel="noopener"><i class="fas {% if a.image %}fa-image{% else %}fa-file-pdf{% endif %} me-1"></i>{{ a.caption|default:a.name }}</a>{% endfor %}
+          <span class="text-muted">Remove one from the entry's own page.</span></div>{% endif %}
+      </div>
+      {% endif %}
       <div class="mt-4">
         {% if amending %}
         <button class="btn btn-warning" type="submit"><i class="fas fa-rotate"></i> Save correction</button>
@@ -69,7 +87,9 @@
   var form = document.getElementById("layer-form"), box = document.getElementById("narration-preview"), timer = null;
   if (!form || !box) { return; }
   function refresh() {
-    fetch("{{ preview_url }}", {method: "POST", body: new FormData(form), credentials: "same-origin",
+    var typed = new FormData(form);
+    Array.from(typed.keys()).forEach(function (k) { if (typed.get(k) instanceof File) { typed.delete(k); } });
+    fetch("{{ preview_url }}", {method: "POST", body: typed, credentials: "same-origin",
                                  headers: {"X-Requested-With": "XMLHttpRequest"}})
       .then(function (r) { return r.ok ? r.json() : {narration: ""}; })
       .then(function (d) { box.textContent = d.narration || "(fill in the details above)"; })

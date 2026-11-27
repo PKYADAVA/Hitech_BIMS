@@ -203,7 +203,8 @@ class MatrixEnforcementTests(TestCase):
 
     def test_workflow_settings_save_needs_edit_not_just_view(self):
         self._grant("layer_workflow_settings", can_view=True)
-        resp = self.client.post(reverse("layer_workflow_settings_save"), {"verify_chick_receipt": "on"})
+        resp = self.client.post(reverse("layer_workflow_settings_save"),
+                                {"section": "steps", "verify_chick_receipt": "on"})
         self.assertIn(resp.status_code, (302, 403))
         from layer.models import LayerWorkflowConfig
         self.assertFalse(LayerWorkflowConfig.for_doc("chick_receipt").require_verify)

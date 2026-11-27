@@ -1,0 +1,165 @@
+{% extends "layer_base.html" %}
+{% block layer_title %}Add {{ title }}{% endblock %}
+
+{% block layer_content %}
+<style>
+  .multi-table { min-width: 100%; }
+  .multi-table th { white-space: nowrap; font-size: .78rem; }
+  .multi-table td { vertical-align: top; min-width: 120px; }
+  .multi-table td.pick { min-width: 190px; }
+  /* the remove button stays in sight however far the columns scroll */
+  .multi-table td.tools, .multi-table th.tools { position: sticky; left: 0; z-index: 2; min-width: 56px; width: 56px; white-space: nowrap;
+                                                 text-align: center; background: var(--surface, #fff); }
+  .multi-table .row-errors td { border-top: 0; background: rgba(220,53,69,.08); }
+  .multi-table tr.has-error td { background: rgba(220,53,69,.08); }
+</style>
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fa-solid {{ icon }}"></i>Add {{ title }}</div>
+    <div class="page-header-subtitle">Fill the shared details once, then one row for each entry. {% if is_doc %}Each row becomes its own document, which you can edit or delete on its own later.{% else %}Each row becomes its own record.{% endif %} A row left empty is ignored. If any row has a problem, nothing is saved.</div>
+  </div>
+  <div class="page-header-right">
+    <a class="btn btn-outline-secondary" href="{% url back %}"><i class="fas fa-arrow-left"></i> Back</a>
+    <a class="btn btn-outline-primary" href="{{ single_url }}">Single entry</a>
+  </div>
+</div>
+
+{% for p in problems %}<div class="alert alert-danger">{{ p }}</div>{% endfor %}
+
+<form method="post" id="multi-form" novalidate>{% csrf_token %}
+  {% if common_cells %}
+  <div class="card mb-3"><div class="card-header">For every row</div><div class="card-body"><div class="row g-3">
+    {% for cell in common_cells %}
+    <div class="col-md-3">
+      <label class="form-label">{{ cell.bf.label }}{% if cell.bf.field.required %} <span class="text-danger">*</span>{% endif %}</label>
+      {% include "_layer_multi_cell.html" %}
+    </div>
+    {% endfor %}
+  </div></div></div>
+  {% endif %}
+
+  <div class="card mb-3"><div class="card-body p-0"><div class="table-responsive">
+    <table class="table table-bordered mb-0 multi-table">
+      <thead><tr>
+        <th class="tools text-center">Row</th>
+        {% for h in headings %}<th>{{ h.label }}{% if h.required %} <span class="text-danger">*</span>{% endif %}</th>{% endfor %}
+      </tr></thead>
+      <tbody id="multi-rows">
+        {% for row in rows %}{% include "_layer_multi_row.html" %}{% endfor %}
+      </tbody>
+    </table>
+  </div></div></div>
+
+  <button type="button" class="btn btn-outline-primary" id="add-row"><i class="fas fa-plus"></i> Add row</button>
+  <span class="ms-2">
+    {% if is_doc %}
+      <button class="btn btn-primary" type="submit"><i class="fas fa-save"></i> Save all as drafts</button>
+      {% if may_post %}<button class="btn btn-success" type="submit" name="then" value="post"><i class="fas fa-check"></i> Save &amp; post all</button>{% endif %}
+    {% else %}
+      <button class="btn btn-primary" type="submit"><i class="fas fa-save"></i> Save all</button>
+    {% endif %}
+    <a class="btn btn-outline-secondary" href="{% url back %}">Cancel</a>
+  </span>
+</form>
+
+<template id="row-template">{% with row=blank %}{% include "_layer_multi_row.html" %}{% endwith %}</template>
+{{ fills|json_script:"row-fills" }}
+{% endblock %}
+
+{% block layer_js %}
+<script>
+(function () {
+  var form = document.getElementById("multi-form"), body = document.getElementById("multi-rows");
+  var next = {{ next_index }}, maxRows = {{ max_rows }};
+  var allOptions = new WeakMap();          // each picker's full list, remembered before it is ever narrowed
+
+  function source(select) {
+    var row = select.closest("tr"), name = select.dataset.narrowField, idx = row ? row.dataset.index : null;
+    return (idx !== null && row.querySelector('[name="r' + idx + '-' + name + '"]')) || form.querySelector('[name="' + name + '"]');
+  }
+
+  function farmChosen(select) {
+    var src = source(select);
+    if (!src || !src.value) { return ""; }
+    if (select.dataset.narrowFrom === "value") { return src.value; }
+    var picked = src.options ? src.options[src.selectedIndex] : null;
+    // a flock lists every farm it is on (two while it is being moved)
+    return picked ? (picked.dataset.farms || picked.dataset.farm || "") : "";
+  }
+
+  function allowed(select) {
+    // "occupied": sheds the chosen flock has birds in. "flock": the chosen flock's own receipts. Otherwise by farm.
+    var how = select.dataset.narrowFrom, src = source(select);
+    if (how === "occupied" || how === "flock") {
+      var flock = src && src.value ? src.value : "";
+      if (!flock) { return function () { return true; }; }
+      if (how === "flock") { return function (o) { return o.dataset.flock === flock; }; }
+      return function (o) { return (o.dataset.flocks || "").split(" ").indexOf(flock) !== -1; };
+    }
+    var farm = farmChosen(select);
+    return function (o) { return !farm || !o.dataset.farm || farm.split(" ").indexOf(o.dataset.farm) !== -1; };
+  }
+
+  function narrow(select) {
+    if (!allOptions.has(select)) { allOptions.set(select, Array.prototype.slice.call(select.options)); }
+    var keep = select.value, fits = allowed(select);
+    while (select.options.length) { select.remove(0); }
+    allOptions.get(select).forEach(function (o) {
+      if (!o.value || fits(o)) { select.add(o); }
+    });
+    select.value = keep;
+    if (select.value !== keep) { select.value = ""; }
+    if (window.jQuery) { window.jQuery(select).trigger("change.select2"); }
+  }
+
+  function narrowIn(scope) { Array.prototype.forEach.call(scope.querySelectorAll("select[data-narrow-field]"), narrow); }
+
+  function changed(el) {
+    if (!el || !el.name) { return; }
+    var short = el.name.replace(/^r\d+-/, ""), row = el.closest("tr");
+    var scope = (row && /^r\d+-/.test(el.name)) ? row : form;
+    Array.prototype.forEach.call(scope.querySelectorAll('select[data-narrow-field="' + short + '"]'), narrow);
+  }
+
+  // Choosing some fields fills in others on the same row (a scheduled vaccination's product, route, withdrawal).
+  var fills = JSON.parse(document.getElementById("row-fills").textContent || "{}");
+  var filled = new WeakMap();
+  function fillFrom(el) {
+    var match = /^r(\d+)-(.+)$/.exec(el.name || ""), table = match && fills[match[2]];
+    if (!table || !el.value || filled.get(el) === el.value) { return; }
+    filled.set(el, el.value);
+    var values = table[el.value], row = el.closest("tr");
+    if (!values || !row) { return; }
+    Object.keys(values).forEach(function (name) {
+      var target = row.querySelector('[name="r' + match[1] + '-' + name + '"]');
+      if (!target || values[name] === "") { return; }
+      target.value = values[name];
+      if (window.jQuery && target.tagName === "SELECT") { window.jQuery(target).trigger("change.select2"); }
+    });
+  }
+
+  function onPick(el) { changed(el); fillFrom(el); }
+  form.addEventListener("change", function (e) { onPick(e.target); });
+  if (window.jQuery) { window.jQuery(form).on("select2:select select2:clear", "select", function () { onPick(this); }); }
+
+  document.getElementById("add-row").addEventListener("click", function () {
+    if (body.querySelectorAll("tr.entry").length >= maxRows) { alert("At most " + maxRows + " rows at a time."); return; }
+    var holder = document.createElement("tbody");
+    holder.innerHTML = document.getElementById("row-template").innerHTML.replace(/__i__/g, String(next));
+    next += 1;
+    Array.prototype.slice.call(holder.children).forEach(function (tr) { body.appendChild(tr); narrowIn(tr); });
+  });
+
+  body.addEventListener("click", function (e) {
+    var button = e.target.closest(".remove-row");
+    if (!button) { return; }
+    if (body.querySelectorAll("tr.entry").length <= 1) { return; }
+    var tr = button.closest("tr"), after = tr.nextElementSibling;
+    if (after && after.classList.contains("row-errors")) { after.remove(); }
+    tr.remove();
+  });
+
+  narrowIn(form);
+})();
+</script>
+{% endblock %}

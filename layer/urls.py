@@ -5,6 +5,10 @@ exactly as its tab code, and mutating pages are ``<base>_add / _edit / _delete``
 """
 from django.urls import path
 
+from layer import attachments
+from layer.multi import multi_view
+from layer.registry import ATTACHMENT_DOCS, MULTI
+
 from layer import views as v
 
 urlpatterns = [
@@ -19,12 +23,19 @@ urlpatterns = [
 
     path("layer/farms/", v.farm_list, name="layer_farm_list"),
     path("layer/farms/add/", v.farm_form, name="layer_farm_add"),
+    path("layer/farms/<int:pk>/", v.farm_detail, name="layer_farm_detail"),
     path("layer/farms/<int:pk>/edit/", v.farm_form, name="layer_farm_edit"),
+    path("layer/farms/<int:pk>/photos/add/", v.farm_photo_add, name="layer_farm_photo_add"),
+    path("layer/farms/<int:pk>/photos/<int:photo_pk>/delete/", v.farm_photo_delete, name="layer_farm_photo_delete"),
+    path("layer/farms/<int:pk>/documents/add/", v.farm_document_add, name="layer_farm_document_add"),
+    path("layer/farms/<int:pk>/documents/<int:doc_pk>/delete/", v.farm_document_delete, name="layer_farm_document_delete"),
+    path("layer/farms/<int:pk>/documents/<int:doc_pk>/download/", v.farm_document_download, name="layer_farm_document_download"),
     path("layer/farms/<int:pk>/toggle-active/", v.farm_toggle, name="layer_farm_toggle_active"),
     path("layer/farms/<int:pk>/delete/", v.farm_delete, name="layer_farm_delete"),
 
     path("layer/sheds/", v.shed_list, name="layer_shed_list"),
     path("layer/sheds/add/", v.shed_form, name="layer_shed_add"),
+    path("layer/sheds/<int:pk>/", v.shed_detail, name="layer_shed_detail"),
     path("layer/sheds/<int:pk>/edit/", v.shed_form, name="layer_shed_edit"),
     path("layer/sheds/<int:pk>/toggle-active/", v.shed_toggle, name="layer_shed_toggle_active"),
     path("layer/sheds/<int:pk>/delete/", v.shed_delete, name="layer_shed_delete"),
@@ -178,6 +189,10 @@ urlpatterns = [
     # settings
     path("layer/workflow-settings/", v.workflow_settings, name="layer_workflow_settings"),
     path("layer/workflow-settings/save/", v.workflow_settings_save, name="layer_workflow_settings_save"),
+    path("layer/workflow-settings/templates/save/", v.permission_template_save, name="layer_permission_template_save"),
+    path("layer/workflow-settings/templates/<int:pk>/delete/", v.permission_template_delete,
+         name="layer_permission_template_delete"),
+    path("layer/workflow-settings/summary/send/", v.summary_send, name="layer_summary_send"),
 
     # Phase 4: commercial
     path("layer/egg-rates/", v.egg_rate_list, name="layer_egg_rate_list"),
@@ -279,3 +294,12 @@ urlpatterns = [
     path("layer/reports/feed-plan/", v.feed_plan_report, name="layer_feed_plan_report"),
     path("layer/narration-preview/<str:key>/", v.narration_preview, name="layer_narration_preview"),
 ]
+
+# Several entries in one go, one url per tab so each follows that tab's Add right.
+urlpatterns += [path(f"layer/multi/{key.replace('_', '-')}/", multi_view(key), name=f"layer_{key}_multi")
+                for key in MULTI]
+
+# Attachments: one address per record, GET / POST / DELETE (see layer/attachments.py).
+urlpatterns += [path(f"layer/attachments/{key.replace('_', '-')}/<int:pk>/", attachments.document_view(key),
+                     name=f"layer_{key}_attachments") for key in ATTACHMENT_DOCS]
+urlpatterns += [path("layer/attachments/farm/<int:pk>/", attachments.farm_view, name="layer_farm_attachments")]

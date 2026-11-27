@@ -166,6 +166,14 @@ URL_OVERRIDES = {
     "layer_chick_receipt_action": ("layer_chick_receipt_list", "view"),
     "layer_placement_action": ("layer_placement_list", "view"),
     "layer_workflow_settings_save": ("layer_workflow_settings", "edit"),
+    "layer_summary_send": ("layer_workflow_settings", "edit"),
+    "layer_permission_template_save": ("layer_workflow_settings", "edit"),
+    "layer_permission_template_delete": ("layer_workflow_settings", "edit"),
+    "layer_farm_photo_add": ("layer_farm_list", "edit"),
+    "layer_farm_photo_delete": ("layer_farm_list", "edit"),
+    "layer_farm_document_add": ("layer_farm_list", "edit"),
+    "layer_farm_document_delete": ("layer_farm_list", "edit"),
+    "layer_farm_document_download": ("layer_farm_list", "view"),
     "layer_daily_record_action": ("layer_daily_record_list", "view"),
     "layer_feed_consumption_action": ("layer_feed_consumption_list", "view"),
     "layer_weight_record_action": ("layer_weight_record_list", "view"),
@@ -184,3 +192,58 @@ URL_OVERRIDES = {
     "layer_shed_options": ("layer_placement_list", "view"),
     "layer_receipt_options": ("layer_placement_list", "view"),
 }
+
+
+#: Documents that take attachments (every Layer document). The address is guarded by the document's own tab:
+#: reaching it takes the tab's view right; the view itself then asks Add to upload and Edit to remove.
+ATTACHMENT_DOCS = (
+    "daily_record", "feed_consumption", "weight_record", "health_event", "egg_collection", "egg_grading",
+    "egg_inspection", "egg_packing", "egg_transfer", "stock_verification", "chick_receipt", "placement",
+    "bird_transfer", "flock_closure", "flock_expense", "egg_sale", "egg_sale_return", "customer_receipt",
+    "bird_sale", "sales_order",
+)
+URL_OVERRIDES.update({f"layer_{key}_attachments": (f"layer_{key}_list", "view") for key in ATTACHMENT_DOCS})
+URL_OVERRIDES["layer_farm_attachments"] = ("layer_farm_list", "view")
+
+
+# Documents the phone offers to stamp with its position: those made where the birds, eggs or stock are.
+# Office entries (expenses, receipts, orders, returns) are left out.
+LOCATION_DOCS = (
+    "chick_receipt", "placement", "daily_record", "feed_consumption", "weight_record", "health_event",
+    "egg_collection", "egg_grading", "egg_inspection", "egg_packing", "egg_transfer", "stock_verification",
+    "bird_transfer", "flock_closure", "egg_sale", "bird_sale",
+)
+
+# Tabs where several records can be entered in one go (see layer/multi.py). ``common`` fields are entered
+# once for the batch; every other field is a column of the table. Documents that already hold lines (egg
+# grading, sales, orders, transfers of eggs, stock counts) and one-off events (chick receipt, spent-hen
+# sale, flock closure) are deliberately not here.
+MULTI = {
+    "daily_record": {"kind": "doc", "common": ["date", "supervisor"]},
+    "feed_consumption": {"kind": "doc", "common": ["date"]},
+    "egg_collection": {"kind": "doc", "common": ["date", "round", "supervisor"]},
+    "weight_record": {"kind": "doc", "common": ["date"]},
+    "health_event": {"kind": "doc", "common": ["date"]},
+    "egg_inspection": {"kind": "doc", "common": ["date"]},
+    "egg_packing": {"kind": "doc", "common": ["date", "farm"]},
+    "placement": {"kind": "doc", "common": ["date"]},
+    "bird_transfer": {"kind": "doc", "common": ["date"]},
+    "flock_expense": {"kind": "doc", "common": ["date"]},
+    "customer_receipt": {"kind": "doc", "common": ["date", "farm"]},
+    "shed": {"kind": "master", "common": ["farm"],
+             "skip": ["feeder_type", "feeder_count", "drinker_type", "drinker_count", "egg_collection_system",
+                      "remarks"]},
+    "egg_rate": {"kind": "master", "common": ["effective_from", "customer"]},
+    "vaccination_schedule": {"kind": "master", "common": ["breed"]},
+    "feed_schedule": {"kind": "master", "common": ["breed"]},
+    "equipment": {"kind": "master", "common": ["farm"]},
+    "egg_grade": {"kind": "master", "common": []},
+    "pack_unit": {"kind": "master", "common": []},
+    "collection_round": {"kind": "master", "common": []},
+    "expense_category": {"kind": "master", "common": []},
+    "shed_sensor": {"kind": "master", "common": []},
+    "flock_budget": {"kind": "master", "common": []},
+}
+
+# Opening the table and saving from it is adding.
+URL_OVERRIDES.update({f"layer_{key}_multi": (f"layer_{key}_list", "add") for key in MULTI})

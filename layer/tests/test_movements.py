@@ -54,13 +54,16 @@ class BirdTransferTests(TestCase):
             post(move(self.w, 1000), self.admin)
         self.assertIn("exceed its capacity", str(ctx.exception))
 
-    def test_the_same_shed_or_another_farms_shed_is_refused(self):
+    def test_the_same_shed_is_refused_and_birds_cannot_come_from_a_farm_the_flock_never_saw(self):
         with self.assertRaises(ValidationError):
             move(self.w, 10, to=self.w["shed_a"]).full_clean()
         other = LayerFarm.objects.create(name="Other Farm", branch=self.w["branch"])
         elsewhere = LayerShed.objects.create(farm=other, name="Far Shed", capacity=1000)
-        with self.assertRaises(ValidationError):
-            move(self.w, 10, to=elsewhere).full_clean()
+        move(self.w, 10, to=elsewhere).full_clean()                 # to another farm is allowed (test_cross_farm)
+        wrong_way = move(self.w, 10, to=self.w["shed_a"])
+        wrong_way.from_shed = elsewhere
+        with self.assertRaisesMessage(ValidationError, "was not on this shed's farm"):
+            wrong_way.full_clean()
 
     def test_cancelling_moves_the_birds_back_with_reversing_rows(self):
         t = post(move(self.w, 1000), self.admin)

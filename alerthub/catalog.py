@@ -525,6 +525,32 @@ CATALOG: tuple[RuleSpec, ...] = (
         requires="An external uptime monitor. A server that is down cannot "
                  "raise its own alert from inside itself.",
     ),
+    # ---------------------------------------------------------------- Layer farming
+    # Layer's own units and farms are not the broiler branch/farm these alerts scope by, so these
+    # carry no scope columns; who is told is decided by the rule's groups and, for a user limited to
+    # some Layer units, by the detector (see detectors/layer.py).
+    RuleSpec(
+        "layer.high_mortality", "Layer: High Mortality", Module.PRODUCTION, Priority.CRITICAL,
+        _t("Daily mortality", "%", "0.10", Operator.GTE,
+           "Deaths in a day as a share of the flock alive that morning. Layers lose far fewer birds "
+           "than broilers, so this is set much lower."),
+        (),
+        description="A layer flock lost more birds in one day than the limit.",
+    ),
+    RuleSpec(
+        "layer.low_hen_day", "Layer: Hen-Day Below Standard", Module.PRODUCTION, Priority.HIGH,
+        _t("Below the breed standard", "pts", "5.00", Operator.GTE,
+           "How many percentage points under the standard's hen-day for the flock's age."),
+        (),
+        description="A laying flock produced fewer eggs per hen than its breed standard.",
+    ),
+    RuleSpec(
+        "layer.feed_off_standard", "Layer: Feed Off Standard", Module.FEED, Priority.MEDIUM,
+        _t("Away from the standard", "%", "15.00", Operator.GTE,
+           "How far the last week's grams per bird per day sit above or below the standard's."),
+        (),
+        description="A layer flock is eating well above or below its breed standard.",
+    ),
     RuleSpec(
         "system.api_failure", "API Failure", Module.SYSTEM, Priority.HIGH,
         _t("Failures in an hour", "errors", "10", Operator.GTE), (),

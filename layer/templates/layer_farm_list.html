@@ -1,0 +1,119 @@
+{% extends "layer_base.html" %}
+{% block layer_title %}Farm Master{% endblock %}
+
+{% block layer_content %}
+{% include "_layer_master_ui.html" %}
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fa-solid fa-tractor"></i>Farm Master</div>
+    <div class="page-header-subtitle">Unit &rarr; Farm &rarr; Shed &rarr; Flock. Sheds, capacity, live birds and flocks are worked out from the sheds and the bird ledger.</div>
+  </div>
+  <div class="page-header-right">
+    {% if tp.add and may_add_here %}
+    <button class="btn btn-outline-primary" type="button" data-bs-toggle="offcanvas" data-bs-target="#farmDrawer"><i class="fas fa-bolt"></i> Quick add</button>
+    <a class="btn btn-primary" href="{% url 'layer_farm_add' %}"><i class="fas fa-plus"></i> Add farm</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="lm-kpis">
+  <div class="lm-kpi kpi-blue"><div><div class="kpi-num">{{ kpis.farms }}</div><div class="kpi-label">Farms ({{ kpis.active }} active)</div></div><div class="kpi-icon"><i class="fa-solid fa-tractor"></i></div></div>
+  <div class="lm-kpi kpi-teal"><div><div class="kpi-num">{{ kpis.sheds }}</div><div class="kpi-label">Sheds</div></div><div class="kpi-icon"><i class="fa-solid fa-warehouse"></i></div></div>
+  <div class="lm-kpi kpi-amber"><div><div class="kpi-num">{{ kpis.capacity|floatformat:0 }}</div><div class="kpi-label">Total capacity (birds)</div></div><div class="kpi-icon"><i class="fa-solid fa-cubes"></i></div></div>
+  <div class="lm-kpi kpi-green"><div><div class="kpi-num">{{ kpis.birds|floatformat:0 }}</div><div class="kpi-label">Live birds{% if kpis.utilisation is not None %} ({{ kpis.utilisation }}% full){% endif %}</div></div><div class="kpi-icon"><i class="fa-solid fa-feather"></i></div></div>
+  <div class="lm-kpi kpi-violet"><div><div class="kpi-num">{{ kpis.flocks }}</div><div class="kpi-label">Active flocks</div></div><div class="kpi-icon"><i class="fa-solid fa-layer-group"></i></div></div>
+</div>
+
+<form method="get" class="row g-2 mb-3 lm-filters">
+  <div class="col-12 col-md-3"><input class="form-control" name="q" value="{{ f.q }}" placeholder="Search code, name, unit, district..."></div>
+  <div class="col-6 col-md-2"><select class="form-select" name="unit"><option value="">All units</option>
+    {% for u in units %}<option value="{{ u.pk }}" {% if f.unit == u.pk|stringformat:"s" %}selected{% endif %}>{{ u.name }}</option>{% endfor %}</select></div>
+  <div class="col-6 col-md-2"><select class="form-select" name="farm_type"><option value="">All farm types</option>
+    {% for k, label in farm_types %}<option value="{{ k }}" {% if f.farm_type == k %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+  <div class="col-6 col-md-2"><select class="form-select" name="manager"><option value="">All managers</option>
+    {% for m in managers %}<option value="{{ m.pk }}" {% if f.manager == m.pk|stringformat:"s" %}selected{% endif %}>{{ m.full_name }}</option>{% endfor %}</select></div>
+  <div class="col-6 col-md-2"><select class="form-select" name="status"><option value="">Status</option>
+    <option value="active" {% if f.status == 'active' %}selected{% endif %}>Active</option>
+    <option value="inactive" {% if f.status == 'inactive' %}selected{% endif %}>Inactive</option></select></div>
+  <div class="col-12 col-md-1 d-flex gap-2"><button class="btn btn-outline-secondary flex-fill" title="Apply filters"><i class="fas fa-filter"></i></button>
+    <a class="btn btn-outline-secondary" href="{% url 'layer_farm_list' %}" title="Clear filters"><i class="fas fa-xmark"></i></a></div>
+</form>
+
+<div class="card">
+  <div class="card-header"><i class="fas fa-table"></i> Farms</div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover table-bordered mb-0 ds-grid lm-table lm-wide">
+        <thead><tr>
+          <th class="col-code">Code</th><th>Farm</th><th>Unit</th><th>Type</th><th>Manager</th>
+          <th class="col-num">Sheds</th><th class="col-num">Capacity</th><th class="col-num">Live birds</th><th class="col-num">Active flocks</th>
+          <th>Status</th><th class="text-center">Attachments</th><th class="col-act text-center">Actions</th>
+        </tr></thead>
+        <tbody>
+        {% for farm in rows %}
+          <tr>
+            <td>{{ farm.code }}</td>
+            <td><a class="fw-semibold" href="{% url 'layer_farm_detail' farm.pk %}">{{ farm.name }}</a>
+              {% if farm.district or farm.state %}<div class="small text-muted">{{ farm.district }}{% if farm.district and farm.state %}, {% endif %}{{ farm.state }}</div>{% endif %}</td>
+            <td>{{ farm.branch.name }}</td>
+            <td><span class="lm-pill pill-{{ farm.farm_type }}">{{ farm.get_farm_type_display }}</span></td>
+            <td>{{ farm.manager.full_name|default:"-" }}</td>
+            <td class="col-num">{{ farm.shed_count }}</td>
+            <td class="col-num">{{ farm.total_capacity|floatformat:0 }}</td>
+            <td class="col-num">{{ farm.live_birds|floatformat:0 }}</td>
+            <td class="col-num">{{ farm.active_flocks }}</td>
+            <td>{% if farm.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-secondary">Inactive</span>{% endif %}</td>
+            {% url 'layer_farm_attachments' farm.pk as att_url %}
+            <td class="text-center text-nowrap">{% include "_layer_attach_cell.html" with files=farm.files att_url=att_url att_title=farm.name %}</td>
+            <td class="text-center text-nowrap">
+              <a class="btn btn-sm btn-outline-secondary" href="{% url 'layer_farm_detail' farm.pk %}" title="View"><i class="fas fa-eye"></i></a>
+              {% if tp.edit %}
+              <a class="btn btn-sm btn-outline-primary" href="{% url 'layer_farm_edit' farm.pk %}" title="Edit"><i class="fas fa-pen"></i></a>
+              <button type="button" class="btn btn-sm btn-outline-success lat-upload" data-url="{{ att_url }}" data-title="{{ farm.name }}" title="Upload attachment"><i class="fas fa-paperclip"></i></button>
+              <form method="post" action="{% url 'layer_farm_toggle_active' farm.pk %}" class="d-inline"
+                    onsubmit="return confirm('{% if farm.is_active %}Deactivate{% else %}Activate{% endif %} {{ farm.name|escapejs }}?');">{% csrf_token %}
+                <button class="btn btn-sm btn-outline-secondary" title="{% if farm.is_active %}Deactivate{% else %}Activate{% endif %}"><i class="fas {% if farm.is_active %}fa-ban{% else %}fa-circle-check{% endif %}"></i></button></form>
+              {% endif %}
+              {% if tp.delete %}
+              <form method="post" action="{% url 'layer_farm_delete' farm.pk %}" class="d-inline"
+                    onsubmit="return confirm('Delete {{ farm.name|escapejs }}? A farm that has sheds or flocks cannot be deleted.');">{% csrf_token %}
+                <button class="btn btn-sm btn-outline-danger" title="Delete"><i class="fas fa-trash"></i></button></form>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="12" class="text-center text-muted py-4">No farms match.{% if tp.add and may_add_here %} Use Add farm to create one.{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% include '_layer_pager.html' %}
+{% include "_layer_attach_modals.html" with can_remove=tp.edit kinds=attach_kinds default_kind=attach_default %}
+
+{% if tp.add and may_add_here %}
+<div class="offcanvas offcanvas-end lm-drawer" tabindex="-1" id="farmDrawer" aria-labelledby="farmDrawerLabel">
+  <div class="offcanvas-header">
+    <h5 class="offcanvas-title" id="farmDrawerLabel"><i class="fas fa-bolt me-2"></i>Quick add farm</h5>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+  </div>
+  <div class="offcanvas-body">
+    <p class="small text-muted">The essentials only. You can add the location on a map, the area, water and electricity, photographs and documents from the farm's page afterwards.</p>
+    <form method="post" action="{% url 'layer_farm_add' %}">{% csrf_token %}
+      <div class="mb-3"><label class="form-label">{{ quick_form.name.label }} <span class="text-danger">*</span></label>{{ quick_form.name }}</div>
+      <div class="mb-3"><label class="form-label">{{ quick_form.branch.label }} <span class="text-danger">*</span></label>{{ quick_form.branch }}</div>
+      <div class="row g-2">
+        <div class="col-6 mb-3"><label class="form-label">{{ quick_form.farm_type.label }}</label>{{ quick_form.farm_type }}</div>
+        <div class="col-6 mb-3"><label class="form-label">{{ quick_form.category.label }}</label>{{ quick_form.category }}</div>
+        <div class="col-6 mb-3"><label class="form-label">{{ quick_form.state.label }}</label>{{ quick_form.state }}</div>
+        <div class="col-6 mb-3"><label class="form-label">{{ quick_form.district.label }}</label>{{ quick_form.district }}</div>
+      </div>
+      <div class="mb-3"><label class="form-label">{{ quick_form.manager.label }}</label>{{ quick_form.manager }}</div>
+      <input type="hidden" name="is_active" value="on">
+      <button class="btn btn-primary w-100"><i class="fas fa-save"></i> Create farm</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

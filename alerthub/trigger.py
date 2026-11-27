@@ -69,8 +69,18 @@ def run_scan(request):
 
     result = scan()
     logger.info("alert scan via trigger: %s", result.summary())
+
+    # Layer's daily WhatsApp summary rides on the same clock: it sends once a day, when it is due.
+    # Isolated, so a problem there can never cost the scan its answer.
+    layer_summary = None
+    try:
+        from layer.services.summary import send_due
+        layer_summary = send_due()
+    except Exception:
+        logger.exception("layer daily summary via trigger failed")
     return JsonResponse({
         "ok": True,
+        "layer_summary": layer_summary,
         "summary": result.summary(),
         "rules_run": result.rules_run,
         "alerts": result.raised,

@@ -81,6 +81,9 @@ class Command(BaseCommand):
             self._commercial(admin, masters)
             self._costing(admin, masters)
             self._extras(admin, masters)
+            self._farm_details(admin, masters)
+            self._shed_details(admin)
+            self._cross_farm(admin)
 
     # ------------------------------------------------------------------
     def _masters(self):
@@ -980,3 +983,120 @@ def _extras(self, admin, m):
 
 
 Command._extras = _extras
+
+
+def _farm_details(self, admin, m):
+    """The Farm Master's own details (place, type, people, infrastructure) for the two demo farms.
+
+    Fills only what is still blank, so it is safe to run on data entered by an earlier version of this
+    command and never overwrites something a person has since typed."""
+    from decimal import Decimal
+
+    from hr.models import Employee
+
+    out = self.stdout.write
+    people = list(Employee.objects.order_by("id")[:2])
+    manager = next((e for e in people if e != m["supervisor"]), m["supervisor"])
+    details = {
+        "Sunrise Layer Farm": dict(
+            farm_type="own", category="mixed", state="Uttar Pradesh", district="Ambedkar Nagar", manager=manager,
+            total_area_acres=Decimal("6.50"), water_source="borewell", biosecurity_class="high",
+            electricity_details="Grid 63 kVA + 62 kVA generator",
+            remarks="Rearing and laying houses on one site; gate disinfection and a footbath at every shed."),
+        "Green Valley Layer Farm": dict(
+            farm_type="leased", category="laying", state="Uttar Pradesh", district="Gorakhpur", manager=manager,
+            total_area_acres=Decimal("4.00"), water_source="municipal", biosecurity_class="medium",
+            electricity_details="Grid 40 kVA", latitude=26.7606, longitude=83.3732,
+            remarks="Leased for five years; renewal due in the lease document."),
+    }
+    changed = 0
+    for name, values in details.items():
+        farm = LayerFarm.objects.filter(name=name).first()
+        if farm is None:
+            continue
+        never_filled = not farm.state and not farm.district        # the details were never entered
+        blank = {}
+        for k, v in values.items():
+            if k in ("farm_type", "category", "biosecurity_class"):
+                if never_filled:                                  # these always hold a default, so judge by the rest
+                    blank[k] = v
+            elif getattr(farm, k) in ("", None):
+                blank[k] = v
+        if blank:
+            for k, v in blank.items():
+                setattr(farm, k, v)
+            farm.modified_by = admin
+            farm.save()
+            changed += 1
+    if changed:
+        self._say(f"Farm details filled in for {changed} demo farm(s): type, state and district, manager, area, "
+                  "water, electricity, biosecurity, remarks")
+
+
+Command._farm_details = _farm_details
+
+
+def _shed_details(self, admin):
+    """Feeders, drinkers and egg collection for the demo farms' sheds.
+
+    A shed that has any of them already is left alone, so nothing a person typed is overwritten."""
+    fittings = {
+        "brooder": dict(feeder_type="pan", feeder_count=240, drinker_type="bell", drinker_count=160),
+        "grower": dict(feeder_type="chain", feeder_count=6, drinker_type="nipple", drinker_count=1200),
+        "layer": dict(feeder_type="chain", feeder_count=8, drinker_type="nipple", drinker_count=4000,
+                      egg_collection_system="belt"),
+    }
+    changed = 0
+    sheds = LayerShed.objects.filter(farm__name__in=("Sunrise Layer Farm", "Green Valley Layer Farm"),
+                                     feeder_type="", drinker_type="", egg_collection_system="",
+                                     feeder_count__isnull=True, drinker_count__isnull=True)
+    for shed in sheds:
+        values = fittings.get(shed.shed_type)
+        if not values:
+            continue
+        for name, value in values.items():
+            setattr(shed, name, value)
+        shed.modified_by = admin
+        shed.save()
+        changed += 1
+    if changed:
+        self._say(f"Feeders, drinkers and egg collection filled in for {changed} demo shed(s)")
+
+
+Command._shed_details = _shed_details
+
+
+def _cross_farm(self, admin):
+    """Part of the laying flock moved to the second farm, so one flock is seen on two farms.
+
+    Nothing is added if any move between farms exists, or if the flock or the receiving shed is missing."""
+    from layer.models import LayerBirdTransfer
+    from layer.services import flock as flock_svc
+
+    if any(t.crossing for t in LayerBirdTransfer.objects.select_related("from_shed", "to_shed")):
+        return
+    flock = LayerFlock.objects.filter(name=LAYING_FLOCK, status=LayerFlock.ACTIVE).first()
+    target = LayerShed.objects.filter(farm__name="Green Valley Layer Farm", name="Layer House A").first()
+    if flock is None or target is None or not target.farm.is_active:     # nothing is sent to an inactive farm
+        return
+    held = [a for a in flock_svc.flock_allocations(flock)
+            if a["shed"].farm_id != target.farm_id and a["birds"] >= 1000]
+    if not held or flock_svc.shed_birds(target.pk) + 600 > (target.capacity or 10 ** 9):
+        return
+    source = max(held, key=lambda a: a["birds"])["shed"]
+    day = date(2026, 11, 26)
+    if day > timezone.localdate():
+        return
+    self.stdout.write(self.style.MIGRATE_HEADING("12. Part of a flock moved to a second farm"))
+    move = LayerBirdTransfer(date=day, flock=flock, from_shed=source, to_shed=target, quantity=600,
+                             dead_in_transit=3, vehicle="UP 53 BT 2210", reason="Spare room at Gorakhpur",
+                             created_by=admin, modified_by=admin)
+    move.full_clean()
+    move.save()
+    workflow.transition(move, "submit", admin)
+    move = workflow.transition(move, "post", admin)
+    self._say(f"Bird Transfer {move.transfer_no}: 600 birds of {flock.name} from {source} to {target}; "
+              f"3 died on the way. The flock is now on {flock.farm_label()}")
+
+
+Command._cross_farm = _cross_farm

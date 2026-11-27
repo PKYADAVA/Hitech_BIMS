@@ -985,6 +985,22 @@ class MobileOrderTests(TestCase):
         order = module_order(self.user())
         self.assertEqual(order, [k for k in ALL_KEYS if k in order])
 
+    def test_layer_follows_hatchery_when_nothing_is_configured(self):
+        self.assertEqual(ALL_KEYS.index("layer"), ALL_KEYS.index("hatchery") + 1)
+
+    def test_a_module_added_after_the_order_was_saved_takes_its_registry_place(self):
+        """An order saved before Layer existed has no position for it. It must not sink to the bottom."""
+        from user.services.mobile_access import module_order
+
+        GroupTabPermission.objects.create(group=self.group, tab_code="layer_dashboard", can_view=True)
+        before = module_order(self.user())
+        self.assertIn("layer", before)
+        for position, key in enumerate(["sales", "hatchery", "broiler"]):
+            GroupMobileAccess.objects.create(group=self.group, module_key=key,
+                                             enabled=True, position=position)
+        cache.clear()
+        self.assertEqual(module_order(self.user()), ["sales", "hatchery", "layer", "broiler"])
+
     def test_the_endpoint_ships_the_order(self):
         for position, key in enumerate(["sales", "hatchery", "broiler"]):
             GroupMobileAccess.objects.create(group=self.group, module_key=key,

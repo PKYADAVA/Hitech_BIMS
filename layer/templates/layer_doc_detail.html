@@ -30,19 +30,40 @@
 <div class="row g-3">
   <div class="col-lg-8">
     <div class="card mb-3"><div class="card-header">Details</div><div class="card-body p-0">
-      <table class="table table-sm mb-0"><tbody>
+      <div class="table-responsive"><table class="table table-sm mb-0"><tbody>
         {% block doc_rows %}{% for label, value in detail_rows %}
         <tr><th style="width:30%">{{ label }}</th><td>{{ value }}</td></tr>{% endfor %}{% endblock %}
         <tr><th style="width:30%">Narration</th><td>{{ obj.narration|default:"-" }}</td></tr>
         {% if obj.remarks %}<tr><th>Remarks</th><td>{{ obj.remarks }}</td></tr>{% endif %}
-      </tbody></table></div></div>
+      </tbody></table></div></div></div>
     {% if stock_links %}
     <div class="card mb-3"><div class="card-header">Inventory documents generated</div><div class="card-body p-0">
-      <table class="table table-sm mb-0"><thead><tr><th>Kind</th><th>Document</th><th>Item</th><th class="text-end">Qty</th><th class="text-end">Rate</th><th class="text-end">Amount</th></tr></thead><tbody>
+      <div class="table-responsive"><table class="table table-sm mb-0 text-nowrap"><thead><tr><th>Kind</th><th>Document</th><th>Item</th><th class="text-end">Qty</th><th class="text-end">Rate</th><th class="text-end">Amount</th></tr></thead><tbody>
       {% for l in stock_links %}<tr><td>{{ l.get_kind_display }}</td><td>{{ l.stock_document }}</td><td>{{ l.item.description|default:l.item.item_code }}</td>
         <td class="text-end">{{ l.quantity }}</td><td class="text-end">{{ l.rate }}</td><td class="text-end">{{ l.amount }}</td></tr>{% endfor %}
-      </tbody></table></div></div>
+      </tbody></table></div></div></div>
     {% endif %}
+    {% url 'layer_'|add:key|add:'_attachments' obj.pk as att_url %}
+    {% if entry_location %}
+    <div class="card mb-3"><div class="card-body py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <span><i class="fas fa-location-dot me-1 text-primary"></i><b>Entered at</b> {{ entry_location.text }}{% if entry_location.by %}<span class="text-muted small"> by {{ entry_location.by }}{% if entry_location.captured_at %}, {{ entry_location.captured_at|date:"d-M-Y H:i" }}{% endif %}</span>{% endif %}</span>
+      <a class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener noreferrer" href="{{ entry_location.map_url }}"><i class="fas fa-map-location-dot me-1"></i>Open in Maps</a>
+    </div></div>
+    {% endif %}
+    <div class="card mb-3"><div class="card-header d-flex justify-content-between align-items-center"><span><i class="fas fa-paperclip me-1"></i>Attachments{% if att_list %} ({{ att_list|length }}){% endif %}</span>
+      {% if tp.add %}<button type="button" class="btn btn-sm btn-outline-success lat-upload d-print-none" data-url="{{ att_url }}" data-title="{{ obj }}"><i class="fas fa-upload me-1"></i>Upload</button>{% endif %}</div>
+      <div class="card-body">
+        <div class="row g-3">
+        {% for a in att_list %}
+          <div class="col-6 col-md-4 col-xl-3"><div class="border rounded p-2 text-center h-100">
+            <a href="{{ a.url }}" target="_blank" rel="noopener">{% if a.image %}<img src="{{ a.url }}" alt="{{ a.name }}" class="img-fluid rounded border" style="max-height:120px" loading="lazy">{% else %}<i class="fas fa-file-pdf fa-2x text-danger"></i><div class="small text-break">{{ a.name }}</div>{% endif %}</a>
+            {% if a.caption %}<div class="small mt-1">{{ a.caption }}</div>{% endif %}
+            <div class="small text-muted">{{ a.uploaded_by }} {{ a.uploaded_at }}</div>
+            {% if tp.edit %}<button type="button" class="btn btn-outline-danger btn-sm mt-1 lat-del d-print-none" data-url="{{ att_url }}" data-id="{{ a.id }}" title="Delete attachment"><i class="fas fa-trash"></i></button>{% endif %}
+          </div></div>
+        {% empty %}<div class="col-12 text-muted small">No attachments yet.</div>{% endfor %}
+        </div>
+      </div></div>
     {% block doc_extra %}{% endblock %}
   </div>
 
@@ -92,4 +113,5 @@
     {% endif %}
   </div>
 </div>
+{% include "_layer_attach_modals.html" with can_remove=tp.edit %}
 {% endblock %}

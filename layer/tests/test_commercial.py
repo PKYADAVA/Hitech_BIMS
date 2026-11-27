@@ -432,12 +432,12 @@ class PostingTests(TestCase):
     def test_the_settings_page_saves_the_switch_and_cutoff(self):
         self.client.force_login(self.admin)
         self.client.post(reverse("layer_workflow_settings_save"), {
-            "posting_enabled": "on", "posting_cutoff": "2026-04-01", "egg_sales_account": self.egg_income.pk})
+            "section": "posting", "posting_enabled": "on", "posting_cutoff": "2026-04-01", "egg_sales_account": self.egg_income.pk})
         cfg = LayerPostingSettings.get_solo()
         self.assertTrue(cfg.enabled)
         self.assertEqual(cfg.egg_sales_account, self.egg_income)
         self.assertEqual(cfg.cutoff_date, date(2026, 4, 1))
-        self.client.post(reverse("layer_workflow_settings_save"), {})
+        self.client.post(reverse("layer_workflow_settings_save"), {"section": "posting"})
         self.assertFalse(LayerPostingSettings.get_solo().enabled)
 
 

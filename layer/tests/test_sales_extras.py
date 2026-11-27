@@ -322,7 +322,7 @@ class TaxPostingTests(TestCase):
     def test_settings_page_saves_the_tax_and_freight_accounts(self):
         self.client.force_login(self.admin)
         self.client.post(reverse("layer_workflow_settings_save"), {
-            "posting_enabled": "on", "egg_sales_account": self.income.pk,
+            "section": "posting", "posting_enabled": "on", "egg_sales_account": self.income.pk,
             "tax_account": self.tax.pk, "freight_account": self.freight.pk})
         cfg = LayerPostingSettings.get_solo()
         self.assertEqual((cfg.tax_account, cfg.freight_account), (self.tax, self.freight))

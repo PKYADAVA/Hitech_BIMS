@@ -178,11 +178,12 @@ class EggPagesTests(TestCase):
         from inventory.models import Item
         other = Item.objects.exclude(pk=self.w["ungraded"].pk).first()
         self.client.post(reverse("layer_workflow_settings_save"), {
-            "ungraded_egg_item": other.pk, "egg_account": self.w["account"].pk,
+            "section": "accounts", "ungraded_egg_item": other.pk, "egg_account": self.w["account"].pk,
             "packing_account": self.w["account"].pk, "max_defect_pct": "3.5"})
         cfg = LayerStockSettings.get_solo()
         self.assertEqual((cfg.ungraded_egg_item, cfg.max_defect_pct), (other, Decimal("3.50")))
-        self.client.post(reverse("layer_workflow_settings_save"), {"max_defect_pct": "250"})
+        self.client.post(reverse("layer_workflow_settings_save"),
+                         {"section": "accounts", "max_defect_pct": "250"})
         self.assertEqual(LayerStockSettings.get_solo().max_defect_pct, Decimal("3.50"))      # out of range: ignored
 
     def test_master_forms_validate_overlapping_grades(self):

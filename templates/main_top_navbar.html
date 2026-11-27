@@ -569,7 +569,7 @@ layouts open it from the account menu.
               {% if 'layer_egg_rate_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_egg_rate_list' %}"><i class="fa-solid fa-indian-rupee-sign"></i>Egg Rate</a></li>{% endif %}
               {% if 'layer_expense_category_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_expense_category_list' %}"><i class="fa-solid fa-tags"></i>Expense Category</a></li>{% endif %}
               {% if 'layer_flock_budget_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_flock_budget_list' %}"><i class="fa-solid fa-bullseye"></i>Flock Budget</a></li>{% endif %}
-              {% if 'layer_feed_schedule_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_feed_schedule_list' %}"><i class="fa-solid fa-wheat-awn"></i>Feed Schedule</a></li>{% endif %}
+              {% if 'layer_feed_schedule_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_feed_schedule_list' %}"><i class="fa-solid fa-seedling"></i>Feed Schedule</a></li>{% endif %}
               {% if 'layer_equipment_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_equipment_list' %}"><i class="fa-solid fa-screwdriver-wrench"></i>Equipment</a></li>{% endif %}
             </ul>
           </li>
@@ -583,12 +583,12 @@ layouts open it from the account menu.
             <ul class="dropdown-menu">
               {% if 'layer_flock_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_flock_list' %}"><i class="fa-solid fa-feather"></i>Flock Master</a></li>{% endif %}
               {% if 'layer_chick_receipt_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_chick_receipt_list' %}"><i class="fa-solid fa-truck-ramp-box"></i>Chick Receipt</a></li>{% endif %}
-              {% if 'layer_placement_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_placement_list' %}"><i class="fa-solid fa-people-roof"></i>Placement</a></li>{% endif %}
+              {% if 'layer_placement_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_placement_list' %}"><i class="fa-solid fa-house-user"></i>Placement</a></li>{% endif %}
               {% if 'layer_bird_transfer_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_bird_transfer_list' %}"><i class="fa-solid fa-right-left"></i>Bird Transfer</a></li>{% endif %}
               {% if 'layer_flock_closure_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_flock_closure_list' %}"><i class="fa-solid fa-flag-checkered"></i>Flock Closure</a></li>{% endif %}
               {% if 'layer_flock_expense_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_flock_expense_list' %}"><i class="fa-solid fa-receipt"></i>Flock Expense</a></li>{% endif %}
               {% if 'layer_daily_record_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_daily_record_list' %}"><i class="fa-solid fa-clipboard-list"></i>Daily Record</a></li>{% endif %}
-              {% if 'layer_feed_consumption_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_feed_consumption_list' %}"><i class="fa-solid fa-wheat-awn"></i>Feed Consumption</a></li>{% endif %}
+              {% if 'layer_feed_consumption_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_feed_consumption_list' %}"><i class="fa-solid fa-seedling"></i>Feed Consumption</a></li>{% endif %}
               {% if 'layer_weight_record_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_weight_record_list' %}"><i class="fa-solid fa-weight-scale"></i>Weight Monitoring</a></li>{% endif %}
               {% if 'layer_health_event_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_health_event_list' %}"><i class="fa-solid fa-syringe"></i>Vaccination &amp; Medicine</a></li>{% endif %}
             </ul>
@@ -633,10 +633,10 @@ layouts open it from the account menu.
             </a>
             <ul class="dropdown-menu">
               {% if 'layer_flock_register_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_flock_register_report' %}"><i class="fas fa-table-list"></i>Flock Register</a></li>{% endif %}
-              {% if 'layer_placement_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_placement_report' %}"><i class="fas fa-people-roof"></i>Placement Report</a></li>{% endif %}
+              {% if 'layer_placement_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_placement_report' %}"><i class="fas fa-house-user"></i>Placement Report</a></li>{% endif %}
               {% if 'layer_population_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_population_report' %}"><i class="fas fa-kiwi-bird"></i>Bird Population</a></li>{% endif %}
               {% if 'layer_mortality_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_mortality_report' %}"><i class="fas fa-skull-crossbones"></i>Mortality &amp; Culling</a></li>{% endif %}
-              {% if 'layer_feed_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_feed_report' %}"><i class="fas fa-wheat-awn"></i>Feed Consumption Report</a></li>{% endif %}
+              {% if 'layer_feed_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_feed_report' %}"><i class="fas fa-seedling"></i>Feed Consumption Report</a></li>{% endif %}
               {% if 'layer_weight_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_weight_report' %}"><i class="fas fa-weight-scale"></i>Weight vs Standard</a></li>{% endif %}
               {% if 'layer_vaccination_due_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_vaccination_due_report' %}"><i class="fas fa-syringe"></i>Vaccinations Due</a></li>{% endif %}
               {% if 'layer_egg_production_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_egg_production_report' %}"><i class="fas fa-egg"></i>Egg Production (Hen-Day)</a></li>{% endif %}
@@ -650,7 +650,7 @@ layouts open it from the account menu.
               {% if 'layer_flock_profit_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_flock_profit_report' %}"><i class="fas fa-chart-pie"></i>Flock Cost &amp; Profitability</a></li>{% endif %}
               {% if 'layer_weekly_cost_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_weekly_cost_report' %}"><i class="fas fa-calendar-week"></i>Weekly Cost per Egg</a></li>{% endif %}
               {% if 'layer_budget_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_budget_report' %}"><i class="fa-solid fa-scale-balanced"></i>Budget vs Actual</a></li>{% endif %}
-              {% if 'layer_feed_plan_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_feed_plan_report' %}"><i class="fa-solid fa-wheat-awn"></i>Feed Plan vs Actual</a></li>{% endif %}
+              {% if 'layer_feed_plan_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_feed_plan_report' %}"><i class="fa-solid fa-seedling"></i>Feed Plan vs Actual</a></li>{% endif %}
             </ul>
           </li>
           {% endif %}
@@ -1587,7 +1587,12 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     let rect = menu.getBoundingClientRect();
     if (rect.bottom <= vh - gap) return;
-    const lift = Math.min(rect.bottom - (vh - gap), rect.top - gap);
+    // The module bar's menus draw beneath the top bar, so a lifted one stops short of it: lifted higher,
+    // its first entries were hidden behind that bar with no way to reach them.
+    const topBar = document.getElementById("mainNavbar");
+    const ceiling = topBar && !topBar.contains(item)
+      ? Math.max(gap, topBar.getBoundingClientRect().bottom + 4) : gap;
+    const lift = Math.min(rect.bottom - (vh - gap), rect.top - ceiling);
     if (lift > 0) {
       const top = parseFloat(getComputedStyle(menu).top) || 0;
       menu.style.top = (top - lift) + "px";

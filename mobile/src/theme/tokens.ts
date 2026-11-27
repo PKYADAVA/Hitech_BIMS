@@ -23,6 +23,7 @@ export function withAlpha(hex: string, alpha: number): string {
 // they're shared. Only their pale *Light tints and the neutrals differ per theme.
 const ACCENTS = {
   broiler: "#ea580c", // orange — Broiler Production
+  layer: "#ca8a04", // gold — Layer Farming (screens are drawn from the server's description)
   hatchery: "#4338ca", // indigo — Hatchery Management
   sms: "#2563eb", // blue — messaging
   account: "#1d4ed8", // blue — Finance & Accounts

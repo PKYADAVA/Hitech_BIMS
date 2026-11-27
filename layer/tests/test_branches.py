@@ -34,7 +34,7 @@ class BranchScopingTests(TestCase):
         self.assertEqual(got, {self.mine.pk})
 
     def test_lists_show_only_farms_in_scope(self):
-        farms = {r["obj"].pk for r in self.client.get(reverse("layer_farm_list")).context["rows"]}
+        farms = {farm.pk for farm in self.client.get(reverse("layer_farm_list")).context["rows"]}
         self.assertEqual(farms, {self.mine_w["farm"].pk})
 
     def test_out_of_scope_records_are_not_found(self):
@@ -127,11 +127,12 @@ class BranchMasterTests(TestCase):
         b1 = make_branch("One")
         g = Group.objects.create(name="Clerks")
         save = reverse("layer_workflow_settings_save")
-        self.client.post(save, {f"restrict_{g.pk}": "on", f"branches_{g.pk}": [b1.pk]})
+        body = {"section": "access", "group": g.pk, "org": "1"}
+        self.client.post(save, {**body, "units_mode": "some", "units": [b1.pk]})
         self.assertEqual(set(g.layer_branch_access.branches.all()), {b1})
-        self.client.post(save, {})                                    # untick: unrestricted again
+        self.client.post(save, {**body, "units_mode": "all"})         # all units: unrestricted again
         self.assertFalse(LayerBranchAccess.objects.filter(group=g).exists())
-        self.client.post(save, {f"restrict_{g.pk}": "on"})            # restricted, to nothing
+        self.client.post(save, {**body, "units_mode": "some"})        # restricted, to nothing
         self.assertEqual(g.layer_branch_access.branches.count(), 0)
 
     def test_settings_page_lists_branches_for_each_group(self):
@@ -139,7 +140,7 @@ class BranchMasterTests(TestCase):
         Group.objects.create(name="Clerks")
         html = self.client.get(reverse("layer_workflow_settings")).content.decode()
         self.assertIn("Listed", html)
-        self.assertIn("restrict to selected units", html)
+        self.assertIn("Selected units", html)
 
 
 class FarmsMovedOffBroilerBranchMigrationTests(TransactionTestCase):

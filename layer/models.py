@@ -9,12 +9,13 @@ Bird counts are never stored on the flock, shed or farm. They are the sum of
 ``LayerBirdLedger``, an append-only record of every movement, so a count can
 always be traced to the documents that produced it and cannot drift from them.
 """
+import datetime
 from datetime import date
 from decimal import Decimal
 
 from django.conf import settings
 from django.contrib.auth.models import Group
-from django.contrib.contenttypes.fields import GenericForeignKey
+from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelation
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
@@ -30,6 +31,8 @@ User = settings.AUTH_USER_MODEL
 # --------------------------------------------------------------------------
 # shared plumbing
 # --------------------------------------------------------------------------
+from Hitech_BIMS.storage_backends import private_media_storage
+
 class AuditModel(models.Model):
     """Who created / last changed a row, and when. (Field-level history is kept
     automatically by the ``alerts`` audit trail, which tracks every model.)"""
@@ -137,23 +140,43 @@ class LayerFarm(NumberedModel, AuditModel):
 
     NUMBER_PREFIX = "LF-"
 
+    FARM_TYPES = [("own", "Own"), ("leased", "Leased"), ("contract", "Contract")]
+    CATEGORIES = [("rearing", "Rearing (pullets)"), ("laying", "Laying"), ("mixed", "Mixed (rearing and laying)")]
+    WATER_SOURCES = [("borewell", "Borewell"), ("municipal", "Municipal supply"), ("river_canal", "River / canal"),
+                     ("tanker", "Tanker"), ("other", "Other")]
+    BIOSECURITY = [("low", "Low"), ("medium", "Medium"), ("high", "High")]
+
     code = models.CharField(max_length=20, unique=True, editable=False, blank=True)
     name = models.CharField(max_length=120, unique=True)
     branch = models.ForeignKey(LayerBranch, on_delete=models.PROTECT, related_name="farms")
-    address = models.TextField(blank=True)
+    farm_type = models.CharField(max_length=10, choices=FARM_TYPES, default="own")
+    category = models.CharField(max_length=10, choices=CATEGORIES, default="mixed")
+    address = models.TextField(blank=True, help_text="Where the farm is: village, road, landmark.")
+    state = models.CharField(max_length=100, blank=True)
+    district = models.CharField(max_length=100, blank=True)
     latitude = models.FloatField(null=True, blank=True,
                                  validators=[MinValueValidator(-90), MaxValueValidator(90)])
     longitude = models.FloatField(null=True, blank=True,
                                   validators=[MinValueValidator(-180), MaxValueValidator(180)])
+    manager = models.ForeignKey("hr.Employee", on_delete=models.SET_NULL, null=True, blank=True,
+                                related_name="+", help_text="Farm manager (an existing employee).")
     supervisor = models.ForeignKey("hr.Employee", on_delete=models.SET_NULL, null=True,
                                    blank=True, related_name="+",
                                    help_text="Farm supervisor (an existing employee).")
+    total_area_acres = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(Decimal("0"))],
+        help_text="Total land of the farm, in acres.")
+    water_source = models.CharField(max_length=12, choices=WATER_SOURCES, blank=True)
+    electricity_details = models.CharField(
+        max_length=200, blank=True, help_text="Connection and backup, e.g. 'Grid 63 kVA + 62 kVA generator'.")
+    biosecurity_class = models.CharField(max_length=8, choices=BIOSECURITY, default="medium")
     feed_store = models.ForeignKey(
         "inventory.Warehouse", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="+", help_text="Warehouse that holds this farm's feed and medicine.")
     egg_store = models.ForeignKey(
         "inventory.Warehouse", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="+", help_text="Warehouse that holds this farm's eggs.")
+    remarks = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
 
     class Meta:
@@ -161,6 +184,54 @@ class LayerFarm(NumberedModel, AuditModel):
 
     def __str__(self):
         return f"{self.code} - {self.name}"
+
+
+class LayerFarmPhoto(models.Model):
+    """A photograph of a farm: gate, sheds, store, whatever helps someone who has never been there.
+
+    Rows, not fields, because a farm has any number of them. Public media storage, like the ERP's other
+    operational photographs."""
+
+    farm = models.ForeignKey(LayerFarm, on_delete=models.CASCADE, related_name="photos")
+    image = models.ImageField(upload_to="layer/farms/photos/%Y/%m/")
+    caption = models.CharField(max_length=120, blank=True)
+    uploaded_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-uploaded_at", "-id"]
+
+    def __str__(self):
+        return f"{self.farm.name} photo {self.pk}"
+
+
+class LayerFarmDocument(models.Model):
+    """A document about a farm: lease or ownership papers, licences, registrations, insurance.
+
+    Kept in the private media storage (signed links on Spaces), like the ERP's other sensitive scans, and
+    only ever handed out through a view that checks the user's rights on the farm."""
+
+    DOC_TYPES = [("ownership", "Ownership / title"), ("lease", "Lease agreement"), ("licence", "Licence"),
+                 ("registration", "Registration"), ("insurance", "Insurance"), ("noc", "NOC / clearance"),
+                 ("other", "Other")]
+
+    farm = models.ForeignKey(LayerFarm, on_delete=models.CASCADE, related_name="documents")
+    doc_type = models.CharField(max_length=12, choices=DOC_TYPES, default="other")
+    title = models.CharField(max_length=150)
+    file = models.FileField(upload_to="layer/farms/documents/%Y/%m/", storage=private_media_storage)
+    valid_until = models.DateField(null=True, blank=True, help_text="When it expires, if it does.")
+    uploaded_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["doc_type", "-uploaded_at"]
+
+    def __str__(self):
+        return f"{self.farm.name}: {self.title}"
+
+    @property
+    def expired(self):
+        return bool(self.valid_until and self.valid_until < date.today())
 
 
 class LayerShed(NumberedModel, AuditModel):
@@ -172,6 +243,11 @@ class LayerShed(NumberedModel, AuditModel):
                   ("layer", "Layer"), ("quarantine", "Quarantine")]
     HOUSING = [("cage", "Cage"), ("floor", "Floor / Deep litter"),
                ("aviary", "Aviary"), ("free_range", "Free range")]
+    FEEDERS = [("chain", "Chain feeder"), ("pan", "Pan feeder"), ("trough", "Trough / linear"),
+               ("trolley", "Feed trolley"), ("manual", "Manual"), ("other", "Other")]
+    DRINKERS = [("nipple", "Nipple"), ("cup", "Cup"), ("bell", "Bell"), ("channel", "Channel / trough"),
+                ("manual", "Manual"), ("other", "Other")]
+    EGG_SYSTEMS = [("manual", "Manual"), ("semi_automatic", "Semi-automatic"), ("belt", "Egg belt (automatic)")]
 
     code = models.CharField(max_length=20, unique=True, editable=False, blank=True)
     farm = models.ForeignKey(LayerFarm, on_delete=models.PROTECT, related_name="sheds")
@@ -186,6 +262,16 @@ class LayerShed(NumberedModel, AuditModel):
                                     editable=False)
     capacity = models.PositiveIntegerField(
         default=0, help_text="Most birds this shed may hold. 0 means no limit is enforced.")
+    # How the shed is fitted out. Individual machines, with serial numbers and condition, are kept in
+    # Equipment Master and sensors in Shed Sensors; these only describe the arrangement.
+    feeder_type = models.CharField("Feeder type", max_length=10, choices=FEEDERS, blank=True)
+    feeder_count = models.PositiveIntegerField("Feeders", null=True, blank=True,
+                                               help_text="Number of feeder points or lines.")
+    drinker_type = models.CharField("Drinker type", max_length=10, choices=DRINKERS, blank=True)
+    drinker_count = models.PositiveIntegerField("Drinkers", null=True, blank=True,
+                                                help_text="Number of drinker points or lines.")
+    egg_collection_system = models.CharField("Egg collection", max_length=16, choices=EGG_SYSTEMS, blank=True)
+    remarks = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
 
     class Meta:
@@ -203,6 +289,32 @@ class LayerShed(NumberedModel, AuditModel):
         else:
             self.area_sqft = None
         super().save(*args, **kwargs)
+
+
+class LayerFarmAccess(models.Model):
+    """Restricts a user group to some Layer farms, within any units it is limited to.
+
+    As with ``LayerBranchAccess``: no row means no farm limit, and a row with no farms permits none.
+    """
+
+    group = models.OneToOneField(Group, on_delete=models.CASCADE, related_name="layer_farm_access")
+    farms = models.ManyToManyField(LayerFarm, blank=True, related_name="+")
+
+    def __str__(self):
+        return f"{self.group} -> {self.farms.count()} farm(s)"
+
+
+class LayerShedAccess(models.Model):
+    """Restricts a user group to some Layer sheds, within any units and farms it is limited to.
+
+    No row means no shed limit, and a row with no sheds permits none.
+    """
+
+    group = models.OneToOneField(Group, on_delete=models.CASCADE, related_name="layer_shed_access")
+    sheds = models.ManyToManyField(LayerShed, blank=True, related_name="+")
+
+    def __str__(self):
+        return f"{self.group} -> {self.sheds.count()} shed(s)"
 
 
 class LayerBreed(NumberedModel, AuditModel):
@@ -342,6 +454,12 @@ DOC_TYPES = [(CHICK_RECEIPT, "Chick Receipt"), (PLACEMENT, "Placement"),
              (STOCK_VERIFICATION, "Stock Verification"), (SALES_ORDER, "Sales Order")]
 
 
+#: A production standard is a master, not a workflow document, but changing or deleting one that is in use is
+#: guarded like a posted document: its own right (closed by default) and a logged reason.
+STANDARD_DOC = "production_standard"
+PERMISSION_TYPES = DOC_TYPES + [(STANDARD_DOC, "Production Standard in use (edit / delete)")]
+
+
 class LayerWorkflowConfig(models.Model):
     """Which approval steps a document type needs. Draft -> Submitted ->
     [Verified] -> [Approved] -> Posted; the bracketed steps are optional per
@@ -368,7 +486,7 @@ class LayerWorkflowPermission(models.Model):
     ACTIONS = ["submit", "verify", "approve", "post", "cancel", "export", "edit", "delete"]
 
     group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="layer_workflow_perms")
-    doc_type = models.CharField(max_length=20, choices=DOC_TYPES)
+    doc_type = models.CharField(max_length=20, choices=PERMISSION_TYPES)
     can_submit = models.BooleanField(default=False)
     can_verify = models.BooleanField(default=False)
     can_approve = models.BooleanField(default=False)
@@ -389,6 +507,23 @@ class LayerWorkflowPermission(models.Model):
         return f"{self.group} / {self.get_doc_type_display()}"
 
 
+class LayerPermissionTemplate(AuditModel):
+    """A named set of Layer ticks that can be filled into any group on the Access page. It grants
+    nothing by itself, and holds no unit, farm or shed lists: those differ from group to group."""
+
+    name = models.CharField(max_length=80, unique=True)
+    description = models.CharField(max_length=200, blank=True)
+    #: ``{tab code: [web actions]}`` and ``{document type: [workflow actions]}``.
+    tabs = models.JSONField(default=dict, blank=True)
+    workflow = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
 class LayerDocumentLog(models.Model):
     """Append-only trail of corrections made to documents after they were posted.
 
@@ -400,7 +535,7 @@ class LayerDocumentLog(models.Model):
     EDITED, DELETED = "edited", "deleted"
     ACTIONS = [(EDITED, "Edited"), (DELETED, "Deleted")]
 
-    doc_type = models.CharField(max_length=20, choices=DOC_TYPES, db_index=True)
+    doc_type = models.CharField(max_length=20, choices=PERMISSION_TYPES, db_index=True)
     doc_id = models.PositiveIntegerField()
     doc_no = models.CharField(max_length=40)
     action = models.CharField(max_length=8, choices=ACTIONS)
@@ -463,11 +598,23 @@ class WorkflowDocument(AuditModel):
     cancel_reason = models.CharField(max_length=255, blank=True, editable=False)
     reject_reason = models.CharField(max_length=255, blank=True, editable=False)
 
+    # Pictures and PDFs filed against the entry. The relation also takes them away when the entry is deleted.
+    attachments = GenericRelation("layer.LayerAttachment")
+    #: Where it was entered, if a phone recorded it. Removed with the entry.
+    entry_locations = GenericRelation("layer.LayerEntryLocation")
+
     # Set only by layer.workflow while it performs a transition.
     _workflow_write = False
 
     class Meta:
         abstract = True
+
+    def full_clean(self, *args, **kwargs):
+        """Runs when a form saves a document and when it is submitted, posted or corrected: the one place the
+        inactive-farm rules are applied. See ``layer.services.farm_status``."""
+        super().full_clean(*args, **kwargs)
+        from layer.services import farm_status
+        farm_status.check(self)
 
     @property
     def is_draft(self):
@@ -532,6 +679,11 @@ class LayerFlock(NumberedModel, AuditModel):
             if stored:
                 self.status = stored
         super().save(*args, **kwargs)
+
+    def farm_label(self):
+        """The farm or farms it is on now; ``farm`` is only where it started."""
+        from layer.services import flock as flock_svc
+        return flock_svc.farm_label(self)
 
     def age_base_date(self):
         if self.hatch_date:
@@ -685,8 +837,12 @@ class LayerPlacement(NumberedModel, WorkflowDocument):
 
     def clean(self):
         errors = {}
-        if self.flock_id and self.shed_id and self.shed.farm_id != self.flock.farm_id:
-            errors["shed"] = "This shed belongs to a different farm than the flock."
+        if self.flock_id and self.shed_id:
+            from layer.services import flock as flock_svc
+            allowed = flock_svc.farms_holding(self.flock, self.date) or {self.flock.farm_id}
+            if self.shed.farm_id not in allowed:
+                errors["shed"] = ("Birds can be placed only on a farm where this flock has birds, or on its "
+                                  "starting farm while it has none.")
         if self.kind == self.FROM_RECEIPT:
             if not self.receipt_id:
                 errors["receipt"] = "Choose the chick receipt these birds came from."
@@ -697,7 +853,8 @@ class LayerPlacement(NumberedModel, WorkflowDocument):
                 errors["receipt"] = "An opening-balance placement has no receipt."
             if self.flock_id and not self.flock.is_opening_balance:
                 errors["kind"] = "Only a flock marked as an opening balance can take opening birds."
-        if self.shed_id and not self.shed.is_active:
+        from layer.services import farm_status
+        if self.shed_id and not self.shed.is_active and not farm_status.unchanged(self, "shed"):
             errors["shed"] = "This shed is inactive."
         if errors:
             raise ValidationError(errors)
@@ -774,9 +931,11 @@ class LayerBirdLedger(models.Model):
 
     PLACEMENT, OPENING, MORTALITY, CULLING = "placement", "opening", "mortality", "culling"
     SALE, TRANSFER = "sale", "transfer"
+    #: Birds that died between two farms. Part of the flock's mortality, but not of any day's record.
+    TRANSIT = "transit"
     MOVEMENTS = [(PLACEMENT, "Placement"), (OPENING, "Opening balance"),
                  (MORTALITY, "Mortality"), (CULLING, "Culling"), (SALE, "Sale"),
-                 (TRANSFER, "Transfer")]
+                 (TRANSFER, "Transfer"), (TRANSIT, "Died on the way")]
 
     date = models.DateField(db_index=True)
     flock = models.ForeignKey(LayerFlock, on_delete=models.PROTECT, related_name="ledger")
@@ -859,6 +1018,46 @@ class LayerStockSettings(models.Model):
     def get_solo(cls):
         obj = cls.objects.first()
         return obj or cls.objects.create()
+
+
+class LayerSummarySettings(models.Model):
+    """The daily WhatsApp summary: whether it goes, when, to whom, and through which template.
+
+    Off by default. The summary is built from posted documents (see ``layer.services.summary``) and
+    sent once a day at ``send_at`` by whatever already runs the alert scan every few minutes. One row.
+    """
+
+    enabled = models.BooleanField(default=False, help_text="Send the daily summary.")
+    send_at = models.TimeField(default=datetime.time(19, 0), help_text="Send once a day, from this time.")
+    recipients = models.TextField(
+        blank=True, help_text="One per line: a mobile number, or a name then a number (Ravi, 98765 43210).")
+    template_key = models.CharField(
+        max_length=100, default="layer.daily_summary",
+        help_text="The WhatsApp template (key) to send. Without an active one the text is sent as a plain "
+                  "message, which WhatsApp only delivers to people who wrote to you in the last 24 hours.")
+    last_sent_on = models.DateField(null=True, blank=True, editable=False)
+    last_attempt_at = models.DateTimeField(null=True, blank=True, editable=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name_plural = "layer summary settings"
+
+    @classmethod
+    def get_solo(cls):
+        return cls.objects.first() or cls.objects.create()
+
+    def recipient_list(self):
+        """``[(name, number)]`` from the recipients box; a line with no digits is ignored."""
+        out = []
+        for line in (self.recipients or "").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            name, _sep, number = line.rpartition(",")
+            digits = "".join(ch for ch in number if ch.isdigit() or ch == "+")
+            if sum(ch.isdigit() for ch in digits) >= 7:
+                out.append((name.strip(), digits))
+        return out
 
 
 class LayerStockLink(models.Model):
@@ -946,14 +1145,22 @@ class RearingDocument(NarratedDocument):
 
     def clean(self):
         errors = {}
-        if self.flock_id and self.shed_id and self.shed.farm_id != self.flock.farm_id:
-            errors["shed"] = "This shed belongs to a different farm than the flock."
+        if self.flock_id and self.shed_id:
+            from layer.services import flock as flock_svc
+            if self.shed.farm_id not in flock_svc.farm_ids_on(self.flock, self.date):
+                errors["shed"] = "This shed belongs to a different farm than the flock was on that day."
         if self.date and self.date > timezone.localdate():
             errors["date"] = "The date cannot be in the future."
         if self.flock_id and self.flock.status == LayerFlock.CLOSED:
             errors["flock"] = "This flock is closed."
         if errors:
             raise ValidationError(errors)
+
+    @property
+    def farm(self):
+        """Where it happened: the shed's farm, which never changes. Not the flock's, which can be on more
+        than one farm over its life - stock, reports and access for this record stay with this farm."""
+        return self.shed.farm
 
     # shared helpers ---------------------------------------------------
     def birds_in_shed(self, upto_date=None, before=False):
@@ -1122,7 +1329,7 @@ class StockMovingDocument(StockLinkedMixin, RearingDocument):
     def on_post(self, user):
         from layer.services import stock
         self.lock_flock_and_shed()
-        stock.issue(self, self.item, self.stock_quantity(), self.flock.farm.feed_store,
+        stock.issue(self, self.item, self.stock_quantity(), self.farm.feed_store,
                     getattr(LayerStockSettings.get_solo(), self.ACCOUNT_FIELD), self.ACCOUNT_LABEL, user)
 
 
@@ -1153,7 +1360,7 @@ class LayerFeedConsumption(NumberedModel, StockMovingDocument):
     def build_narration(self):
         if not (self.flock_id and self.shed_id and self.item_id):
             return ""
-        store = self.flock.farm.feed_store
+        store = self.farm.feed_store
         text = (f"Issued {self.quantity_kg or 0} kg of {self.item.description or self.item.item_code} "
                 f"to flock {self.flock.name} in {self.shed.name}")
         if self.date:
@@ -1518,7 +1725,7 @@ class LayerEggCollection(NumberedModel, StockLinkedMixin, RearingDocument):
                 f"{self.shed.name}; a hen lays at most one egg a day.")
         if self.gradeable:
             cfg = LayerStockSettings.get_solo()
-            stock.receive(self, cfg.ungraded_egg_item, self.gradeable, self.flock.farm.egg_store,
+            stock.receive(self, cfg.ungraded_egg_item, self.gradeable, self.farm.egg_store,
                           cfg.egg_account, "egg", "ungraded egg item", user)
 
 
@@ -1928,9 +2135,11 @@ class LayerEggSale(NumberedModel, StockLinkedMixin, NarratedDocument):
         from layer.services import rearing
         out = []
         since = self.date - timedelta(days=self.HOLD_LOOKBACK_DAYS)
+        # collected on THIS farm: a flock that has since moved away still holds the eggs it left in the store
         laying = LayerEggCollection.objects.filter(
-            status=WorkflowDocument.POSTED, date__gte=since, date__lte=self.date).values("flock_id")
-        for flock in LayerFlock.objects.filter(farm_id=self.farm_id, status=LayerFlock.ACTIVE, pk__in=laying):
+            status=WorkflowDocument.POSTED, date__gte=since, date__lte=self.date,
+            shed__farm_id=self.farm_id).values("flock_id")
+        for flock in LayerFlock.objects.filter(status=LayerFlock.ACTIVE, pk__in=laying):
             until = rearing.egg_sale_blocked_until(flock, as_of=self.date)
             if until:
                 out.append((flock, until))
@@ -2242,10 +2451,6 @@ class LayerBirdSale(NumberedModel, RearingDocument):
     def net_revenue(self):
         return Decimal(self.amount or 0) + self.freight_billed
 
-    @property
-    def farm(self):
-        return self.flock.farm
-
     def clean(self):
         super().clean()
         if self.rate_basis == self.PER_KG and not self.weight_kg:
@@ -2426,10 +2631,11 @@ class LayerFlockExpense(NumberedModel, NarratedDocument):
 # Phase 7: movements and counts - bird transfer, egg transfer, stock verification
 # --------------------------------------------------------------------------
 class LayerBirdTransfer(NumberedModel, NarratedDocument):
-    """Birds of one flock moved from one shed to another on the same farm
-    (brooder to grower, grower to layer house). The flock's total does not change; the
-    two sheds' counts do, through a pair of ledger rows. (A flock stays on one farm:
-    moving birds to another farm would change which farm the flock's history belongs to.)"""
+    """Birds of one flock moved from one shed to another: within a farm (brooder to grower, grower
+    to layer house) or to another farm. The two sheds' counts change through a pair of ledger rows.
+    Between farms, birds that die on the way come off at the receiving shed as their own kind of
+    movement, so they count in the flock's mortality without belonging to a daily record. Every other
+    record keeps the farm of its own shed, so nothing already recorded moves with the birds."""
 
     NUMBER_FIELD = "transfer_no"
     NUMBER_PREFIX = "LBT-"
@@ -2443,6 +2649,8 @@ class LayerBirdTransfer(NumberedModel, NarratedDocument):
     to_shed = models.ForeignKey(LayerShed, on_delete=models.PROTECT, related_name="+")
     quantity = models.PositiveIntegerField(validators=[MinValueValidator(1)])
     reason = models.CharField(max_length=120, blank=True, help_text="For example: moved to layer house at 17 weeks.")
+    vehicle = models.CharField(max_length=50, blank=True)
+    dead_in_transit = models.PositiveIntegerField(default=0, help_text="Only for a move between farms.")
     remarks = models.TextField(blank=True)
 
     class Meta:
@@ -2451,6 +2659,15 @@ class LayerBirdTransfer(NumberedModel, NarratedDocument):
     def __str__(self):
         return self.transfer_no or "Bird transfer"
 
+    @property
+    def crossing(self):
+        """Whether the birds go to another farm."""
+        return bool(self.from_shed_id and self.to_shed_id and self.from_shed.farm_id != self.to_shed.farm_id)
+
+    @property
+    def arrived(self):
+        return (self.quantity or 0) - (self.dead_in_transit or 0)
+
     def clean(self):
         errors = {}
         if self.date and self.date > timezone.localdate():
@@ -2458,13 +2675,20 @@ class LayerBirdTransfer(NumberedModel, NarratedDocument):
         if self.flock_id:
             if self.flock.status == LayerFlock.CLOSED:
                 errors["flock"] = "This flock is closed."
-            for field in ("from_shed", "to_shed"):
-                shed_id = getattr(self, f"{field}_id")
-                if shed_id and getattr(self, field).farm_id != self.flock.farm_id:
-                    errors[field] = "This shed belongs to a different farm than the flock."
+            if self.from_shed_id:
+                from layer.services import flock as flock_svc
+                if self.from_shed.farm_id not in flock_svc.farm_ids_on(self.flock, self.date):
+                    errors["from_shed"] = "The flock was not on this shed's farm on that day."
+        if self.dead_in_transit:
+            if self.from_shed_id and self.to_shed_id and not self.crossing:
+                errors["dead_in_transit"] = ("Deaths on the way are for a move between farms. Within a farm, "
+                                             "record them on the Daily Record.")
+            elif self.quantity and self.dead_in_transit > self.quantity:
+                errors["dead_in_transit"] = "More birds cannot die on the way than were moved."
         if self.from_shed_id and self.from_shed_id == self.to_shed_id:
             errors["to_shed"] = "Choose a different shed to move the birds to."
-        if self.to_shed_id and not self.to_shed.is_active:
+        from layer.services import farm_status
+        if self.to_shed_id and not self.to_shed.is_active and not farm_status.unchanged(self, "to_shed"):
             errors["to_shed"] = "This shed is inactive."
         if errors:
             raise ValidationError(errors)
@@ -2472,11 +2696,18 @@ class LayerBirdTransfer(NumberedModel, NarratedDocument):
     def build_narration(self):
         if not (self.flock_id and self.from_shed_id and self.to_shed_id):
             return ""
-        text = (f"Moved {self.quantity or 0:,} birds of flock {self.flock.name} from {self.from_shed.name} "
-                f"to {self.to_shed.name}")
+        source, target = ((str(self.from_shed), str(self.to_shed)) if self.crossing
+                          else (self.from_shed.name, self.to_shed.name))
+        text = (f"Moved {self.quantity or 0:,} birds of flock {self.flock.name} from {source} "
+                f"to {target}")
         if self.date:
             text += f" on {self.date:%d-%b-%Y}"
-        return text + (f" ({self.reason})." if self.reason else ".")
+        if self.vehicle:
+            text += f" by vehicle {self.vehicle}"
+        text += f" ({self.reason})" if self.reason else ""
+        if self.dead_in_transit:
+            text += f"; {self.dead_in_transit:,} died on the way, {self.arrived:,} arrived"
+        return text + "."
 
     def _count(self, shed, on_date=None):
         qs = LayerBirdLedger.objects.filter(flock_id=self.flock_id, shed_id=shed.pk)
@@ -2500,20 +2731,26 @@ class LayerBirdTransfer(NumberedModel, NarratedDocument):
         capacity = self.to_shed.capacity
         if capacity:
             current = flock_svc.shed_birds(self.to_shed_id)
-            if current + self.quantity > capacity:
+            if current + self.arrived > capacity:
                 raise ValidationError(
                     f"{self.to_shed.name} holds {current:,} of {capacity:,} birds; "
-                    f"{self.quantity:,} more would exceed its capacity.")
+                    f"{self.arrived:,} more would exceed its capacity.")
         write_ledger(self, self.flock, self.from_shed, self.date, LayerBirdLedger.TRANSFER, -self.quantity, user)
         write_ledger(self, self.flock, self.to_shed, self.date, LayerBirdLedger.TRANSFER, self.quantity, user)
+        if self.dead_in_transit:
+            write_ledger(self, self.flock, self.to_shed, self.date, LayerBirdLedger.TRANSIT,
+                         -self.dead_in_transit, user)
 
     def on_cancel(self, user):
         self._lock()
         at_destination = self._count(self.to_shed)
-        if self.quantity > at_destination:
+        if self.arrived > at_destination:
             raise ValidationError(
                 f"Only {at_destination:,} birds of this flock are in {self.to_shed.name}; they have been "
-                f"lost or moved since, so the {self.quantity:,} cannot be moved back.")
+                f"lost or moved since, so the {self.arrived:,} that arrived cannot be moved back.")
+        if self.dead_in_transit:
+            write_ledger(self, self.flock, self.to_shed, self.date, LayerBirdLedger.TRANSIT,
+                         self.dead_in_transit, user, reversal=True)
         write_ledger(self, self.flock, self.to_shed, self.date, LayerBirdLedger.TRANSFER, -self.quantity, user,
                      reversal=True)
         write_ledger(self, self.flock, self.from_shed, self.date, LayerBirdLedger.TRANSFER, self.quantity, user,
@@ -2920,3 +3157,56 @@ class LayerEquipment(AuditModel):
     def clean(self):
         if self.shed_id and self.farm_id and self.shed.farm_id != self.farm_id:
             raise ValidationError({"shed": "This shed belongs to a different farm."})
+
+
+class LayerEntryLocation(models.Model):
+    """The phone's position when an entry was made. One per entry; see ``layer.services.location``."""
+
+    content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE, related_name="+")
+    object_id = models.PositiveIntegerField()
+    content_object = GenericForeignKey("content_type", "object_id")
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+    accuracy_m = models.FloatField(null=True, blank=True)
+    #: The phone's clock when it took the reading (an offline entry arrives later).
+    captured_at = models.DateTimeField(null=True, blank=True)
+    captured_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["content_type", "object_id"], name="layer_one_location_per_entry")]
+
+    def __str__(self):
+        return f"{self.latitude:.5f}, {self.longitude:.5f}"
+
+
+class LayerAttachmentManager(models.Manager):
+    def for_model(self, model):
+        return self.filter(content_type=ContentType.objects.get_for_model(model))
+
+
+class LayerAttachment(models.Model):
+    """A picture or PDF filed against a Layer entry, as the other modules' records carry. One table serves
+    every Layer document; kept in the private media storage like the ERP's other scans."""
+
+    content_type = models.ForeignKey(ContentType, on_delete=models.PROTECT, related_name="+")
+    object_id = models.PositiveIntegerField()
+    content_object = GenericForeignKey("content_type", "object_id")
+    file = models.FileField(upload_to="layer/attachments/%Y/%m/", storage=private_media_storage)
+    caption = models.CharField(max_length=150, blank=True)
+    uploaded_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    objects = LayerAttachmentManager()
+
+    class Meta:
+        ordering = ["id"]
+        indexes = [models.Index(fields=["content_type", "object_id"], name="layer_attach_object_idx")]
+
+    def __str__(self):
+        return f"{self.content_type_id}/{self.object_id}: {self.name}"
+
+    @property
+    def name(self):
+        return self.file.name.rsplit("/", 1)[-1]

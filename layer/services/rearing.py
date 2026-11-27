@@ -11,7 +11,7 @@ from decimal import Decimal
 
 from django.db.models import Sum
 
-from layer.models import (LayerBirdLedger, LayerFeedConsumption, LayerFlock, LayerHealthEvent,
+from layer.models import (LayerBirdLedger, LayerBirdTransfer, LayerFeedConsumption, LayerFlock, LayerHealthEvent,
                           LayerVaccinationSchedule, LayerWeightRecord, WorkflowDocument)
 from layer.services.standards import line_for, standard_for, variance_pct
 
@@ -42,13 +42,23 @@ def _lost(flock, movement, as_of):
     return -total
 
 
+def transit_moves():
+    """Posted moves between farms on which birds died on the way. Those deaths are on no daily record, so
+    every figure of a day's deaths adds them. They are counted where the bird ledger books them: against
+    the receiving farm and shed."""
+    return LayerBirdTransfer.objects.filter(status=WorkflowDocument.POSTED, dead_in_transit__gt=0)
+
+
 def mortality_totals(flock, as_of=None):
     """Cumulative dead and culled birds, and mortality as a share of birds housed."""
     as_of = as_of or _date.today()
     housed = flock.birds_housed()
-    dead, culled = _lost(flock, LayerBirdLedger.MORTALITY, as_of), _lost(flock, LayerBirdLedger.CULLING, as_of)
+    in_transit = _lost(flock, LayerBirdLedger.TRANSIT, as_of)          # died on the way between farms
+    dead = _lost(flock, LayerBirdLedger.MORTALITY, as_of) + in_transit
+    culled = _lost(flock, LayerBirdLedger.CULLING, as_of)
     pct = (Decimal(dead) * 100 / housed).quantize(Decimal("0.01")) if housed else None
-    return {"mortality": dead, "culls": culled, "housed": housed, "mortality_pct": pct}
+    return {"mortality": dead, "culls": culled, "housed": housed, "mortality_pct": pct,
+            "in_transit": in_transit}
 
 
 def feed_kg(flock, start=None, end=None):
@@ -110,7 +120,7 @@ def vaccinations_due(flock, as_of=None):
     first = flock.ledger.order_by("date").values_list("date", flat=True).first()
     housed_age = (first - base).days if first else 0
     done = set(LayerHealthEvent.objects.filter(
-        flock=flock, status=WorkflowDocument.POSTED, schedule__isnull=False
+        flock=flock, status=WorkflowDocument.POSTED, schedule__isnull=False, date__lte=as_of
     ).values_list("schedule_id", flat=True))
     rows = []
     schedules = LayerVaccinationSchedule.objects.filter(is_active=True).select_related("item", "breed")
@@ -126,13 +136,18 @@ def vaccinations_due(flock, as_of=None):
     return sorted(rows, key=lambda r: (r["due_date"], r["schedule"].name))
 
 
-def egg_sale_blocked_until(flock, as_of=None):
+def egg_sale_blocked_until(flock, as_of=None, given_by_then=False):
     """The last day of any medication withdrawal still running, else None.
-    Eggs from a flock must not be sold until this date has passed."""
+    Eggs from a flock must not be sold until this date has passed.
+
+    ``given_by_then`` is for looking back at a day: medicine given after it is left out. The sale hold does
+    not ask for that, so it stays as strict as before."""
     as_of = as_of or _date.today()
     latest = None
-    for ev in LayerHealthEvent.objects.filter(flock=flock, status=WorkflowDocument.POSTED,
-                                              withdrawal_days__gt=0):
+    events = LayerHealthEvent.objects.filter(flock=flock, status=WorkflowDocument.POSTED, withdrawal_days__gt=0)
+    if given_by_then:
+        events = events.filter(date__lte=as_of)
+    for ev in events:
         end = ev.withdrawal_until
         if end and end >= as_of and (latest is None or end > latest):
             latest = end

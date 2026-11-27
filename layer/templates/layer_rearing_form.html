@@ -10,10 +10,15 @@
 (function () {
   var $flock = $('#id_flock'), $shed = $('#id_shed');
   var shedUrl = "{% url 'layer_shed_options' %}";
+  // Editing a saved entry: its own shed stays on offer, even after the birds have left it.
+  var saved = {% if obj %}{flock: $flock.val(), shed: $shed.val(), label: $shed.find('option:selected').text()}{% else %}null{% endif %};
 
   function fillSheds(items, keep) {
     $shed.empty().append($('<option>').val('').text('---------'));
     items.forEach(function (it) { $shed.append($('<option>').val(it.id).text(it.label)); });
+    if (saved && saved.shed && $flock.val() === saved.flock && !$shed.find('option[value="' + saved.shed + '"]').length) {
+      $shed.append($('<option>').val(saved.shed).text(saved.label));
+    }
     if (keep && $shed.find('option[value="' + keep + '"]').length) { $shed.val(keep); } else { $shed.val(''); }
     $shed.trigger('change');
   }

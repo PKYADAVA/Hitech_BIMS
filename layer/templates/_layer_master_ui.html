@@ -1,0 +1,49 @@
+{# Styles shared by the Farm and Shed master pages: the ERP's KPI cards, utilisation bar, badges and a right-side drawer. #}
+<style>
+  .lm-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.6rem; margin-bottom:.9rem; }
+  .lm-kpi { border-radius:.6rem; padding:.55rem .8rem; color:#fff; display:flex; align-items:center;
+            justify-content:space-between; box-shadow:0 3px 8px rgba(0,0,0,.08); }
+  .lm-kpi .kpi-num { font-size:1.3rem; font-weight:700; line-height:1; }
+  .lm-kpi .kpi-label { font-size:.72rem; opacity:.92; margin-top:.15rem; }
+  .lm-kpi .kpi-icon { font-size:.95rem; background:rgba(255,255,255,.22); width:1.9rem; height:1.9rem;
+                      border-radius:.5rem; display:flex; align-items:center; justify-content:center; }
+  .kpi-blue  { background:linear-gradient(135deg,#3b6fd4,#4b7fe0); }
+  .kpi-green { background:linear-gradient(135deg,#17a673,#20c07d); }
+  .kpi-teal  { background:linear-gradient(135deg,#12a3b8,#18b6c9); }
+  .kpi-amber { background:linear-gradient(135deg,#e0a41c,#eab52b); }
+  .kpi-violet{ background:linear-gradient(135deg,#7d3ec9,#9556dd); }
+  .lm-util { display:flex; align-items:center; gap:.5rem; min-width:110px; }
+  .lm-util .bar { flex:1; height:8px; background:#e9ecef; border-radius:6px; overflow:hidden; }
+  .lm-util .fill { height:100%; border-radius:6px; background:#20c07d; }
+  .lm-util .fill.mid { background:#e0a41c; } .lm-util .fill.high { background:#e4574c; }
+  .lm-pill { display:inline-block; font-weight:600; padding:.25em .6em; border-radius:1rem; font-size:.75rem; white-space:nowrap; }
+  .pill-own { background:#e6f7ea; color:#1a7f4b; } .pill-leased { background:#fff4dc; color:#9a6a00; }
+  .pill-contract { background:#f0e7ff; color:#7d3ec9; }
+  .pill-low { background:#e6f7ea; color:#1a7f4b; } .pill-medium { background:#fff4dc; color:#9a6a00; }
+  .pill-high { background:#e7f0ff; color:#2b62c9; }
+  .lm-table th { white-space:nowrap; font-size:.8rem; }
+  .lm-table td { vertical-align:middle; }
+  /* A wide register scrolls sideways on a phone instead of squeezing its columns into letters. */
+  .lm-table.lm-wide { min-width:1040px; }
+  .ds table.ds-grid.lm-wide thead th, .ds table.ds-grid.lm-wide tbody td { padding-left:7px; padding-right:7px; }
+  .lm-table.lm-mid { min-width:760px; }
+  .lm-table.lm-narrow { min-width:520px; }
+  .lm-table.lm-wide th, .lm-table.lm-wide td, .lm-table.lm-mid th, .lm-table.lm-mid td,
+  .lm-table.lm-narrow th, .lm-table.lm-narrow td { white-space:nowrap; }
+  .lm-table .col-code { width:92px; } .lm-table .col-num { width:90px; text-align:right; }
+  .lm-table .col-act { width:150px; }
+  .lm-filters .form-select, .lm-filters .form-control { font-size:.85rem; }
+  .lm-section-title { font-size:.8rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:#6b7a90;
+                      margin:1.2rem 0 .6rem; padding-bottom:.35rem; border-bottom:1px solid #e3e8ef; }
+  .lm-photo { position:relative; border-radius:.5rem; overflow:hidden; background:#f1f4f8; aspect-ratio:4/3; }
+  .lm-photo img { width:100%; height:100%; object-fit:cover; display:block; }
+  .lm-photo .cap { position:absolute; left:0; right:0; bottom:0; padding:.25rem .5rem; font-size:.72rem; color:#fff;
+                   background:linear-gradient(transparent,rgba(0,0,0,.65)); }
+  .lm-photo form { position:absolute; top:.3rem; right:.3rem; }
+  .lm-map { height:320px; border-radius:.5rem; border:1px solid #d5dce6; z-index:0; }
+  .lm-map.small { height:220px; }
+  .lm-drawer.offcanvas-end { width:min(440px,100vw); }
+  .lm-kv { display:grid; grid-template-columns:150px 1fr; gap:.25rem .75rem; font-size:.88rem; }
+  .lm-kv dt { color:#6b7a90; font-weight:500; } .lm-kv dd { margin:0; }
+  @media (max-width:640px){ .lm-kv { grid-template-columns:1fr; } .lm-kv dt { margin-top:.4rem; } }
+</style>

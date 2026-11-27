@@ -55,6 +55,7 @@ def raise_alert(
     threshold_value=None,
     metadata=None,
     created_by=None,
+    user_filter=None,
 ):
     """Raise one alert under ``rule``, unless an equivalent one is still fresh.
 
@@ -98,6 +99,9 @@ def raise_alert(
         # costs nothing. It needs the unsaved instance's scope columns only,
         # which are already set.
         recipients = audience_for(rule, notification)
+        if user_filter is not None:
+            # For alerts whose scope is not one of the columns above (Layer units).
+            recipients = [u for u in recipients if user_filter(u)]
         if not recipients:
             logger.debug("alerthub: no audience for %s (%s)", rule.name, dedupe_key)
             return None

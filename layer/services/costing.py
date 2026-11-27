@@ -20,9 +20,10 @@ Revenue
 -------
 * **Spent hens** belong to the flock they were sold from, exactly.
 * **Eggs** are sold from the farm's store and cannot be traced to a flock, so each sale
-  (before tax, net of its returns) is shared between the farm's flocks in proportion to the
-  gradeable eggs each had collected up to the sale date. This is an allocation, not a
-  measurement, and the reports say so.
+  (before tax, net of its returns) is shared between the flocks that collected eggs on that farm,
+  in proportion to the gradeable eggs each had collected there up to the sale date. A flock that
+  has laid on two farms gets a share of both. This is an allocation, not a measurement, and the
+  reports say so.
 
 Profit is realised profit: revenue received for what was sold, less costs recorded.
 Eggs and birds still on hand are not valued.
@@ -105,19 +106,27 @@ def _returned_amounts():
     return out
 
 
+def collecting_farm_ids(flock):
+    """The farms the flock has collected eggs on: those of the sheds it collected them in."""
+    return sorted(set(LayerEggCollection.objects.filter(flock=flock, status=POSTED)
+                      .values_list("shed__farm_id", flat=True)))
+
+
 def egg_revenue(flock, end=None):
-    """The flock's allocated share of the farm's egg sales, net of returns."""
-    collections = defaultdict(list)                   # flock_id -> [(date, gradeable)]
-    for c in LayerEggCollection.objects.filter(flock__farm_id=flock.farm_id, status=POSTED):
-        collections[c.flock_id].append((c.date, c.gradeable))
+    """The flock's allocated share of egg sales, net of returns: for each farm it collected on, that farm's
+    sales shared among the flocks by the eggs each had collected THERE up to the sale date."""
     returned = _returned_amounts()
     total = ZERO
-    sales = LayerEggSale.objects.filter(farm_id=flock.farm_id, status=POSTED)
-    for sale in (sales.filter(date__lte=end) if end else sales):
-        mine = sum(g for d, g in collections.get(flock.pk, ()) if d <= sale.date)
-        farm = sum(g for rows in collections.values() for d, g in rows if d <= sale.date)
-        if farm:
-            total += (sale.net_revenue - returned[sale.pk]) * mine / farm
+    for farm_id in collecting_farm_ids(flock):
+        collections = defaultdict(list)               # flock_id -> [(date, gradeable)]
+        for c in LayerEggCollection.objects.filter(shed__farm_id=farm_id, status=POSTED):
+            collections[c.flock_id].append((c.date, c.gradeable))
+        sales = LayerEggSale.objects.filter(farm_id=farm_id, status=POSTED)
+        for sale in (sales.filter(date__lte=end) if end else sales):
+            mine = sum(g for d, g in collections.get(flock.pk, ()) if d <= sale.date)
+            farm = sum(g for rows in collections.values() for d, g in rows if d <= sale.date)
+            if farm:
+                total += (sale.net_revenue - returned[sale.pk]) * mine / farm
     return _q(total)
 
 
@@ -154,11 +163,22 @@ def egg_stock_value(farm):
     return total
 
 
-def egg_stock_share(flock):
-    """The flock's share of the farm's egg stock: its gradeable eggs collected over the farm's."""
-    mine = sum(c.gradeable for c in LayerEggCollection.objects.filter(flock=flock, status=POSTED))
-    farm = sum(c.gradeable for c in LayerEggCollection.objects.filter(flock__farm_id=flock.farm_id, status=POSTED))
-    return Decimal(mine) / Decimal(farm) if farm else ZERO
+def flock_egg_stock_value(flock):
+    """The flock's share of the unsold eggs, at book value: for each egg store of the farms it collected on,
+    the store's value times the flock's part of the gradeable eggs collected into it. Farms sharing one store
+    are taken together, so a flock that laid on both is not given the store twice."""
+    from layer.models import LayerFarm
+    stores = defaultdict(list)
+    for farm in LayerFarm.objects.filter(pk__in=collecting_farm_ids(flock), egg_store__isnull=False).order_by("pk"):
+        stores[farm.egg_store_id].append(farm)
+    total = ZERO
+    for farms in stores.values():
+        collected = LayerEggCollection.objects.filter(shed__farm_id__in=[f.pk for f in farms], status=POSTED)
+        everyone = sum(c.gradeable for c in collected)
+        mine = sum(c.gradeable for c in collected if c.flock_id == flock.pk)
+        if everyone and mine:
+            total += egg_stock_value(farms[0]) * Decimal(mine) / Decimal(everyone)
+    return total
 
 
 def summary(flock, end=None):
@@ -172,7 +192,7 @@ def summary(flock, end=None):
     eggs_rev, birds_rev = egg_revenue(flock, end=end), bird_revenue(flock, end=end)
     revenue = eggs_rev + birds_rev
     # Unsold eggs on hand are valued only for "now": a past cut-off date has no stock figure.
-    stock_value = _q(egg_stock_value(flock.farm) * egg_stock_share(flock)) if end is None else None
+    stock_value = _q(flock_egg_stock_value(flock)) if end is None else None
     return {
         "flock": flock, "by_kind": by_kind, "cost": cost, "housed": housed,
         "laid": laid, "gradeable": gradeable,

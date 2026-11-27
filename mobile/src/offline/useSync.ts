@@ -8,7 +8,7 @@ import { SyncSummary } from "./types";
 
 const EMPTY: SyncSummary = {
   online: true, syncing: false, pending: 0, failed: 0, conflicts: 0,
-  synced: 0, byType: [], lastSyncAt: null,
+  synced: 0, warned: 0, byType: [], lastSyncAt: null,
 };
 
 /**

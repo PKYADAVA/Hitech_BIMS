@@ -100,6 +100,17 @@ export interface SyncConflict {
   server_id?: string | number;
 }
 
+/**
+ * Marks a sent entry the ERP answered with a warning - saved, but not everything asked for was done
+ * (a Layer entry saved as a draft because it could not be posted). It is kept, not pruned, until the
+ * person who filed it dismisses it: to them "sent" would otherwise mean "done".
+ */
+export const WARNING_PREFIX = "Sent, but check this: ";
+
+export function isWarned(entry: Pick<OfflineEntry, "sync_status" | "sync_error">): boolean {
+  return entry.sync_status === "synced" && !!entry.sync_error?.startsWith(WARNING_PREFIX);
+}
+
 /** The counters the header chip and the Sync Center both read. */
 export interface SyncSummary {
   online: boolean;
@@ -108,6 +119,8 @@ export interface SyncSummary {
   failed: number;
   conflicts: number;
   synced: number;
+  /** Sent entries the ERP answered with a warning, not yet dismissed. */
+  warned: number;
   /** Pending broken down by transaction type, most numerous first. */
   byType: { type: string; label: string; count: number }[];
   lastSyncAt: string | null;

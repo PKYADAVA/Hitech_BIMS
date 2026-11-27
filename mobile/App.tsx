@@ -8,6 +8,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { LockGate } from "@/components/LockGate";
 import { OfflineBar } from "@/components/OfflineBar";
+import { OtaGate } from "@/components/OtaGate";
 import { UpdateGate } from "@/components/UpdateGate";
 import { startOnlineWatch } from "@/net/online";
 import { requestOnboardingPermissions } from "@/permissions/onboarding";
@@ -109,6 +110,7 @@ export default function App() {
                 looks exactly like live data, and that is worth saying. */}
             <OfflineBar />
             <UpdateGate />
+            <OtaGate />
             <RootNavigator />
           </LockGate>
         </PersistQueryClientProvider>

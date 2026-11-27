@@ -5,7 +5,7 @@
 <div class="page-header">
   <div class="page-header-main">
     <div class="page-header-title"><i class="fa-solid fa-chart-line"></i>Production Standard</div>
-    <div class="page-header-subtitle">Versioned breed benchmarks: weekly hen-day %, eggs per hen housed, egg and body weight, feed and mortality. A version is editable while Draft and is replaced, never altered, once Active.</div>
+    <div class="page-header-subtitle">Versioned breed benchmarks: weekly hen-day %, eggs per hen housed, egg and body weight, feed and mortality. A Draft is edited freely. A version in use is normally replaced with New version; people given the right can also edit or delete it, with a reason that is logged.</div>
   </div>
   <div class="page-header-right">
     {% if tp.add %}<a class="btn btn-primary" href="{% url 'layer_standard_add' %}"><i class="fas fa-plus"></i> Add</a>{% endif %}
@@ -34,20 +34,25 @@
             {% elif s.status == 'draft' %}<span class="badge bg-warning text-dark">Draft</span>
             {% else %}<span class="badge bg-secondary">Retired</span>{% endif %}</td>
         <td class="text-center text-nowrap">
-          <a class="btn btn-sm btn-outline-primary" href="{% url 'layer_standard_lines' s.pk %}">{% if s.status == 'draft' and tp.edit %}Edit values{% else %}View{% endif %}</a>
+          <a class="btn btn-sm btn-outline-primary" href="{% url 'layer_standard_lines' s.pk %}">{% if s.may_edit and tp.edit %}Edit values{% else %}View{% endif %}</a>
+          {% if s.may_edit and tp.edit %}
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'layer_standard_edit' s.pk %}">Edit details</a>
+          {% endif %}
           {% if s.status == 'draft' and tp.edit %}
-            <a class="btn btn-sm btn-outline-secondary" href="{% url 'layer_standard_edit' s.pk %}">Header</a>
             <form method="post" action="{% url 'layer_standard_activate' s.pk %}" class="d-inline"
                   onsubmit="return confirm('Make v{{ s.version }} the standard in force for {{ s.breed.name|escapejs }}? Any active version is retired.');">{% csrf_token %}
               <button class="btn btn-sm btn-success">Activate</button></form>
           {% endif %}
           {% if tp.add %}
-            <form method="post" action="{% url 'layer_standard_new_version' s.pk %}" class="d-inline">{% csrf_token %}
+            <form method="post" action="{% url 'layer_standard_new_version' s.pk %}" class="d-inline"
+                  onsubmit="return confirm('Copy v{{ s.version }} of {{ s.breed.name|escapejs }} into a new draft? The version you copy does not change.');">{% csrf_token %}
               <button class="btn btn-sm btn-outline-secondary">New version</button></form>
           {% endif %}
-          {% if s.status == 'draft' and tp.delete %}
+          {% if s.may_delete and tp.delete %}
             <form method="post" action="{% url 'layer_standard_delete' s.pk %}" class="d-inline"
-                  onsubmit="return confirm('Delete this draft?');">{% csrf_token %}
+                  {% if s.status == 'draft' %}onsubmit="return confirm('Delete this draft?');"
+                  {% else %}onsubmit="var r = prompt('WARNING: deleting a standard that is in use.\n\n{{ s.delete_warning|escapejs }}\n\nReason for deleting:'); if (!r || !r.trim()) { return false; } this.elements.reason.value = r; return true;"{% endif %}>{% csrf_token %}
+              <input type="hidden" name="reason" value="">
               <button class="btn btn-sm btn-outline-danger">Delete</button></form>
           {% endif %}
         </td>
@@ -59,4 +64,5 @@
   </table>
 </div></div></div>
 {% include '_layer_pager.html' %}
+{% include '_layer_standard_history.html' %}
 {% endblock %}

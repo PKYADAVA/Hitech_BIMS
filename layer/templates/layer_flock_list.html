@@ -31,12 +31,12 @@
       <tr>
         <td>{{ r.obj.code }}</td>
         <td><a href="{% url 'layer_flock_detail' r.obj.pk %}">{{ r.obj.name }}</a></td>
-        <td>{{ r.obj.farm.name }}</td><td>{{ r.obj.breed.name }}</td>
+        <td>{{ r.obj.farm_label }}</td><td>{{ r.obj.breed.name }}</td>
         <td>{{ r.weeks|default_if_none:"-" }}</td><td class="text-end">{{ r.live|floatformat:0 }}</td>
         <td><span class="badge {% if r.obj.status == 'active' %}bg-success{% elif r.obj.status == 'closed' %}bg-secondary{% else %}bg-info text-dark{% endif %}">{{ r.obj.get_status_display }}</span></td>
         <td class="text-center">
           <a class="btn btn-sm btn-outline-primary" href="{% url 'layer_flock_detail' r.obj.pk %}">Open</a>
-          {% if tp.edit and r.obj.status != 'closed' %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'layer_flock_edit' r.obj.pk %}">Edit</a>{% endif %}
+          {% if tp.edit and r.obj.status != 'closed' and not r.locked %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'layer_flock_edit' r.obj.pk %}">Edit</a>{% endif %}
         </td>
       </tr>
     {% empty %}<tr><td colspan="8" class="text-center text-muted py-4">No flocks yet.</td></tr>{% endfor %}

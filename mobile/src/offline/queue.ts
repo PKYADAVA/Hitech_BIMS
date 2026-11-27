@@ -1,6 +1,6 @@
 import { database } from "./db";
 import {
-  OfflineEntry, OfflineFile, SyncConflict, SyncMethod, SyncStatus, SyncSummary,
+  isWarned, OfflineEntry, OfflineFile, SyncConflict, SyncMethod, SyncStatus, SyncSummary,
 } from "./types";
 
 /**
@@ -162,7 +162,7 @@ export async function pruneSynced(olderThanHours = 48): Promise<number> {
   const rows = await db.all("SELECT * FROM sync_queue");
   const doomed = rows
     .map(toEntry)
-    .filter((e) => e.sync_status === "synced"
+    .filter((e) => e.sync_status === "synced" && !isWarned(e)
                 && !!e.last_sync_at && e.last_sync_at < cutoff);
   for (const entry of doomed) {
     await db.run("DELETE FROM sync_queue WHERE local_id = ?", [entry.local_id]);
@@ -253,6 +253,7 @@ export async function summarise(online: boolean, syncing: boolean): Promise<Sync
     failed: count("failed"),
     conflicts: count("conflict"),
     synced: count("synced"),
+    warned: all.filter(isWarned).length,
     byType: [...byType.values()].sort((a, b) => b.count - a.count),
     lastSyncAt,
   };

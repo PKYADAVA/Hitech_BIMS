@@ -1,0 +1,68 @@
+{% extends "layer_base.html" %}
+{% block layer_title %}{{ title }}{% endblock %}
+
+{% block layer_content %}
+{% include "_layer_master_ui.html" %}
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fa-solid fa-warehouse"></i>{{ title }}</div>
+    <div class="page-header-subtitle">{% if obj %}{{ obj.code }} &middot; {{ obj.farm.name }} &middot; {{ obj.farm.branch.name }}{% else %}A shed belongs to a farm. Its unit is the farm's unit.{% endif %}</div>
+  </div>
+  <div class="page-header-right">
+    <a class="btn btn-outline-secondary" href="{% if obj %}{% url 'layer_shed_detail' obj.pk %}{% else %}{% url 'layer_shed_list' %}{% endif %}"><i class="fas fa-arrow-left"></i> Back</a>
+  </div>
+</div>
+
+<form method="post" novalidate>{% csrf_token %}
+  {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+
+  <div class="card mb-3"><div class="card-header">Basic details</div><div class="card-body"><div class="row g-3">
+    {% include "_layer_field.html" with field=form.farm col="col-md-4" %}
+    {% include "_layer_field.html" with field=form.name col="col-md-4" %}
+    {% include "_layer_field.html" with field=form.shed_type col="col-md-2" %}
+    {% include "_layer_field.html" with field=form.housing col="col-md-2" %}
+  </div></div></div>
+
+  <div class="card mb-3"><div class="card-header">Capacity and size</div><div class="card-body"><div class="row g-3">
+    {% include "_layer_field.html" with field=form.capacity col="col-md-3" %}
+    {% include "_layer_field.html" with field=form.length_ft col="col-md-3" %}
+    {% include "_layer_field.html" with field=form.width_ft col="col-md-3" %}
+    <div class="col-md-3"><label class="form-label" for="shed-area">Area (sq ft)</label>
+      <input class="form-control" id="shed-area" readonly value="{{ obj.area_sqft|default_if_none:'' }}">
+      <div class="form-text">Length x width.</div></div>
+  </div></div></div>
+
+  <div class="card mb-3"><div class="card-header">Feeding, water and eggs</div><div class="card-body"><div class="row g-3">
+    {% include "_layer_field.html" with field=form.feeder_type col="col-md-3" %}
+    {% include "_layer_field.html" with field=form.feeder_count col="col-md-3" %}
+    {% include "_layer_field.html" with field=form.drinker_type col="col-md-3" %}
+    {% include "_layer_field.html" with field=form.drinker_count col="col-md-3" %}
+    {% include "_layer_field.html" with field=form.egg_collection_system col="col-md-3" %}
+  </div></div></div>
+
+  <div class="card mb-3"><div class="card-header">Status and remarks</div><div class="card-body"><div class="row g-3">
+    {% include "_layer_field.html" with field=form.remarks col="col-12" %}
+    {% include "_layer_field.html" with field=form.is_active col="col-md-4" %}
+  </div></div></div>
+
+  <p class="small text-muted">Individual equipment is recorded in Equipment Master and sensors in Shed Sensors; both show on the shed's page.</p>
+  <button class="btn btn-primary" type="submit"><i class="fas fa-save"></i> Save</button>
+  <a class="btn btn-outline-secondary" href="{% if obj %}{% url 'layer_shed_detail' obj.pk %}{% else %}{% url 'layer_shed_list' %}{% endif %}">Cancel</a>
+</form>
+{% endblock %}
+
+{% block layer_js %}
+<script>
+(function () {
+  var length = document.getElementById("{{ form.length_ft.id_for_label }}");
+  var width = document.getElementById("{{ form.width_ft.id_for_label }}");
+  var area = document.getElementById("shed-area");
+  function show() {
+    var l = parseFloat(length.value), w = parseFloat(width.value);
+    area.value = l > 0 && w > 0 ? (l * w).toFixed(2) : "";
+  }
+  length.addEventListener("input", show); width.addEventListener("input", show);
+  show();
+})();
+</script>
+{% endblock %}

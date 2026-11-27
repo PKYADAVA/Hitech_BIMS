@@ -17,8 +17,9 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.urls import reverse
 
-from layer.models import LayerChickReceipt, LayerFlock, LayerPlacement, WorkflowDocument
-from layer.tests.factories import make_receipt, make_world, post, superuser
+from layer.models import (LayerBirdTransfer, LayerChickReceipt, LayerDailyRecord, LayerFlock, LayerPlacement,
+                          LayerShed, WorkflowDocument)
+from layer.tests.factories import make_placement, make_receipt, make_world, post, superuser
 
 try:
     from playwright.sync_api import sync_playwright
@@ -96,7 +97,9 @@ class LayerPlacementFlowTests(StaticLiveServerTestCase):
 
         # Choosing a flock fills the shed and receipt lists from the server.
         page.goto(self._url("layer_placement_add") + f"?flock={self.w['flock'].pk}")
-        page.wait_for_function("document.querySelectorAll('#id_shed option').length > 2")
+        # The page arrives with the sheds already listed by name; wait for the list the server fills in after.
+        page.wait_for_function(
+            "[...document.querySelectorAll('#id_shed option')].some(o => o.textContent.includes('free'))")
         shed_labels = page.locator("#id_shed option").all_inner_texts()
         self.assertTrue(any("Shed A" in t and "6000 free" in t for t in shed_labels), shed_labels)
         page.wait_for_function(
@@ -134,6 +137,35 @@ class LayerPlacementFlowTests(StaticLiveServerTestCase):
         page.goto(self._url("layer_chick_receipt_detail", self.receipt.pk))
         self.assertIn("Left to place: 4050", page.locator("text=Left to place").first.inner_text())
         self._shot("4-receipt")
+        self.assertEqual(self.errors, [])
+
+    def test_editing_an_old_entry_keeps_its_shed_after_the_birds_have_left_it(self):
+        page = self.page
+        flock = self.w["flock"]
+        post(make_placement(self.w, self.receipt, self.w["shed_a"], 100), self.admin)
+        record = post(LayerDailyRecord.objects.create(date=date(2026, 3, 3), flock=flock, shed=self.w["shed_a"],
+                                                      mortality=2, culls=0), self.admin)
+        post(LayerBirdTransfer.objects.create(date=date(2026, 3, 4), flock=flock, from_shed=self.w["shed_a"],
+                                              to_shed=self.w["shed_b"], quantity=98), self.admin)
+        page.goto(self._url("layer_daily_record_edit", record.pk))
+        # The page script replaces the list with the sheds the flock is in now, Shed B only, plus the entry's own.
+        page.wait_for_function(
+            "[...document.querySelectorAll('#id_shed option')].some(o => o.textContent.includes('of this flock'))")
+        self.assertEqual(page.input_value("#id_shed"), str(self.w["shed_a"].pk))
+        self.assertEqual(len(page.locator("#id_shed option").all_inner_texts()), 3)      # blank, B, its own A
+        self.assertEqual(self.errors, [])
+
+    def test_editing_an_old_placement_keeps_its_shed_and_receipt(self):
+        page = self.page
+        LayerShed.objects.filter(pk=self.w["shed_a"].pk).update(capacity=20000)
+        placement = post(make_placement(self.w, self.receipt, self.w["shed_a"], 10050), self.admin)
+        LayerShed.objects.filter(pk=self.w["shed_a"].pk).update(is_active=False)       # off since, and the receipt used up
+        page.goto(self._url("layer_placement_edit", placement.pk))
+        page.wait_for_function(
+            "[...document.querySelectorAll('#id_shed option')].some(o => o.textContent.includes('free'))")
+        page.wait_for_load_state("networkidle")
+        self.assertEqual(page.input_value("#id_shed"), str(self.w["shed_a"].pk))
+        self.assertEqual(page.input_value("#id_receipt"), str(self.receipt.pk))
         self.assertEqual(self.errors, [])
 
     def test_over_capacity_post_is_refused_in_the_browser(self):

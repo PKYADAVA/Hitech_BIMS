@@ -1,0 +1,113 @@
+{% extends "layer_base.html" %}
+{% load static %}
+{% block css %}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endblock %}
+{% block layer_title %}{{ title }}{% endblock %}
+
+{% block layer_content %}
+{% include "_layer_master_ui.html" %}
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fa-solid fa-tractor"></i>{{ title }}</div>
+    <div class="page-header-subtitle">{% if obj %}{{ obj.code }} &middot; {{ obj.branch.name }}{% else %}A farm belongs to a unit. Its sheds are added afterwards in Shed Master.{% endif %}</div>
+  </div>
+  <div class="page-header-right">
+    <a class="btn btn-outline-secondary" href="{% if obj %}{% url 'layer_farm_detail' obj.pk %}{% else %}{% url 'layer_farm_list' %}{% endif %}"><i class="fas fa-arrow-left"></i> Back</a>
+  </div>
+</div>
+
+<form method="post" id="farm-form" novalidate>{% csrf_token %}
+  {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+
+  <div class="card mb-3"><div class="card-header">Basic details</div><div class="card-body"><div class="row g-3">
+    {% include "_layer_field.html" with field=form.name col="col-md-4" %}
+    {% include "_layer_field.html" with field=form.branch col="col-md-4" %}
+    {% include "_layer_field.html" with field=form.farm_type col="col-md-2" %}
+    {% include "_layer_field.html" with field=form.category col="col-md-2" %}
+  </div></div></div>
+
+  <div class="card mb-3"><div class="card-header">Location</div><div class="card-body"><div class="row g-3">
+    {% include "_layer_field.html" with field=form.address col="col-12" %}
+    {% include "_layer_field.html" with field=form.state col="col-md-3" %}
+    {% include "_layer_field.html" with field=form.district col="col-md-3" %}
+    {% include "_layer_field.html" with field=form.latitude col="col-md-3" %}
+    {% include "_layer_field.html" with field=form.longitude col="col-md-3" %}
+    <div class="col-12">
+      <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+        <button type="button" class="btn btn-sm btn-outline-primary" id="use-my-location"><i class="fas fa-location-crosshairs"></i> Use my location</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="clear-pin"><i class="fas fa-xmark"></i> Clear pin</button>
+        <span class="small text-muted">Click the map to place the farm, or drag the pin. Latitude and longitude fill in for you.</span>
+      </div>
+      <div id="farm-map" class="lm-map"></div>
+    </div>
+  </div></div></div>
+
+  <div class="card mb-3"><div class="card-header">People</div><div class="card-body"><div class="row g-3">
+    {% include "_layer_field.html" with field=form.manager col="col-md-4" %}
+    {% include "_layer_field.html" with field=form.supervisor col="col-md-4" %}
+  </div></div></div>
+
+  <div class="card mb-3"><div class="card-header">Infrastructure and stores</div><div class="card-body"><div class="row g-3">
+    {% include "_layer_field.html" with field=form.total_area_acres col="col-md-3" %}
+    {% include "_layer_field.html" with field=form.water_source col="col-md-3" %}
+    {% include "_layer_field.html" with field=form.electricity_details col="col-md-6" %}
+    {% include "_layer_field.html" with field=form.biosecurity_class col="col-md-3" %}
+    {% include "_layer_field.html" with field=form.feed_store col="col-md-4" %}
+    {% include "_layer_field.html" with field=form.egg_store col="col-md-4" %}
+  </div></div></div>
+
+  <div class="card mb-3"><div class="card-header">Status and remarks</div><div class="card-body"><div class="row g-3">
+    {% include "_layer_field.html" with field=form.remarks col="col-12" %}
+    {% include "_layer_field.html" with field=form.is_active col="col-md-4" %}
+  </div></div></div>
+
+  <p class="small text-muted">Photographs and documents are added from the farm's page once it is saved.</p>
+  <button class="btn btn-primary" type="submit"><i class="fas fa-save"></i> Save</button>
+  <a class="btn btn-outline-secondary" href="{% if obj %}{% url 'layer_farm_detail' obj.pk %}{% else %}{% url 'layer_farm_list' %}{% endif %}">Cancel</a>
+</form>
+{% endblock %}
+
+{% block layer_js %}
+<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
+<script>
+(function () {
+  var latEl = document.getElementById("{{ form.latitude.id_for_label }}");
+  var lngEl = document.getElementById("{{ form.longitude.id_for_label }}");
+  var box = document.getElementById("farm-map");
+  if (!box || typeof L === "undefined") { return; }
+  var start = [22.5, 79.0], zoom = 5, marker = null;     // all of India until a pin exists
+  function num(el) { var v = parseFloat(el.value); return isNaN(v) ? null : v; }
+  var lat = num(latEl), lng = num(lngEl);
+  if (lat !== null && lng !== null) { start = [lat, lng]; zoom = 15; }
+  var map = L.map(box).setView(start, zoom);
+  L.tileLayer(window.BIMS_MAP.url, {maxZoom: window.BIMS_MAP.maxZoom, attribution: window.BIMS_MAP.attribution}).addTo(map);
+  function place(p, fit) {
+    if (marker) { marker.setLatLng(p); }
+    else {
+      marker = L.marker(p, {draggable: true}).addTo(map);
+      marker.on("dragend", function () { fill(marker.getLatLng()); });
+    }
+    if (fit) { map.setView(p, Math.max(map.getZoom(), 15)); }
+  }
+  function fill(p) { latEl.value = p.lat.toFixed(6); lngEl.value = p.lng.toFixed(6); }
+  if (lat !== null && lng !== null) { place(start, false); }
+  map.on("click", function (e) { place(e.latlng, false); fill(e.latlng); });
+  function fromInputs() {
+    var a = num(latEl), b = num(lngEl);
+    if (a !== null && b !== null && a >= -90 && a <= 90 && b >= -180 && b <= 180) { place([a, b], true); }
+  }
+  latEl.addEventListener("change", fromInputs); lngEl.addEventListener("change", fromInputs);
+  document.getElementById("clear-pin").addEventListener("click", function () {
+    if (marker) { map.removeLayer(marker); marker = null; }
+    latEl.value = ""; lngEl.value = "";
+  });
+  document.getElementById("use-my-location").addEventListener("click", function () {
+    if (!navigator.geolocation) { alert("Location is not available in this browser."); return; }
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      var p = L.latLng(pos.coords.latitude, pos.coords.longitude); place(p, true); fill(p);
+    }, function () { alert("Could not get your location. Allow location access, or click the map instead."); },
+    {enableHighAccuracy: true, timeout: 15000});
+  });
+  setTimeout(function () { map.invalidateSize(); }, 200);
+})();
+</script>
+{% endblock %}

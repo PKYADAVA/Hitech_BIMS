@@ -86,7 +86,7 @@ class ExpensePostingTests(TestCase):
         self.assertIn("ledger_account", form.fields)
         self.assertContains(self.client.get(reverse("layer_expense_category_list")), self.expense_account.description)
         self.client.post(reverse("layer_workflow_settings_save"), {
-            "posting_enabled": "on", "expense_credit_account": self.other_account.pk})
+            "section": "posting", "posting_enabled": "on", "expense_credit_account": self.other_account.pk})
         self.assertEqual(LayerPostingSettings.get_solo().expense_credit_account, self.other_account)
 
 

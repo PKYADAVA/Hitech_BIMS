@@ -80,13 +80,14 @@ class LifecycleTests(TestCase):
         std.refresh_from_db()
         self.assertEqual(std.status, "draft")
 
-    def test_active_version_is_read_only(self):
+    def test_an_active_version_is_not_changed_without_a_reason(self):
         std = self._draft()
         self.client.post(reverse("layer_standard_activate", args=[std.pk]))
         self.client.post(reverse("layer_standard_lines", args=[std.pk]), {"rows": "30,50,9,50,1700,110,1"})
         self.assertEqual(list(std.lines.values_list("age_weeks", flat=True)), [18])
+        # An administrator may open it, and is warned that it is in use.
         resp = self.client.get(reverse("layer_standard_edit", args=[std.pk]))
-        self.assertRedirects(resp, reverse("layer_standard_list"))
+        self.assertContains(resp, "is in use")
 
     def test_new_version_copies_values_into_a_draft(self):
         std = self._draft("18,5,0.4,43,1450,88,0.7\n19,22,1.9,45,1520,95,0.8")
@@ -98,7 +99,7 @@ class LifecycleTests(TestCase):
         std.refresh_from_db()
         self.assertEqual(std.status, "active")                  # the old one is untouched until v2 is activated
 
-    def test_only_drafts_can_be_deleted(self):
+    def test_a_version_in_use_is_not_deleted_without_a_reason(self):
         std = self._draft()
         self.client.post(reverse("layer_standard_activate", args=[std.pk]))
         self.client.post(reverse("layer_standard_delete", args=[std.pk]))

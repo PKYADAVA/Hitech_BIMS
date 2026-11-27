@@ -6,6 +6,7 @@ access so a scoped user cannot choose, or post to, a farm outside it.
 """
 from django import forms
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 
 from layer.models import (LayerBranch, LayerBreed, LayerChickReceipt, LayerCollectionRound,
                           LayerDailyRecord, LayerEggCollection, LayerEggGrade, LayerEggGrading,
@@ -19,19 +20,73 @@ from layer.models import (LayerBirdTransfer, LayerEggTransfer, LayerEggTransferL
                           LayerStockVerification, LayerStockVerificationLine)
 from layer.models import (LayerBirdSale, LayerCustomerReceipt, LayerEggRate, LayerEggSale,
                           LayerEggSaleLine, LayerEggSaleReturn, LayerEggSaleReturnLine, LayerFlockClosure)
-from layer.scoping import scope
+from layer.models import LayerFarmDocument, LayerFarmPhoto
+from layer.scoping import open_farm_ids, open_unit_ids, scope
+from layer.services import farm_status
 
 
 def scoped_branches(user):
-    return scope(user, LayerBranch.objects.all(), "id")
+    return scope(user, LayerBranch.objects.all())
 
 
 def scoped_farms(user):
-    return scope(user, LayerFarm.objects.select_related("branch"), "branch_id")
+    return scope(user, LayerFarm.objects.select_related("branch"))
 
 
 def scoped_flocks(user):
-    return scope(user, LayerFlock.objects.select_related("farm", "breed"), "farm__branch_id")
+    return scope(user, LayerFlock.objects.select_related("farm", "breed"))
+
+
+def writable_flocks(user, keep=None):
+    """Flocks ``user`` may add or change whole-flock entries for (``keep``: the one the entry already has)."""
+    if user is None:
+        return LayerFlock.objects.all()
+    flocks = scope(user, LayerFlock.objects.select_related("farm", "breed"), change=True)
+    if keep:
+        flocks = flocks | LayerFlock.objects.select_related("farm", "breed").filter(pk=keep)
+    return flocks
+
+
+def _saved(instance, field):
+    """The farm or shed a saved record already names. Its own form must go on offering it, or it could not be
+    corrected once that farm or shed had been switched off."""
+    return getattr(instance, f"{field}_id") if instance.pk else None
+
+
+def _farms_for(user, need=farm_status.NEW, current=None):
+    """The farms a new entry may name, and the one the entry already names."""
+    farms = scoped_farms(user) if user is not None else LayerFarm.objects.all()
+    wanted = Q(pk__in=farm_status.usable_farm_ids(need))
+    if current:
+        wanted |= Q(pk=current)
+    return farms.filter(wanted)
+
+
+def _sheds_for(user, need=farm_status.NEW, current=None):
+    """The sheds a new record may name (active, on a farm that will do), and the one it already names."""
+    sheds = LayerShed.objects.select_related("farm")
+    sheds = scope(user, sheds) if user is not None else sheds
+    wanted = Q(is_active=True, farm_id__in=farm_status.usable_farm_ids(need))
+    if current:
+        wanted |= Q(pk=current)
+    return sheds.filter(wanted)
+
+
+#: Why a person held to listed farms or sheds cannot add another one.
+NO_NEW_FARM = ("Your access is limited to listed farms or sheds, so a new farm would be outside it. "
+               "Ask an administrator to add it.")
+NO_NEW_SHED = ("Your access is limited to listed sheds, so a new shed would be outside it. "
+               "Ask an administrator to add it.")
+
+
+def _parent_choices(allowed, current, base):
+    """The unit of a farm, or the farm of a shed, for a person with limited access. A new record may only go
+    where they would still see it; an existing one moves only between places they hold in full."""
+    if current is None:
+        return base.filter(pk__in=allowed, is_active=True)
+    if current not in allowed:
+        return base.filter(pk=current)
+    return base.filter(pk__in=allowed, is_active=True) | base.filter(pk=current)
 
 
 class StyledForm(forms.ModelForm):
@@ -81,37 +136,126 @@ class LayerBranchForm(StyledForm):
 class LayerFarmForm(StyledForm):
     class Meta:
         model = LayerFarm
-        fields = ["name", "branch", "address", "latitude", "longitude", "supervisor",
-                  "feed_store", "egg_store", "is_active"]
-        widgets = {"address": forms.Textarea}
+        fields = ["name", "branch", "farm_type", "category", "address", "state", "district", "latitude", "longitude",
+                  "manager", "supervisor", "total_area_acres", "water_source", "electricity_details",
+                  "biosecurity_class", "feed_store", "egg_store", "remarks", "is_active"]
+        widgets = {"address": forms.Textarea, "remarks": forms.Textarea}
+
+    #: Choice fields the model gives a default: left off a form (the phone, an older script) they keep it.
+    DEFAULTED = ("farm_type", "category", "biosecurity_class")
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.blocked = ""
         if user is not None:
             self.fields["branch"].queryset = scoped_branches(user).filter(is_active=True)
+            allowed = open_unit_ids(user)
+            if allowed is not None:
+                current = self.instance.branch_id if self.instance.pk else None
+                self.fields["branch"].queryset = _parent_choices(allowed, current, LayerBranch.objects.all())
+                if current is None and not allowed:
+                    self.blocked = NO_NEW_FARM
         from hr.models import Employee
-        self.fields["supervisor"].queryset = Employee.objects.order_by("full_name")
+        people = Employee.objects.order_by("full_name")
+        self.fields["manager"].queryset = people
+        self.fields["supervisor"].queryset = people
+        for name in self.DEFAULTED:
+            self.fields[name].required = False
+
+    def clean(self):
+        data = super().clean()
+        if self.blocked:
+            raise ValidationError(self.blocked)
+        for name in self.DEFAULTED:
+            if not data.get(name):
+                data[name] = (getattr(self.instance, name) if self.instance.pk
+                              else LayerFarm._meta.get_field(name).get_default())
+        if (data.get("latitude") is None) != (data.get("longitude") is None):
+            self.add_error("longitude" if data.get("latitude") is not None else "latitude",
+                           "Give both latitude and longitude, or neither.")
+        return data
+
+
+class LayerFarmPhotoForm(forms.ModelForm):
+    """One photograph. The image field already refuses anything that is not a real picture."""
+
+    MAX_BYTES = 8 * 1024 * 1024
+
+    class Meta:
+        model = LayerFarmPhoto
+        fields = ["image", "caption"]
+
+    def clean_image(self):
+        image = self.cleaned_data["image"]
+        if image.size > self.MAX_BYTES:
+            raise ValidationError("A photograph can be at most 8 MB.")
+        return image
+
+
+class LayerFarmDocumentForm(forms.ModelForm):
+    MAX_BYTES = 10 * 1024 * 1024
+    ALLOWED = (".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx", ".xls", ".xlsx")
+
+    class Meta:
+        model = LayerFarmDocument
+        fields = ["doc_type", "title", "file", "valid_until"]
+        widgets = {"valid_until": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for name, field in self.fields.items():
+            field.widget.attrs.setdefault("class", "form-select" if name == "doc_type" else "form-control")
+        self.fields["file"].widget.attrs.setdefault("data-paste-drop", "plain")
+
+    def clean_file(self):
+        upload = self.cleaned_data["file"]
+        name = (upload.name or "").lower()
+        if not name.endswith(self.ALLOWED):
+            raise ValidationError("A document must be a PDF, an image, or a Word or Excel file.")
+        if upload.size > self.MAX_BYTES:
+            raise ValidationError("A document can be at most 10 MB.")
+        return upload
 
 
 class LayerShedForm(StyledForm):
     class Meta:
         model = LayerShed
         fields = ["farm", "name", "shed_type", "housing", "length_ft", "width_ft",
-                  "capacity", "is_active"]
+                  "capacity", "feeder_type", "feeder_count", "drinker_type", "drinker_count",
+                  "egg_collection_system", "remarks", "is_active"]
+        widgets = {"remarks": forms.Textarea}
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.blocked = ""
         if user is not None:
-            self.fields["farm"].queryset = scoped_farms(user).filter(is_active=True) | (
-                LayerFarm.objects.filter(pk=self.instance.farm_id) if self.instance.pk else LayerFarm.objects.none())
+            allowed = open_farm_ids(user)
+            if allowed is None:
+                self.fields["farm"].queryset = scoped_farms(user).filter(is_active=True) | (
+                    LayerFarm.objects.filter(pk=self.instance.farm_id) if self.instance.pk
+                    else LayerFarm.objects.none())
+            else:
+                current = self.instance.farm_id if self.instance.pk else None
+                self.fields["farm"].queryset = _parent_choices(allowed, current,
+                                                               LayerFarm.objects.select_related("branch"))
+                if current is None and not allowed:
+                    self.blocked = NO_NEW_SHED
 
     def clean(self):
         data = super().clean()
+        if self.blocked:
+            raise ValidationError(self.blocked)
         if self.instance.pk and data.get("capacity") is not None:
             from layer.services.flock import shed_birds
             held = shed_birds(self.instance.pk)
             if data["capacity"] and data["capacity"] < held:
                 self.add_error("capacity", f"The shed currently holds {held:,} birds.")
+        farm = data.get("farm")
+        # Moving a shed would carry its bird history and equipment to the other farm with it.
+        if self.instance.pk and farm and farm.pk != self.instance.farm_id and (
+                self.instance.ledger.exists() or self.instance.placements.exists() or self.instance.equipment.exists()):
+            self.add_error("farm", "This shed has birds, placements or equipment recorded on its farm, "
+                                   "so it cannot be moved. Create a new shed on the other farm instead.")
         return data
 
 
@@ -145,12 +289,14 @@ class LayerFlockForm(StyledForm):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         if user is not None:
-            self.fields["farm"].queryset = scoped_farms(user).filter(is_active=True)
+            self.fields["farm"].queryset = _farms_for(user, current=_saved(self.instance, "farm"))
         self.fields["breed"].queryset = LayerBreed.objects.filter(is_active=True)
         if self.instance.pk and self.instance.ledger.exists():
             # Once birds are on the books these define where and what they are.
             for locked in ("farm", "breed", "is_opening_balance"):
                 self.fields[locked].disabled = True
+            self.fields["farm"].queryset = LayerFarm.objects.filter(pk=self.instance.farm_id)
+            self.fields["farm"].label = "Starting farm"
 
     def clean(self):
         data = super().clean()
@@ -173,7 +319,7 @@ class LayerChickReceiptForm(StyledForm):
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
-        flocks = scoped_flocks(user) if user is not None else LayerFlock.objects.all()
+        flocks = writable_flocks(user, self.instance.flock_id)
         self.fields["flock"].queryset = flocks.exclude(status=LayerFlock.CLOSED).exclude(
             is_opening_balance=True)
         from purchase.models import Supplier
@@ -202,10 +348,10 @@ class LayerPlacementForm(StyledForm):
         super().__init__(*args, **kwargs)
         flocks = scoped_flocks(user) if user is not None else LayerFlock.objects.all()
         self.fields["flock"].queryset = flocks.exclude(status=LayerFlock.CLOSED)
-        self.fields["receipt"].queryset = LayerChickReceipt.objects.filter(
-            status=WorkflowDocument.POSTED)
+        receipts = LayerChickReceipt.objects.filter(status=WorkflowDocument.POSTED)
+        self.fields["receipt"].queryset = scope(user, receipts) if user is not None else receipts
         self.fields["receipt"].required = False
-        self.fields["shed"].queryset = LayerShed.objects.filter(is_active=True).select_related("farm")
+        self.fields["shed"].queryset = _sheds_for(user, current=_saved(self.instance, "shed"))
         self.fields["narration"].required = False
         self.fields["narration"].help_text = "Written for you. Edit it to override."
 
@@ -256,11 +402,14 @@ class RearingForm(StyledForm):
     the user's branches and to flocks with birds on the farm; the shed list is
     narrowed to the flock's own sheds by the page script, and re-checked on save."""
 
+    #: What the shed's farm must still have if it is inactive.
+    farm_need = farm_status.BIRDS
+
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         flocks = scoped_flocks(user) if user is not None else LayerFlock.objects.all()
         self.fields["flock"].queryset = flocks.filter(status=LayerFlock.ACTIVE)
-        self.fields["shed"].queryset = LayerShed.objects.filter(is_active=True).select_related("farm")
+        self.fields["shed"].queryset = _sheds_for(user, self.farm_need, _saved(self.instance, "shed"))
 
 
 class LayerDailyRecordForm(RearingForm):
@@ -333,8 +482,9 @@ class LayerShedSensorForm(StyledForm):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         from environmental_monitoring.models import Sensor
-        self.fields["shed"].queryset = scope(user, LayerShed.objects.select_related("farm"), "farm__branch_id") \
-            if user is not None else LayerShed.objects.select_related("farm")
+        sheds = LayerShed.objects.select_related("farm").filter(
+            Q(farm__is_active=True) | Q(pk=_saved(self.instance, "shed")))
+        self.fields["shed"].queryset = scope(user, sheds) if user is not None else sheds
         self.fields["sensor"].queryset = Sensor.objects.filter(is_active=True).order_by("alias", "device_id")
 
 
@@ -414,8 +564,7 @@ class LayerEggGradingForm(StyledForm):
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["farm"].queryset = scoped_farms(user).filter(is_active=True) if user is not None \
-            else LayerFarm.objects.filter(is_active=True)
+        self.fields["farm"].queryset = _farms_for(user, farm_status.EGGS, _saved(self.instance, "farm"))
         self.fields["ungraded_used"].label = "Ungraded eggs used"
         self.fields["wastage"].label = "Wasted in grading"
         existing = {l.grade_id: l.quantity for l in self.instance.lines.all()} if self.instance.pk else {}
@@ -453,6 +602,8 @@ class LayerEggGradingForm(StyledForm):
 
 
 class LayerEggInspectionForm(RearingForm):
+    farm_need = farm_status.EGGS
+
     class Meta:
         model = LayerEggInspection
         fields = ["date", "flock", "shed", "sample_size", "cracked", "dirty", "blood_spots", "weak_shell",
@@ -476,8 +627,7 @@ class LayerEggPackingForm(StyledForm):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         from inventory.models import Item
-        self.fields["farm"].queryset = scoped_farms(user).filter(is_active=True) if user is not None \
-            else LayerFarm.objects.filter(is_active=True)
+        self.fields["farm"].queryset = _farms_for(user, farm_status.EGGS, _saved(self.instance, "farm"))
         self.fields["grade"].queryset = LayerEggGrade.objects.filter(is_active=True)
         self.fields["pack_unit"].queryset = LayerPackUnit.objects.filter(is_active=True)
         self.fields["material_item"].queryset = Item.objects.active().order_by("item_code")
@@ -534,12 +684,11 @@ class LayerEggSaleForm(StyledForm):
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["farm"].queryset = scoped_farms(user).filter(is_active=True) if user is not None \
-            else LayerFarm.objects.filter(is_active=True)
+        self.fields["farm"].queryset = _farms_for(user, farm_status.EGGS, _saved(self.instance, "farm"))
         self.fields["customer"].queryset = _customers()
         orders = LayerSalesOrder.objects.filter(status=WorkflowDocument.POSTED).select_related("customer")
         if user is not None:
-            orders = scope(user, orders, "farm__branch_id")
+            orders = scope(user, orders)
         self.fields["order"].queryset = orders
         self.fields["order"].required = False
         self.fields["order"].label_from_instance = lambda o: f"{o.order_no} - {o.customer.name} ({o.date:%d-%b-%Y})"
@@ -551,7 +700,7 @@ class LayerEggSaleForm(StyledForm):
         prefill = {}
         order_id = self.initial.get("order")
         if not self.instance.pk and order_id and str(order_id).isdigit():
-            source = LayerSalesOrder.objects.filter(pk=int(order_id)).first()
+            source = orders.filter(pk=int(order_id)).first()         # only an order the user may pick
             if source is not None:
                 self.initial.setdefault("farm", source.farm_id)
                 self.initial.setdefault("customer", source.customer_id)
@@ -622,7 +771,7 @@ class LayerEggSaleReturnForm(StyledForm):
         super().__init__(*args, **kwargs)
         sales = LayerEggSale.objects.filter(status=WorkflowDocument.POSTED).select_related("customer", "farm")
         if user is not None:
-            sales = scope(user, sales, "farm__branch_id")
+            sales = scope(user, sales)
         self.fields["sale"].queryset = sales
         self.fields["sale"].label_from_instance = lambda o: f"{o.sale_no} - {o.customer.name} ({o.date:%d-%b-%Y})"
         existing = {l.grade_id: l.quantity for l in self.instance.lines.all()} if self.instance.pk else {}
@@ -671,8 +820,8 @@ class LayerCustomerReceiptForm(StyledForm):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         from account.services.bank_cash import bank_cash_accounts
-        self.fields["farm"].queryset = scoped_farms(user).filter(is_active=True) if user is not None \
-            else LayerFarm.objects.filter(is_active=True)
+        # Every farm, switched off or not: money may still be owed to it.
+        self.fields["farm"].queryset = scoped_farms(user) if user is not None else LayerFarm.objects.all()
         self.fields["customer"].queryset = _customers()
         self.fields["account"].queryset = bank_cash_accounts()
         self.fields["account"].label = "Received into"
@@ -703,7 +852,7 @@ class LayerFlockClosureForm(StyledForm):
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
-        flocks = scoped_flocks(user) if user is not None else LayerFlock.objects.all()
+        flocks = writable_flocks(user, self.instance.flock_id)
         self.fields["flock"].queryset = flocks.exclude(status=LayerFlock.CLOSED)
 
 
@@ -732,7 +881,7 @@ class LayerFlockExpenseForm(StyledForm):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         # Bills arrive after a flock is closed, so closed flocks stay selectable.
-        self.fields["flock"].queryset = scoped_flocks(user) if user is not None else LayerFlock.objects.all()
+        self.fields["flock"].queryset = writable_flocks(user, self.instance.flock_id)
         self.fields["category"].queryset = LayerExpenseCategory.objects.filter(is_active=True)
         self.fields["payee"].label = "Paid to / bill reference"
 
@@ -743,19 +892,29 @@ class LayerFlockExpenseForm(StyledForm):
 class LayerBirdTransferForm(StyledForm):
     class Meta:
         model = LayerBirdTransfer
-        fields = ["date", "flock", "from_shed", "to_shed", "quantity", "reason", "remarks"]
+        fields = ["date", "flock", "from_shed", "to_shed", "quantity", "vehicle", "dead_in_transit", "reason",
+                  "remarks"]
         widgets = {"date": DateInput(), "remarks": forms.Textarea}
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         flocks = scoped_flocks(user) if user is not None else LayerFlock.objects.all()
         self.fields["flock"].queryset = flocks.filter(status=LayerFlock.ACTIVE)
-        sheds = LayerShed.objects.filter(is_active=True).select_related("farm")
-        self.fields["from_shed"].queryset = sheds
-        self.fields["to_shed"].queryset = sheds
+        # An inactive farm with birds stays in both lists: they move out, or between its own sheds. A move
+        # into it from another farm is refused when saved.
+        for name in ("from_shed", "to_shed"):
+            self.fields[name].queryset = _sheds_for(user, farm_status.BIRDS, _saved(self.instance, name))
         self.fields["from_shed"].label = "Move from shed"
         self.fields["to_shed"].label = "Move to shed"
         self.fields["quantity"].label = "Birds moved"
+        self.fields["to_shed"].help_text = "Any shed you may use, on this farm or another."
+        self.fields["vehicle"].label = "Vehicle number"
+        self.fields["dead_in_transit"].label = "Died on the way"
+        self.fields["dead_in_transit"].required = False
+        self.fields["dead_in_transit"].help_text = "Only for a move to another farm. Birds moved includes them."
+
+    def clean_dead_in_transit(self):
+        return self.cleaned_data.get("dead_in_transit") or 0
 
 
 class LayerEggTransferForm(StyledForm):
@@ -766,9 +925,9 @@ class LayerEggTransferForm(StyledForm):
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
-        farms = scoped_farms(user).filter(is_active=True) if user is not None else LayerFarm.objects.filter(is_active=True)
-        self.fields["from_farm"].queryset = farms
-        self.fields["to_farm"].queryset = LayerFarm.objects.filter(is_active=True)
+        self.fields["from_farm"].queryset = _farms_for(user, farm_status.EGGS, _saved(self.instance, "from_farm"))
+        self.fields["to_farm"].queryset = LayerFarm.objects.filter(
+            Q(is_active=True) | Q(pk=_saved(self.instance, "to_farm")))
         self.fields["from_farm"].label = "Send from farm"
         self.fields["to_farm"].label = "Send to farm"
         self.fields["ungraded_qty"].label = "Ungraded eggs"
@@ -811,8 +970,7 @@ class LayerStockVerificationForm(StyledForm):
         super().__init__(*args, **kwargs)
         from inventory.models import Item
         from layer.models import LayerStockSettings
-        self.fields["farm"].queryset = scoped_farms(user).filter(is_active=True) if user is not None \
-            else LayerFarm.objects.filter(is_active=True)
+        self.fields["farm"].queryset = _farms_for(user, farm_status.EGGS, _saved(self.instance, "farm"))
         farm_id = (self.data.get("farm") if self.is_bound else None) or self.instance.farm_id \
             or (self.initial.get("farm"))
         existing = {l.item_id: l.counted_qty for l in self.instance.lines.all()} if self.instance.pk else {}
@@ -822,8 +980,8 @@ class LayerStockVerificationForm(StyledForm):
             egg_ids.add(cfg.ungraded_egg_item_id)
         feed_ids = set()
         if farm_id and str(farm_id).isdigit():
-            feed_ids |= set(LayerFeedConsumption.objects.filter(flock__farm_id=int(farm_id)).values_list("item_id", flat=True))
-            feed_ids |= set(LayerHealthEvent.objects.filter(flock__farm_id=int(farm_id)).values_list("item_id", flat=True))
+            feed_ids |= set(LayerFeedConsumption.objects.filter(shed__farm_id=int(farm_id)).values_list("item_id", flat=True))
+            feed_ids |= set(LayerHealthEvent.objects.filter(shed__farm_id=int(farm_id)).values_list("item_id", flat=True))
         feed_ids |= set(existing) - egg_ids
         items = list(Item.objects.filter(pk__in=egg_ids | feed_ids).order_by("item_code"))
         self.items = items
@@ -863,8 +1021,7 @@ class LayerSalesOrderForm(StyledForm):
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["farm"].queryset = scoped_farms(user).filter(is_active=True) if user is not None \
-            else LayerFarm.objects.filter(is_active=True)
+        self.fields["farm"].queryset = _farms_for(user, farm_status.EGGS, _saved(self.instance, "farm"))
         self.fields["customer"].queryset = _customers()
         existing = {l.grade_id: l for l in self.instance.lines.all()} if self.instance.pk else {}
         self.grades = list(LayerEggGrade.objects.filter(is_active=True))
@@ -916,7 +1073,7 @@ class LayerFlockBudgetForm(StyledForm):
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
-        flocks = scoped_flocks(user) if user is not None else LayerFlock.objects.all()
+        flocks = writable_flocks(user, self.instance.flock_id)
         taken = LayerFlockBudget.objects.exclude(pk=self.instance.pk or 0).values("flock_id")
         self.fields["flock"].queryset = flocks.exclude(pk__in=taken)
         self.fields["other"].label = "Other costs"
@@ -963,8 +1120,7 @@ class LayerEquipmentForm(StyledForm):
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["farm"].queryset = scoped_farms(user).filter(is_active=True) if user is not None \
-            else LayerFarm.objects.filter(is_active=True)
-        self.fields["shed"].queryset = LayerShed.objects.filter(is_active=True).select_related("farm")
+        self.fields["farm"].queryset = _farms_for(user, current=_saved(self.instance, "farm"))
+        self.fields["shed"].queryset = _sheds_for(user, current=_saved(self.instance, "shed"))
         self.fields["shed"].required = False
         self.fields["equipment_type"].label = "Type"

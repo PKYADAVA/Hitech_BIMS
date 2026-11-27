@@ -7,7 +7,9 @@ tables. Background and the audit that led here: `../LAYER_MODULE_PHASE0_AUDIT.md
 **Status: Phase 1 (Foundation), Phase 2 (Rearing), Phase 3 (Egg production) and
 Phase 4 (Commercial), Phase 5 (Costing) and the follow-on round (movements and counts, sales orders,
 tax and freight, the shared Customer screens, expense posting, budgets, feed schedule, equipment,
-PDF and live narration) built. Phase 6 (mobile, offline, alerts) not started.** Nothing is committed or pushed.
+PDF and live narration) built. Phase 6 (phone API and app screens, alerts, the daily WhatsApp summary, over-the-air updates) is
+built apart from photo/GPS capture on the phone, a phone dashboard and a flock detail page. The Farm Master UI (section 3e) is built.**
+Phases 1-5 and the follow-on round are committed (`ae351f8`); the later work is on branch `feature/layer-farm-shed-ui`, uncommitted. Nothing is pushed.
 
 Demo data: `python manage.py seed_layer_demo` enters a worked example in
 hierarchy (branch -> farm -> shed -> flock -> documents) through the real
@@ -55,7 +57,7 @@ shared supplier, warehouse, item, account and employee masters.
 
 | Model | Purpose |
 |---|---|
-| `LayerBirdTransfer` | Birds of one flock moved between two sheds **of the same farm**. A pair of `transfer` ledger rows; the flock's total and its "birds housed" do not change. Refused beyond what the shed holds or the destination's capacity; cancelling is refused once the birds are no longer in the destination. A flock stays on one farm: moving birds to another farm would change which farm the flock's history belongs to, so it is not offered. |
+| `LayerBirdTransfer` | Birds of one flock moved between two sheds, **on one farm or two** (see 3i). A pair of `transfer` ledger rows; between farms it also takes a vehicle number and the birds that died on the way (a `transit` row at the receiving shed). Refused beyond what the sending shed holds or the receiving shed's capacity; cancelling is refused once the arrivals are no longer there. |
 | `LayerEggTransfer` (+`Line`) | Eggs moved from one farm's egg store to another's, per grade and ungraded. Issued from the first and received into the second at the same value. Refused when the two farms share one egg store. |
 | `LayerStockVerification` (+`Line`) | A physical count. Egg items are counted against the farm's egg store, every other item against its feed store; the difference to the books (as of the date) is written off or written on as an ordinary stock document. Items left blank are not touched. |
 | `LayerSalesOrder` (+`Line`) | A customer's order for graded eggs. Posting confirms it and moves nothing. Egg sales made against it are checked against what is left per grade; it shows ordered / supplied / to supply and a button to create the sale pre-filled. Cancelling is refused while live sales exist against it. |
@@ -184,8 +186,9 @@ the next look and the cost ledger cannot disagree with its documents.
   cost per dozen = cost per egg x 12.
 - **Revenue:** spent-hen sales belong to the flock exactly. Egg sales are farm-level and
   eggs are not traced to a flock, so each posted sale (net of its returns) is shared
-  between the farm's flocks in proportion to the gradeable eggs each had collected up to
-  the sale date. This is an allocation, not a measurement, and the reports say so.
+  between the flocks that collected eggs **on that farm**, in proportion to the gradeable eggs
+  each had collected there up to the sale date (a flock that laid on two farms gets a share of
+  both). This is an allocation, not a measurement, and the reports say so.
 - **Profit** is realised profit: revenue received less costs recorded. Eggs and birds on
   hand are not valued, so a flock that has produced more than it has sold shows a low
   profit until the sales are entered.
@@ -217,6 +220,177 @@ the next look and the cost ledger cannot disagree with its documents.
   with no Layer documents is unaffected.
 - **Unsold eggs.** Profit is also shown including the farm's unsold eggs at the inventory's book value, shared
   between flocks by gradeable eggs collected. Live birds are not valued. Only available "as of today".
+
+## 3e. Farm Master (Unit -> Farm -> Shed -> Flock)
+
+A farm stores only what is true of the place. Everything shown about it is worked out when the page is drawn
+(`layer/views_farm.py`, `farm_queryset`), each figure as its own subquery so none multiplies another:
+
+| Shown | Worked out from |
+|---|---|
+| Sheds | the farm's `LayerShed` rows |
+| Total capacity | the **sum of its sheds' capacities** (deliberately not a stored second number) |
+| Live birds | the sum of the **bird ledger** over the farm's sheds |
+| Active flocks | `LayerFlock` rows on the farm with status Active |
+| Capacity used | live birds / total capacity |
+
+Stored on the farm (migration `0017`, all additive with defaults): farm type (Own / Leased / Contract), category
+(Rearing / Laying / Mixed), state, district, farm manager (an Employee, alongside the existing supervisor), total area in
+acres, water source, electricity details, biosecurity class (Low / Medium / High) and remarks; latitude and longitude, address
+and the feed and egg stores were already there. `LayerFarmPhoto` (public media) and `LayerFarmDocument` (the **private**
+media storage; lease, licence, registration, insurance; optional expiry date) are child rows.
+
+Pages: a register (breadcrumbs, KPI cards, search, Unit / farm type / manager / status filters, pages of 25, a right-side quick-add
+drawer), a detail page (figures, map, sheds with a utilisation bar and the flocks in each, active flocks, photographs,
+documents, audit stamp) and a sectioned form with a map picker (click or drag a pin, or use the browser's location). A wide
+register scrolls sideways on a phone rather than squeezing its columns.
+
+Rules: the Unit scope applies to every page, photo and document (a farm outside a user's units is a 404); photos and documents
+need the farm tab's Edit right, a download needs only View; a document is handed out only through a view that checks the farm,
+never by its file URL; a farm with sheds cannot be deleted (it can be deactivated). The Farm Master never writes to the bird ledger
+or to stock. Capacity is still enforced where birds are placed or transferred (a hard stop with no override).
+Remarks are Title-Cased on save by the ERP's global `text_format` rule, as everywhere else.
+
+The phone's Farm form is generated from the same form, so the new fields appear there with no app change.
+
+## 3e-2. Shed Master
+
+Pages (`layer/views_shed.py`): a register (breadcrumbs, KPI cards; search and Unit / farm / shed type / housing /
+occupied-or-empty / status filters; pages of 25; quick-add drawer; **Add** opens the several-rows table), a detail page
+(figures, fittings, flocks in the shed, equipment, sensors, latest 20 ledger rows with their source documents, audit
+stamp) and a sectioned form.
+
+Never stored, worked out from the bird ledger (`services/flock.py`, `shed_stats`, one query for a whole page):
+
+| Shown | Meaning |
+|---|---|
+| Live birds | the sum of the shed's ledger rows |
+| Birds housed | for the flocks in the shed now: placed or opened there, **plus moved in, less moved out** (reversals included). Housed minus live is deaths, culls and sales; a moved bird is never counted in two sheds; a flock that has left does not accumulate |
+| Active flock(s) | every flock with birds in the shed (more than one is allowed, as before) |
+| Capacity used | live / capacity; the headline figure leaves out sheds with no limit |
+
+Stored (migration `0019`, additive, all optional): feeder type and number, drinker type and number, egg collection
+system, remarks. The Unit is the farm's. Individual equipment stays in Equipment Master and sensors in Shed Sensors;
+the shed page shows them. The several-rows table leaves the six new fields out; fill them on the shed's page.
+
+Rules: capacity remains a hard stop on placement and transfer in, with no override, and cannot be set below the birds
+held. **Reversals are never blocked**, so correcting an old entry in a refilled shed can leave it over capacity; it is
+then flagged "Over capacity" on the register and the shed page. A shed with bird history, placements or equipment
+**cannot be moved to another farm** (that would carry its history with it). Unit scope applies to every page.
+
+The phone's Shed list now shows Unit, Birds housed, Live birds and Flock(s), and its form has the new fields, with no
+app change.
+
+## 3f. Changing a production standard that is in use
+
+Owner's decision: authorised users may edit or delete an **Active or Retired** version directly. Drafts are unchanged.
+
+- **Two keys**, as for posted entries: the Production Standard tab's Edit / Delete right **and** the
+  "Production Standard in use" right on the Layer Settings page (its own row, edit and delete only; no group has it
+  until granted; administrators always do).
+- **A reason is required**; the change is all or nothing; a change that alters nothing is not logged.
+- **Audit:** `LayerDocumentLog` (doc type `production_standard`) keeps who, when, why and the version's details and
+  weekly rows before and after (or as they stood when deleted). It is shown on the register and the values page.
+- **Warnings** come first, on the web and the phone: past dates are compared with the new figures after an edit;
+  deleting the Active version does not switch another back to Active; if the breed has no other version its
+  comparisons and hen-day / feed alerts stop. The page asks for a final confirmation. To leave past results alone,
+  use **New version** (which now asks for confirmation; the old "Header" button is "Edit details").
+- Rules live in `layer/services/standards.py` (`change_in_use`, `remove_in_use`); web and phone both call them.
+
+## 3g. Entering several records in one go
+
+As in other modules: shared fields once, then a table with **Add row** / remove (`layer/multi.py`,
+`layer_multi_form.html`). On these tabs **Add** on the register opens the table (`layer/multi/<tab>/`), as in other
+modules; the table has a **Single entry** button for the one-record form. The single forms' helpers work in the table
+too: a scheduled vaccination fills the product, route and **egg withdrawal days**; sheds are limited to those the
+flock occupies; a placement shows each shed's room and each receipt's birds left (only that flock's receipts).
+
+- Each row goes through the tab's own form, so it is checked exactly as a single entry, and becomes its own record
+  (its own number; edited, corrected or deleted on its own, under the usual rules).
+- **All or nothing**, in one transaction. "Save & post all" posts row after row inside it, so limits that only show
+  when rows are taken together (shed capacity, birds in a shed, feed or eggs in store, one daily record per shed and
+  day, unique names) are enforced, and a failure leaves nothing behind. The failing row is marked.
+- A row left as offered is ignored. At most 100 rows. The right needed is the tab's **Add**; "Save & post all"
+  also needs the submit and post workflow rights, and is offered only where the single form offers Save & post
+  (so Placement is drafts only).
+- Which tabs, and their shared fields, are `MULTI` in `layer/registry.py`. Documents: daily record, feed
+  consumption, egg collection, weight, vaccination & medicine, egg inspection, egg packing, placement, bird transfer,
+  flock expense, customer receipt. Masters: shed, egg rate, vaccination schedule, feed schedule, equipment, egg grade,
+  pack unit, collection round, expense category, shed sensor, flock budget.
+- Not given a table: documents that already hold lines (egg grading, egg sale and return, sales order, egg
+  transfer, stock verification) and one-off events (chick receipt, spent-hen sale, flock closure).
+- Web only for now. The phone saves one entry at a time through its offline queue.
+
+## 3h. Attachments
+
+As on the other modules' registers (`layer/attachments.py`): every document register and the Farm register have an
+**Attachments** column (first file as a thumbnail, with a count), a **paperclip** in Actions, a View and an Upload
+pop-up (several files, caption, browse / paste / drag and drop). Each record page lists its files; every document
+entry form has an Attachments box saved with the entry (not the several-rows table). One address per record:
+GET lists, POST uploads, DELETE `?attachment=<id>` removes.
+
+- Rights: viewing needs the tab's View, uploading its **Add**, removing its **Edit**; a record outside the user's
+  units is not found. **Farms** keep their own rule (Edit to add or remove).
+- Only pictures (JPG, PNG, GIF, WEBP) and PDF, 10 MB each, 20 at a time, checked by content as well as name; farm
+  papers may also be Word or Excel (the farm form's own checks). A refused file never loses the entry.
+- Documents store files in `LayerAttachment` (private media; migration `0020`). Deleting an entry (draft or posted)
+  removes its attachment records; as on other modules the stored file itself is left on disk. Attaching never
+  changes an entry's figures, and a file added through the form alone needs no correction reason.
+- Farms use their existing photographs and documents, so nothing is stored twice. The upload asks what each file is
+  and defaults to a **private document**; only "Photograph (of the place)" goes to public media.
+- The three certificate fields on a chick receipt are unchanged.
+- Phone: the manifest marks which records take files and the limits; record screens show them with Photo / Gallery /
+  File, and a new-entry form can pick files that upload right after saving. Files are **not** kept in the offline
+  queue: an entry saved without signal says so, and files are attached after it is sent.
+
+## 3i. Moving birds between farms
+
+Design and the owner's decisions: [CROSS_FARM_TRANSFER.md](CROSS_FARM_TRANSFER.md).
+
+- **Where a flock is** comes from the ledger (`services/flock.py`): `farms_holding` (sheds with its birds, plus
+  any it moved into or out of that day) and `farm_ids_on` (that, else the farm it was last on, else its starting
+  farm). `LayerFlock.farm` is only where it **started** and never changes once birds are recorded;
+  `farm_label()` names where it is now ("A + B" while split).
+- **Entries** may be made in any shed of a farm the flock was on **on the entry's date**. Feed, medicine and egg
+  stock use the shed's farm's stores. More chicks go only to a farm where the flock has birds, or its starting
+  farm while it has none.
+- **Egg-withdrawal hold** applies to a sale from any farm where a withheld flock collected eggs recently,
+  including a farm it has since left.
+- **Deaths on the way** count in the flock's cumulative mortality (the flock page says how many). They are on no
+  daily record, and the daily reconciliation does not flag them as missing from one. The mortality & culling
+  report, "dead today", the mortality alert and the WhatsApp summary add them to the daily records, on the date
+  of the move. Like the bird ledger, they count against the **receiving** farm and shed: the report shows them on
+  their own line ("died on the way from farm / shed", no opening, closing or dead %), so the sending farm's filter
+  does not list them. Anyone who can see the move, from either farm, sees them, once. A cancelled move adds
+  nothing. All of these read `rearing.transit_moves()`.
+- A move posts nothing to the accounts, as before.
+
+## 3j. Inactive farms
+
+`layer/services/farm_status.py`, applied in `WorkflowDocument.full_clean`, so saving a form, submitting, posting
+and correcting all pass through it, on the web, the multi-entry table and the phone alike.
+
+| On an inactive farm | Rule |
+|---|---|
+| Chick receipt, placement, birds or eggs moved in from another farm | Refused. A chick receipt is refused only when every farm its flock could take the chicks to is inactive |
+| New flock, shed, equipment, shed sensor | Not offered in their forms |
+| Daily record, feed, weight, vaccine and medicine, egg collection, spent-hen sale, moving birds between its sheds | While the farm has birds |
+| Moving birds out | Allowed |
+| Egg inspection, grading, packing, egg transfer out, egg sale, sales order, stock verification | While the farm has birds or eggs |
+| Sale return, customer receipt, flock expense, flock closure | Always |
+| Correcting a posted entry | Always. Checked only if the correction moves it to a different farm or shed |
+
+- A draft or submitted entry is new work: switching the farm off stops it being submitted or posted.
+- "While it has birds" means birds now. A late entry for a farm that has since emptied needs the farm switched
+  back on.
+- **Eggs belong to a store, not a farm.** An inactive farm "has eggs" while its egg store holds egg stock; for a
+  store it shares with another farm, only if it has itself collected eggs or had them sent to it. With a shared
+  store the eggs cannot be told apart, so such a farm stays open for egg work while that store has any eggs.
+- Switching a farm off from the web says what is still there. The dashboard and egg stock report keep showing an
+  inactive farm's birds and eggs.
+- Every form goes on offering the farm and shed a saved record already names, so it can be corrected. The web's
+  placement and daily entry forms keep it through their page script, and the phone asks for the options with
+  `?record=<id>`. The same covers a shed that has been switched off, and a flock that has since left the shed.
 
 ## 4. Figures
 
@@ -260,7 +434,7 @@ tab. Reports honour the Print right for Excel export (`?export=excel`).
 
 | Section | Tabs |
 |---|---|
-| Dashboard | `layer_dashboard` (flocks, birds, today's dead / culled / feed, overdue vaccinations, flocks on egg withdrawal, farm and shed populations) |
+| Dashboard | `layer_dashboard` (flocks, birds, the day's dead / culled / feed / eggs, overdue vaccinations, flocks on egg withdrawal, farm and shed populations; a date box, today unless changed. For a past day: birds and egg stock as at its end, "flocks with birds" in place of active flocks (a status has no history), medicine given later left out of the figures but not of the egg sale hold; entries awaiting action are always those waiting now. `?date=YYYY-MM-DD`; a bad or future date means today. An inactive farm stays listed, marked inactive, while it has birds on that day) |
 | Master | `layer_branch_list`, `layer_farm_list`, `layer_shed_list`, `layer_breed_list`, `layer_standard_list`, `layer_vaccination_schedule_list`, `layer_shed_sensor_list` |
 | Flock | `layer_flock_list`, `layer_chick_receipt_list`, `layer_placement_list` |
 | Rearing | `layer_daily_record_list`, `layer_feed_consumption_list`, `layer_weight_record_list`, `layer_health_event_list` |
@@ -270,7 +444,7 @@ tab. Reports honour the Print right for Excel export (`?export=excel`).
 | Movements and orders | `layer_bird_transfer_list`, `layer_egg_transfer_list`, `layer_stock_verification_list`, `layer_sales_order_list`; masters `layer_flock_budget_list`, `layer_feed_schedule_list`, `layer_equipment_list`; reports `layer_budget_report`, `layer_feed_plan_report`; `layer_egg_sale_challan` and `layer_narration_preview` are view-only endpoints |
 | Output | Every report has an Excel and a PDF button; every document has a PDF (and browser Print). Both follow the tab's Print right. Forms show a live narration box for documents whose narration is generated (header details only; a narration that names the lines is completed on save). |
 | Reports | flock register, placements, bird population, mortality & culling, feed consumption, weight vs standard, vaccinations due, egg production (hen-day), egg grading, egg stock, egg breakage & wastage, daily flock reconciliation, **Layer Sales Register** (sales net of returns), **Layer Customer Outstanding** (egg + spent-hen sales - returns - receipts, by customer, as of a date) |
-| Settings | `layer_workflow_settings` (approval steps, workflow rights, **branch access**, **stock accounts**, **egg item, accounts and defect limit**) |
+| Settings | `layer_workflow_settings` (the Access Control page, see 5c) |
 
 **Correcting posted entries.** Two further workflow rights, **Edit posted** and
 **Delete posted** (`LayerWorkflowPermission.can_edit` / `can_delete`, per group and
@@ -296,13 +470,77 @@ a user needs both. Draft documents keep using the tab rights alone.
   icon on posted rows.
 
 Workflow steps (submit, verify, approve, post, cancel) are gated by the
-workflow rights; admins and superusers can always do everything. **Data
-scoping** is by Layer branch (`layer/scoping.py`): administrators and groups with
-no `LayerBranchAccess` row are unrestricted, otherwise a user sees the union of
-their groups' branches (an empty list permits nothing), applied to lists, forms,
-detail pages, JSON helpers and reports.
+workflow rights; admins and superusers can always do everything.
+
+## 5b. Who sees which units, farms and sheds
+
+All of it is in `layer/scoping.py`. A group may have a **unit list** (`LayerBranchAccess`), a **farm list**
+(`LayerFarmAccess`) and a **shed list** (`LayerShedAccess`).
+
+- Within a group each list narrows the one above. No list means that level is not limited; an empty list
+  permits nothing. A user none of whose groups has any list is not limited, so nobody changes until a list
+  is set. Otherwise the user sees what any one of their limited groups allows; a group without a list adds
+  nothing and does not lift the limit. Administrators and superusers are never limited.
+- A shed list also narrows the farms to those of the listed sheds.
+- `RULES` says how each kind of record reaches its farm and shed, and every read goes through
+  `scope(user, queryset)`: lists, records, forms and their dropdowns, page helpers, reports and exports, the
+  dashboard, attachments, the phone and the alert audience. A model missing from `RULES` raises an error.
+  **A new Layer record type must be added to `RULES`.**
+- Shed records (daily, feed, weight, health, egg collection and inspection, placement, spent-hen sale, shed
+  sensor) follow the shed list. A bird transfer within a farm needs both of its sheds. A move **between farms**
+  is seen from either end and changed (edited, approved, cancelled, deleted, files added or removed) only with
+  both; from one end the record says "View only". Equipment with no shed follows the farm.
+- A shed record belongs to the **shed's** farm, never the flock's, so nothing already recorded changes hands when
+  birds move.
+- Farm records (grading, packing, egg sales, returns, receipts, orders, stock verification, egg transfers by
+  sending farm) follow the farm. Eggs may still be sent **to** any farm.
+- A flock is seen by anyone who may see a farm or shed it has ever had birds in (its starting farm while it has
+  never been housed), so a farm keeps its past records after the birds leave. What concerns the **whole flock**
+  (editing it, chick receipts, closure, expenses, budget) can be added or changed only with access to a farm the
+  flock is on now, or was last on (`scope(..., change=True)`); others can still read it.
+- **Whole-flock and whole-farm figures are not split by shed**: the flock's totals, costing, laying summary, the
+  flock cost and budget reports, egg stock and sales. The flock page says so. Farm pages, the dashboard, bird
+  population, hen-day and the shed-wise reports count only the permitted sheds.
+- Adding a place: a person held to a farm or shed list cannot add a farm, and one held to a shed list cannot add
+  a shed (it would be outside their own list). The buttons are hidden and the form says why. A person with a unit
+  list adds farms in those units; with a farm list, sheds on those farms. A farm or shed moves only between places
+  the person holds in full.
+- Outside the limits: the daily WhatsApp summary goes to the numbers set for it and covers all farms.
+
+## 5c. The Access & Workflow page
+
+`layer/views_settings.py`. Five tabs, each saved on its own: **Group Permissions**, Approval Steps, Stock &
+Egg Accounts, Ledger Posting, WhatsApp Summary. A save names its tab; one that does not changes nothing.
+
+Group Permissions works on one group: group list (user counts, Administrator / Full access / Farm limits tags),
+a matrix of every Layer screen (View, Create, Edit, Delete, Export) with each document's approval rights under
+it, and the unit / farm / shed lists. "Allow edit / delete of posted transactions" are shortcuts that set
+Edit posted / Delete posted for every document. Reason required and Automatic reversal are shown as always on
+and cannot be changed. It stores nothing of its own: screen rights are the Web-Access rows
+(`GroupTabPermission`) for Layer's tabs, approval rights `LayerWorkflowPermission`, the lists as in 5b.
+
+Safeguards:
+- A group with nothing saved in Web Access may open every screen of the ERP. Its screen ticks stay locked until
+  "Limit this group to the screens I tick" is confirmed, with a count of the users who would lose access, and the
+  browser asks again on Save. Approval rights and farm lists can be saved without it.
+- Screen rights also need the **User Access Groups** edit right. Other modules' rows are never touched, nor the
+  Save / Update / Favorite columns of rows that stay.
+- Clearing the last tick keeps one row with nothing ticked, so the group is not handed everything back. An access
+  profile would also do that but would change which records other modules show, so none is made.
+- Someone whose own Layer access is limited cannot change unit, farm or shed lists. Administrator groups are
+  left as they are.
+
+**Permission templates** (`LayerPermissionTemplate`): View only, Data entry and Supervisor are built in (none
+grants Edit posted or Delete posted, or opens this page); more can be saved from the ticks on screen. Applying
+one fills the screen only; nothing changes until Save. They hold no farm or shed lists.
+
+Not built, by choice: change history and comparing groups.
 
 ## 6. Tests
+
+`test_record_farm.py` changes a flock's farm behind the system's back and checks nothing recorded moves with
+it; `test_cross_farm.py` covers real moves: split and whole flocks, stores, withdrawal holds, revenue,
+capacity, deaths on the way, cancel and correction, farm-limited users on web and phone.
 
 ```
 python manage.py test layer
@@ -352,7 +590,8 @@ Edited in existing code (six small, additive changes):
 
 ## 8. Deployment and rollback
 
-Deploy: the standard push-to-main flow; `migrate` applies `0001`-`0015` (`0011` movements and counts; `0012` sales orders, tax and freight, with a data step that fills the new totals of existing sales from the old figures; `0013`-`0014` expense posting and budgets; `0015` feed schedule and equipment; `0010` adds expense categories and flock expenses; `0009` is the Unit label change, no data; `0006` adds the two workflow rights and the document log; `0007` the Phase 4 commercial tables; `0008` the posting accounts). They
+Deploy: the standard push-to-main flow; `migrate` applies `0001`-`0024` (`0024` adds the vehicle number and deaths on the way to bird transfers and the
+`transit` bird movement; `0023` is the entry-location table; `0022` is the permission-template table; `0021` is the two farm and shed access tables; `0020` is the attachment table; `0019` adds six optional columns to the shed for the Shed Master; `0018` only widens two lists of allowed values for the standards right and log; `0017` is the Farm Master: ten new farm columns and the photo and document tables, additive and reversible; `0016` the daily-summary settings; `0011` movements and counts; `0012` sales orders, tax and freight, with a data step that fills the new totals of existing sales from the old figures; `0013`-`0014` expense posting and budgets; `0015` feed schedule and equipment; `0010` adds expense categories and flock expenses; `0009` is the Unit label change, no data; `0006` adds the two workflow rights and the document log; `0007` the Phase 4 commercial tables; `0008` the posting accounts). They
 create tables and add columns to Layer's own tables only; no existing table is
 altered. No new dependency, no environment variable. After deploying, an
 administrator must (1) choose the stock accounts, the ungraded-egg item and the
@@ -371,19 +610,76 @@ documents Layer generated live in Inventory; cancel the Layer documents first
 (which reverses them) if the module is to be removed cleanly. Existing modules
 are unaffected either way.
 
+## 8b. The phone app (Phase 6, in progress)
+
+The phone holds no copy of Layer's screens. `layer/api.py` (mounted at `/api/v1/layer/`) describes them and the app
+(`mobile/src/layer/`) draws what it is told, so **a change to Layer does not need an app rebuild**.
+
+- `manifest` returns the menu and, for every document, its fields (name, label, type, required, limits, choices or
+  a picker link, which picker narrows which). It is generated from the same registry and Django forms as the web
+  pages, per user: the web matrix AND the Mobile Access "Layer" switch decide what appears. It carries a version;
+  `?have=<version>` answers "unchanged".
+- Documents: list, detail, create (draft, or `then=post`), change a draft, correct a posted one (`amend_reason`),
+  workflow steps, delete. All go through the web's forms, model checks, workflow and stock/posting services.
+  Creates use the app's offline queue (Idempotency-Key), so entries made with no signal are sent later.
+- Masters (read-only), reports (the web report's own rows as data, same filters) and report-filter lookups.
+- Field types the app draws: text, textarea, number, decimal, date, time, boolean, select (photo/file are skipped).
+  A new field of these types, a renamed label, a new document or report appears on phones with no build. Only a new
+  *kind* of input, a new phone capability, or a bespoke screen needs one.
+- Mobile Access: `layer` is a module switch only. Layer screens are deliberately not in `PHONE_SCREENS` (that list is
+  mirrored into the app's code and would need a rebuild each time).
+- **Order on the phone:** Layer follows Hatchery, as on the web (`MOBILE_MODULES`; the server sends the order, so no
+  build is needed). A group whose Mobile Access order was saved before Layer existed has no position for it:
+  `module_order` puts such a module behind the nearest module before it in the registry, not at the bottom. A
+  position an administrator saves for Layer wins.
+- **Dashboard and flock page** (`layer/phone_pages.py`, `pages/dashboard`, `pages/flock/<id>`): sent as blocks
+  (`figures`, `facts`, `list`, `note`, `actions`) whose taps lead to a `page`, `form` (with starting values),
+  `list`, `detail` or `report`. The app leaves out a block kind or a destination it does not know, so wording,
+  order and contents change with no build; a new block kind needs one. The figures come from
+  `layer/services/overview.py`, which the web dashboard and flock page use too. A tap is sent only to someone
+  who may follow it. The flock list on the phone opens the flock page, where Edit and the day's entries are
+  offered. The last copy of a page opens with no signal. A page that carries `date`
+  (`{param, value, today}`, the dashboard) gets a date box, and the app asks again with that query parameter.
+- **Entry location** (`LayerEntryLocation`, migration `0023`, `layer/services/location.py`): for the documents
+  in `LOCATION_DOCS` (field entries, not office ones) the phone reads its position while the form is filled in
+  and sends it with a **new** entry. It is optional - no fix, no permission or a bad figure never stops a save.
+  It is written once (a later edit does not move it), goes when the entry is deleted, and shows on the web and
+  phone record pages with accuracy, the distance from the farm when the farm has coordinates, and a Google Maps
+  link (opened only when tapped). A farm's or unit's latitude and longitude can be filled with "Use my current
+  location". Entries made on the web, including several at once, have no location.
+- **Offline**: a queued entry keeps its position and is filed once however often it is sent (Idempotency-Key).
+  When **Save & post** cannot post, the server keeps a draft and answers with `warnings`; the app now keeps such
+  a sent entry under **"Sent, but check these"** in the Sync Center, counted in the header, until it is
+  dismissed. This is in the shared sync engine, so it covers any module whose answer carries warnings. Files
+  are still not queued.
+- **Permissions**: with Layer switched off under Mobile Access every Layer address refuses or answers empty.
+  The report-filter lookups used to answer anyone signed in; they now need a Layer report on the phone, and the
+  customer list needs the Layer Sales Register.
+- Not tried on a physical phone yet (camera, location, offline).
+
 ## 9. Not yet built
 
-- **Phase 6:** mobile screens, offline sync, GPS and photo capture, WhatsApp reports, and analytics / alerts.
+- **Phone:** entering several records at once (the web's table) has no phone screen; attachments are not kept in
+  the offline queue.
 - **Posting a flock closure** to the ledger of accounts. With no work-in-progress account in the chart there is
   no sound entry to make; this needs a decision about the chart. (Flock expenses, sales, returns and receipts do post.)
-- **Moving birds to another farm.** A flock stays on one farm; bird transfers are between sheds of that farm.
+- **Moving birds into a different flock**, or merging two flocks; splitting a flock's costs between farms; moving
+  feed or eggs automatically with the birds.
 - **Valuing live birds** in the profit figure (unsold eggs are valued).
 - **Live narration that names the lines** of a sale or order before saving (header-level text is live).
 - A separate dispatch document that issues stock ahead of the sale (the sale issues it; the challan prints it).
 
+## 9b. Decided: who may change a posted entry
+
+Confirmed by the owner: a user without the **Edit posted** / **Delete posted** workflow right can never change a
+posted entry, on the web or on the phone. Both keys are required (the Web-Access tab right and the Layer workflow
+right) and that stays. To let someone correct posted entries, grant those rights to a supervisor group on the
+Layer Settings page. Not built, by decision: dropping the second key, or a request-and-approve flow through
+Change Requests.
+
 ## 10. Known limits to confirm
 
-- Scoping is by Layer branch only; there is no separate farm-level scope.
+- Farm and shed lists limit what is listed and opened; whole-flock and whole-farm figures are not split by shed (see 5b).
 - Maker-checker (the verifier must differ from the submitter) is not enforced.
 - Workflow rights default to closed: until a group is granted its steps, only
   admins can submit and post.
@@ -393,7 +689,7 @@ are unaffected either way.
   display would be a presentation change only.
 - **Layer is in the shared Customer screens, but not scoped by Layer unit there.** The Customer Ledger and
   balances show all of a customer's posted Layer documents to anyone who can see that customer, as they do
-  for hatchery and broiler documents; Layer's own reports honour the Layer-unit scope.
+  for hatchery and broiler documents; Layer's own reports honour the Layer unit, farm and shed lists.
 - The egg-withdrawal hold is approximate (see 3b) because stock is not tracked per flock.
 - Costing figures are only as complete as what has been entered: a flock with no feed
   documents shows no feed cost, and its profit looks better than it is. The demo data had

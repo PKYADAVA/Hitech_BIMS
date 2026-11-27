@@ -34,6 +34,12 @@ from __future__ import annotations
 MOBILE_MODULES = [
     ("broiler",   "Broiler",    "broiler",       "fa-solid fa-kiwi-bird",     "#ea580c"),
     ("hatchery",  "Hatchery",   "hatchery",      "fa-solid fa-egg",           "#4338ca"),
+    # Layer sits after Hatchery, as on the web. Its screens are described by the server
+    # (layer/api.py manifest), so they are deliberately NOT in PHONE_SCREENS: that list is
+    # mirrored into the app's code, and a screen listed there would need an app rebuild every
+    # time Layer changes. The module switch is the phone-side control; the web matrix still
+    # governs each tab.
+    ("layer",     "Layer",      "layer",         "fa-solid fa-egg",           "#ca8a04"),
     ("inventory", "Inventory",  "inventory",     "fa-solid fa-boxes-stacked", "#0891b2"),
     ("sales",     "Sales",      "sales",         "fa-solid fa-cart-shopping", "#16a34a"),
     ("purchase",  "Purchase",   "purchase",      "fa-solid fa-truck",         "#f59e0b"),
@@ -638,7 +644,14 @@ def module_order(user):
         return keys
     # Registry index breaks ties, so two modules sharing a position keep the
     # order the registry gives them rather than an arbitrary one.
-    return sorted(keys, key=lambda k: (prefs.get(k, len(ALL_KEYS)), ALL_KEYS.index(k)))
+    ordered = sorted((k for k in keys if k in prefs), key=lambda k: (prefs[k], ALL_KEYS.index(k)))
+    # A module with no saved position joined the registry after the order was saved (Layer did).
+    # It goes where the registry has it, behind the nearest module before it that is on show,
+    # instead of dropping to the bottom.
+    for key in (k for k in keys if k not in prefs):
+        earlier = [k for k in reversed(ALL_KEYS[:ALL_KEYS.index(key)]) if k in ordered]
+        ordered.insert(ordered.index(earlier[0]) + 1 if earlier else 0, key)
+    return ordered
 
 
 def unbuilt_by_module():

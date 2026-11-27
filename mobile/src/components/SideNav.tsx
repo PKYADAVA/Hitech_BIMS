@@ -43,6 +43,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "dashboard", title: "Dashboard", icon: "view-dashboard-outline", color: colors.tint, target: "Home" },
   { key: "broiler", title: "Broiler", icon: "bird", color: colors.broiler, target: "Broiler" },
   { key: "hatchery", title: "Hatchery", icon: "egg", color: colors.hatchery, target: "Hatchery" },
+  { key: "layer", title: "Layer", icon: "egg-outline", color: colors.layer, target: "LayerModule" },
   { key: "purchase", title: "Purchase", icon: "truck", color: colors.purchase, target: "PurchaseModule" },
   { key: "sales", title: "Sales", icon: "cart", color: colors.sales, target: "SalesModule" },
   { key: "account", title: "Account", icon: "book-open-variant", color: colors.account, target: "AccountModule" },

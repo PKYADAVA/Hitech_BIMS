@@ -1,0 +1,233 @@
+{# Group list, permission matrix and organisational access for one group (the Group Permissions tab). #}
+<style>
+  .ac-grid { display:grid; gap:.75rem; grid-template-columns:minmax(0,1fr); align-items:start; }
+  .ac-grid > * { min-width:0; }
+  .ac-form { display:grid; gap:.75rem; grid-template-columns:minmax(0,1fr); align-items:start; }
+  .ac-form > * { min-width:0; }
+  @media (min-width:992px)  { .ac-grid { grid-template-columns:220px minmax(0,1fr); } }
+  @media (min-width:1280px) { .ac-form { grid-template-columns:minmax(0,1fr) 290px; } }
+  .ac-groups { max-height:560px; overflow-y:auto; }
+  .ac-group { display:flex; align-items:center; gap:.25rem; border-bottom:1px solid #eef1f5; padding:.45rem .6rem; }
+  .ac-group.active { background:#eaf2ff; box-shadow:inset 3px 0 0 #3b6fd4; }
+  .ac-group a.ac-group-link { flex:1; min-width:0; text-decoration:none; color:inherit; }
+  .ac-group .name { font-weight:600; font-size:.86rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ac-group .meta { font-size:.72rem; color:#6b7a90; }
+  .ac-tag { display:inline-block; font-size:.66rem; font-weight:600; border-radius:1rem; padding:0 .45em; }
+  .ac-tag.admin { background:#f0e7ff; color:#7d3ec9; } .ac-tag.open { background:#fff4dc; color:#9a6a00; }
+  .ac-tag.limited { background:#e7f0ff; color:#2b62c9; }
+  .ac-matrix th, .ac-matrix td { vertical-align:middle; }
+  .ac-matrix .ac-tick { width:62px; text-align:center; }
+  .ac-matrix { min-width:560px; }
+  .ac-section th { background:#f3f6fa; font-size:.8rem; text-transform:uppercase; letter-spacing:.03em; color:#53627a; }
+  .ac-section button, .ac-flow-toggle { background:none; border:0; padding:0; color:inherit; }
+  .ac-section button { font-weight:700; text-transform:inherit; letter-spacing:inherit; }
+  .ac-row td:first-child { padding-left:1.4rem; font-size:.87rem; }
+  .ac-flow-toggle { font-size:.72rem; color:#2b62c9; white-space:nowrap; margin-left:.4rem; }
+  .ac-flow td { background:#fbfcfe; padding-left:2rem; }
+  .ac-flow .form-check { font-size:.82rem; margin:0; }
+  .ac-hidden { display:none !important; }
+  .ac-pick { max-height:170px; overflow-y:auto; border:1px solid #e3e8ef; border-radius:.4rem; padding:.35rem .55rem; }
+  .ac-pick .under { font-size:.68rem; text-transform:uppercase; color:#8a97ab; margin-top:.3rem; }
+  .ac-pick .form-check { font-size:.83rem; }
+  .ac-pick .outside label { text-decoration:line-through; color:#8a97ab; }
+  .ac-chips { display:flex; flex-wrap:wrap; gap:.25rem; margin-top:.35rem; }
+  .ac-chip { background:#e7f0ff; color:#2b62c9; border:0; border-radius:1rem; font-size:.72rem; padding:.1rem .55rem; }
+  .ac-level + .ac-level { margin-top:.9rem; }
+  .ac-section-pick { width:190px; max-width:100%; }
+  /* a long group name is cut short instead of widening its card */
+  .ac-kpi-name { min-width:0; overflow:hidden; }
+  .ac-kpi-name + .kpi-icon { flex:none; }
+</style>
+
+<div class="lm-kpis">
+  <div class="lm-kpi kpi-blue"><div><div class="kpi-num">{{ group_total }}</div><div class="kpi-label">User groups</div></div><div class="kpi-icon"><i class="fa-solid fa-users"></i></div></div>
+  <div class="lm-kpi kpi-green"><div><div class="kpi-num">{{ item_count }}</div><div class="kpi-label">Permission items</div></div><div class="kpi-icon"><i class="fa-solid fa-key"></i></div></div>
+  <div class="lm-kpi kpi-teal"><div><div class="kpi-num">Layer</div><div class="kpi-label">Module</div></div><div class="kpi-icon"><i class="fa-solid fa-egg"></i></div></div>
+  <div class="lm-kpi kpi-violet" style="min-width:0"><div class="ac-kpi-name"><div class="kpi-num text-truncate"{% if selected %} title="{{ selected.group.name }}"{% endif %}>{% if selected %}{{ selected.group.name }}{% else %}-{% endif %}</div><div class="kpi-label">Selected group</div></div><div class="kpi-icon"><i class="fa-solid fa-user-check"></i></div></div>
+</div>
+
+{% if not selected %}
+<div class="card"><div class="card-body text-center text-muted py-4">No user groups exist yet.{% if may_new_group %} Use <b>New group</b> to create one.{% endif %}</div></div>
+{% else %}
+<div class="ac-grid">
+  <div class="card">
+    <div class="card-header">User groups ({{ group_total }})</div>
+    <div class="p-2"><input type="search" class="form-control form-control-sm" id="acGroupSearch" placeholder="Search groups" aria-label="Search groups"></div>
+    <div class="ac-groups">
+      {% for g in groups %}
+      <div class="ac-group{% if g.group.pk == selected.group.pk %} active{% endif %}" data-name="{{ g.group.name|lower }}">
+        <a class="ac-group-link" href="{% url 'layer_workflow_settings' %}?tab=access&group={{ g.group.pk }}">
+          <div class="name" title="{{ g.group.name }}">{{ g.group.name }}</div>
+          <div class="meta">{{ g.users }} user{{ g.users|pluralize }}
+            {% if g.admin %}<span class="ac-tag admin">Administrator</span>{% elif g.open %}<span class="ac-tag open">Full access</span>{% endif %}
+            {% if g.limited and not g.admin %}<span class="ac-tag limited">Farm limits</span>{% endif %}</div>
+        </a>
+        {% if may_open_groups %}
+        <div class="dropdown">
+          <button class="btn btn-sm btn-link text-secondary px-1" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More for {{ g.group.name }}"><i class="fas fa-ellipsis-vertical"></i></button>
+          <ul class="dropdown-menu dropdown-menu-end">
+            <li><a class="dropdown-item" href="{% url 'user_groups' %}?group={{ g.group.pk }}#webaccess">Open in User Access Groups</a></li>
+          </ul>
+        </div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <form method="post" action="{% url 'layer_workflow_settings_save' %}" id="acForm" class="ac-form"
+        data-group="{{ selected.group.name }}" data-lose="{{ would_lose }}">
+    {% csrf_token %}<input type="hidden" name="section" value="access"><input type="hidden" name="group" value="{{ selected.group.pk }}">
+
+    <div class="card">
+      <div class="card-header">Permissions for: <b>{{ selected.group.name }}</b></div>
+      <div class="card-body pb-2">
+        {% if selected.admin %}
+        <div class="alert alert-info py-2 small mb-2">This is an administrator group: its members can always do everything, so nothing here applies to them.</div>
+        {% elif selected.open %}
+        <div class="alert alert-warning py-2 small mb-2">
+          <b>This group can open every screen of the ERP</b>, because no screen permissions have ever been saved for it.
+          Saving screen ticks limits its members <b>in every module</b> to what is ticked, plus whatever their other groups allow.
+          {% if would_lose %}<b>{{ would_lose }} active user{{ would_lose|pluralize }}</b> would lose access to everything not ticked.{% else %}No active user depends on this today.{% endif %}
+          Approval rights and farm access can be saved without this.
+          {% if screens_editable %}
+          <div class="form-check mt-1"><input class="form-check-input" type="checkbox" name="confirm_restrict" id="acConfirm">
+            <label class="form-check-label fw-semibold" for="acConfirm">Limit this group to the screens I tick</label></div>
+          {% endif %}
+        </div>
+        {% endif %}
+        {% if editable and not may_screens %}
+        <div class="alert alert-secondary py-2 small mb-2">The View to Export columns are read-only for you: changing them also needs the right to edit <b>User Access Groups</b>. Approval rights can be changed.</div>
+        {% endif %}
+        {% if individual %}
+        <div class="alert alert-secondary py-2 small mb-2">{{ individual }} member{{ individual|pluralize }} of this group {{ individual|pluralize:"has,have" }} a personal permission list, which replaces their groups' screen permissions.</div>
+        {% endif %}
+        <div class="alert alert-primary py-2 small mb-2 ac-hidden" id="acNotice" role="status"></div>
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+          <div class="ac-section-pick"><select class="form-select form-select-sm" id="acSection" aria-label="Show section">
+            <option value="">All sections</option>
+            {% for s in sections %}<option value="{{ s.key }}">{{ s.label }}</option>{% endfor %}
+          </select></div>
+          <input type="search" class="form-control form-control-sm w-auto flex-grow-1" id="acSearch" placeholder="Search screens" aria-label="Search screens">
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="acExpand">Expand all</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="acCollapse">Collapse all</button>
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm table-bordered mb-0 ac-matrix">
+          <thead><tr><th>Module / Feature</th>{% for code, title in columns %}<th class="ac-tick">{{ title }}</th>{% endfor %}</tr></thead>
+          {% for s in sections %}
+          <tbody data-section="{{ s.key }}">
+            <tr class="ac-section">
+              <th><button type="button" class="ac-section-toggle" aria-expanded="true"><i class="fas fa-chevron-down me-1"></i>{{ s.label }}</button></th>
+              {% for code, title in columns %}<th class="ac-tick"><input type="checkbox" class="form-check-input ac-col" data-action="{{ code }}" aria-label="{{ title }}: all of {{ s.label }}"{% if not screens_editable or selected.open %} disabled{% endif %}></th>{% endfor %}
+            </tr>
+            {% for r in s.rows %}
+            <tr class="ac-row" data-code="{{ r.code }}" data-label="{{ r.label|lower }}">
+              <td>{{ r.label }}{% if r.workflow %}<button type="button" class="ac-flow-toggle" aria-expanded="false"><i class="fas fa-diagram-project"></i> Approvals <span class="badge text-bg-{% if r.workflow.count %}primary{% else %}light{% endif %}">{{ r.workflow.count }}</span></button>{% endif %}</td>
+              {% for c in r.cells %}<td class="ac-tick">{% if c.applies %}<input type="checkbox" class="form-check-input ac-web" name="tab_{{ r.code }}_{{ c.action }}" data-code="{{ r.code }}" data-action="{{ c.action }}" aria-label="{{ r.label }}: {{ c.action }}"{% if c.on %} checked{% endif %}{% if not screens_editable or selected.open %} disabled{% endif %}>{% else %}<span class="text-muted">-</span>{% endif %}</td>{% endfor %}
+            </tr>
+            {% if r.workflow %}
+            <tr class="ac-flow ac-hidden"><td colspan="6">
+              <div class="d-flex flex-wrap gap-3">
+                {% for i in r.workflow.items %}
+                <div class="form-check"><input class="form-check-input ac-wf" type="checkbox" name="wf_{{ r.workflow.doc }}_{{ i.action }}" id="wf_{{ r.workflow.doc }}_{{ i.action }}" data-doc="{{ r.workflow.doc }}" data-action="{{ i.action }}"{% if r.workflow.posted %} data-posted="1"{% endif %}{% if i.on %} checked{% endif %}{% if not editable %} disabled{% endif %}>
+                  <label class="form-check-label" for="wf_{{ r.workflow.doc }}_{{ i.action }}">{{ i.label }}</label></div>
+                {% endfor %}
+              </div>
+            </td></tr>
+            {% endif %}
+            {% endfor %}
+          </tbody>
+          {% endfor %}
+        </table>
+      </div>
+      {% if screens_editable %}<input type="hidden" name="screens" value="1" class="ac-web-marker"{% if selected.open %} disabled{% endif %}>{% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-header"><i class="fas fa-sitemap me-1"></i> Organizational access</div>
+      <div class="card-body">
+        <p class="small text-muted">Each list narrows the one above it. A group with no list is not limited here. Members of several limited groups get what any of them allows.</p>
+        {% if editable and own_access_limited %}<div class="alert alert-secondary py-2 small">Read-only for you: your own Layer access is limited, so an unrestricted user has to change these.</div>{% endif %}
+        {% for level in organisation.levels %}
+        <div class="ac-level" data-level="{{ level.key }}">
+          <div class="fw-semibold small mb-1">{{ level.title }}</div>
+          <div class="d-flex flex-wrap gap-3">
+            <div class="form-check"><input class="form-check-input ac-mode" type="radio" name="{{ level.key }}_mode" value="all" id="m_{{ level.key }}_all"{% if not level.limited %} checked{% endif %}{% if not org_editable %} disabled{% endif %}><label class="form-check-label small" for="m_{{ level.key }}_all">{{ level.every }}</label></div>
+            <div class="form-check"><input class="form-check-input ac-mode" type="radio" name="{{ level.key }}_mode" value="some" id="m_{{ level.key }}_some"{% if level.limited %} checked{% endif %}{% if not org_editable %} disabled{% endif %}><label class="form-check-label small" for="m_{{ level.key }}_some">{{ level.some }}</label></div>
+          </div>
+          <div class="ac-chips"></div>
+          <div class="ac-pick mt-1{% if not level.limited %} ac-hidden{% endif %}">
+            {% for i in level.items %}
+            {% ifchanged i.under %}{% if i.under %}<div class="under">{{ i.under }}</div>{% endif %}{% endifchanged %}
+            <div class="form-check ac-item" data-parent="{{ i.parent }}"><input class="form-check-input" type="checkbox" name="{{ level.key }}" value="{{ i.pk }}" id="o_{{ level.key }}_{{ i.pk }}" data-name="{{ i.name }}"{% if i.on %} checked{% endif %}{% if not org_editable %} disabled{% endif %}><label class="form-check-label" for="o_{{ level.key }}_{{ i.pk }}">{{ i.name }}</label></div>
+            {% empty %}<div class="small text-muted">Nothing to choose yet.</div>{% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+        {% if org_editable %}<input type="hidden" name="org" value="1">{% endif %}
+
+        <div class="small mt-2">
+          {% if organisation.reach %}
+            {% if organisation.reach.farms %}<div class="text-muted">As saved, this group on its own reaches <b>{{ organisation.reach.farms }}</b> of {{ organisation.reach.all_farms }} farms and <b>{{ organisation.reach.sheds }}</b> of {{ organisation.reach.all_sheds }} sheds.</div>
+            {% else %}<div class="text-danger">As saved, these lists reach <b>no farm</b>: someone only in this group sees no Layer records.</div>{% endif %}
+          {% else %}<div class="text-muted">As saved, this group limits nothing here.</div>{% endif %}
+        </div>
+
+        <hr>
+        <div class="fw-semibold small mb-1">Posted transactions</div>
+        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="acAllEdit" data-posted-all="edit"{% if not editable %} disabled{% endif %}><label class="form-check-label small" for="acAllEdit">Allow edit of posted transactions</label></div>
+        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="acAllDelete" data-posted-all="delete"{% if not editable %} disabled{% endif %}><label class="form-check-label small" for="acAllDelete">Allow delete of posted transactions</label></div>
+        <div class="text-muted" style="font-size:.72rem">These set <i>Edit posted</i> and <i>Delete posted</i> for every document; each can also be set under a screen's Approvals. The screen's own Edit or Delete right is needed too.</div>
+        <div class="form-check form-switch mt-2"><input class="form-check-input" type="checkbox" id="acReason" checked disabled><label class="form-check-label small" for="acReason">Reason required <span class="text-muted">(always on)</span></label></div>
+        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="acReversal" checked disabled><label class="form-check-label small" for="acReversal">Automatic reversal <span class="text-muted">(always on)</span></label></div>
+
+        {% if editable %}
+        <div class="d-flex gap-2 mt-3">
+          <button type="button" class="btn btn-outline-secondary flex-fill" id="acReset">Reset</button>
+          <button type="submit" class="btn btn-primary flex-fill"><i class="fas fa-save"></i> Save permissions</button>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </form>
+</div>
+
+<div class="offcanvas offcanvas-end lm-drawer" tabindex="-1" id="acTemplateDrawer" aria-labelledby="acTemplateLabel">
+  <div class="offcanvas-header">
+    <h5 class="offcanvas-title" id="acTemplateLabel"><i class="fas fa-layer-group me-2"></i>Permission templates</h5>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+  </div>
+  <div class="offcanvas-body">
+    <p class="small text-muted">Applying a template replaces the ticks on screen for <b>{{ selected.group.name }}</b>. Nothing is saved until you press <b>Save permissions</b>. Templates never change farm or shed access.</p>
+    {% for t in templates %}
+    <div class="border rounded p-2 mb-2">
+      <div class="d-flex justify-content-between align-items-start gap-2">
+        <div><div class="fw-semibold">{{ t.name }}{% if not t.pk %} <span class="ac-tag limited">Ready-made</span>{% endif %}</div>
+          <div class="small text-muted">{{ t.description }}</div></div>
+        <div class="d-flex gap-1">
+          {% if editable %}<button type="button" class="btn btn-sm btn-outline-primary ac-apply" data-key="{{ t.key }}" data-bs-dismiss="offcanvas">Apply</button>{% endif %}
+          {% if t.pk and tp.edit %}
+          <form method="post" action="{% url 'layer_permission_template_delete' t.pk %}" onsubmit="return confirm('Delete this template?');">{% csrf_token %}<input type="hidden" name="group" value="{{ selected.group.pk }}">
+            <button class="btn btn-sm btn-outline-danger" title="Delete template"><i class="fas fa-trash"></i></button></form>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+    {% if tp.edit %}
+    <hr>
+    <form method="post" action="{% url 'layer_permission_template_save' %}" id="acTemplateForm">{% csrf_token %}
+      <input type="hidden" name="group" value="{{ selected.group.pk }}">
+      <div class="fw-semibold mb-1">Save the ticks on screen as a template</div>
+      <input class="form-control form-control-sm mb-2" name="name" maxlength="80" required placeholder="Template name" aria-label="Template name">
+      <input class="form-control form-control-sm mb-2" name="description" maxlength="200" placeholder="What it is for (optional)" aria-label="Description">
+      <div id="acTemplateItems"></div>
+      <button class="btn btn-sm btn-primary"><i class="fas fa-save"></i> Save template</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{{ template_data|json_script:"acTemplates" }}
+{% endif %}
