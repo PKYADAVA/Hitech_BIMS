@@ -320,8 +320,8 @@ class LayerChickReceiptForm(StyledForm):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         flocks = writable_flocks(user, self.instance.flock_id)
-        self.fields["flock"].queryset = flocks.exclude(status=LayerFlock.CLOSED).exclude(
-            is_opening_balance=True)
+        self.fields["flock"].queryset = flocks.filter(
+            (~Q(status=LayerFlock.CLOSED) & Q(is_opening_balance=False)) | Q(pk=_saved(self.instance, "flock")))
         from purchase.models import Supplier
         self.fields["supplier"].queryset = Supplier.objects.order_by("name")
         self.fields["narration"].required = False
@@ -347,7 +347,8 @@ class LayerPlacementForm(StyledForm):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         flocks = scoped_flocks(user) if user is not None else LayerFlock.objects.all()
-        self.fields["flock"].queryset = flocks.exclude(status=LayerFlock.CLOSED)
+        self.fields["flock"].queryset = flocks.filter(
+            ~Q(status=LayerFlock.CLOSED) | Q(pk=_saved(self.instance, "flock")))
         receipts = LayerChickReceipt.objects.filter(status=WorkflowDocument.POSTED)
         self.fields["receipt"].queryset = scope(user, receipts) if user is not None else receipts
         self.fields["receipt"].required = False
@@ -408,7 +409,9 @@ class RearingForm(StyledForm):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         flocks = scoped_flocks(user) if user is not None else LayerFlock.objects.all()
-        self.fields["flock"].queryset = flocks.filter(status=LayerFlock.ACTIVE)
+        # A saved entry keeps its flock, closed or not: its form can then say why it cannot change.
+        self.fields["flock"].queryset = flocks.filter(
+            Q(status=LayerFlock.ACTIVE) | Q(pk=_saved(self.instance, "flock")))
         self.fields["shed"].queryset = _sheds_for(user, self.farm_need, _saved(self.instance, "shed"))
 
 
@@ -853,7 +856,9 @@ class LayerFlockClosureForm(StyledForm):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         flocks = writable_flocks(user, self.instance.flock_id)
-        self.fields["flock"].queryset = flocks.exclude(status=LayerFlock.CLOSED)
+        # A posted closure's own flock is closed by it, and must stay on offer or it could never be corrected.
+        self.fields["flock"].queryset = flocks.filter(
+            ~Q(status=LayerFlock.CLOSED) | Q(pk=_saved(self.instance, "flock")))
 
 
 # --------------------------------------------------------------------------
@@ -899,7 +904,9 @@ class LayerBirdTransferForm(StyledForm):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         flocks = scoped_flocks(user) if user is not None else LayerFlock.objects.all()
-        self.fields["flock"].queryset = flocks.filter(status=LayerFlock.ACTIVE)
+        # A saved entry keeps its flock, closed or not: its form can then say why it cannot change.
+        self.fields["flock"].queryset = flocks.filter(
+            Q(status=LayerFlock.ACTIVE) | Q(pk=_saved(self.instance, "flock")))
         # An inactive farm with birds stays in both lists: they move out, or between its own sheds. A move
         # into it from another farm is refused when saved.
         for name in ("from_shed", "to_shed"):

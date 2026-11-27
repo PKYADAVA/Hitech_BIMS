@@ -12,26 +12,30 @@
   </div>
 </div>
 
-<form method="get" class="row g-2 mb-3">
-  <div class="col-md-4"><input class="form-control" name="q" value="{{ q }}" placeholder="Search"></div>
-  <div class="col-md-2">
+<div class="card mb-3"><div class="card-body">
+<form method="get" class="row g-2 align-items-end">
+  <div class="col-12 col-md-4"><label class="form-label small mb-1">Search</label><input class="form-control" name="q" value="{{ q }}" placeholder="Search"></div>
+  <div class="col-6 col-md-2"><label class="form-label small mb-1">Status</label>
     <select class="form-select" name="status">
       <option value="">All status</option>
       <option value="active" {% if status == 'active' %}selected{% endif %}>Active</option>
       <option value="inactive" {% if status == 'inactive' %}selected{% endif %}>Inactive</option>
     </select>
   </div>
-  <div class="col-auto"><button class="btn btn-outline-secondary">Filter</button></div>
+  <div class="col-auto d-flex gap-2"><button class="btn btn-primary">Submit</button><a class="btn btn-outline-secondary" href="?">Clear</a></div>
 </form>
+</div></div>
 
+{% include "_layer_list_more.html" with shown=rows|length %}
 <div class="card">
-  <div class="card-header"><i class="fas fa-table"></i> {{ cfg.title }} List</div>
+  <div class="card-header"><i class="fas fa-list"></i> {{ cfg.title }} Register</div>
   <div class="card-body p-0">
-    <div class="table-responsive">
-      <table class="table table-hover table-bordered mb-0 ds-grid">
+    <div class="layer-register-box">
+      <table class="table table-hover table-bordered mb-0 ds-grid layer-register" data-export="{% if tp.print %}1{% endif %}"
+             data-empty="No records yet.{% if tp.add %} Use Add to create the first one.{% endif %}">
         <thead><tr>
           {% for h in cfg.headers %}<th>{{ h }}</th>{% endfor %}
-          <th>Status</th><th class="ds-mid text-center">Action</th>
+          <th>Status</th><th class="ds-mid text-center no-sort">Action</th>
         </tr></thead>
         <tbody>
           {% for r in rows %}
@@ -41,27 +45,25 @@
             <td class="text-center text-nowrap">
               {% if r.locked %}<span class="text-muted small">View only</span>{% endif %}
               {% if tp.edit and not r.locked %}
-              <a class="btn btn-sm btn-outline-primary" href="{% url 'layer_'|add:key|add:'_edit' r.obj.pk %}">Edit</a>
-              <form method="post" action="{% url 'layer_'|add:key|add:'_toggle_active' r.obj.pk %}" class="d-inline">{% csrf_token %}
-                <button class="btn btn-sm btn-outline-secondary">{% if r.obj.is_active %}Deactivate{% else %}Activate{% endif %}</button>
+              <a class="btn btn-sm btn-outline-primary" title="Edit" aria-label="Edit" href="{% url 'layer_'|add:key|add:'_edit' r.obj.pk %}"><i class="fas fa-pen"></i></a>
+              <form method="post" action="{% url 'layer_'|add:key|add:'_toggle_active' r.obj.pk %}" class="d-inline"
+                    onsubmit="return confirm('{% if r.obj.is_active %}Deactivate{% else %}Activate{% endif %} {{ r.obj|escapejs }}?');">{% csrf_token %}
+                <button class="btn btn-sm btn-outline-secondary" title="{% if r.obj.is_active %}Deactivate{% else %}Activate{% endif %}"
+                        aria-label="{% if r.obj.is_active %}Deactivate{% else %}Activate{% endif %}"><i class="fas {% if r.obj.is_active %}fa-ban{% else %}fa-circle-check{% endif %}"></i></button>
               </form>
               {% endif %}
               {% if tp.delete and not r.locked %}
               <form method="post" action="{% url 'layer_'|add:key|add:'_delete' r.obj.pk %}" class="d-inline"
                     onsubmit="return confirm('Delete {{ r.obj|escapejs }}?');">{% csrf_token %}
-                <button class="btn btn-sm btn-outline-danger">Delete</button>
+                <button class="btn btn-sm btn-outline-danger" title="Delete" aria-label="Delete"><i class="fas fa-trash"></i></button>
               </form>
               {% endif %}
             </td>
           </tr>
-          {% empty %}
-          <tr><td colspan="{{ cfg.headers|length|add:2 }}" class="text-center text-muted py-4">
-            No records yet.{% if tp.add %} Use Add to create the first one.{% endif %}</td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
   </div>
 </div>
-{% include '_layer_pager.html' %}
 {% endblock %}

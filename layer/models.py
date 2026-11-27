@@ -773,6 +773,10 @@ class LayerChickReceipt(NumberedModel, WorkflowDocument):
         return self.net_birds - self.placed_birds()
 
     def clean(self):
+        from layer.services import farm_status
+        if (self.flock_id and self.flock.status == LayerFlock.CLOSED
+                and not farm_status.unchanged(self, "flock")):
+            raise ValidationError({"flock": "This flock is closed, so no more chicks can be received for it."})
         if self.initial_mortality and self.initial_mortality > (self.qty_received or 0) + (self.free_qty or 0):
             raise ValidationError({"initial_mortality": "Mortality cannot exceed the birds received."})
         if self.hatch_date and self.date and self.hatch_date > self.date:
@@ -886,7 +890,7 @@ class LayerPlacement(NumberedModel, WorkflowDocument):
 
         flock_svc.lock_flock_and_shed(self.flock_id, self.shed_id)
         if self.flock.status == LayerFlock.CLOSED:
-            raise ValidationError("This flock is closed.")
+            raise ValidationError("This flock is closed. Cancel its flock closure first if this entry still has to be made or changed.")
         if self.shed.capacity:
             current = flock_svc.shed_birds(self.shed_id)
             if current + self.quantity > self.shed.capacity:
@@ -965,6 +969,13 @@ class LayerBirdLedger(models.Model):
     def save(self, *args, **kwargs):
         if self.pk:
             raise ValidationError("Bird ledger rows are append-only.")
+        # A closed flock has no birds. Every change to a count passes here - posting, and the reversals made by
+        # cancelling, correcting or deleting an entry - so none of them can bring birds back to a closed flock.
+        # Closing and reopening write no rows.
+        closed = LayerFlock.objects.filter(pk=self.flock_id, status=LayerFlock.CLOSED).values_list("name", flat=True)
+        for name in closed:
+            raise ValidationError(f"Flock {name} is closed. Cancel its flock closure first, "
+                                  "then change or remove this entry.")
         super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
@@ -1152,7 +1163,7 @@ class RearingDocument(NarratedDocument):
         if self.date and self.date > timezone.localdate():
             errors["date"] = "The date cannot be in the future."
         if self.flock_id and self.flock.status == LayerFlock.CLOSED:
-            errors["flock"] = "This flock is closed."
+            errors["flock"] = "This flock is closed. Cancel its flock closure first if this entry still has to be made or changed."
         if errors:
             raise ValidationError(errors)
 
@@ -2674,7 +2685,7 @@ class LayerBirdTransfer(NumberedModel, NarratedDocument):
             errors["date"] = "The date cannot be in the future."
         if self.flock_id:
             if self.flock.status == LayerFlock.CLOSED:
-                errors["flock"] = "This flock is closed."
+                errors["flock"] = "This flock is closed. Cancel its flock closure first if this entry still has to be made or changed."
             if self.from_shed_id:
                 from layer.services import flock as flock_svc
                 if self.from_shed.farm_id not in flock_svc.farm_ids_on(self.flock, self.date):

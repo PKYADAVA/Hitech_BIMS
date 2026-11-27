@@ -77,7 +77,7 @@ from layer.services.standards import line_for, standard_for, variance_pct
 from layer.registry import MULTI
 from layer.services import standards as std_svc
 from layer.models import PERMISSION_TYPES, STANDARD_DOC
-from layer.ui import flash_validation, page, parse_int
+from layer.ui import flash_validation, listed, page, parse_int
 
 PAGE_SIZE = 25
 
@@ -162,13 +162,13 @@ def _master_views(key, cfg):
         status = request.GET.get("status", "")
         if status in ("active", "inactive"):
             qs = qs.filter(is_active=(status == "active"))
-        pg = _paginate(request, qs)
+        pg, more = listed(qs)
         mine = None
         if cfg.get("change_queryset"):
             mine = set(cfg["change_queryset"](request.user).values_list("pk", flat=True))
         rows = [{"obj": o, "cells": cfg["row"](o), "locked": mine is not None and o.pk not in mine} for o in pg]
         return page(request, "layer_master_list.html", tab, {
-            "cfg": cfg, "key": key, "rows": rows, "page_obj": pg, "q": q, "status": status,
+            "cfg": cfg, "key": key, "rows": rows, "page_obj": pg, "more": more, "q": q, "status": status,
             "multi_url": reverse(f"layer_{key}_multi") if key in MULTI else ""})
 
     @login_required
@@ -293,14 +293,15 @@ def standard_list(request):
     breed = parse_int(request.GET.get("breed"))
     if breed:
         qs = qs.filter(breed_id=breed)
-    pg = _paginate(request, qs)
+    pg, more = listed(qs)
     may_edit, may_delete = (std_svc.may_change_in_use(request.user, a) for a in ("edit", "delete"))
     for s in pg:
         s.may_edit = s.is_editable or may_edit
         s.may_delete = s.is_editable or may_delete
         s.delete_warning = "" if s.is_editable or not may_delete else " ".join(std_svc.in_use_warnings(s, "delete"))
     return page(request, "layer_standard_list.html", "layer_standard_list", {
-        "page_obj": pg, "breeds": LayerBreed.objects.all(), "breed": breed, "history": std_svc.change_history()})
+        "page_obj": pg, "more": more, "breeds": LayerBreed.objects.all(), "breed": breed,
+        "history": std_svc.change_history()})
 
 
 @login_required
@@ -517,11 +518,11 @@ def flock_list(request):
         qs = qs.filter(status=f["status"])
     if f["q"].strip():
         qs = qs.filter(Q(name__icontains=f["q"].strip()) | Q(code__icontains=f["q"].strip()))
-    pg = _paginate(request, qs)
+    pg, more = listed(qs)
     mine = set(writable_flocks(request.user).values_list("pk", flat=True))
     rows = [{"obj": o, "live": o.live_birds(), "weeks": o.age_weeks(), "locked": o.pk not in mine} for o in pg]
     return page(request, "layer_flock_list.html", "layer_flock_list", {
-        "rows": rows, "page_obj": pg, "f": f, "farms": scoped_farms(request.user),
+        "rows": rows, "page_obj": pg, "more": more, "f": f, "farms": scoped_farms(request.user),
         "breeds": LayerBreed.objects.all(), "statuses": LayerFlock.STATUSES})
 
 
@@ -696,7 +697,7 @@ def _doc_views(key, cfg):
     @login_required
     def list_view(request):
         qs, f = doc_filter(cfg, scoped(request.user), request.GET)
-        pg = _paginate(request, qs)
+        pg, more = listed(qs)
         may_amend = workflow.can(request.user, doc_type, "edit")
         may_remove = workflow.can(request.user, doc_type, "delete")
         files = attach_svc.by_object(pg)
@@ -706,7 +707,7 @@ def _doc_views(key, cfg):
                  "remove": may_remove and o.status != WorkflowDocument.DRAFT} for o in pg]
         return page(request, "layer_doc_list.html", tab, {
             "multi_url": reverse(f"layer_{key}_multi") if key in MULTI else "",
-            "cfg": cfg, "key": key, "rows": rows, "page_obj": pg, "f": f,
+            "cfg": cfg, "key": key, "rows": rows, "page_obj": pg, "more": more, "f": f,
             "flocks": scoped_flocks(request.user), "statuses": WorkflowDocument.STATUSES})
 
     @login_required

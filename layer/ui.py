@@ -19,6 +19,20 @@ def subnav(active_code, allowed_tabs):
     return []
 
 
+#: The most rows a register shows at once. Its search, sorting and export work on what is shown, so all matching
+#: rows go together, not a page at a time; beyond this the page says so and the filters narrow it.
+LIST_LIMIT = 500
+
+
+def listed(queryset):
+    """``(rows, total)`` for a register: the matching rows in their order, up to ``LIST_LIMIT``, and the full
+    count when there are more than that (0 when everything is shown)."""
+    rows = list(queryset[:LIST_LIMIT + 1])
+    if len(rows) <= LIST_LIMIT:
+        return rows, 0
+    return rows[:LIST_LIMIT], queryset.count()
+
+
 def page(request, template, active_code, context=None):
     """Render a Layer page with the module's navigation filled in."""
     from urllib.parse import urlencode

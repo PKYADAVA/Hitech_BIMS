@@ -169,13 +169,15 @@ class FarmRegisterTests(FarmBase):
                          (2, 1, 2, 16000, 6000, 1))
         self.assertEqual(k["utilisation"], round(6000 * 100 / 16000))
 
-    def test_pages_of_25(self):
+    def test_every_farm_is_sent_together_for_the_table_to_page(self):
         for i in range(30):
             LayerFarm.objects.create(name=f"Bulk {i:02d}", branch=self.w["branch"])
         resp = self.client.get(reverse("layer_farm_list"))
-        self.assertEqual(len(resp.context["rows"]), 25)
-        self.assertEqual(resp.context["page_obj"].paginator.count, 32)
-        self.assertEqual(len(self.client.get(reverse("layer_farm_list") + "?page=2").context["rows"]), 7)
+        self.assertEqual(len(resp.context["rows"]), 32)
+        self.assertEqual(resp.context["more"], 0)
+        self.assertContains(resp, "layer-register")
+        # an old ?page= link still opens the whole register
+        self.assertEqual(len(self.client.get(reverse("layer_farm_list") + "?page=2").context["rows"]), 32)
 
     def test_the_page_has_breadcrumbs_cards_filters_and_the_quick_add_drawer(self):
         html = self.client.get(reverse("layer_farm_list")).content.decode()

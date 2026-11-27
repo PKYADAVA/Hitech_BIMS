@@ -222,7 +222,7 @@ class ShedRegisterTests(ShedBase):
         self.assertEqual((k["birds"], k["capacity"]), (6000, 8000))
         self.assertEqual(k["utilisation"], 50)                     # 4,000 of 8,000
 
-    def test_pages_of_25_without_a_query_for_every_shed(self):
+    def test_every_shed_is_sent_together_without_a_query_for_every_shed(self):
         def queries():
             with CaptureQueriesContext(connection) as seen:
                 self.assertEqual(self.client.get(reverse("layer_shed_list")).status_code, 200)
@@ -233,8 +233,12 @@ class ShedRegisterTests(ShedBase):
         for i in range(30):
             LayerShed.objects.create(farm=self.farm, name=f"Bulk {i:02d}")
         self.assertLessEqual(queries(), few + 2)
-        self.assertEqual(len(self.client.get(reverse("layer_shed_list")).context["rows"]), 25)
-        self.assertEqual(len(self.client.get(reverse("layer_shed_list") + "?page=2").context["rows"]), 8)
+        resp = self.client.get(reverse("layer_shed_list"))
+        self.assertEqual(len(resp.context["rows"]), 33)
+        self.assertEqual(resp.context["more"], 0)
+        self.assertContains(resp, "layer-register")
+        # an old ?page= link still opens the whole register
+        self.assertEqual(len(self.client.get(reverse("layer_shed_list") + "?page=2").context["rows"]), 33)
 
     def test_the_page_has_breadcrumbs_cards_the_add_table_and_the_quick_add_drawer(self):
         html = self.client.get(reverse("layer_shed_list")).content.decode()

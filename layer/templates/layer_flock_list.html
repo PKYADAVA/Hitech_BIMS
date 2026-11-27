@@ -12,20 +12,23 @@
   </div>
 </div>
 
-<form method="get" class="row g-2 mb-3">
-  <div class="col-md-3"><input class="form-control" name="q" value="{{ f.q }}" placeholder="Flock name or code"></div>
-  <div class="col-md-2"><select class="form-select" name="farm"><option value="">All farms</option>
+<div class="card mb-3"><div class="card-body">
+<form method="get" class="row g-2 align-items-end">
+  <div class="col-12 col-md-3"><label class="form-label small mb-1">Search</label><input class="form-control" name="q" value="{{ f.q }}" placeholder="Flock name or code"></div>
+  <div class="col-6 col-md-2"><label class="form-label small mb-1">Farm</label><select class="form-select" name="farm"><option value="">All farms</option>
     {% for x in farms %}<option value="{{ x.pk }}" {% if f.farm == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>
-  <div class="col-md-2"><select class="form-select" name="breed"><option value="">All breeds</option>
+  <div class="col-6 col-md-2"><label class="form-label small mb-1">Breed</label><select class="form-select" name="breed"><option value="">All breeds</option>
     {% for x in breeds %}<option value="{{ x.pk }}" {% if f.breed == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>
-  <div class="col-md-2"><select class="form-select" name="status"><option value="">All status</option>
+  <div class="col-6 col-md-2"><label class="form-label small mb-1">Status</label><select class="form-select" name="status"><option value="">All status</option>
     {% for v, l in statuses %}<option value="{{ v }}" {% if f.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-  <div class="col-auto"><button class="btn btn-outline-secondary">Filter</button></div>
+  <div class="col-auto d-flex gap-2"><button class="btn btn-primary">Submit</button><a class="btn btn-outline-secondary" href="?">Clear</a></div>
 </form>
+</div></div>
 
-<div class="card"><div class="card-body p-0"><div class="table-responsive">
-  <table class="table table-hover table-bordered mb-0 ds-grid">
-    <thead><tr><th>Code</th><th>Flock</th><th>Farm</th><th>Breed</th><th>Age (wks)</th><th class="text-end">Live birds</th><th>Status</th><th class="text-center">Action</th></tr></thead>
+{% include "_layer_list_more.html" with shown=rows|length %}
+<div class="card"><div class="card-header"><i class="fas fa-list"></i> Flock Register</div><div class="card-body p-0"><div class="layer-register-box">
+  <table class="table table-hover table-bordered mb-0 ds-grid layer-register" data-export="{% if tp.print %}1{% endif %}" data-empty="No flocks yet.">
+    <thead><tr><th>Code</th><th>Flock</th><th>Farm</th><th>Breed</th><th>Age (wks)</th><th class="text-end">Live birds</th><th>Status</th><th class="text-center no-sort">Action</th></tr></thead>
     <tbody>
     {% for r in rows %}
       <tr>
@@ -35,13 +38,12 @@
         <td>{{ r.weeks|default_if_none:"-" }}</td><td class="text-end">{{ r.live|floatformat:0 }}</td>
         <td><span class="badge {% if r.obj.status == 'active' %}bg-success{% elif r.obj.status == 'closed' %}bg-secondary{% else %}bg-info text-dark{% endif %}">{{ r.obj.get_status_display }}</span></td>
         <td class="text-center">
-          <a class="btn btn-sm btn-outline-primary" href="{% url 'layer_flock_detail' r.obj.pk %}">Open</a>
-          {% if tp.edit and r.obj.status != 'closed' and not r.locked %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'layer_flock_edit' r.obj.pk %}">Edit</a>{% endif %}
+          <a class="btn btn-sm btn-outline-primary" title="Open" aria-label="Open" href="{% url 'layer_flock_detail' r.obj.pk %}"><i class="fas fa-eye"></i></a>
+          {% if tp.edit and r.obj.status != 'closed' and not r.locked %}<a class="btn btn-sm btn-outline-secondary" title="Edit" aria-label="Edit" href="{% url 'layer_flock_edit' r.obj.pk %}"><i class="fas fa-pen"></i></a>{% endif %}
         </td>
       </tr>
-    {% empty %}<tr><td colspan="8" class="text-center text-muted py-4">No flocks yet.</td></tr>{% endfor %}
+    {% endfor %}
     </tbody>
   </table>
 </div></div></div>
-{% include '_layer_pager.html' %}
 {% endblock %}

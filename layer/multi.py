@@ -102,7 +102,7 @@ def _options(key, field, cache, name):
     if name not in cache:
         occupied = _occupancy() if name in OCCUPIED_ONLY.get(key, ()) else None
         cache[name] = [{"value": o.pk, "label": _label(key, name, o), "farm": getattr(o, "farm_id", None) or "",
-                        "farms": " ".join(str(i) for i in flock_svc.farm_ids_on(o)) if name == "flock" else "",
+                        "farms": " ".join(str(i) for i in sorted(flock_svc.farm_ids_on(o))) if name == "flock" else "",
                         "flock": getattr(o, "flock_id", None) or "",
                         "flocks": " ".join(occupied.get(o.pk, [])) if occupied is not None else ""}
                        for o in field.queryset]

@@ -1,0 +1,56 @@
+{% comment %}
+  Every Layer list is a "register": a table marked class="layer-register" gets the ERP's table tools (rows
+  per page, Copy / CSV / Excel / PDF / Print, Column visibility, search, sortable headings) with the settings
+  main.js gives every table. Two things are Layer's own:
+  - the last column, Action, is pinned to the right edge. On a narrow or zoomed window the other columns
+    scroll sideways under it, so the buttons are never off screen;
+  - the export buttons follow the tab's Print right (data-export="1"); without it only Column visibility shows.
+  Header cells marked "no-sort" are not sortable. An empty table has no rows: its message is data-empty.
+{% endcomment %}
+<style>
+  .layer-register-box .dataTables_wrapper { padding: .5rem .75rem .75rem; }
+  /* below the toolbar, full width: a scrolling box otherwise squeezes in beside a floated search box */
+  .layer-scroll { clear: both; width: 100%; overflow-x: auto; }
+  table.layer-register th, table.layer-register td { white-space: nowrap; }
+  table.layer-register td.layer-wrap { white-space: normal; min-width: 190px; }
+  table.layer-register > thead > tr > th:last-child,
+  table.layer-register > tbody > tr > td:last-child {
+    position: sticky !important; right: 0; box-shadow: -10px 0 10px -10px rgba(15, 23, 42, .35);
+  }
+  table.layer-register > tbody > tr > td:last-child { z-index: 2; background: var(--surface); }
+  table.layer-register > thead > tr > th:last-child { z-index: 3; background: var(--surface-hover); }
+  table.layer-register > tbody > tr:hover > td:last-child { background: var(--surface-hover); }
+  table.layer-register > tbody > tr > td.dataTables_empty { position: static !important; box-shadow: none; text-align: center; }
+</style>
+<script>
+(function ($) {
+  if (!$ || !$.fn || !$.fn.dataTable || !$("table.layer-register").length) return;
+
+  // Dates are printed as 24-Nov-2026: sorted as dates, not as text.
+  var DATE = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/;
+  var MONTHS = {jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12};
+  function plain(d) { return String(d === null || d === undefined ? "" : d).replace(/<[^>]*>/g, "").trim(); }
+  $.fn.dataTable.ext.type.detect.unshift(function (d) {
+    var text = plain(d);
+    return DATE.test(text) || text === "" || text === "-" ? "layer-date" : null;
+  });
+  $.fn.dataTable.ext.type.order["layer-date-pre"] = function (d) {
+    var m = DATE.exec(plain(d));
+    return m ? +m[3] * 10000 + (MONTHS[m[2].toLowerCase()] || 0) * 100 + +m[1] : 0;
+  };
+
+  $("table.layer-register").each(function () {
+    var $table = $(this);
+    var options = {
+      responsive: false, autoWidth: false, order: [],          // as sent: newest first for entries
+      pageLength: 25, lengthMenu: [[10, 25, 50, 100, -1], [10, 25, 50, 100, "All"]],
+      columnDefs: [{ targets: "no-sort", orderable: false }],
+      language: { emptyTable: $table.data("empty") || "No records found." }
+    };
+    if (String($table.data("export")) !== "1") options.buttons = ["colvis"];
+    $table.DataTable(options);
+    // Only the table scrolls sideways; the toolbar and its menus stay put and are not clipped.
+    $table.wrap('<div class="layer-scroll"></div>');
+  });
+})(window.jQuery);
+</script>

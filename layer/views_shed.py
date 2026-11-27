@@ -9,7 +9,6 @@ Imports nothing from ``layer.views`` (which imports this module to wire the urls
 """
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.paginator import Paginator
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -18,8 +17,8 @@ from layer.forms import LayerShedForm, scoped_branches, scoped_farms
 from layer.models import LayerShed
 from layer.scoping import open_farm_ids, scope
 from layer.services import flock as flock_svc
-from layer.ui import page, parse_int
-from layer.views_farm import PAGE_SIZE, _crumbs, _stamp
+from layer.ui import listed, page, parse_int
+from layer.views_farm import _crumbs, _stamp
 
 RECENT_MOVEMENTS = 20
 
@@ -80,11 +79,11 @@ def shed_list(request):
     elif f["occupancy"] == "empty":
         qs = qs.exclude(pk__in=flock_svc.occupied_shed_ids())
 
-    pg = Paginator(qs, PAGE_SIZE).get_page(request.GET.get("page"))
+    pg, more = listed(qs)
     open_farms = open_farm_ids(request.user)
     return page(request, "layer_shed_list.html", "layer_shed_list", {
         "may_add_here": open_farms is None or bool(open_farms),
-        "page_obj": pg, "rows": shed_rows(pg.object_list), "f": f, "kpis": _kpis(request.user),
+        "rows": shed_rows(pg), "more": more, "f": f, "kpis": _kpis(request.user),
         "units": scoped_branches(request.user), "farms": scoped_farms(request.user).order_by("name"),
         "shed_types": LayerShed.SHED_TYPES, "housings": LayerShed.HOUSING,
         "multi_url": reverse("layer_shed_multi"), "quick_form": LayerShedForm(user=request.user),

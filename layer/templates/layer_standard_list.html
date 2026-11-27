@@ -12,19 +12,22 @@
   </div>
 </div>
 
-<form method="get" class="row g-2 mb-3">
-  <div class="col-md-3">
+<div class="card mb-3"><div class="card-body">
+<form method="get" class="row g-2 align-items-end">
+  <div class="col-12 col-md-3"><label class="form-label small mb-1">Breed</label>
     <select class="form-select" name="breed">
       <option value="">All breeds</option>
       {% for b in breeds %}<option value="{{ b.pk }}" {% if b.pk == breed %}selected{% endif %}>{{ b.name }}</option>{% endfor %}
     </select>
   </div>
-  <div class="col-auto"><button class="btn btn-outline-secondary">Filter</button></div>
+  <div class="col-auto d-flex gap-2"><button class="btn btn-primary">Submit</button><a class="btn btn-outline-secondary" href="?">Clear</a></div>
 </form>
+</div></div>
 
-<div class="card"><div class="card-body p-0"><div class="table-responsive">
-  <table class="table table-hover table-bordered mb-0 ds-grid">
-    <thead><tr><th>Breed</th><th>Version</th><th>Name</th><th>Effective from</th><th>Weeks</th><th>Status</th><th class="text-center">Action</th></tr></thead>
+{% include "_layer_list_more.html" with shown=page_obj|length %}
+<div class="card"><div class="card-header"><i class="fas fa-list"></i> Production Standard Register</div><div class="card-body p-0"><div class="layer-register-box">
+  <table class="table table-hover table-bordered mb-0 ds-grid layer-register" data-export="{% if tp.print %}1{% endif %}" data-empty="No production standards yet.">
+    <thead><tr><th>Breed</th><th>Version</th><th>Name</th><th>Effective from</th><th>Weeks</th><th>Status</th><th class="text-center no-sort">Action</th></tr></thead>
     <tbody>
     {% for s in page_obj %}
       <tr>
@@ -57,12 +60,9 @@
           {% endif %}
         </td>
       </tr>
-    {% empty %}
-      <tr><td colspan="7" class="text-center text-muted py-4">No production standards yet.</td></tr>
     {% endfor %}
     </tbody>
   </table>
 </div></div></div>
-{% include '_layer_pager.html' %}
 {% include '_layer_standard_history.html' %}
 {% endblock %}

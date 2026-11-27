@@ -12,7 +12,6 @@ import os
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
-from django.core.paginator import Paginator
 from django.db.models import Count, Exists, F, Func, IntegerField, OuterRef, Prefetch, Q, Subquery, Sum
 from django.db.models.functions import Coalesce
 from django.http import FileResponse, Http404
@@ -26,9 +25,7 @@ from layer.forms import LayerFarmDocumentForm, LayerFarmForm, LayerFarmPhotoForm
 from layer.models import (LayerBirdLedger, LayerFarm, LayerFarmDocument, LayerFarmPhoto, LayerFlock, LayerShed)
 from layer.scoping import allowed_shed_ids, open_unit_ids, scope
 from layer.services import flock as flock_svc
-from layer.ui import page, parse_int
-
-PAGE_SIZE = 25
+from layer.ui import listed, page, parse_int
 
 
 def farm_queryset(user):
@@ -108,14 +105,14 @@ def farm_list(request):
     qs = qs.prefetch_related(
         Prefetch("photos", queryset=LayerFarmPhoto.objects.select_related("uploaded_by")),
         Prefetch("documents", queryset=LayerFarmDocument.objects.select_related("uploaded_by")))
-    pg = Paginator(qs, PAGE_SIZE).get_page(request.GET.get("page"))
-    for farm in pg.object_list:
+    pg, more = listed(qs)
+    for farm in pg:
         farm.files = FarmStore(farm).items()
     managers = Employee.objects.filter(pk__in=base.exclude(manager__isnull=True).values("manager_id")).order_by("full_name")
     open_units = open_unit_ids(request.user)
     return page(request, "layer_farm_list.html", "layer_farm_list", {
         "may_add_here": open_units is None or bool(open_units),
-        "page_obj": pg, "rows": pg.object_list, "f": f, "kpis": kpis, "units": scoped_branches(request.user),
+        "rows": pg, "more": more, "f": f, "kpis": kpis, "units": scoped_branches(request.user),
         "managers": managers, "farm_types": LayerFarm.FARM_TYPES, "breadcrumb": _crumbs(("Farms", reverse("layer_farm_list"))),
         "quick_form": LayerFarmForm(user=request.user),
         "attach_kinds": FarmStore.kinds, "attach_default": FarmStore.default_kind})

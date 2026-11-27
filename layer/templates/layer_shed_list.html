@@ -44,15 +44,17 @@
     <a class="btn btn-outline-secondary" href="{% url 'layer_shed_list' %}" title="Clear filters"><i class="fas fa-xmark"></i></a></div>
 </form>
 
+{% include "_layer_list_more.html" with shown=rows|length %}
 <div class="card">
-  <div class="card-header"><i class="fas fa-table"></i> Sheds</div>
+  <div class="card-header"><i class="fas fa-list"></i> Shed Register</div>
   <div class="card-body p-0">
-    <div class="table-responsive">
-      <table class="table table-hover table-bordered mb-0 ds-grid lm-table lm-wide">
+    <div class="layer-register-box">
+      <table class="table table-hover table-bordered mb-0 ds-grid lm-table lm-wide layer-register" data-export="{% if tp.print %}1{% endif %}"
+             data-empty="No sheds match.{% if tp.add and may_add_here %} Use Add to create some.{% endif %}">
         <thead><tr>
           <th class="col-code">Code</th><th>Shed</th><th>Farm</th><th>Unit</th>
           <th class="col-num">Capacity</th><th class="col-num">Birds housed</th><th class="col-num">Live birds</th>
-          <th>Active flock</th><th>Status</th><th class="col-act text-center">Actions</th>
+          <th>Active flock</th><th>Status</th><th class="col-act text-center no-sort">Actions</th>
         </tr></thead>
         <tbody>
         {% for r in rows %}{% with shed=r.shed %}
@@ -62,9 +64,9 @@
               <div class="small text-muted">{{ shed.get_shed_type_display }} &middot; {{ shed.get_housing_display }}</div></td>
             <td><a href="{% url 'layer_farm_detail' shed.farm_id %}">{{ shed.farm.name }}</a></td>
             <td>{{ shed.farm.branch.name }}</td>
-            <td class="col-num">{% if shed.capacity %}{{ shed.capacity|floatformat:0 }}{% else %}No limit{% endif %}</td>
+            <td class="col-num" data-order="{{ shed.capacity|default:0 }}">{% if shed.capacity %}{{ shed.capacity|floatformat:0 }}{% else %}No limit{% endif %}</td>
             <td class="col-num">{{ r.housed|floatformat:0 }}</td>
-            <td class="col-num">{{ r.live|floatformat:0 }}{% if r.used is not None %}<div class="small text-muted">{{ r.used }}% used</div>{% endif %}</td>
+            <td class="col-num" data-order="{{ r.live|default:0 }}">{{ r.live|floatformat:0 }}{% if r.used is not None %}<div class="small text-muted">{{ r.used }}% used</div>{% endif %}</td>
             <td>{% for h in r.flocks %}<a href="{% url 'layer_flock_detail' h.flock.pk %}">{{ h.flock.name }}</a>{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-muted">Empty</span>{% endfor %}</td>
             <td>{% if shed.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-secondary">Inactive</span>{% endif %}
               {% if r.over %}<span class="badge bg-danger">Over capacity</span>{% endif %}</td>
@@ -83,15 +85,12 @@
               {% endif %}
             </td>
           </tr>
-        {% endwith %}{% empty %}
-          <tr><td colspan="10" class="text-center text-muted py-4">No sheds match.{% if tp.add and may_add_here %} Use Add to create some.{% endif %}</td></tr>
-        {% endfor %}
+        {% endwith %}{% endfor %}
         </tbody>
       </table>
     </div>
   </div>
 </div>
-{% include '_layer_pager.html' %}
 
 {% if tp.add and may_add_here %}
 <div class="offcanvas offcanvas-end lm-drawer" tabindex="-1" id="shedDrawer" aria-labelledby="shedDrawerLabel">

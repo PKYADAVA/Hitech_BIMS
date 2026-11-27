@@ -168,6 +168,30 @@ class LayerPlacementFlowTests(StaticLiveServerTestCase):
         self.assertEqual(page.input_value("#id_receipt"), str(self.receipt.pk))
         self.assertEqual(self.errors, [])
 
+    def test_a_narrow_window_still_shows_the_lists_action_column_and_dates_sort_as_dates(self):
+        page = self.page
+        post(make_placement(self.w, self.receipt, self.w["shed_a"], 100), self.admin)
+        for day in (date(2026, 3, 9), date(2026, 3, 10), date(2026, 4, 1)):
+            post(LayerDailyRecord.objects.create(date=day, flock=self.w["flock"], shed=self.w["shed_a"],
+                                                 mortality=1, culls=0), self.admin)
+        page.set_viewport_size({"width": 700, "height": 900})
+        page.goto(self._url("layer_daily_record_list"))
+        page.wait_for_selector(".dataTables_wrapper .dt-buttons")
+        cell = page.locator("table.layer-register tbody tr td:last-child").first
+        cell.scroll_into_view_if_needed()
+        place = """() => { const box = document.querySelector('.layer-scroll'),
+            td = document.querySelector('table.layer-register tbody tr td:last-child'),
+            a = td.getBoundingClientRect(), b = box.getBoundingClientRect();
+            const hit = document.elementFromPoint(a.left + 8, a.top + a.height / 2);
+            return [box.scrollWidth > box.clientWidth, a.right <= b.right + 1 && a.left >= b.left - 1,
+                    !!hit && td.contains(hit), b.width > 500]; }"""
+        # too wide to fit, yet Action is inside the table's box and on top, and the box has the page's full width
+        self.assertEqual(page.evaluate(place), [True, True, True, True])
+        dates = lambda: page.locator("table.layer-register tbody tr td:nth-child(2)").all_inner_texts()
+        page.locator("table.layer-register thead th").nth(1).click()
+        self.assertEqual(dates(), ["09-Mar-2026", "10-Mar-2026", "01-Apr-2026"])     # as text, April would come first
+        self.assertEqual(self.errors, [])
+
     def test_over_capacity_post_is_refused_in_the_browser(self):
         page = self.page
         page.on("dialog", lambda d: d.accept())

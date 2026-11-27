@@ -16,4 +16,4 @@
 {% block layer_content %}{% endblock %}
 {% endblock content %}
 
-{% block js %}{% block layer_js %}{% endblock %}{% endblock %}
+{% block js %}{% include "_layer_register_js.html" %}{% block layer_js %}{% endblock %}{% endblock %}

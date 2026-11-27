@@ -8,8 +8,10 @@ tables. Background and the audit that led here: `../LAYER_MODULE_PHASE0_AUDIT.md
 Phase 4 (Commercial), Phase 5 (Costing) and the follow-on round (movements and counts, sales orders,
 tax and freight, the shared Customer screens, expense posting, budgets, feed schedule, equipment,
 PDF and live narration) built. Phase 6 (phone API and app screens, alerts, the daily WhatsApp summary, over-the-air updates) is
-built apart from photo/GPS capture on the phone, a phone dashboard and a flock detail page. The Farm Master UI (section 3e) is built.**
-Phases 1-5 and the follow-on round are committed (`ae351f8`); the later work is on branch `feature/layer-farm-shed-ui`, uncommitted. Nothing is pushed.
+built, with phone photos and entry location, the phone dashboard and flock page. The Farm and Shed Masters, access
+limits, cross-farm moves and inactive-farm rules are built. Not tried on a physical phone yet.** Phases 1-5 and the
+follow-on round are commit `ae351f8`, the work after them `8a6a33c`, on branch `feature/layer-farm-shed-ui`; changes
+since then are not yet committed. Nothing is pushed.
 
 Demo data: `python manage.py seed_layer_demo` enters a worked example in
 hierarchy (branch -> farm -> shed -> flock -> documents) through the real
@@ -158,6 +160,11 @@ row-locked and every limit re-read under the lock:
 - **Spent hens.** Cannot sell more birds than the shed holds on the date and now.
 - **Flock closure.** Refused while the flock has live birds, or has movements after the
   closure date.
+- **A closed flock's bird counts cannot change.** The bird ledger refuses any row for a closed flock
+  (`LayerBirdLedger.save`), so no posting, and no reversal made by cancelling, correcting or deleting, can bring
+  birds back to it; the message says to cancel the closure first. Entries on a closed flock are refused with the
+  same advice, and no more chicks can be received for it. Expenses stay open, because bills arrive late. The
+  closure itself can be corrected. Edit forms keep a saved record's flock, closed or not.
 - **Ledger posting** (`layer/services/posting.py`), only while the switch is on and the
   document is dated on or after the cutoff:
   sale `Dr <customer's receivable ledger> / Cr <income account>`; return
@@ -170,8 +177,7 @@ row-locked and every limit re-read under the lock:
   (the stock issue rolls back with it). Cancelling, correcting or deleting a posted
   document cancels its voucher and, for a correction, posts a fresh one - whether or not
   the switch is still on.
-- Flock closure posts nothing: with no flock cost ledger (Phase 5) there is no cost to
-  move. It will gain a posting with Phase 5.
+- Flock closure posts nothing (see 3c).
 
 ## 3c. Costing (Phase 5)
 
@@ -196,9 +202,16 @@ the next look and the cost ledger cannot disagree with its documents.
   before go-live for an opening-balance flock (it has no chick receipt).
 - **Weekly cost per egg:** weeks start Monday; operating cost = feed + medicine + other
   (chicks are a one-off and left out); also grams of feed per egg.
-- Flock closure still posts nothing to the ledger of accounts: moving a flock's cost out
-  of inventory and expense accounts is a decision about the chart, not about costing,
-  and has not been made.
+- **Flock closure posts nothing to the ledger of accounts, and nothing is waiting for it to.** No Layer cost is
+  collected in a holding (work-in-progress) account that closing would have to move: chick receipts raise no
+  voucher, feed and medicine are inventory stock issues that raise none, and flock expenses (when posting is on) go
+  straight to their expense accounts. A closing entry would count costs twice or invent an amount. Some chart
+  templates (`account/coa_seed.py`) have a Work In Progress account; the development chart does not.
+- **So with ledger posting on, the books and the flock profit report differ.** The books get Layer sales, returns,
+  receipts and flock expenses. They do not get chick, feed or medicine cost from Layer, and the Purchase module and
+  inventory documents raise no vouchers either (only `account/services/journal.py` writes them). Unless those costs
+  reach the accounts another way, ledger profit looks higher than it is. An accountant should settle this before
+  posting is switched on.
 
 ## 3d. Tax, freight, orders and the shared Customer screens
 
@@ -391,6 +404,20 @@ and correcting all pass through it, on the web, the multi-entry table and the ph
 - Every form goes on offering the farm and shed a saved record already names, so it can be corrected. The web's
   placement and daily entry forms keep it through their page script, and the phone asks for the options with
   `?record=<id>`. The same covers a shed that has been switched off, and a flock that has since left the shed.
+
+## 3k. List pages (registers)
+
+Every record and master list is marked `layer-register` and gets the ERP's table tools from
+`layer/templates/_layer_register_js.html` (loaded by `layer_base.html`): rows per page, Copy / CSV / Excel / PDF /
+Print, Column visibility (remembered, as elsewhere), search and sortable headings.
+
+- **Action is pinned to the right.** On a narrow or zoomed window the other columns scroll sideways under it.
+- The export buttons need the tab's **Print** right; without it only Column visibility shows.
+- All matching rows are sent together (`layer.ui.listed`, at most 500), so search, sorting and export cover them;
+  beyond that the page says so and its filters reach the rest. Reports are not registers and still page by 25.
+- Dates printed `24-Nov-2026` sort as dates. A numeric cell with a second line under it carries `data-order`.
+- An empty register has no rows; its message is the table's `data-empty`. Do not add a "no records" row.
+- New Layer list: mark the table, put Action last, mark its heading `no-sort`, and use `listed`.
 
 ## 4. Figures
 
@@ -661,8 +688,8 @@ The phone holds no copy of Layer's screens. `layer/api.py` (mounted at `/api/v1/
 
 - **Phone:** entering several records at once (the web's table) has no phone screen; attachments are not kept in
   the offline queue.
-- **Posting a flock closure** to the ledger of accounts. With no work-in-progress account in the chart there is
-  no sound entry to make; this needs a decision about the chart. (Flock expenses, sales, returns and receipts do post.)
+- **Posting a flock closure** to the ledger of accounts: left out on purpose, see 3c. (Flock expenses, sales,
+  returns and receipts do post.)
 - **Moving birds into a different flock**, or merging two flocks; splitting a flock's costs between farms; moving
   feed or eggs automatically with the birds.
 - **Valuing live birds** in the profit figure (unsold eggs are valued).

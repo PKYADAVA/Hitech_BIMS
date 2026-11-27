@@ -12,20 +12,23 @@
   </div>
 </div>
 
-<form method="get" class="row g-2 mb-3">
-  <div class="col-md-2"><input class="form-control" name="q" value="{{ f.q }}" placeholder="Number"></div>
-  {% if cfg.has_flock is not False %}<div class="col-md-3"><select class="form-select" name="flock"><option value="">All flocks</option>
+<div class="card mb-3"><div class="card-body">
+<form method="get" class="row g-2 align-items-end">
+  <div class="col-6 col-md-2"><label class="form-label small mb-1">From Date</label><input type="date" class="form-control" name="from" value="{{ f.from }}"></div>
+  <div class="col-6 col-md-2"><label class="form-label small mb-1">To Date</label><input type="date" class="form-control" name="to" value="{{ f.to }}"></div>
+  {% if cfg.has_flock is not False %}<div class="col-6 col-md-2"><label class="form-label small mb-1">Flock</label><select class="form-select" name="flock"><option value="">All flocks</option>
     {% for x in flocks %}<option value="{{ x.pk }}" {% if f.flock == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>{% endif %}
-  <div class="col-md-2"><select class="form-select" name="status"><option value="">All status</option>
+  <div class="col-6 col-md-2"><label class="form-label small mb-1">Status</label><select class="form-select" name="status"><option value="">All status</option>
     {% for v, l in statuses %}<option value="{{ v }}" {% if f.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-  <div class="col-md-2"><input type="date" class="form-control" name="from" value="{{ f.from }}" title="From"></div>
-  <div class="col-md-2"><input type="date" class="form-control" name="to" value="{{ f.to }}" title="To"></div>
-  <div class="col-auto"><button class="btn btn-outline-secondary">Filter</button></div>
+  <div class="col-6 col-md-2"><label class="form-label small mb-1">Number</label><input class="form-control" name="q" value="{{ f.q }}" placeholder="Number"></div>
+  <div class="col-auto d-flex gap-2"><button class="btn btn-primary">Submit</button><a class="btn btn-outline-secondary" href="?">Clear</a></div>
 </form>
+</div></div>
 
-<div class="card"><div class="card-body p-0"><div class="table-responsive">
-  <table class="table table-hover table-bordered mb-0 ds-grid">
-    <thead><tr>{% for h in cfg.headers %}<th>{{ h }}</th>{% endfor %}<th>Status</th><th class="text-center">Attachments</th><th class="text-center">Action</th></tr></thead>
+{% include "_layer_list_more.html" with shown=rows|length %}
+<div class="card"><div class="card-header"><i class="fas fa-list"></i> {{ cfg.title }} Register</div><div class="card-body p-0"><div class="layer-register-box">
+  <table class="table table-hover table-bordered mb-0 ds-grid layer-register" data-export="{% if tp.print %}1{% endif %}" data-empty="No records found.">
+    <thead><tr>{% for h in cfg.headers %}<th>{{ h }}</th>{% endfor %}<th>Status</th><th class="text-center no-sort">Attachments</th><th class="text-center no-sort">Action</th></tr></thead>
     <tbody>
     {% for r in rows %}
       <tr>
@@ -33,7 +36,7 @@
         <td><span class="badge {% if r.obj.status == 'posted' %}bg-success{% elif r.obj.status == 'cancelled' %}bg-secondary{% elif r.obj.status == 'draft' %}bg-warning text-dark{% else %}bg-info text-dark{% endif %}">{{ r.obj.get_status_display }}</span></td>
         {% url 'layer_'|add:key|add:'_attachments' r.obj.pk as att_url %}
         <td class="text-center text-nowrap">{% include "_layer_attach_cell.html" with files=r.files att_url=att_url att_title=r.obj %}</td>
-        <td class="text-center text-nowrap"><a class="btn btn-sm btn-outline-primary" href="{% url 'layer_'|add:key|add:'_detail' r.obj.pk %}">Open</a>
+        <td class="text-center text-nowrap"><a class="btn btn-sm btn-outline-primary" title="Open" aria-label="Open" href="{% url 'layer_'|add:key|add:'_detail' r.obj.pk %}"><i class="fas fa-eye"></i></a>
           {% if tp.add and not r.locked %}<button type="button" class="btn btn-sm btn-outline-success lat-upload" data-url="{{ att_url }}" data-title="{{ r.obj }}" title="Upload attachment"><i class="fas fa-paperclip"></i></button>{% endif %}
           {% if not r.locked %}{% if tp.edit and r.obj.status == 'draft' or tp.edit and r.amend %}<a class="btn btn-sm btn-outline-secondary" title="Edit" href="{% url 'layer_'|add:key|add:'_edit' r.obj.pk %}"><i class="fas fa-pen"></i></a>{% endif %}
           {% if tp.delete and r.obj.status == 'draft' %}
@@ -46,10 +49,9 @@
             <button class="btn btn-sm btn-outline-danger" title="Delete"><i class="fas fa-trash"></i></button></form>
           {% endif %}{% else %}<span class="text-muted small" title="Needs access to a farm or shed outside yours">View only</span>{% endif %}</td>
       </tr>
-    {% empty %}<tr><td colspan="{{ cfg.headers|length|add:3 }}" class="text-center text-muted py-4">No records found.</td></tr>{% endfor %}
+    {% endfor %}
     </tbody>
   </table>
 </div></div></div>
-{% include '_layer_pager.html' %}
 {% include "_layer_attach_modals.html" with can_remove=tp.edit %}
 {% endblock %}
