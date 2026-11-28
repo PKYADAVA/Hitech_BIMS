@@ -195,6 +195,14 @@ export function LayerListScreen({ route, navigation }: NativeStackScreenProps<La
             ))}
           </ScrollView>
         ) : null}
+        {canAdd && item.multi ? (
+          // The + button adds one; this opens the several-rows screen, as the web's table does.
+          <Pressable style={[styles.several, { borderColor: colors.layer }]} accessibilityRole="button"
+            onPress={() => navigation.navigate("Batch", { kind, key })}>
+            <AppIcon name="table-row-plus-after" size={16} color={colors.layer} />
+            <Text style={[styles.severalText, { color: colors.layer }]}>Add several at once</Text>
+          </Pressable>
+        ) : null}
       </View>
       {list.isLoading ? <Loading /> : (
         <FlatList
@@ -335,6 +343,9 @@ const useStyles = makeStyles((c) => ({
   tileTitle: { ...type.caption, fontSize: 10, lineHeight: 12, fontWeight: "700", color: c.text, textAlign: "center" },
   chip: { borderWidth: 1, borderColor: c.border, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 6, marginRight: 8, backgroundColor: c.surface },
   chipText: { color: c.text, fontSize: 13, fontWeight: "600" },
+  several: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 6, marginTop: spacing.sm,
+    borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 6 },
+  severalText: { fontSize: 13, fontWeight: "700" },
   fab: { position: "absolute", right: 20, bottom: 24, width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", elevation: 4 },
   criteria: { color: c.textMuted, fontSize: 12, marginBottom: spacing.sm },
   rowTitle: { color: c.text, fontSize: type.body?.fontSize ?? 15, fontWeight: "700", marginBottom: 4 },

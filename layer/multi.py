@@ -129,7 +129,7 @@ def _row(key, spec, form, index, cache, errors=()):
             "errors": list(errors)}
 
 
-def _fills(key):
+def fills(key):
     """What choosing one field fills in elsewhere on the row. A scheduled vaccination brings its product,
     route and **egg withdrawal days** with it, as on the single form - without that a scheduled vaccine could
     be saved with no withdrawal, and the egg-sale hold would not apply."""
@@ -245,7 +245,7 @@ def multi_view(key):
             "title": cfg["title"], "icon": cfg["icon"], "back": tab, "is_doc": is_doc, "may_post": may_post,
             "common_cells": common_cells,
             "headings": headings, "rows": rows, "blank": _row(key, spec_, blank, "__i__", cache), "problems": problems,
-            "fills": _fills(key),
+            "fills": fills(key),
             "next_index": max([int(r["index"]) for r in rows] + [0]) + 1, "max_rows": MAX_ROWS,
             "single_url": reverse(tab.replace("_list", "_add"))})
 

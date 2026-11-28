@@ -363,3 +363,37 @@ describe("what the user is told", () => {
   });
 });
 
+
+describe("a Layer entry made with no signal", () => {
+  it("keeps its files under the names the picker gave them", async () => {
+    const { persistForOffline } = jest.requireMock("./files");
+    onlineManager.setOnline(false);
+    await save({
+      path: "/layer/docs/daily_record/",
+      body: { fields: { mortality: "3" }, files: [{ field: "files", uri: "content://x/123", name: "vet.pdf", type: "application/pdf" }] },
+    });
+    expect(persistForOffline).toHaveBeenCalledWith("files", "content://x/123", "vet.pdf", "application/pdf");
+    expect((await listEntries())[0].files).toHaveLength(1);
+  });
+
+  it("sends several rows as one entry, once, with the rows intact", async () => {
+    onlineManager.setOnline(false);
+    const rows = [{ shed: "1", mortality: "3" }, { shed: "2", mortality: "4" }];
+    await save({ path: "/layer/docs/daily_record/batch", body: { fields: { rows, then: "post" } } });
+    onlineManager.setOnline(true);
+    post.mockResolvedValue({ data: { data: { saved: [], count: 2, posted: false, warnings: ["Row 2: too many."] } } });
+    await runSync();
+    await runSync();
+    expect(post.mock.calls.filter((c) => c[0] === "/layer/docs/daily_record/batch")).toHaveLength(1);
+    expect(post.mock.calls[0][1]).toEqual({ rows, then: "post" });
+    const [entry] = await listEntries();
+    expect(isWarned(entry)).toBe(true);
+    expect(entry.sync_error).toContain("Row 2: too many.");
+  });
+
+  it("says why the ERP refused, not only that it did", () => {
+    expect(humanError({ status: 400, message: "Validation failed.", fields: { non_field_errors: ["Nothing was saved. Row 2: Shed: required."] } }))
+      .toBe("Nothing was saved. Row 2: Shed: required.");
+    expect(humanError({ status: 400, message: "Validation failed.", fields: {} })).toBe("Validation failed.");
+  });
+});

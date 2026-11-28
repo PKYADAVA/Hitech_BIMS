@@ -12,7 +12,7 @@ import { makeStyles, spacing, useTheme } from "@/theme";
 import { actOnDoc, actOnMaster, createDoc, deleteDoc, deleteMaster, fetchOptions, getDoc, getMaster, saveMaster, updateDoc, uploadAttachments } from "./api";
 import { AttachmentPicker, AttachmentsCard } from "./Attachments";
 import {
-  NEEDS_REASON, WORKFLOW_LABELS, drawable, narrowOptions, payloadOf, startingValues, statusTone, toFormField,
+  NEEDS_REASON, WORKFLOW_LABELS, applyFills, drawable, narrowOptions, payloadOf, startingValues, statusTone, toFormField,
   withInitial,
 } from "./fields";
 import { findItem, useLayerManifest } from "./hooks";
@@ -184,17 +184,22 @@ export function LayerFormScreen({ route, navigation }: NativeStackScreenProps<La
       }
       // A reading still in progress gets a few seconds; the entry is never held up for it.
       const point = wantsPlace ? place ?? await soon(placeRead.current, 3000) : null;
-      const res = await createDoc(key, item.title, { ...body, ...pointFields(point) }, post, v.date || null, point);
+      // Where the server takes them with the entry, the files travel (and wait for a signal) with it.
+      const together = !!item.attachments?.with_entry;
+      const res = await createDoc(key, item.title, { ...body, ...pointFields(point) }, post, v.date || null, point,
+        together ? files : []);
       if (res.queued) {
+        const kept = !files.length ? ""
+          : together ? " Its files are kept with it and will be sent too."
+          : " The files are not kept with it: attach them to the entry after it has been sent.";
         Alert.alert("Saved on this phone",
           `${item.title} ${res.offlineNo} will be sent when there is a signal.`
-          + (post ? " It will be posted then; if the ERP cannot post it, the Sync Center will tell you." : "")
-          + (files.length ? " The files are not kept with it: attach them to the entry after it has been sent." : ""));
+          + (post ? " It will be posted then; if the ERP cannot post it, the Sync Center will tell you." : "") + kept);
         navigation.goBack();
         return;
       }
-      const saved = res.data as { id: number; warnings?: string[] };
-      if (files.length) {
+      const saved = res.data as { id: number; warnings?: string[]; not_posted?: boolean };
+      if (files.length && !together) {
         // The entry is saved either way; a file that cannot go now is added from the entry's own screen.
         try {
           const sent = await uploadAttachments("docs", key, saved.id, files);
@@ -204,7 +209,9 @@ export function LayerFormScreen({ route, navigation }: NativeStackScreenProps<La
         }
       }
       await qc.invalidateQueries({ queryKey: ["layer"] });
-      if (saved.warnings?.length) Alert.alert("Saved, not posted", saved.warnings.join("\n"));
+      if (saved.warnings?.length) {
+        Alert.alert(saved.not_posted === false ? "Saved, check these" : "Saved, not posted", saved.warnings.join("\n"));
+      }
       navigation.replace("Detail", { key, id: saved.id });
     } catch (e) {
       const t = errorText(e);
@@ -291,7 +298,7 @@ export function LayerFormScreen({ route, navigation }: NativeStackScreenProps<La
             <FormControl field={toFormField(f, options)} value={v[f.name] ?? ""} values={v}
               error={errors[f.name]}
               onChange={(next) => {
-                setValues((cur) => ({ ...(cur ?? {}), [f.name]: next }));
+                setValues((cur) => applyFills(item.fills, f.name, next, cur ?? {}));
                 if (errors[f.name]) setErrors((e) => ({ ...e, [f.name]: "" }));
               }} />
             {f.gps === "longitude" && !locked ? (

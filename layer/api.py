@@ -26,6 +26,7 @@ docs/<key>/options/<field>      GET   choices for a select (``q``, ``ids``, ``li
 masters/<key>/                  GET   a master's list (read-only here)
 reports/<tab>/                  GET   a report as data, same filters as the web report
 lookups/<name>/                 GET   farms, flocks, customers, breeds, statuses (report filters)
+<kind>/<key>/batch           POST  several records at once, all or none ({"rows": [...], "then": "post"})
 <kind>/<key>/<id>/attachments   GET   a record's files; POST (multipart ``files``, ``caption``, ``kind``) uploads
                                 DELETE ?attachment=<id> removes one (documents, and the farm master)
 pages/dashboard                 GET   the dashboard, as blocks (see ``layer.phone_pages``)
@@ -58,9 +59,9 @@ from rest_framework.views import APIView
 
 from api.viewsets import V1ViewMixin
 from layer import attachments as attach_svc
-from layer import phone_pages, workflow
+from layer import multi, phone_pages, workflow
 from layer.models import LayerDocumentLog, LayerFlock, LayerWorkflowConfig, WorkflowDocument
-from layer.registry import LOCATION_DOCS, MODULE
+from layer.registry import LOCATION_DOCS, MODULE, MULTI
 from layer.services import location as location_svc
 from layer.services import overview
 
@@ -386,7 +387,10 @@ def _master_form(cfg, user, **kwargs):
 def _form_data(request):
     """The request body as a form would receive it. JSON values become one-item lists, a null
     is left out (so the field reads as empty), and booleans use the strings a checkbox sends."""
-    data = request.data
+    return _as_form_data(request.data)
+
+
+def _as_form_data(data):
     if isinstance(data, QueryDict):
         return data
     out = MultiValueDict()
@@ -426,6 +430,17 @@ def _report_items():
     return []
 
 
+def _multi_rules(kind, key, fields):
+    """How the app offers "several at once" on this tab, as the web's table does; None if it does not."""
+    spec = MULTI.get(key)
+    if not spec or spec["kind"] != kind:
+        return None
+    left_out = set(spec["common"]) | set(spec.get("skip", ()))
+    drawn = [f["name"] for f in fields if f["type"] not in ("file", "photo")]
+    return {"path": f"layer/{kind}s/{key}/batch", "common": [n for n in drawn if n in spec["common"]],
+            "rows": [n for n in drawn if n not in left_out], "max_rows": multi.MAX_ROWS}
+
+
 def build_manifest(user):
     """The menu and schema this user's phone should show. Pure function of the code and the
     user's rights, so it can be hashed for a version."""
@@ -462,11 +477,17 @@ def build_manifest(user):
                     fields=describe_form(form, f"layer/docs/{key}"),
                     attachments=_attach_rules(attach_svc.DocumentStore),
                     preview_narration=hasattr(cfg["model"], "build_narration") and "narration" not in form.fields,
-                    location=key in LOCATION_DOCS)
+                    location=key in LOCATION_DOCS,
+                    # What choosing one field fills in elsewhere (a scheduled vaccine's withdrawal days).
+                    fills=multi.fills(key))
+                if perms["add"]:
+                    item["multi"] = _multi_rules("doc", key, item["fields"])
             elif kind == "master":
                 item.update(icon=cfg["icon"], columns=cfg["headers"],
                             actions={a: perms[a] for a in ("add", "edit", "delete")},
                             fields=describe_form(_master_form(cfg, user), f"layer/masters/{key}"))
+                if perms["add"]:
+                    item["multi"] = _multi_rules("master", key, item["fields"])
                 if key == "farm":
                     item["attachments"] = _attach_rules(attach_svc.FarmStore)
                 if key == "flock":
@@ -514,7 +535,10 @@ def _attach_rules(store_class):
     """What the app needs to offer an upload, so a changed limit needs no new app."""
     return {"max_mb": attach_svc.MAX_BYTES // (1024 * 1024), "max_files": attach_svc.MAX_FILES,
             "kinds": [{"value": k, "label": str(label)} for k, label in (store_class.kinds or [])],
-            "default_kind": getattr(store_class, "default_kind", "")}
+            "default_kind": getattr(store_class, "default_kind", ""),
+            # A new document may be sent with its files in the same request. An app must not do that unless
+            # told so: a server that does not say it would drop them without a word.
+            "with_entry": store_class is attach_svc.DocumentStore}
 
 
 def _attach_state(store, user, tab):
@@ -698,6 +722,9 @@ def _save(request, key, cfg, obj):
 
     inst = form.save(commit=False)
     v._stamp(inst, user, creating=obj is None)
+    # Files may come with a new entry, so that one filed with no signal arrives whole.
+    uploads = request.FILES.getlist("files") if obj is None else []
+    left_out = []
     try:
         with transaction.atomic():
             inst.full_clean()
@@ -706,6 +733,13 @@ def _save(request, key, cfg, obj):
                 form.save_related(inst)
             if obj is None and key in LOCATION_DOCS:
                 location_svc.record_from(inst, data, user)
+            if uploads:
+                # In the entry's own transaction: if storage fails, nothing is saved and the phone's retry
+                # sends both again, rather than finding the entry there and its photos lost. A file that is
+                # not acceptable is a different matter - the entry is kept and the answer says which.
+                _saved, refused = attach_svc.add_files(
+                    attach_svc.DocumentStore(inst), uploads, str(data.get("attachment_caption", "")), user)
+                left_out = [f"Not attached - {why}" for why in refused]
     except DjangoValidationError as e:
         raise _django_error(e)
 
@@ -725,8 +759,96 @@ def _save(request, key, cfg, obj):
                 except (DjangoPermissionDenied, DjangoValidationError):
                     inst = type(inst).objects.get(pk=inst.pk)
     body = _detail(key, cfg, type(inst).objects.get(pk=inst.pk), user)
-    body["warnings"] = warnings
+    body["warnings"] = [*warnings, *left_out]
+    body["not_posted"] = bool(warnings)
     return Response(body, status=200 if obj else 201)
+
+
+class BatchView(V1ViewMixin, APIView):
+    """Several records in one go: the web's table for the phone. ``rows`` is a list of records, each with
+    every field (the shared ones repeated). All of them are saved, or none."""
+    permission_classes = [IsAuthenticated]
+    parser_classes = [JSONParser]
+
+    def post(self, request, kind, key):
+        spec = MULTI.get(key)
+        if spec is None or kind != f"{spec['kind']}s":
+            raise NotFound("That takes one record at a time.")
+        is_doc = spec["kind"] == "doc"
+        cfg = _doc_cfg(key) if is_doc else _master_cfg(key)
+        _require(request.user, cfg["tab"], "add")
+        body = request.data if hasattr(request.data, "get") else {}
+        rows = body.get("rows")
+        if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
+            raise ValidationError({"non_field_errors": ["Fill in at least one row."]})
+        if len(rows) > multi.MAX_ROWS:
+            raise ValidationError({"non_field_errors": [f"At most {multi.MAX_ROWS} rows at a time."]})
+
+        data = [_as_form_data(row) for row in rows]
+        make = _doc_form if is_doc else _master_form
+        forms_ = [make(cfg, request.user, data=d) for d in data]
+        problems = {}
+        for number, form in enumerate(forms_, 1):
+            if not form.is_valid():
+                problems[number] = [str(e) if name == "__all__" else f"{form.fields[name].label or name}: {e}"
+                                    for name, errs in form.errors.items() for e in errs]
+        if problems:
+            raise _row_errors(problems)
+
+        saved = []
+        try:
+            with transaction.atomic():
+                for number, (form, row) in enumerate(zip(forms_, data), 1):
+                    try:
+                        inst = multi._save_one(spec, cfg, form, request.user, then_post=False)
+                    except DjangoValidationError as e:
+                        raise _BatchRowFailed(number, [str(m) for m in e.messages])
+                    if is_doc and key in LOCATION_DOCS:
+                        location_svc.record_from(inst, row, request.user)
+                    saved.append(inst)
+        except _BatchRowFailed as failure:
+            raise _row_errors({failure.row: failure.texts})
+
+        warnings, posted = [], False
+        if is_doc and cfg.get("quick_post") and str(body.get("then", "")) == "post":
+            # All posted or none, as on the web. But a phone's entries may have waited hours for a signal and
+            # nobody is looking at the form, so what cannot be posted is kept as drafts, with the reason.
+            try:
+                with transaction.atomic():
+                    for number, inst in enumerate(saved, 1):
+                        try:
+                            workflow.transition(inst, "submit", request.user)
+                            workflow.transition(type(inst).objects.get(pk=inst.pk), "post", request.user)
+                        except DjangoValidationError as e:
+                            raise _BatchRowFailed(number, [str(m) for m in e.messages])
+                        except DjangoPermissionDenied as e:
+                            raise _BatchRowFailed(number, [str(e)])
+                posted = True
+            except _BatchRowFailed as failure:
+                warnings = [f"Row {failure.row}: {' '.join(failure.texts)}",
+                            f"Nothing was posted: all {len(saved)} are saved as drafts."]
+
+        out = []
+        for inst in saved:
+            fresh = type(inst).objects.get(pk=inst.pk)
+            out.append({"id": fresh.pk, "title": str(getattr(fresh, cfg["number"]) if is_doc else fresh)})
+        return Response({"saved": out, "count": len(out), "posted": posted, "warnings": warnings}, status=201)
+
+
+class _BatchRowFailed(Exception):
+    """Carries which row failed out of the transaction, so that it is rolled back."""
+
+    def __init__(self, row, texts):
+        super().__init__(texts)
+        self.row, self.texts = row, texts
+
+
+def _row_errors(problems):
+    """``{row number: [problems]}`` as an API error: per row for the form, and in one line each for the
+    phone's list of entries that could not be sent."""
+    lines = [f"Row {number}: {' '.join(texts)}" for number, texts in sorted(problems.items())]
+    fields = {f"row_{number}": texts for number, texts in problems.items()}
+    return ValidationError({**fields, "non_field_errors": ["Nothing was saved. " + " ".join(lines)]})
 
 
 class DocActionView(V1ViewMixin, APIView):
@@ -1141,6 +1263,7 @@ def layer_urls():
         path("layer/summary", SummaryView.as_view(), name="layer-summary"),
         path("layer/pages/dashboard", DashboardPageView.as_view(), name="layer-page-dashboard"),
         path("layer/pages/flock/<int:pk>", FlockPageView.as_view(), name="layer-page-flock"),
+        path("layer/<str:kind>/<str:key>/batch", BatchView.as_view(), name="layer-batch"),
         path("layer/docs/<str:key>/", DocListView.as_view(), name="layer-docs"),
         path("layer/docs/<str:key>/<int:pk>/", DocDetailView.as_view(), name="layer-doc"),
         path("layer/docs/<str:key>/<int:pk>/action", DocActionView.as_view(), name="layer-doc-action"),

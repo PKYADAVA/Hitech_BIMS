@@ -149,6 +149,7 @@ interface Failure {
   status?: number;
   code?: string;
   message?: string;
+  fields?: Record<string, string[]>;
   conflict?: SyncConflict;
 }
 
@@ -179,7 +180,9 @@ export function humanError(e: Failure): string {
   if (e.status >= 500) return "The ERP is not answering. It will retry by itself.";
   if (e.status === 403) return "You do not have access to save this.";
   if (e.status === 400 || e.status === 422) {
-    return e.message || "The ERP would not accept this entry. Check the details.";
+    // The ERP's own reason, where it gave one: its general message is only "Validation failed."
+    const reasons = e.fields?.non_field_errors?.join(" ");
+    return reasons || e.message || "The ERP would not accept this entry. Check the details.";
   }
   return e.message || "Could not send this entry.";
 }

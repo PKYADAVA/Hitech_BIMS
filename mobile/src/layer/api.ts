@@ -4,7 +4,7 @@ import { CapturedImage } from "@/capture";
 import { SaveResult, saveOffline } from "@/offline/save";
 
 import {
-  LayerAttachKind, LayerAttachmentState, LayerBlockPage, LayerDetail, LayerFigure, LayerManifest, LayerMasterDetail, LayerMasterRow, LayerOption, LayerPage, LayerReport, LayerRow,
+  LayerAttachKind, LayerBatchResult, LayerAttachmentState, LayerBlockPage, LayerDetail, LayerFigure, LayerManifest, LayerMasterDetail, LayerMasterRow, LayerOption, LayerPage, LayerReport, LayerRow,
 } from "./types";
 
 /** Every Layer path hangs from here, under the app's /api/v1/ base. */
@@ -88,14 +88,39 @@ export async function fetchReport(tab: string, params?: Params): Promise<LayerRe
 /**
  * Save a new document. Goes out now with a signal; with none it is kept on the phone and sent
  * later through the same queue every other module uses. `post` also submits and posts it.
+ * `files` go in the same request, so the entry and its photos are kept and sent together - only
+ * for a document whose attachment rules say `with_entry`.
  */
 export function createDoc(key: string, label: string, fields: Record<string, unknown>, post: boolean,
                           date?: string | null,
-                          gps?: { latitude: number; longitude: number; accuracy?: number | null } | null): Promise<SaveResult> {
+                          gps?: { latitude: number; longitude: number; accuracy?: number | null } | null,
+                          files: CapturedImage[] = []): Promise<SaveResult> {
   return saveOffline({
     type: `layer_${key}`, label, method: "POST", path: `${BASE}/docs/${key}/`, date: date ?? null, gps: gps ?? null,
-    body: { fields: post ? { ...fields, then: "post" } : fields },
+    body: {
+      fields: post ? { ...fields, then: "post" } : fields,
+      ...(files.length
+        ? { files: files.map((f) => ({ field: "files", uri: f.uri, name: f.name, type: f.mimeType })) }
+        : {}),
+    },
   });
+}
+
+/**
+ * Several documents in one go: all saved or none. Kept on the phone and sent later like a single
+ * one when there is no signal. `path` is the server's, from the tab's "several at once" rules.
+ */
+export function createBatch(key: string, label: string, path: string, rows: Record<string, unknown>[],
+                            post: boolean, date?: string | null): Promise<SaveResult> {
+  return saveOffline({
+    type: `layer_${key}`, label, method: "POST", path: `/${path.replace(/^\/+/, "")}`, date: date ?? null,
+    body: { fields: post ? { rows, then: "post" } : { rows } },
+  });
+}
+
+/** Masters are not queued, singly or several at once. */
+export async function saveMasterBatch(path: string, rows: Record<string, unknown>[]): Promise<LayerBatchResult> {
+  return (await http.post<Envelope<LayerBatchResult>>(`/${path.replace(/^\/+/, "")}`, { rows })).data.data;
 }
 
 /** Change a draft, or correct a posted document (``amend_reason`` is required for the latter). */
@@ -111,7 +136,7 @@ export async function deleteDoc(key: string, id: number, reason = ""): Promise<v
   await http.delete(`${BASE}/docs/${key}/${id}/`, { params: clean({ reason }) });
 }
 
-/** Files go straight to the server: they are not kept in the offline queue. */
+/** Files added to a record already on the server go straight there. */
 export async function uploadAttachments(kind: LayerAttachKind, key: string, id: number, files: CapturedImage[],
                                         caption = "", fileKind = ""): Promise<LayerAttachmentState & { refused?: string[] }> {
   const form = new FormData();

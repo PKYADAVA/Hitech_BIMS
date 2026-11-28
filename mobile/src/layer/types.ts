@@ -52,6 +52,27 @@ export interface LayerAttachmentRules {
   /** A farm asks what each paper is; documents ask nothing. */
   kinds: { value: string; label: string }[];
   default_kind: string;
+  /** A new entry may be sent with its files in one request, so both are kept while there is no signal. */
+  with_entry?: boolean;
+}
+
+/** What choosing one field fills in: field -> chosen value -> { other field: its value }. */
+export type LayerFills = Record<string, Record<string, Record<string, unknown>>>;
+
+/** "Several at once" on a tab: which fields are entered once, and which on every row. */
+export interface LayerMultiRules {
+  /** Where the rows are sent, relative to the API root. */
+  path: string;
+  common: string[];
+  rows: string[];
+  max_rows: number;
+}
+
+export interface LayerBatchResult {
+  saved: { id: number; title: string }[];
+  count: number;
+  posted: boolean;
+  warnings: string[];
 }
 
 export interface LayerAttachment {
@@ -88,6 +109,8 @@ export interface LayerItem {
   may_post?: boolean;
   fields?: LayerField[];
   preview_narration?: boolean;
+  fills?: LayerFills;
+  multi?: LayerMultiRules | null;
   /** A new entry may carry the phone's position. */
   location?: boolean;
   /** A master with a page of its own (a flock), as an API path with "{id}". */
@@ -216,6 +239,8 @@ export interface LayerDetail extends LayerRow {
   can_amend: boolean;
   can_remove: boolean;
   warnings?: string[];
+  /** Saved as a draft because it could not be posted (other warnings concern its files). */
+  not_posted?: boolean;
   changed?: boolean;
   location?: { text: string; map_url: string } | null;
   attachments?: LayerAttachment[];

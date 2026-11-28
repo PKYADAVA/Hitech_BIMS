@@ -282,9 +282,12 @@ class PhonePermissionTests(PhoneBase):
                 out += [(pattern.name, f"/api/v1/{route.replace('<str:name>', n)}")
                         for n in ("farms", "flocks", "customers", "breeds", "statuses")]
                 continue
-            values = iter(fill.get(pattern.name, []))
-            url = re.sub(r"<[^>]+>", lambda _m: str(next(values)), route)      # a new address needs a line above
-            out.append((pattern.name, f"/api/v1/{url}"))
+            # several-at-once has a documents form and a masters form, with separate rights
+            for given in ([["docs", "daily_record"], ["masters", "shed"]] if pattern.name == "layer-batch"
+                          else [fill.get(pattern.name, [])]):
+                values = iter(given)
+                url = re.sub(r"<[^>]+>", lambda _m: str(next(values)), route)  # a new address needs a line above
+                out.append((pattern.name, f"/api/v1/{url}"))
         return out
 
     def test_with_layer_switched_off_on_the_phone_every_address_is_shut(self):

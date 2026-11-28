@@ -10,6 +10,7 @@ import { useSideNav } from "@/store/sideNavStore";
 import { useTheme } from "@/theme";
 
 import { useLayerManifest } from "./hooks";
+import { LayerBatchScreen } from "./LayerBatchScreen";
 import { LayerHubScreen, LayerListScreen, LayerReportScreen } from "./LayerBrowseScreens";
 import { LayerDetailScreen, LayerFormScreen } from "./LayerDocScreens";
 import { LayerPageScreen } from "./LayerPageScreen";
@@ -22,6 +23,8 @@ export type LayerStackParams = {
   Form: { key: string; id?: number; kind?: "doc" | "master"; initial?: Record<string, unknown> };
   Page: { path: string; title?: string };
   Report: { tab: string; title: string };
+  /** Several records of one kind in one go. */
+  Batch: { kind: "doc" | "master"; key: string };
 };
 
 const Stack = createNativeStackNavigator<LayerStackParams>();
@@ -89,6 +92,7 @@ export function LayerStack() {
         <Stack.Screen name="List" component={LayerListScreen} />
         <Stack.Screen name="Detail" component={LayerDetailScreen} options={{ title: "" }} />
         <Stack.Screen name="Form" component={LayerFormScreen} />
+        <Stack.Screen name="Batch" component={LayerBatchScreen} />
         <Stack.Screen name="Report" component={LayerReportScreen} />
         <Stack.Screen name="Page" component={LayerPageScreen} options={{ title: "" }} />
       </Stack.Navigator>

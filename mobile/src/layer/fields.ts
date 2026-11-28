@@ -3,7 +3,7 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { IconName } from "@/components/AppIcon";
 import { FormField } from "@/config/forms";
 
-import { LayerField, LayerOption } from "./types";
+import { LayerField, LayerFills, LayerOption } from "./types";
 
 /** A server value as the text a form control holds. */
 export function asText(value: unknown): string {
@@ -27,6 +27,25 @@ export function withInitial(values: Record<string, string>, initial?: Record<str
   const out = { ...values };
   for (const [name, value] of Object.entries(initial ?? {})) {
     if (name in out) out[name] = asText(value);
+  }
+  return out;
+}
+
+/**
+ * The values after ``changed`` was set to ``value``, with whatever the server says that choice fills
+ * in - a scheduled vaccination brings its product, route and egg withdrawal days. Only fields the
+ * form really has are touched, and an empty fill leaves what is there.
+ */
+export function applyFills(
+  fills: LayerFills | undefined,
+  changed: string,
+  value: string,
+  values: Record<string, string>,
+): Record<string, string> {
+  const out = { ...values, [changed]: value };
+  for (const [name, filled] of Object.entries(fills?.[changed]?.[value] ?? {})) {
+    const text = asText(filled);
+    if (name in out && text !== "") out[name] = text;
   }
   return out;
 }

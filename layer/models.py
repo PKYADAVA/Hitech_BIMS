@@ -1136,6 +1136,14 @@ class NarratedDocument(WorkflowDocument):
     def build_narration(self):
         return ""
 
+    def narration_lines(self, *related):
+        """The lines a narration names: those typed on a form that is only being previewed
+        (``preview_lines``, never saved), else the saved ones."""
+        typed = getattr(self, "preview_lines", None)
+        if typed is not None:
+            return list(typed)
+        return list(self.lines.select_related(*related)) if self.pk else []
+
     def save(self, *args, **kwargs):
         if self.narration_source != "MANUAL":
             self.narration = self.build_narration()
@@ -1791,8 +1799,9 @@ class LayerEggGrading(NumberedModel, StockLinkedMixin, NarratedDocument):
         text = f"Graded {self.ungraded_used or 0} eggs at {self.farm.name}"
         if self.date:
             text += f" on {self.date:%d-%b-%Y}"
-        if self.pk and self.lines.exists():
-            text += ": " + ", ".join(f"{l.quantity} {l.grade.code}" for l in self.lines.select_related("grade"))
+        lines = self.narration_lines("grade")
+        if lines:
+            text += ": " + ", ".join(f"{l.quantity} {l.grade.code}" for l in lines)
         if self.wastage:
             text += f"; {self.wastage} wasted"
         return text + "."
@@ -2115,8 +2124,8 @@ class LayerEggSale(NumberedModel, StockLinkedMixin, NarratedDocument):
         if errors:
             raise ValidationError(errors)
 
-    def recalculate(self):
-        lines = list(self.lines.all())
+    def recalculate(self, lines=None):
+        lines = list(self.lines.all()) if lines is None else lines
         self.total_eggs = sum(l.quantity for l in lines)
         self.taxable_amount = sum((l.amount for l in lines), Decimal("0"))
         self.tax_amount = sum((l.tax_amount for l in lines), Decimal("0"))
@@ -2162,9 +2171,9 @@ class LayerEggSale(NumberedModel, StockLinkedMixin, NarratedDocument):
         text = f"Sold {self.total_eggs or 0:,} eggs from {self.farm.name} to {self.customer.name}"
         if self.date:
             text += f" on {self.date:%d-%b-%Y}"
-        if self.pk and self.lines.exists():
-            text += ": " + ", ".join(f"{l.quantity:,} {l.grade.code} @ {l.rate}"
-                                     for l in self.lines.select_related("grade"))
+        lines = self.narration_lines("grade")
+        if lines:
+            text += ": " + ", ".join(f"{l.quantity:,} {l.grade.code} @ {l.rate}" for l in lines)
         text += f" - total {self.total_amount or 0:,.2f}"
         return text + "."
 
@@ -2228,9 +2237,12 @@ class LayerEggSaleLine(models.Model):
     def __str__(self):
         return f"{self.grade.code} x {self.quantity} @ {self.rate}"
 
-    def save(self, *args, **kwargs):
+    def compute(self):
         self.amount = (Decimal(self.quantity) * Decimal(str(self.rate))).quantize(Decimal("0.01"))
         self.tax_amount = (self.amount * Decimal(str(self.tax_percent or 0)) / 100).quantize(Decimal("0.01"))
+
+    def save(self, *args, **kwargs):
+        self.compute()
         super().save(*args, **kwargs)
 
 
@@ -2294,8 +2306,9 @@ class LayerEggSaleReturn(NumberedModel, StockLinkedMixin, NarratedDocument):
         text = f"Eggs returned by {self.sale.customer.name} against {self.sale.sale_no}"
         if self.date:
             text += f" on {self.date:%d-%b-%Y}"
-        if self.pk and self.lines.exists():
-            text += ": " + ", ".join(f"{l.quantity:,} {l.grade.code}" for l in self.lines.select_related("grade"))
+        lines = self.narration_lines("grade")
+        if lines:
+            text += ": " + ", ".join(f"{l.quantity:,} {l.grade.code}" for l in lines)
         if self.reason:
             text += f" ({self.reason})"
         return text + "."
@@ -2816,11 +2829,13 @@ class LayerEggTransfer(NumberedModel, StockLinkedMixin, NarratedDocument):
     def build_narration(self):
         if not (self.from_farm_id and self.to_farm_id):
             return ""
-        text = f"Moved {self.total_eggs if self.pk else (self.ungraded_qty or 0):,} eggs from {self.from_farm.name} to {self.to_farm.name}"
+        lines = self.narration_lines("grade")
+        total = (self.ungraded_qty or 0) + sum(l.quantity for l in lines)
+        text = f"Moved {total:,} eggs from {self.from_farm.name} to {self.to_farm.name}"
         if self.date:
             text += f" on {self.date:%d-%b-%Y}"
-        if self.pk and self.lines.exists():
-            text += ": " + ", ".join(f"{l.quantity:,} {l.grade.code}" for l in self.lines.select_related("grade"))
+        if lines:
+            text += ": " + ", ".join(f"{l.quantity:,} {l.grade.code}" for l in lines)
             if self.ungraded_qty:
                 text += f", {self.ungraded_qty:,} ungraded"
         return text + "."
@@ -2901,10 +2916,15 @@ class LayerStockVerification(NumberedModel, StockLinkedMixin, NarratedDocument):
         text = f"Physical stock count at {self.farm.name}"
         if self.date:
             text += f" on {self.date:%d-%b-%Y}"
-        if self.pk and self.lines.exists():
-            diffs = [l for l in self.lines.select_related("item") if l.difference]
+        lines = self.narration_lines("item")
+        if lines and self.posted_at and getattr(self, "preview_lines", None) is None:
+            diffs = [l for l in lines if l.difference]
             text += (": " + ", ".join(f"{l.item.description or l.item.item_code} {l.difference:+,.3f}" for l in diffs)
                      if diffs else ": no differences")
+        elif lines:
+            # Differences are worked out on posting; until then there is only what was counted.
+            text += ": counted " + ", ".join(f"{l.item.description or l.item.item_code} {l.counted_qty:,.3f}"
+                                             for l in lines)
         return text + "."
 
     def egg_item_ids(self):
@@ -2994,8 +3014,8 @@ class LayerSalesOrder(NumberedModel, NarratedDocument):
         if self.delivery_date and self.date and self.delivery_date < self.date:
             raise ValidationError({"delivery_date": "Delivery cannot be before the order date."})
 
-    def recalculate(self):
-        lines = list(self.lines.all())
+    def recalculate(self, lines=None):
+        lines = list(self.lines.all()) if lines is None else lines
         self.total_eggs = sum(l.quantity for l in lines)
         self.total_amount = sum((l.amount for l in lines), Decimal("0"))
 
@@ -3024,8 +3044,9 @@ class LayerSalesOrder(NumberedModel, NarratedDocument):
         text = f"Order from {self.customer.name} for {self.total_eggs or 0:,} eggs from {self.farm.name}"
         if self.date:
             text += f" on {self.date:%d-%b-%Y}"
-        if self.pk and self.lines.exists():
-            text += ": " + ", ".join(f"{l.quantity:,} {l.grade.code} @ {l.rate}" for l in self.lines.select_related("grade"))
+        lines = self.narration_lines("grade")
+        if lines:
+            text += ": " + ", ".join(f"{l.quantity:,} {l.grade.code} @ {l.rate}" for l in lines)
         if self.delivery_date:
             text += f"; delivery by {self.delivery_date:%d-%b-%Y}"
         return text + "."
@@ -3056,8 +3077,11 @@ class LayerSalesOrderLine(models.Model):
     def __str__(self):
         return f"{self.grade.code} x {self.quantity} @ {self.rate}"
 
-    def save(self, *args, **kwargs):
+    def compute(self):
         self.amount = (Decimal(self.quantity) * Decimal(str(self.rate))).quantize(Decimal("0.01"))
+
+    def save(self, *args, **kwargs):
+        self.compute()
         super().save(*args, **kwargs)
 
 

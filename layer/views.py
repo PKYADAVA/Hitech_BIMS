@@ -643,11 +643,16 @@ def _preview_url(key, cfg, form, obj):
 @login_required
 @require_POST
 def narration_preview(request, key):
-    """The narration a document would get, from the form as it stands, without saving anything.
-    Header details only: a narration that names the lines is completed when the document is saved."""
+    """The narration a document would get, from the form as it stands, lines and all, without saving
+    anything."""
     cfg = DOCS.get(key)
     if cfg is None or not hasattr(cfg["model"], "build_narration"):
         raise Http404
+    # The address is shared by every document type, so the type's own screen is checked here: a
+    # preview of a sale shows the rates from the rate master.
+    from user.access import user_can
+    if not user_can(request.user, cfg["tab"], "view"):
+        raise PermissionDenied
     pk = parse_int(request.GET.get("pk"))
     obj = None
     if pk:
@@ -655,6 +660,8 @@ def narration_preview(request, key):
     form = cfg["form"](request.POST, instance=obj, user=request.user)
     form.is_valid()                                   # builds form.instance from whatever is valid so far
     try:
+        if hasattr(form, "preview_lines"):
+            form.instance.preview_lines = form.preview_lines()
         text = form.instance.build_narration() or ""
     except Exception:
         text = ""

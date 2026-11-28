@@ -332,7 +332,7 @@ flock occupies; a placement shows each shed's room and each receipt's birds left
   pack unit, collection round, expense category, shed sensor, flock budget.
 - Not given a table: documents that already hold lines (egg grading, egg sale and return, sales order, egg
   transfer, stock verification) and one-off events (chick receipt, spent-hen sale, flock closure).
-- Web only for now. The phone saves one entry at a time through its offline queue.
+- **On the phone** (section 8b) the same tabs offer **Add several at once** on their list.
 
 ## 3h. Attachments
 
@@ -353,8 +353,12 @@ GET lists, POST uploads, DELETE `?attachment=<id>` removes.
   and defaults to a **private document**; only "Photograph (of the place)" goes to public media.
 - The three certificate fields on a chick receipt are unchanged.
 - Phone: the manifest marks which records take files and the limits; record screens show them with Photo / Gallery /
-  File, and a new-entry form can pick files that upload right after saving. Files are **not** kept in the offline
-  queue: an entry saved without signal says so, and files are attached after it is sent.
+  File. A **new** document is sent with its files in one request (multipart `files`, offered only when the manifest
+  says `with_entry`, so a new app never sends them to a server that would drop them), so with no signal both wait
+  in the offline queue. The entry and its files are saved in one transaction: if storage fails nothing is saved and
+  the retry sends both again. A file that is not acceptable never loses the entry; the answer's `warnings` name it
+  (`not_posted` says whether any warning is about posting). Files added to a saved record, or to a farm, still need
+  a signal.
 
 ## 3i. Moving birds between farms
 
@@ -650,6 +654,17 @@ The phone holds no copy of Layer's screens. `layer/api.py` (mounted at `/api/v1/
   workflow steps, delete. All go through the web's forms, model checks, workflow and stock/posting services.
   Creates use the app's offline queue (Idempotency-Key), so entries made with no signal are sent later.
 - Masters (read-only), reports (the web report's own rows as data, same filters) and report-filter lookups.
+- **Several at once** (`POST <kind>s/<key>/batch`, `{"rows": [...], "then": "post"}`): offered on the tabs in
+  `MULTI` to those with the tab's Add right; the manifest's `multi` names the shared and per-row fields. Every row
+  goes through the tab's own form. All rows are saved or none (a refused row is named: `row_<n>` and a one-line
+  summary). With **Save & post** all are posted or none, but unlike the web, where the page keeps what was typed,
+  a batch that cannot be posted is **kept as drafts** with the reason - it may have waited hours for a signal.
+  Document batches use the offline queue; master batches, like single masters, need a signal. Each new field
+  entry in a batch records the phone's position.
+- **Fill-in rules** (`fills` in the manifest: field -> chosen value -> values) are applied by the app when a field
+  changes. A scheduled vaccination fills kind, product, route and **egg withdrawal days**; before this the phone
+  did not, so a scheduled vaccine could be saved with no withdrawal and the egg-sale hold would not apply.
+  Entries filed from a phone before this change should be checked.
 - Field types the app draws: text, textarea, number, decimal, date, time, boolean, select (photo/file are skipped).
   A new field of these types, a renamed label, a new document or report appears on phones with no build. Only a new
   *kind* of input, a new phone capability, or a bespoke screen needs one.
@@ -674,11 +689,11 @@ The phone holds no copy of Layer's screens. `layer/api.py` (mounted at `/api/v1/
   phone record pages with accuracy, the distance from the farm when the farm has coordinates, and a Google Maps
   link (opened only when tapped). A farm's or unit's latitude and longitude can be filled with "Use my current
   location". Entries made on the web, including several at once, have no location.
-- **Offline**: a queued entry keeps its position and is filed once however often it is sent (Idempotency-Key).
+- **Offline**: a queued entry keeps its position and files and is filed once however often it is sent
+  (Idempotency-Key). An entry the ERP refuses now shows its reason in the Sync Center, for every module.
   When **Save & post** cannot post, the server keeps a draft and answers with `warnings`; the app now keeps such
   a sent entry under **"Sent, but check these"** in the Sync Center, counted in the header, until it is
-  dismissed. This is in the shared sync engine, so it covers any module whose answer carries warnings. Files
-  are still not queued.
+  dismissed. This is in the shared sync engine, so it covers any module whose answer carries warnings.
 - **Permissions**: with Layer switched off under Mobile Access every Layer address refuses or answers empty.
   The report-filter lookups used to answer anyone signed in; they now need a Layer report on the phone, and the
   customer list needs the Layer Sales Register.
@@ -686,15 +701,16 @@ The phone holds no copy of Layer's screens. `layer/api.py` (mounted at `/api/v1/
 
 ## 9. Not yet built
 
-- **Phone:** entering several records at once (the web's table) has no phone screen; attachments are not kept in
-  the offline queue.
 - **Posting a flock closure** to the ledger of accounts: left out on purpose, see 3c. (Flock expenses, sales,
   returns and receipts do post.)
 - **Moving birds into a different flock**, or merging two flocks; splitting a flock's costs between farms; moving
   feed or eggs automatically with the birds.
 - **Valuing live birds** in the profit figure (unsold eggs are valued).
-- **Live narration that names the lines** of a sale or order before saving (header-level text is live).
 - A separate dispatch document that issues stock ahead of the sale (the sale issues it; the challan prints it).
+
+The live narration preview names the lines (and totals) of gradings, sales, orders, returns, egg transfers and
+stock counts before anything is saved, and needs the View right on that document's tab. A draft stock count says
+what was counted; differences appear once it is posted.
 
 ## 9b. Decided: who may change a posted entry
 

@@ -16,8 +16,9 @@ import { OfflineEntry, PRIORITY, SyncMethod } from "./types";
 
 export interface SaveBody {
   fields: Record<string, unknown>;
-  /** Local uris of just-captured files, by the field they belong to. */
-  files?: { field: string; uri: string }[];
+  /** Local uris of just-captured files, by the field they belong to. `name` and `type` are what
+   *  the picker called the file, for one whose uri says neither (a document from another app). */
+  files?: { field: string; uri: string; name?: string; type?: string }[];
 }
 
 export interface SaveSpec {
@@ -122,7 +123,7 @@ export async function saveOffline(spec: SaveSpec): Promise<SaveResult> {
   // directory whenever it wants storage, and a queued entry would be left
   // pointing at nothing.
   const files = await Promise.all(
-    (spec.body?.files ?? []).map((f) => persistForOffline(f.field, f.uri)));
+    (spec.body?.files ?? []).map((f) => persistForOffline(f.field, f.uri, f.name, f.type)));
 
   const now = new Date().toISOString();
   const offlineNo = await nextOfflineNumber();
@@ -191,13 +192,14 @@ async function sendNow(spec: SaveSpec, localId: string): Promise<unknown> {
       if (value === undefined || value === null) continue;
       form.append(field, String(value));
     }
-    for (const { field, uri } of spec.body!.files!) {
-      const name = uri.split("/").pop()?.split("?")[0] || `${field}.jpg`;
+    for (const file of spec.body!.files!) {
+      const { field, uri } = file;
+      const name = file.name || uri.split("/").pop()?.split("?")[0] || `${field}.jpg`;
       if (Platform.OS === "web") {
         form.append(field, await (await fetch(uri)).blob(), name);
       } else {
         const { mimeFromName } = await import("@/capture");
-        form.append(field, { uri, name, type: mimeFromName(name) } as unknown as Blob);
+        form.append(field, { uri, name, type: file.type || mimeFromName(name) } as unknown as Blob);
       }
     }
     body = form;

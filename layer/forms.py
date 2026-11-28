@@ -595,6 +595,12 @@ class LayerEggGradingForm(StyledForm):
             raise ValidationError("Enter the graded quantities.")
         return data
 
+    def preview_lines(self):
+        """The lines as typed so far, never saved: for the live narration."""
+        data = getattr(self, "cleaned_data", {})
+        return [LayerEggGradingLine(grade=g, quantity=data[f"grade_{g.pk}"])
+                for g in self.grades if data.get(f"grade_{g.pk}")]
+
     def save_related(self, instance):
         """Write the grade boxes as lines, then refresh the narration that names them."""
         instance.lines.all().delete()
@@ -749,6 +755,22 @@ class LayerEggSaleForm(StyledForm):
             raise ValidationError("Enter the eggs sold.")
         return data
 
+    def preview_lines(self):
+        """The lines as typed so far, never saved, with the totals worked out onto the instance."""
+        data = getattr(self, "cleaned_data", {})
+        lines = []
+        for g in self.grades:
+            qty = data.get(f"qty_{g.pk}")
+            if not qty:
+                continue
+            rate = data.get(f"rate_{g.pk}") or LayerEggRate.rate_for(
+                g, data.get("customer"), data.get("date") or timezone_today()) or 0
+            line = LayerEggSaleLine(grade=g, quantity=qty, rate=rate, tax_percent=data.get(f"tax_{g.pk}") or 0)
+            line.compute()
+            lines.append(line)
+        self.instance.recalculate(lines)
+        return lines
+
     def save_related(self, instance):
         instance.lines.all().delete()
         for g in self.grades:
@@ -804,6 +826,11 @@ class LayerEggSaleReturnForm(StyledForm):
                 if qty > left:
                     self.add_error(f"qty_{g.pk}", f"Only {left:,} eggs of grade {g.code} can still be returned on {sale.sale_no}.")
         return data
+
+    def preview_lines(self):
+        data = getattr(self, "cleaned_data", {})
+        return [LayerEggSaleReturnLine(grade=g, quantity=data[f"qty_{g.pk}"])
+                for g in self.grades if data.get(f"qty_{g.pk}")]
 
     def save_related(self, instance):
         instance.lines.all().delete()
@@ -955,6 +982,11 @@ class LayerEggTransferForm(StyledForm):
             raise ValidationError("Enter the eggs to move.")
         return data
 
+    def preview_lines(self):
+        data = getattr(self, "cleaned_data", {})
+        return [LayerEggTransferLine(grade=g, quantity=data[f"qty_{g.pk}"])
+                for g in self.grades if data.get(f"qty_{g.pk}")]
+
     def save_related(self, instance):
         instance.lines.all().delete()
         for g in self.grades:
@@ -1010,6 +1042,11 @@ class LayerStockVerificationForm(StyledForm):
             raise ValidationError("Enter the counted quantity for at least one item.")
         return data
 
+    def preview_lines(self):
+        data = getattr(self, "cleaned_data", {})
+        return [LayerStockVerificationLine(item=it, counted_qty=data[f"count_{it.pk}"])
+                for it in self.items if data.get(f"count_{it.pk}") is not None]
+
     def save_related(self, instance):
         instance.lines.all().delete()
         for it in self.items:
@@ -1061,6 +1098,21 @@ class LayerSalesOrderForm(StyledForm):
         if not self.resolved and not self.errors:
             raise ValidationError("Enter the eggs ordered.")
         return data
+
+    def preview_lines(self):
+        data = getattr(self, "cleaned_data", {})
+        lines = []
+        for g in self.grades:
+            qty = data.get(f"qty_{g.pk}")
+            if not qty:
+                continue
+            rate = data.get(f"rate_{g.pk}") or LayerEggRate.rate_for(
+                g, data.get("customer"), data.get("date") or timezone_today()) or 0
+            line = LayerSalesOrderLine(grade=g, quantity=qty, rate=rate)
+            line.compute()
+            lines.append(line)
+        self.instance.recalculate(lines)
+        return lines
 
     def save_related(self, instance):
         instance.lines.all().delete()

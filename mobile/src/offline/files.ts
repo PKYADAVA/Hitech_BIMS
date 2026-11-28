@@ -41,10 +41,12 @@ async function outboxDirectory() {
  */
 export async function persistForOffline(
   field: string,
-  uri: string
+  uri: string,
+  givenName?: string,
+  givenType?: string
 ): Promise<OfflineFile> {
-  const name = uri.split("/").pop()?.split("?")[0] || `${field}.jpg`;
-  const type = mimeFromName(name);
+  const name = givenName || uri.split("/").pop()?.split("?")[0] || `${field}.jpg`;
+  const type = givenType || mimeFromName(name);
 
   if (Platform.OS === "web") {
     const blob = await (await fetch(uri)).blob();
@@ -55,7 +57,8 @@ export async function persistForOffline(
   const dir = await outboxDirectory();
   // Prefixed with the clock so two photos of the same name from two rows
   // cannot land on each other.
-  const target = new File(dir, `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${name}`);
+  const safe = name.replace(/[\\/:*?"<>|]/g, "_");
+  const target = new File(dir, `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safe}`);
   new File(uri).copy(target);
   return { field, uri: target.uri, name, type };
 }
