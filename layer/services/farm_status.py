@@ -34,6 +34,7 @@ RULES = {
     "layereggpacking": (("farm", EGGS),),
     "layereggsale": (("farm", EGGS),),
     "layersalesorder": (("farm", EGGS),),
+    "layereggdispatch": (("farm", EGGS),),
     "layerstockverification": (("farm", EGGS),),
     "layereggtransfer": (("from_farm", EGGS), ("to_farm", NEW)),
 }
@@ -115,6 +116,8 @@ def _places(doc):
             moving_in = bool(doc.from_shed_id) and doc.from_shed.farm_id != target.pk
             yield "to_shed", target, NEW if moving_in else BIRDS
         return
+    if name == "layereggsale" and doc.dispatch_id:
+        return              # billing eggs that have already left finishes old work, like taking payment
     for field, need in RULES.get(name, ()):
         if getattr(doc, f"{field}_id"):
             related = getattr(doc, field)

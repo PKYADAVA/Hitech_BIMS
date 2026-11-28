@@ -19,7 +19,7 @@ from layer import api as layer_api
 from layer import forms as layer_forms
 from layer import views
 from layer.models import (LayerBirdLedger, LayerBirdSale, LayerBirdTransfer, LayerBranchAccess, LayerChickReceipt,
-                          LayerCustomerReceipt, LayerDailyRecord, LayerEggCollection, LayerEggGrading,
+                          LayerCustomerReceipt, LayerDailyRecord, LayerEggCollection, LayerEggDispatch, LayerEggGrading,
                           LayerEggInspection, LayerEggPacking, LayerEggSale, LayerEggSaleReturn, LayerEggTransfer,
                           LayerEquipment, LayerExpenseCategory, LayerFarm, LayerFarmAccess, LayerFeedConsumption,
                           LayerFlock, LayerFlockBudget, LayerFlockClosure, LayerFlockExpense, LayerHealthEvent,
@@ -118,6 +118,7 @@ class PlacesBase(TestCase):
                 "customer_receipt": LayerCustomerReceipt.objects.create(
                     date=DAY, farm=farm, customer=w["customer"], amount=Decimal("10"), account=w["account"]),
                 "sales_order": LayerSalesOrder.objects.create(date=DAY, farm=farm, customer=w["customer"]),
+                "egg_dispatch": LayerEggDispatch.objects.create(date=DAY, farm=farm, customer=w["customer"]),
                 "stock_verification": LayerStockVerification.objects.create(date=DAY, farm=farm),
                 "egg_transfer": LayerEggTransfer.objects.create(
                     date=DAY, from_farm=farm, to_farm=cls.farm if farm != cls.farm else cls.zulu, ungraded_qty=1),

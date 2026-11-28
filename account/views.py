@@ -1141,13 +1141,16 @@ JV_REPORT_COLUMNS = [
 
 @login_required(login_url="login")
 def journal_voucher_report(request):
-    """Account > Reports > Journal Voucher Report — every voucher in a date
-    range with its journal type, branch, cost centres, narration and totals,
-    each expandable to its own ledger lines.
+    """Account > Reports > Journal Voucher Report — every entry made in the
+    Journal in a date range with its journal type, branch, cost centres,
+    narration and totals, each expandable to its own ledger lines.
+
+    Entries other modules post for themselves are not listed here; they are in
+    the ledgers, so these totals are the Journal's own and are not meant to
+    match the trial balance.
 
     Money totals count Posted vouchers only: a Draft is not in the books yet and
-    a Cancelled one has been taken out, so adding either would disagree with the
-    ledger and the trial balance. Both are still listed, and the KPI strip
+    a Cancelled one has been taken out. Both are still listed, and the KPI strip
     reports them separately rather than hiding them.
     """
     from decimal import Decimal
@@ -1184,8 +1187,10 @@ def journal_voucher_report(request):
     # what is visible.
     from user.services.scoping import scope_any
 
+    from account.services import journal
+
     qs = scope_any(request.user,
-                   Voucher.objects.filter(), sectors="sector_id"
+                   journal.journal_entries(Voucher.objects.all()), sectors="sector_id"
                    ).select_related("sector", "created_by")                     .prefetch_related("lines__account", "lines__cost_center")                     .order_by("-date", "-id")
 
     fd = date_from_query(from_date)
@@ -1286,7 +1291,7 @@ def journal_voucher_report(request):
         "journal_types": Voucher.TYPE_CHOICES,
         "statuses": Voucher.STATUS_CHOICES,
         "users": get_user_model().objects.filter(
-            id__in=Voucher.objects.exclude(created_by=None)
+            id__in=journal.journal_entries(Voucher.objects.exclude(created_by=None))
             .values_list("created_by_id", flat=True)).order_by("username"),
         "company": CompanyProfile.get_solo(),
     }

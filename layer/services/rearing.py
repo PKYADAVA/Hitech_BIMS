@@ -136,6 +136,24 @@ def vaccinations_due(flock, as_of=None):
     return sorted(rows, key=lambda r: (r["due_date"], r["schedule"].name))
 
 
+def _withdrawal_events(flock_id, upto, by_then, seen=frozenset()):
+    """Medicines with a withdrawal that bear on a flock's eggs: its own, and those of any flock whose birds
+    joined it, given to that flock on or before the day they moved - through any chain of moves. Birds carry
+    their withdrawal with them."""
+    events = LayerHealthEvent.objects.filter(flock_id=flock_id, status=WorkflowDocument.POSTED,
+                                             withdrawal_days__gt=0)
+    if upto is not None:
+        events = events.filter(date__lte=upto)
+    yield from events
+    moves = LayerBirdTransfer.objects.filter(to_flock_id=flock_id, status=WorkflowDocument.POSTED)
+    if by_then and upto is not None:
+        moves = moves.filter(date__lte=upto)
+    for move in moves:
+        if move.pk not in seen:
+            before = move.date if upto is None else min(move.date, upto)
+            yield from _withdrawal_events(move.flock_id, before, by_then, seen | {move.pk})
+
+
 def egg_sale_blocked_until(flock, as_of=None, given_by_then=False):
     """The last day of any medication withdrawal still running, else None.
     Eggs from a flock must not be sold until this date has passed.
@@ -144,10 +162,7 @@ def egg_sale_blocked_until(flock, as_of=None, given_by_then=False):
     not ask for that, so it stays as strict as before."""
     as_of = as_of or _date.today()
     latest = None
-    events = LayerHealthEvent.objects.filter(flock=flock, status=WorkflowDocument.POSTED, withdrawal_days__gt=0)
-    if given_by_then:
-        events = events.filter(date__lte=as_of)
-    for ev in events:
+    for ev in _withdrawal_events(flock.pk, as_of if given_by_then else None, given_by_then):
         end = ev.withdrawal_until
         if end and end >= as_of and (latest is None or end > latest):
             latest = end

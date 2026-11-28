@@ -87,7 +87,7 @@ ITEM_ICONS = {
     "egg_collection": "egg", "egg_grading": "sort-variant", "egg_inspection": "magnify", "egg_packing": "package-variant",
     "egg_transfer": "tray-arrow-up", "stock_verification": "clipboard-check-outline",
     "egg_sale": "cart-outline", "egg_sale_return": "cart-arrow-down", "customer_receipt": "cash-multiple",
-    "bird_sale": "bird", "sales_order": "text-box-check-outline",
+    "bird_sale": "bird", "sales_order": "text-box-check-outline", "egg_dispatch": "truck-fast-outline",
 }
 #: Icons for the module's sections (the side list on the hub), by the section's label in the registry.
 SECTION_ICONS = {"Dashboard": "view-dashboard-outline", "Master": "database-cog-outline", "Egg Production": "egg",
@@ -325,8 +325,8 @@ def _narrowing(form, name, field):
     """Which other field's choice limits this picker, by farm. Declared once here; the server
     re-checks every value on save, so this only makes the pickers pleasant."""
     model = getattr(getattr(field, "queryset", None), "model", None)
-    # "to_shed": birds may be moved to any shed, on any farm
-    if model is None or name in ("farm", "flock", "to_shed") or not any(f.name == "farm" and f.many_to_one
+    # "to_shed" and "to_flock": birds may be moved to any shed, on any farm, and into any flock
+    if model is None or name in ("farm", "flock", "to_shed", "to_flock") or not any(f.name == "farm" and f.many_to_one
                                                           for f in model._meta.concrete_fields):
         return None
     if "farm" in form.fields and isinstance(form.fields["farm"], dj_forms.ModelChoiceField):

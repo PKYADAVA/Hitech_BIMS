@@ -101,7 +101,7 @@ def voucher_cards(request):
     company = _company(request)
     today = timezone.localdate()
     month_start = today.replace(day=1)
-    vouchers = Voucher.objects.filter(company=company)
+    vouchers = journal.journal_entries(Voucher.objects.filter(company=company))   # as the register lists
     posted = vouchers.filter(status="Posted")
 
     def total(qs):
@@ -123,7 +123,8 @@ def voucher_cards(request):
 class VoucherListCreateAPI(View):
     def get(self, request):
         company = _company(request)
-        qs = Voucher.objects.filter(company=company).select_related("financial_year", "created_by", "sector")
+        qs = journal.journal_entries(Voucher.objects.filter(company=company)).select_related(
+            "financial_year", "created_by", "sector")
         for param, field in [
             ("type", "voucher_type"),
             ("status", "status"),

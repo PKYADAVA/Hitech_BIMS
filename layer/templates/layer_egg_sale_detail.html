@@ -1,6 +1,8 @@
 {% extends "layer_doc_detail.html" %}
 {% block doc_extra %}
-{% if obj.status == 'posted' %}
+{% if obj.dispatch %}
+<div class="mb-3"><a class="btn btn-outline-secondary" href="{% url 'layer_egg_dispatch_detail' obj.dispatch.pk %}"><i class="fa-solid fa-truck-fast"></i> Dispatch {{ obj.dispatch.dispatch_no }}</a></div>
+{% elif obj.status == 'posted' %}
 <div class="mb-3"><a class="btn btn-outline-secondary" href="{% url 'layer_egg_sale_challan' obj.pk %}"><i class="fa-solid fa-truck-fast"></i> Delivery challan</a></div>
 {% endif %}
 {% endblock %}

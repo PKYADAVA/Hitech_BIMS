@@ -2,7 +2,9 @@
 {% block doc_extra %}
 <div class="card mb-3"><div class="card-header d-flex justify-content-between align-items-center">Ordered, supplied and still to supply
   {% if obj.status == 'posted' and not obj.fully_supplied %}
-  <a class="btn btn-sm btn-primary" href="{% url 'layer_egg_sale_add' %}?order={{ obj.pk }}"><i class="fas fa-cart-shopping"></i> Create egg sale from this order</a>{% endif %}</div>
+  <span class="d-flex flex-wrap gap-2">
+  <a class="btn btn-sm btn-outline-primary" href="{% url 'layer_egg_dispatch_add' %}?order={{ obj.pk }}"><i class="fa-solid fa-truck-fast"></i> Dispatch eggs for this order</a>
+  <a class="btn btn-sm btn-primary" href="{% url 'layer_egg_sale_add' %}?order={{ obj.pk }}"><i class="fas fa-cart-shopping"></i> Create egg sale from this order</a></span>{% endif %}</div>
   <div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0 text-nowrap">
     <thead><tr><th>Grade</th><th class="text-end">Ordered</th><th class="text-end">Rate</th><th class="text-end">Supplied</th><th class="text-end">To supply</th></tr></thead>
     <tbody>{% for r in obj.balance_rows %}
@@ -10,6 +12,9 @@
           <td class="text-end">{{ r.supplied }}</td><td class="text-end {% if r.balance == 0 %}text-success{% endif %}">{{ r.balance }}</td></tr>
     {% endfor %}</tbody></table></div></div></div>
 {% if obj.fully_supplied %}<div class="alert alert-success">This order has been supplied in full.</div>{% endif %}
+{% for d in obj.dispatches.all %}{% if forloop.first %}<div class="card mb-3"><div class="card-header">Egg dispatches against this order</div><div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0"><tbody>{% endif %}
+  <tr><td><a href="{% url 'layer_egg_dispatch_detail' d.pk %}">{{ d.dispatch_no }}</a></td><td>{{ d.date|date:"d-M-Y" }}</td><td>{{ d.get_status_display }}</td><td class="text-end">{{ d.total_eggs }} eggs sent{% if d.bill %}, billed on {{ d.bill.sale_no }}{% endif %}</td></tr>
+{% if forloop.last %}</tbody></table></div></div></div>{% endif %}{% endfor %}
 {% for sale in obj.sales.all %}{% if forloop.first %}<div class="card mb-3"><div class="card-header">Egg sales against this order</div><div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0"><tbody>{% endif %}
   <tr><td><a href="{% url 'layer_egg_sale_detail' sale.pk %}">{{ sale.sale_no }}</a></td><td>{{ sale.date|date:"d-M-Y" }}</td><td>{{ sale.get_status_display }}</td><td class="text-end">{{ sale.total_eggs }} eggs</td></tr>
 {% if forloop.last %}</tbody></table></div></div></div>{% endif %}{% endfor %}

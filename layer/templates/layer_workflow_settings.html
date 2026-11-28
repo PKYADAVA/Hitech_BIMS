@@ -104,6 +104,41 @@
           {% for a in accounts %}<option value="{{ a.pk }}" {% if posting.expense_credit_account_id == a.pk %}selected{% endif %}>{{ a.code }} - {{ a.description }}</option>{% endfor %}</select></div>
     </div>
   </div></div>
+  <div class="card mb-3"><div class="card-header">Chick, feed and medicine cost</div><div class="card-body">
+    <p class="small text-muted">When on, cost is expensed as it is used: each posted chick receipt, feed entry and
+      vaccination or medicine entry posts a voucher (Dr the cost account / Cr the account beside it). Feed and medicine
+      post the value issued from stock. Closing a flock posts nothing. Nothing dated before the cutoff is posted, and
+      entries already posted are not posted afterwards. Cancelling a document cancels its voucher whether or not this
+      is on. These entries go to the ledgers; they are not listed in the Journal.</p>
+    <div class="alert alert-warning small" role="alert"><i class="fas fa-triangle-exclamation me-1"></i>Ask your
+      accountant before turning this on. It assumes feed and medicine purchases were first booked to a stock (asset)
+      account. If those bills, or chick bills, are already booked straight to expense, the cost will be counted twice.</div>
+    <div class="row g-3">
+      <div class="col-md-4"><div class="form-check mt-4"><input class="form-check-input" type="checkbox" name="post_costs" id="post_costs" {% if posting.post_costs %}checked{% endif %}{% if not tp.edit %} disabled{% endif %}>
+        <label class="form-check-label" for="post_costs">Post chick, feed and medicine cost to the ledger</label></div></div>
+      <div class="col-md-4"><label class="form-label" for="costs_cutoff">Do not post cost dated before</label>
+        <input class="form-control" type="date" name="costs_cutoff" id="costs_cutoff" value="{{ posting.costs_cutoff_date|date:'Y-m-d' }}"{% if not tp.edit %} disabled{% endif %}></div>
+      <div class="col-md-4"></div>
+      <div class="col-md-4"><label class="form-label" for="chick_cost_account">Chick cost account (debited)</label>
+        <select class="form-select" name="chick_cost_account" id="chick_cost_account"{% if not tp.edit %} disabled{% endif %}><option value="">---------</option>
+          {% for a in accounts %}<option value="{{ a.pk }}" {% if posting.chick_cost_account_id == a.pk %}selected{% endif %}>{{ a.code }} - {{ a.description }}</option>{% endfor %}</select></div>
+      <div class="col-md-4"><label class="form-label" for="chick_credit_account">Chicks credited to</label>
+        <select class="form-select" name="chick_credit_account" id="chick_credit_account"{% if not tp.edit %} disabled{% endif %}><option value="">The supplier's own ledger</option>
+          {% for a in accounts %}<option value="{{ a.pk }}" {% if posting.chick_credit_account_id == a.pk %}selected{% endif %}>{{ a.code }} - {{ a.description }}</option>{% endfor %}</select></div>
+      <div class="col-md-4"><label class="form-label" for="feed_cost_account">Feed cost account (debited)</label>
+        <select class="form-select" name="feed_cost_account" id="feed_cost_account"{% if not tp.edit %} disabled{% endif %}><option value="">---------</option>
+          {% for a in accounts %}<option value="{{ a.pk }}" {% if posting.feed_cost_account_id == a.pk %}selected{% endif %}>{{ a.code }} - {{ a.description }}</option>{% endfor %}</select></div>
+      <div class="col-md-4"><label class="form-label" for="feed_stock_account">Feed stock account (credited)</label>
+        <select class="form-select" name="feed_stock_account" id="feed_stock_account"{% if not tp.edit %} disabled{% endif %}><option value="">---------</option>
+          {% for a in accounts %}<option value="{{ a.pk }}" {% if posting.feed_stock_account_id == a.pk %}selected{% endif %}>{{ a.code }} - {{ a.description }}</option>{% endfor %}</select></div>
+      <div class="col-md-4"><label class="form-label" for="medicine_cost_account">Vaccine and medicine cost account (debited)</label>
+        <select class="form-select" name="medicine_cost_account" id="medicine_cost_account"{% if not tp.edit %} disabled{% endif %}><option value="">---------</option>
+          {% for a in accounts %}<option value="{{ a.pk }}" {% if posting.medicine_cost_account_id == a.pk %}selected{% endif %}>{{ a.code }} - {{ a.description }}</option>{% endfor %}</select></div>
+      <div class="col-md-4"><label class="form-label" for="medicine_stock_account">Vaccine and medicine stock account (credited)</label>
+        <select class="form-select" name="medicine_stock_account" id="medicine_stock_account"{% if not tp.edit %} disabled{% endif %}><option value="">---------</option>
+          {% for a in accounts %}<option value="{{ a.pk }}" {% if posting.medicine_stock_account_id == a.pk %}selected{% endif %}>{{ a.code }} - {{ a.description }}</option>{% endfor %}</select></div>
+    </div>
+  </div></div>
   {% if tp.edit %}<button class="btn btn-primary"><i class="fas fa-save"></i> Save ledger posting</button>{% endif %}
 </form>
 

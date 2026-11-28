@@ -202,16 +202,18 @@ the next look and the cost ledger cannot disagree with its documents.
   before go-live for an opening-balance flock (it has no chick receipt).
 - **Weekly cost per egg:** weeks start Monday; operating cost = feed + medicine + other
   (chicks are a one-off and left out); also grams of feed per egg.
-- **Flock closure posts nothing to the ledger of accounts, and nothing is waiting for it to.** No Layer cost is
-  collected in a holding (work-in-progress) account that closing would have to move: chick receipts raise no
-  voucher, feed and medicine are inventory stock issues that raise none, and flock expenses (when posting is on) go
-  straight to their expense accounts. A closing entry would count costs twice or invent an amount. Some chart
-  templates (`account/coa_seed.py`) have a Work In Progress account; the development chart does not.
-- **So with ledger posting on, the books and the flock profit report differ.** The books get Layer sales, returns,
-  receipts and flock expenses. They do not get chick, feed or medicine cost from Layer, and the Purchase module and
-  inventory documents raise no vouchers either (only `account/services/journal.py` writes them). Unless those costs
-  reach the accounts another way, ledger profit looks higher than it is. An accountant should settle this before
-  posting is switched on.
+- **Cost in the accounts is expensed as it is used** (owner's decision, 28-Nov-2026), behind a switch and
+  cutoff of its own (`post_costs`, off by default; Access & Workflow > Ledger Posting). A posted chick receipt posts
+  Dr chick cost / Cr the chosen account, else the supplier's own ledger; feed and vaccination / medicine entries post
+  the value they issued from stock, Dr cost / Cr stock. A missing account, or the same account on both sides,
+  refuses the post and changes nothing. Cancelling, correcting or deleting cancels the voucher.
+- **Flock closure posts nothing to the ledger of accounts**, and never depends on accounting: no cost is held in a
+  holding (work-in-progress) account that closing would have to move.
+- **The books and the flock profit report can still differ.** With cost posting off, the books get no chick, feed or
+  medicine cost from Layer (the Purchase module and inventory documents raise no vouchers). With it on, the credit
+  side assumes purchases were first booked to stock; bills already booked straight to expense would be counted
+  twice. Entries made before the switch, or dated before its cutoff, are never posted. An accountant should settle
+  this before either switch is turned on.
 
 ## 3d. Tax, freight, orders and the shared Customer screens
 
@@ -423,6 +425,49 @@ Print, Column visibility (remembered, as elsewhere), search and sortable heading
 - An empty register has no rows; its message is the table's `data-empty`. Do not add a "no records" row.
 - New Layer list: mark the table, put Action last, mark its heading `no-sort`, and use `listed`.
 
+## 3l. Egg dispatch
+
+`LayerEggDispatch` (LED-, migration `0026`), Sales menu. For eggs that leave before the bill; a direct egg sale
+works as before. Owner's decisions: the bill takes the eggs accepted, the rest are recorded as returned or lost,
+and there is **one bill per dispatch**.
+
+- Posting issues the eggs from the farm's egg store (an ordinary Stock Issue) and posts nothing to the accounts.
+  The **egg-withdrawal hold is checked here**, when the eggs leave, with the same override reason as a sale.
+  A printable challan, without prices.
+- The bill is an egg sale with **Dispatch** chosen (`?dispatch=` from the dispatch's "Make the bill"). It issues no
+  stock. For every grade, billed + returned + lost must equal dispatched (`LayerEggSaleShortfall`). Returned eggs
+  are received back at the value they left at; lost ones need no stock entry. A nil bill (nothing accepted) is
+  allowed and closes the dispatch. Same farm and customer, not dated before the dispatch, and the dispatch's sales
+  order. Billing is allowed on a farm switched off since. Only the accepted eggs are posted to the ledger.
+- One bill is enforced by the form, the model and a database constraint over bills that are not cancelled.
+- A dispatch with a bill cannot be cancelled or deleted: cancel the bill first, which takes returned eggs out
+  again.
+- A **sales order's balance** counts eggs billed, plus eggs dispatched and not billed yet; an order with a live
+  dispatch cannot be cancelled.
+- Farm, shed and unit limits, inactive-farm rules, attachments, narration and the phone work as for other
+  documents (the phone draws it from the manifest; it needs no new screen).
+
+## 3m. Moving birds from one flock into another
+
+A Bird Transfer with **Into flock** (migration `0027`; blank = same flock). Owner's decisions: **any two flocks**,
+after a warning and with a reason; **cost moves with the birds**; the receiving flock keeps its own breed, age and
+production standard.
+
+- A reason is required and neither flock may be closed. The shed may be the same one, and mixing in place takes
+  no extra room. The web asks for confirmation, naming differences in breed and age; the record shows them. On the
+  phone the field's help says what follows, the record shows the differences, and no confirmation pops up.
+- The bird ledger books both ends as `flock_move`. A planned flock that receives birds becomes active.
+- **Birds housed** = placed or opened + received from other flocks. Birds moved out are not taken off, so the
+  giving flock's mortality percentage is not raised by birds that left alive. Its cost per bird leaves out the
+  birds moved away, as their cost went with them.
+- **Cost** (`services/costing.py`, `move_share`): `birds moved / (the giving flock's birds at the end of that day +
+  all it moved into other flocks that day)` of everything it carries up to the day, head by head. Worked out when
+  shown, never stored, so late or corrected costs dated before the move are shared too. The cost ledger names each
+  share; the weekly cost-per-egg figure does not count a share as spending. Egg and bird revenue does not move.
+- **Medication hold:** a medicine given to the giving flock on or before the move date holds the receiving flock's
+  eggs until it ends, through any chain of moves (`rearing._withdrawal_events`).
+- Cancelling puts birds and cost back; it is refused if the birds that arrived are no longer there.
+
 ## 4. Figures
 
 **Egg production (`layer/services/eggs.py`)**, read-only and derived from posted
@@ -621,7 +666,8 @@ Edited in existing code (six small, additive changes):
 
 ## 8. Deployment and rollback
 
-Deploy: the standard push-to-main flow; `migrate` applies `0001`-`0024` (`0024` adds the vehicle number and deaths on the way to bird transfers and the
+Deploy: the standard push-to-main flow; `migrate` applies `0001`-`0027` (`0027` adds a transfer's destination flock; `0026` the egg dispatch tables and the
+sale's link to one; `0025` the cost posting switch and accounts; `0024` adds the vehicle number and deaths on the way to bird transfers and the
 `transit` bird movement; `0023` is the entry-location table; `0022` is the permission-template table; `0021` is the two farm and shed access tables; `0020` is the attachment table; `0019` adds six optional columns to the shed for the Shed Master; `0018` only widens two lists of allowed values for the standards right and log; `0017` is the Farm Master: ten new farm columns and the photo and document tables, additive and reversible; `0016` the daily-summary settings; `0011` movements and counts; `0012` sales orders, tax and freight, with a data step that fills the new totals of existing sales from the old figures; `0013`-`0014` expense posting and budgets; `0015` feed schedule and equipment; `0010` adds expense categories and flock expenses; `0009` is the Unit label change, no data; `0006` adds the two workflow rights and the document log; `0007` the Phase 4 commercial tables; `0008` the posting accounts). They
 create tables and add columns to Layer's own tables only; no existing table is
 altered. No new dependency, no environment variable. After deploying, an
@@ -701,12 +747,12 @@ The phone holds no copy of Layer's screens. `layer/api.py` (mounted at `/api/v1/
 
 ## 9. Not yet built
 
-- **Posting a flock closure** to the ledger of accounts: left out on purpose, see 3c. (Flock expenses, sales,
-  returns and receipts do post.)
-- **Moving birds into a different flock**, or merging two flocks; splitting a flock's costs between farms; moving
-  feed or eggs automatically with the birds.
+- **Posting a flock closure** to the ledger of accounts: nothing to post, by the owner's choice of expensing cost
+  as it is used (see 3c).
+- Splitting a flock's costs between farms; moving feed or eggs automatically with the birds. (Birds can move into
+  another flock, see 3m.)
 - **Valuing live birds** in the profit figure (unsold eggs are valued).
-- A separate dispatch document that issues stock ahead of the sale (the sale issues it; the challan prints it).
+- Several bills for one dispatch (see 3l: one bill, by decision).
 
 The live narration preview names the lines (and totals) of gradings, sales, orders, returns, egg transfers and
 stock counts before anything is saved, and needs the View right on that document's tab. A draft stock count says

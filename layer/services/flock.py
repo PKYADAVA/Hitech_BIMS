@@ -28,7 +28,7 @@ def shed_stats(shed_ids):
     a moved bird twice; and a flock that has left does not pile up in the figure cycle after cycle.
     """
     ledger = LayerBirdLedger
-    arrived_or_left = Q(movement_type__in=[ledger.PLACEMENT, ledger.OPENING, ledger.TRANSFER])
+    arrived_or_left = Q(movement_type__in=[ledger.PLACEMENT, ledger.OPENING, ledger.TRANSFER, ledger.FLOCK_MOVE])
     rows = list(ledger.objects.filter(shed_id__in=shed_ids).values("shed_id", "flock_id")
                 .annotate(live=Sum("quantity"), housed=Sum("quantity", filter=arrived_or_left))
                 .filter(live__gt=0).order_by("shed_id", "flock_id"))

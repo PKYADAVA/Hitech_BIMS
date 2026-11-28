@@ -1,0 +1,27 @@
+{% extends "layer_form.html" %}
+{% block form_extra %}
+{{ flock_facts|json_script:"flock-facts" }}
+<script>
+(function () {
+  // Mixing two flocks is warned about before it is saved: what differs, and what follows the birds.
+  var form = document.getElementById("layer-form");
+  var facts = JSON.parse(document.getElementById("flock-facts").textContent || "{}");
+  if (!form) { return; }
+  form.addEventListener("submit", function (event) {
+    var from = $("#id_flock").val(), into = $("#id_to_flock").val();
+    if (!into || into === from) { return; }
+    var a = facts[from], b = facts[into], lines = ["You are mixing two flocks."];
+    if (a && b) {
+      if (a.breed !== b.breed) { lines.push("The breeds differ: " + a.breed + " into " + b.breed + "."); }
+      if (a.weeks !== b.weeks) {
+        lines.push("The ages differ: " + a.name + " is " + a.weeks + " weeks old, " + b.name + " is " + b.weeks + ".");
+      }
+    }
+    lines.push("The birds' cost and any medication hold go with them. The receiving flock's breed, age and " +
+               "production standard will apply to them.");
+    lines.push("Save this?");
+    if (!window.confirm(lines.join("\n\n"))) { event.preventDefault(); }
+  });
+})();
+</script>
+{% endblock %}

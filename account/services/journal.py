@@ -367,6 +367,18 @@ def sync_opening_voucher(company, fy=None, user=None):
     )
 
 
+# ------------------------------------------------------------------ the journal
+
+def journal_entries(vouchers):
+    """``vouchers`` narrowed to what the Journal lists: the entries a person made in the Journal.
+
+    What other modules post for themselves (``system_generated``) is stored exactly like any other voucher, so
+    ledgers, the trial balance, profit and loss and the balance sheet all include it - it is only not listed
+    in the Journal. Ledger figures must therefore never be read through this.
+    """
+    return vouchers.filter(system_generated=False)
+
+
 # ------------------------------------------------------------------ reports
 
 def _posted_lines(company):

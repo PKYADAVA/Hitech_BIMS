@@ -1,0 +1,28 @@
+{% extends "layer_form.html" %}
+{% block form_extra %}
+<script>
+(function () {
+  // The "returned" and "lost" boxes belong to billing a dispatch, so they show only when one is chosen.
+  // Choosing a dispatch on a new sale reloads the form filled in from it.
+  var $dispatch = $('#id_dispatch');
+  if (!$dispatch.length) { return; }
+  function show() {
+    var billing = !!$dispatch.val();
+    $('[data-dispatch-only]').each(function () {
+      var box = this.closest('.row > div');
+      if (box) { box.style.display = billing || this.value ? '' : 'none'; }
+    });
+  }
+  var isNew = {% if obj %}false{% else %}true{% endif %};
+  $dispatch.on('change', function () {
+    if (isNew) {
+      var chosen = $dispatch.val();
+      window.location.href = window.location.pathname + (chosen ? '?dispatch=' + encodeURIComponent(chosen) : '');
+      return;
+    }
+    show();
+  });
+  show();
+})();
+</script>
+{% endblock %}

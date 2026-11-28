@@ -139,7 +139,8 @@
   <div class="jv-head-icon"><i class="fas fa-book"></i></div>
   <div>
     <div class="jv-title">Journal Vouchers</div>
-    <div class="jv-sub">Double-entry vouchers; only postable ledger accounts accept lines</div>
+    <div class="jv-sub">Double-entry vouchers; only postable ledger accounts accept lines. Entries other
+      modules post automatically are not listed here; they appear in the ledgers.</div>
   </div>
   <div class="jv-head-actions">
     <button class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#trialBalanceModal">
@@ -807,7 +808,6 @@ $(document).ready(function () {
         }
         return '<tr>'
             + '<td><span class="jv-no">' + escapeHtml(v.voucher_no) + '</span>'
-            + (v.system_generated ? ' <span class="badge bg-info text-dark">Auto</span>' : '')
             + ' <a href="#" class="txn-history-link ' + txnHistoryColorClass(v.edit_count)
             + '" data-id="' + v.id + '" title="Transaction History'
             + (v.edit_count ? ' (edited ' + v.edit_count + 'x)' : '') + '">'

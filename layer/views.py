@@ -43,6 +43,8 @@ from layer.exports import document_pdf_response, pdf_response
 from layer.services import feedplan
 from layer.models import LayerFlockBudget
 from layer.models import SALES_ORDER, LayerSalesOrder
+from layer.models import EGG_DISPATCH, LayerEggDispatch
+from layer.forms import LayerEggDispatchForm
 from layer.models import (BIRD_TRANSFER, EGG_TRANSFER, STOCK_VERIFICATION, LayerBirdTransfer, LayerEggTransfer,
                           LayerStockVerification)
 from layer.models import FLOCK_EXPENSE, LayerExpenseCategory, LayerFlockExpense
@@ -728,7 +730,8 @@ def _doc_views(key, cfg):
                 messages.error(request, f"{obj} is {obj.get_status_display().lower()}; "
                                         "return it to draft before editing it.")
             return redirect(f"layer_{key}_detail", pk=obj.pk)
-        initial = {} if obj else {k: v for k, v in request.GET.items() if k in ("flock", "farm", "order") and v.isdigit()}
+        initial = {} if obj else {k: v for k, v in request.GET.items()
+                                  if k in ("flock", "farm", "order", "dispatch") and v.isdigit()}
         form = cfg["form"](request.POST or None, request.FILES or None, instance=obj,
                            user=request.user, initial=initial)
         if amending and request.method == "POST" and form.is_valid():
@@ -1504,6 +1507,11 @@ def _sale_rows(o):
     rows = [("Farm", o.farm.name), ("Egg store", o.farm.egg_store or "-"), ("Customer", o.customer.name),
             ("Sales order", o.order.order_no if o.order_id else "-"),
             ("Vehicle", o.vehicle or "-"), ("Driver", o.driver or "-")]
+    if o.dispatch_id:
+        rows.append(("Bills dispatch", f"{o.dispatch.dispatch_no} ({o.dispatch.date:%d-%b-%Y})"))
+        rows += [(f"Grade {s.grade.code} - not billed",
+                  f"{s.returned:,} returned to store, {s.lost:,} broken or lost")
+                 for s in o.shortfalls.select_related("grade")]
     rows += [(f"Grade {l.grade.code} - {l.grade.name}",
               f"{l.quantity:,} eggs @ {l.rate} = {_money(l.amount)}"
               + (f" + tax {l.tax_percent}% {_money(l.tax_amount)}" if l.tax_percent else ""))
@@ -1781,20 +1789,33 @@ def weekly_cost_report(request):
 # ==========================================================================
 # Phase 7: movements and counts
 # ==========================================================================
+def _flock_facts(user):
+    """What the bird transfer page needs to warn, before saving, that two flocks differ."""
+    return {str(f.pk): {"name": f.name, "breed": f.breed.name, "weeks": f.age_weeks()}
+            for f in scoped_flocks(user).select_related("breed")}
+
+
 DOCS["bird_transfer"] = dict(
     model=LayerBirdTransfer, form=LayerBirdTransferForm, tab="layer_bird_transfer_list", doc_type=BIRD_TRANSFER,
     title="Bird Transfer", icon="fa-right-left", quick_post=True,
     headers=["Transfer No", "Date", "Flock", "From", "To", "Birds"],
     # between farms each end is named with its farm
-    cells=lambda o: [o.transfer_no, _date(o), o.flock.name, str(o.from_shed) if o.crossing else o.from_shed.name,
+    cells=lambda o: [o.transfer_no, _date(o), f"{o.flock.name} into {o.to_flock.name}" if o.mixing else o.flock.name,
+                     str(o.from_shed) if o.crossing else o.from_shed.name,
                      str(o.to_shed) if o.crossing else o.to_shed.name, f"{o.quantity:,}"],
-    number="transfer_no", select=("flock", "from_shed__farm", "to_shed__farm"),
-    detail_rows=lambda o: ([("Flock", f"{o.flock.name} ({o.flock.breed.name})"), ("From shed", o.from_shed),
+    number="transfer_no", select=("flock", "to_flock", "from_shed__farm", "to_shed__farm"),
+    context=lambda request: {"flock_facts": _flock_facts(request.user)},
+    detail_rows=lambda o: ([("Flock", f"{o.flock.name} ({o.flock.breed.name})")]
+                           + ([("Into flock", f"{o.to_flock.name} ({o.to_flock.breed.name})"),
+                               ("Mixing", " ".join(o.mixing_warnings()))] if o.mixing else [])
+                           + [("From shed", o.from_shed),
                             ("To shed", o.to_shed), ("Birds moved", f"{o.quantity:,}"), ("Vehicle", o.vehicle or "-")]
                            + ([("Died on the way", f"{o.dead_in_transit:,}"), ("Arrived", f"{o.arrived:,}")]
                               if o.crossing else [])
                            + [("Reason", o.reason or "-"),
-                              ("Now in " + o.to_shed.name, f"{o._count(o.to_shed):,}")]))
+                              ((f"{o.to_flock.name} now in {o.to_shed.name}" if o.mixing
+                                else "Now in " + o.to_shed.name),
+                               f"{o._count(o.to_shed, flock_id=o.destination_flock.pk):,}")]))
 DOCS["egg_transfer"] = dict(
     model=LayerEggTransfer, form=LayerEggTransferForm, tab="layer_egg_transfer_list", doc_type=EGG_TRANSFER,
     title="Egg Transfer", icon="fa-truck-fast", quick_post=True, has_flock=False,
@@ -1846,6 +1867,49 @@ DOCS["sales_order"] = dict(
  ) = _doc_views("sales_order", DOCS["sales_order"])
 
 
+def _dispatch_bill(o):
+    bill = o.bill
+    if bill is not None:
+        return f"{bill.sale_no} ({bill.get_status_display().lower()})"
+    return "Not billed" if o.status == WorkflowDocument.POSTED else "-"
+
+
+def _dispatch_rows(o):
+    rows = [("Farm", o.farm.name), ("Customer", o.customer.name),
+            ("Sales order", o.order.order_no if o.order_id else "-"),
+            ("Vehicle", o.vehicle or "-"), ("Driver", o.driver or "-")]
+    rows += [(f"Grade {l.grade.code} - {l.grade.name}", f"{l.quantity:,} eggs") for l in o.lines.select_related("grade")]
+    rows += [("Total eggs", f"{o.total_eggs:,}"), ("Bill", _dispatch_bill(o))]
+    if o.hold_override_reason:
+        rows.append(("Withdrawal override", o.hold_override_reason))
+    return rows
+
+
+DOCS["egg_dispatch"] = dict(
+    model=LayerEggDispatch, form=LayerEggDispatchForm, tab="layer_egg_dispatch_list", doc_type=EGG_DISPATCH,
+    title="Egg Dispatch", icon="fa-truck-fast", quick_post=True, has_flock=False,
+    headers=["Dispatch No", "Date", "Farm", "Customer", "Eggs", "Vehicle", "Bill"],
+    cells=lambda o: [o.dispatch_no, _date(o), o.farm.name, o.customer.name, f"{o.total_eggs:,}", o.vehicle or "-",
+                     _dispatch_bill(o)],
+    number="dispatch_no", select=("farm", "customer", "order"), detail_rows=_dispatch_rows)
+(egg_dispatch_list, egg_dispatch_form, egg_dispatch_detail, egg_dispatch_action, egg_dispatch_delete
+ ) = _doc_views("egg_dispatch", DOCS["egg_dispatch"])
+
+
+@login_required
+def egg_dispatch_challan(request, pk):
+    """The paper that travels with the eggs: what went, to whom, in which vehicle. No prices."""
+    from account.models import CompanyProfile
+    dispatch = get_object_or_404(
+        scope(request.user, LayerEggDispatch.objects.select_related("farm", "customer", "order")), pk=pk)
+    if dispatch.status != WorkflowDocument.POSTED:
+        messages.error(request, "A delivery challan is printed for a posted dispatch.")
+        return redirect("layer_egg_dispatch_detail", pk=dispatch.pk)
+    return page(request, "layer_egg_dispatch_challan.html", "layer_egg_dispatch_list", {
+        "dispatch": dispatch, "lines": dispatch.lines.select_related("grade"),
+        "company": CompanyProfile.get_solo()})
+
+
 @login_required
 def egg_sale_challan(request, pk):
     """A printable delivery challan for a posted egg sale: what went, to whom, in which vehicle.
@@ -1853,6 +1917,9 @@ def egg_sale_challan(request, pk):
     from account.models import CompanyProfile
     sale = get_object_or_404(scope(request.user, LayerEggSale.objects.select_related("farm", "customer", "order")),
                              pk=pk)
+    if sale.dispatch_id:
+        messages.info(request, "These eggs went out on a dispatch; its delivery challan is the one to print.")
+        return redirect("layer_egg_dispatch_challan", pk=sale.dispatch_id)
     if sale.status != WorkflowDocument.POSTED:
         messages.error(request, "A delivery challan is printed for a posted sale.")
         return redirect("layer_egg_sale_detail", pk=sale.pk)

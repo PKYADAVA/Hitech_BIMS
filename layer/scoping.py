@@ -68,6 +68,7 @@ RULES = {
     "layereggsale": _FARM_RECORD,
     "layercustomerreceipt": _FARM_RECORD,
     "layersalesorder": _FARM_RECORD,
+    "layereggdispatch": _FARM_RECORD,
     "layerstockverification": _FARM_RECORD,
     "layereggsalereturn": {"farm": "sale__farm_id"},
     "layereggtransfer": {"farm": "from_farm_id"},          # the sending farm's document

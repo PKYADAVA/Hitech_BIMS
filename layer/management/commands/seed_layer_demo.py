@@ -23,6 +23,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.db.models import Sum
@@ -84,6 +85,7 @@ class Command(BaseCommand):
             self._farm_details(admin, masters)
             self._shed_details(admin)
             self._cross_farm(admin)
+            self._dispatch_and_mix(admin)
 
     # ------------------------------------------------------------------
     def _masters(self):
@@ -1100,3 +1102,80 @@ def _cross_farm(self, admin):
 
 
 Command._cross_farm = _cross_farm
+
+
+def _dispatch_and_mix(self, admin):
+    """Two egg dispatches (one billed, with eggs returned and lost; one still waiting for its bill) and a move
+    of birds into another flock left as a **draft**, so the demo flocks keep their figures until it is posted.
+
+    Nothing is added if any dispatch or flock-to-flock move exists, or without egg stock and a customer."""
+    from inventory.models import warehouse_item_stock
+    from layer.forms import LayerEggDispatchForm, LayerEggSaleForm
+    from layer.models import LayerBirdTransfer, LayerEggDispatch, LayerEggGrade
+    from layer.services import flock as flock_svc
+    from sales.models import Customer
+
+    if LayerEggDispatch.objects.exists() or LayerBirdTransfer.objects.filter(to_flock__isnull=False).exists():
+        return
+    day = timezone.localdate()
+    customer = Customer.objects.order_by("id").first()
+    stocked = None
+    for farm in LayerFarm.objects.filter(is_active=True, egg_store__isnull=False).order_by("id"):
+        for grade in LayerEggGrade.objects.filter(is_active=True).select_related("item"):
+            if warehouse_item_stock(grade.item_id, farm.egg_store_id) >= 300:
+                stocked = stocked or (farm, grade)
+    if customer is None or stocked is None:
+        return
+    farm, grade = stocked
+    self.stdout.write(self.style.MIGRATE_HEADING("13. Egg dispatch, and birds moving between flocks"))
+
+    def enter(form_class, data):
+        form = form_class(data, user=admin)
+        if not form.is_valid():
+            return None
+        doc = form.save(commit=False)
+        doc.created_by = doc.modified_by = admin
+        doc.full_clean()
+        doc.save()
+        form.save_related(doc)
+        workflow.transition(doc, "submit", admin)
+        return workflow.transition(doc, "post", admin)
+
+    sent = []
+    for eggs, vehicle in ((150, "UP 45 AB 1234"), (90, "UP 45 CD 5678")):
+        try:
+            with transaction.atomic():
+                doc = enter(LayerEggDispatchForm, {"date": day, "farm": farm.pk, "customer": customer.pk,
+                                                   f"qty_{grade.pk}": eggs, "vehicle": vehicle})
+        except ValidationError as e:              # an egg-withdrawal hold today, for one
+            self._say(f"Egg dispatch not entered: {' '.join(e.messages)}")
+            return
+        if doc is None:
+            return
+        sent.append(doc)
+        self._say(f"Egg Dispatch {doc.dispatch_no}: {eggs} eggs of grade {grade.code} from {farm.name}")
+    first = sent[0]
+    bill = enter(LayerEggSaleForm, {"date": day, "farm": farm.pk, "customer": customer.pk, "dispatch": first.pk,
+                                    f"qty_{grade.pk}": 140, f"rate_{grade.pk}": "5", f"back_{grade.pk}": 7,
+                                    f"lost_{grade.pk}": 3})
+    if bill is not None:
+        self._say(f"Egg Sale {bill.sale_no} bills {first.dispatch_no}: 140 accepted, 7 returned to store, 3 lost. "
+                  f"{sent[1].dispatch_no} is waiting for its bill")
+
+    flocks = list(LayerFlock.objects.filter(status=LayerFlock.ACTIVE).order_by("id"))
+    giving = next(((f, a) for f in flocks for a in flock_svc.flock_allocations(f)
+                   if a["birds"] >= 200 and a["shed"].farm.is_active), None)
+    other = next((f for f in flocks if giving and f.pk != giving[0].pk), None)
+    if giving is None or other is None:
+        return
+    flock, held = giving
+    move = LayerBirdTransfer(date=day, flock=flock, to_flock=other, from_shed=held["shed"], to_shed=held["shed"],
+                             quantity=100, reason="Example only: mixing two flocks", created_by=admin,
+                             modified_by=admin)
+    move.full_clean()
+    move.save()
+    self._say(f"Bird Transfer {move.transfer_no} (draft, not posted): 100 birds of {flock.name} into {other.name}. "
+              "Open it to see the mixing warning; posting it would move their cost too")
+
+
+Command._dispatch_and_mix = _dispatch_and_mix

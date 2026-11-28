@@ -12,6 +12,9 @@ Costs charged to a flock
 * **Medicine** - the same, for vaccination and medicine documents.
 * **Other**    - posted flock expenses (labour, electricity, litter, ...).
 
+Birds moved into another flock take a share of cost with them (see ``move_share``): it comes off the flock they
+leave and goes on the flock they join, under the same heads.
+
 Not charged: packing material and anything issued at farm level (no flock to put it
 on), and the cost of bringing a flock already on the farm at go-live (an opening-balance
 flock has no chick receipt, so only costs recorded since then appear).
@@ -32,7 +35,9 @@ from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 
-from layer.models import (LayerBirdSale, LayerChickReceipt, LayerEggCollection, LayerEggSale,
+from django.db.models import Sum
+
+from layer.models import (LayerBirdSale, LayerBirdTransfer, LayerChickReceipt, LayerEggCollection, LayerEggSale,
                           LayerEggSaleReturn, LayerFeedConsumption, LayerFlock, LayerFlockExpense,
                           LayerHealthEvent, LayerStockLink, WorkflowDocument)
 
@@ -65,8 +70,65 @@ def _in_range(qs, start, end):
     return qs
 
 
+def _mixes():
+    """Posted moves of birds from one flock into another."""
+    return (LayerBirdTransfer.objects.filter(status=POSTED, to_flock__isnull=False)
+            .select_related("flock", "to_flock").order_by("date", "id"))
+
+
+def move_share(move, known=None):
+    """``{kind: amount}`` of cost that goes with the birds of one move between flocks.
+
+    The share is ``birds moved / (the giving flock's birds at the end of that day + all it moved into other flocks
+    that day)`` of everything it carries up to that day: its own costs to the day, plus what it received from
+    other flocks before the day, less what it gave them before it. Worked out when asked for, never stored, so a
+    late or corrected cost dated before the move is shared too. Every earlier move is strictly older, so the
+    sum cannot go round in circles."""
+    known = {} if known is None else known
+    if move.pk in known:
+        return known[move.pk]
+    source, day = move.flock, move.date
+    carried = {kind: ZERO for kind in KINDS}
+    for e in _own_entries(source, end=day):
+        carried[e["kind"]] += e["amount"]
+    for earlier in _mixes().filter(date__lt=day, to_flock=source):
+        for kind, amount in move_share(earlier, known).items():
+            carried[kind] += amount
+    for earlier in _mixes().filter(date__lt=day, flock=source):
+        for kind, amount in move_share(earlier, known).items():
+            carried[kind] -= amount
+    left = (source.ledger.filter(date__lte=day).aggregate(t=Sum("quantity"))["t"] or 0)
+    gone_that_day = _mixes().filter(date=day, flock=source).aggregate(t=Sum("quantity"))["t"] or 0
+    birds = left + gone_that_day
+    fraction = min(Decimal(move.quantity) / birds, Decimal(1)) if birds > 0 else ZERO
+    known[move.pk] = {kind: _q(amount * fraction) for kind, amount in carried.items()}
+    return known[move.pk]
+
+
+def _moved_entries(flock, start=None, end=None):
+    known, out = {}, []
+    moves = _in_range(_mixes(), start, end)
+    for move, sign in [(m, -1) for m in moves.filter(flock=flock)] + [(m, 1) for m in moves.filter(to_flock=flock)]:
+        other = move.to_flock if sign < 0 else move.flock
+        words = (f"{move.quantity:,} birds moved to {other.name}: their share of cost" if sign < 0
+                 else f"{move.quantity:,} birds came from {other.name}: their share of cost")
+        for kind, amount in move_share(move, known).items():
+            if amount:
+                out.append({"date": move.date, "kind": kind, "doc": move.transfer_no, "label": words,
+                            "amount": sign * amount, "moved": True})
+    return out
+
+
 def cost_entries(flock, start=None, end=None):
-    """Every cost charged to ``flock`` as dicts, oldest first: date, kind, doc, label, amount."""
+    """Every cost charged to ``flock`` as dicts, oldest first: date, kind, doc, label, amount. The shares that
+    moved in or out with birds are marked ``moved``."""
+    out = _own_entries(flock, start, end) + _moved_entries(flock, start, end)
+    out.sort(key=lambda x: (x["date"], x["doc"]))
+    return out
+
+
+def _own_entries(flock, start=None, end=None):
+    """What was spent on the flock itself."""
     out = []
     for r in _in_range(LayerChickReceipt.objects.filter(flock=flock, status=POSTED), start, end):
         out.append({"date": r.date, "kind": "Chicks", "doc": r.receipt_no,
@@ -188,6 +250,8 @@ def summary(flock, end=None):
         by_kind[e["kind"]] += e["amount"]
     cost = sum(by_kind.values(), ZERO)
     housed = flock.birds_housed()
+    # birds moved to another flock took their cost with them, so the cost left is not spread over them
+    carrying = housed - flock.birds_given()
     laid, gradeable = eggs_collected(flock, end=end)
     eggs_rev, birds_rev = egg_revenue(flock, end=end), bird_revenue(flock, end=end)
     revenue = eggs_rev + birds_rev
@@ -196,12 +260,12 @@ def summary(flock, end=None):
     return {
         "flock": flock, "by_kind": by_kind, "cost": cost, "housed": housed,
         "laid": laid, "gradeable": gradeable,
-        "cost_per_bird": _q(cost / housed) if housed else None,
+        "cost_per_bird": _q(cost / carrying) if carrying > 0 else None,
         "cost_per_egg": _q(cost / laid, "0.0001") if laid else None,
         "cost_per_dozen": _q(cost * 12 / laid) if laid else None,
         "egg_revenue": eggs_rev, "bird_revenue": birds_rev, "revenue": revenue,
         "profit": revenue - cost,
-        "profit_per_bird": _q((revenue - cost) / housed) if housed else None,
+        "profit_per_bird": _q((revenue - cost) / carrying) if carrying > 0 else None,
         "stock_value": stock_value,
         "profit_with_stock": (revenue - cost + stock_value) if stock_value is not None else None,
     }
@@ -244,7 +308,7 @@ def weekly(flock):
     for f in LayerFeedConsumption.objects.filter(flock=flock, status=POSTED):
         weeks[monday(f.date)]["feed_kg"] += f.quantity_kg
     for e in cost_entries(flock):
-        if e["kind"] != "Chicks":
+        if e["kind"] != "Chicks" and not e.get("moved"):          # a share moving with birds is not spending
             weeks[monday(e["date"])]["cost"] += e["amount"]
     rows = []
     for start in sorted(weeks):

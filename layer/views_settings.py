@@ -397,8 +397,15 @@ def _save_posting(request):
         posting.cutoff_date = date.fromisoformat(raw_cutoff) if raw_cutoff else None
     except ValueError:
         messages.error(request, "The posting cutoff date was not a valid date; it was left as it was.")
+    posting.post_costs = "post_costs" in post
+    raw_costs = (post.get("costs_cutoff") or "").strip()
+    try:
+        posting.costs_cutoff_date = date.fromisoformat(raw_costs) if raw_costs else None
+    except ValueError:
+        messages.error(request, "The cost cutoff date was not a valid date; it was left as it was.")
     for field in ("egg_sales_account", "bird_sales_account", "returns_account", "tax_account", "freight_account",
-                  "expense_credit_account"):
+                  "expense_credit_account", "chick_cost_account", "chick_credit_account", "feed_cost_account",
+                  "feed_stock_account", "medicine_cost_account", "medicine_stock_account"):
         setattr(posting, field, _chosen_account(post, field))
     posting.save()
     messages.success(request, "Ledger posting settings saved.")

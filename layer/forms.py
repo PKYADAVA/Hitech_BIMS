@@ -15,6 +15,7 @@ from layer.models import (LayerBranch, LayerBreed, LayerChickReceipt, LayerColle
                           LayerPlacement, LayerProductionStandard, LayerShed, LayerShedSensor,
                           LayerVaccinationSchedule, LayerWeightRecord, WorkflowDocument)
 from layer.models import LayerExpenseCategory, LayerFlockExpense, LayerSalesOrder, LayerSalesOrderLine
+from layer.models import LayerEggDispatch, LayerEggDispatchLine, LayerEggSaleShortfall
 from layer.models import LayerFlockBudget, LayerEquipment, LayerFeedSchedule
 from layer.models import (LayerBirdTransfer, LayerEggTransfer, LayerEggTransferLine,
                           LayerStockVerification, LayerStockVerificationLine)
@@ -687,8 +688,8 @@ class LayerEggSaleForm(StyledForm):
 
     class Meta:
         model = LayerEggSale
-        fields = ["date", "farm", "customer", "order", "freight_type", "freight_amount", "vehicle", "driver",
-                  "hold_override_reason", "remarks"]
+        fields = ["date", "farm", "customer", "dispatch", "order", "freight_type", "freight_amount", "vehicle",
+                  "driver", "hold_override_reason", "remarks"]
         widgets = {"date": DateInput(), "remarks": forms.Textarea}
 
     def __init__(self, *args, user=None, **kwargs):
@@ -706,8 +707,33 @@ class LayerEggSaleForm(StyledForm):
         for name in ("freight_type", "freight_amount"):             # blank means none: the model's defaults apply
             self.fields[name].required = False
         existing = {l.grade_id: l for l in self.instance.lines.all()} if self.instance.pk else {}
+        short = {s.grade_id: s for s in self.instance.shortfalls.all()} if self.instance.pk else {}
+        # Posted dispatches still waiting for their bill, and always the one this sale already names.
+        waiting = LayerEggDispatch.objects.filter(status=WorkflowDocument.POSTED).exclude(
+            pk__in=LayerEggSale.objects.exclude(status=WorkflowDocument.CANCELLED).exclude(pk=self.instance.pk)
+            .filter(dispatch__isnull=False).values("dispatch_id")).select_related("customer")
+        if user is not None:
+            waiting = scope(user, waiting)
+        if _saved(self.instance, "dispatch"):
+            waiting = waiting | LayerEggDispatch.objects.filter(pk=_saved(self.instance, "dispatch"))
+        self.fields["dispatch"].queryset = waiting
+        self.fields["dispatch"].required = False
+        self.fields["dispatch"].help_text = ("Billing eggs already dispatched? Choose the dispatch: no stock leaves "
+                                             "again.")
+        self.fields["dispatch"].label_from_instance = (
+            lambda o: f"{o.dispatch_no} - {o.customer.name} ({o.date:%d-%b-%Y})")
         prefill = {}
-        order_id = self.initial.get("order")
+        sent_id = self.initial.get("dispatch")
+        if not self.instance.pk and sent_id and str(sent_id).isdigit():
+            source = waiting.filter(pk=int(sent_id)).first()        # only a dispatch the user may pick
+            if source is not None:
+                for name in ("farm", "customer", "order"):
+                    self.initial.setdefault(name, getattr(source, f"{name}_id"))
+                self.initial.setdefault("vehicle", source.vehicle)
+                self.initial.setdefault("driver", source.driver)
+                rates = {l.grade_id: l.rate for l in source.order.lines.all()} if source.order_id else {}
+                prefill = {l.grade_id: (l.quantity, rates.get(l.grade_id)) for l in source.lines.all()}
+        order_id = self.initial.get("order") if not prefill else None
         if not self.instance.pk and order_id and str(order_id).isdigit():
             source = orders.filter(pk=int(order_id)).first()         # only an order the user may pick
             if source is not None:
@@ -715,8 +741,11 @@ class LayerEggSaleForm(StyledForm):
                 self.initial.setdefault("customer", source.customer_id)
                 balance = {r["grade"].pk: r for r in source.balance_rows()}
                 prefill = {pk: (r["balance"], r["rate"]) for pk, r in balance.items() if r["balance"]}
-        self.grades = list(LayerEggGrade.objects.filter(is_active=True))
-        order_fields = ["date", "farm", "customer", "order"]
+        # Active grades, and any this sale or its dispatch already holds even if switched off since.
+        named = set(existing) | set(short) | set(prefill)
+        named |= set(LayerEggDispatchLine.objects.filter(dispatch__in=waiting).values_list("grade_id", flat=True))
+        self.grades = list(LayerEggGrade.objects.filter(Q(is_active=True) | Q(pk__in=named)))
+        order_fields = ["date", "farm", "customer", "dispatch", "order"]
         for g in self.grades:
             line = existing.get(g.pk)
             qty, rate = (line.quantity, line.rate) if line else prefill.get(g.pk, (None, None))
@@ -731,7 +760,14 @@ class LayerEggSaleForm(StyledForm):
                 required=False, min_value=0, max_value=100, max_digits=5, decimal_places=2,
                 initial=line.tax_percent if line else None, label=f"Grade {g.code} - tax %",
                 widget=forms.NumberInput(attrs={"class": "form-control", "step": "0.01"}))
-            order_fields += [f"qty_{g.pk}", f"rate_{g.pk}", f"tax_{g.pk}"]
+            row = short.get(g.pk)
+            for kind, words, value in (("back", "returned to store", row.returned if row else None),
+                                       ("lost", "broken or lost", row.lost if row else None)):
+                self.fields[f"{kind}_{g.pk}"] = forms.IntegerField(
+                    required=False, min_value=0, initial=value or None, label=f"Grade {g.code} - {words}",
+                    help_text="Only when billing a dispatch",
+                    widget=forms.NumberInput(attrs={"class": "form-control", "data-dispatch-only": "1"}))
+            order_fields += [f"qty_{g.pk}", f"rate_{g.pk}", f"tax_{g.pk}", f"back_{g.pk}", f"lost_{g.pk}"]
         self.order_fields(order_fields + ["freight_type", "freight_amount", "vehicle", "driver",
                                           "hold_override_reason", "remarks"])
 
@@ -751,9 +787,38 @@ class LayerEggSaleForm(StyledForm):
                 self.add_error(f"rate_{g.pk}", f"No rate is set for grade {g.code}. Enter one here or add it to Egg Rate.")
                 continue
             self.resolved[g.pk] = (qty, rate, data.get(f"tax_{g.pk}") or 0)
-        if not self.resolved and not self.errors:
+        self._check_dispatch(data)
+        if not self.resolved and not self.shortfall_rows and not self.errors:
             raise ValidationError("Enter the eggs sold.")
         return data
+
+    def _check_dispatch(self, data):
+        """Against a dispatch, every egg it sent is billed, returned or lost; without one, nothing can be."""
+        self.shortfall_rows = {}
+        dispatch = data.get("dispatch")
+        for g in self.grades:
+            returned, lost = data.get(f"back_{g.pk}") or 0, data.get(f"lost_{g.pk}") or 0
+            if returned or lost:
+                self.shortfall_rows[g.pk] = (returned, lost)
+        if dispatch is None:
+            if self.shortfall_rows:
+                raise ValidationError("Returned and lost eggs are recorded only when billing a dispatch.")
+            return
+        for name in ("farm", "customer"):
+            if data.get(name) and getattr(dispatch, f"{name}_id") != data[name].pk:
+                self.add_error(name, f"{dispatch.dispatch_no} is for {getattr(dispatch, name)}.")
+        if data.get("date") and data["date"] < dispatch.date:
+            self.add_error("date", f"The bill cannot be dated before the dispatch ({dispatch.date:%d-%b-%Y}).")
+        data["order"] = dispatch.order                      # the dispatch decides which order it is against
+        sent = {l.grade_id: l.quantity for l in dispatch.lines.all()}
+        for g in self.grades:
+            billed = data.get(f"qty_{g.pk}") or 0
+            returned, lost = self.shortfall_rows.get(g.pk, (0, 0))
+            went = sent.get(g.pk, 0)
+            if billed + returned + lost != went and f"qty_{g.pk}" not in self.errors:
+                self.add_error(f"qty_{g.pk}",
+                               f"Grade {g.code}: {went:,} dispatched, but billed + returned + lost is "
+                               f"{billed + returned + lost:,}.")
 
     def preview_lines(self):
         """The lines as typed so far, never saved, with the totals worked out onto the instance."""
@@ -777,6 +842,11 @@ class LayerEggSaleForm(StyledForm):
             if g.pk in self.resolved:
                 qty, rate, tax = self.resolved[g.pk]
                 LayerEggSaleLine.objects.create(sale=instance, grade=g, quantity=qty, rate=rate, tax_percent=tax)
+        instance.shortfalls.all().delete()
+        for g in self.grades:
+            if g.pk in self.shortfall_rows:
+                returned, lost = self.shortfall_rows[g.pk]
+                LayerEggSaleShortfall.objects.create(sale=instance, grade=g, returned=returned, lost=lost)
         instance.recalculate()
         instance.save()
 
@@ -924,8 +994,8 @@ class LayerFlockExpenseForm(StyledForm):
 class LayerBirdTransferForm(StyledForm):
     class Meta:
         model = LayerBirdTransfer
-        fields = ["date", "flock", "from_shed", "to_shed", "quantity", "vehicle", "dead_in_transit", "reason",
-                  "remarks"]
+        fields = ["date", "flock", "from_shed", "to_flock", "to_shed", "quantity", "vehicle", "dead_in_transit",
+                  "reason", "remarks"]
         widgets = {"date": DateInput(), "remarks": forms.Textarea}
 
     def __init__(self, *args, user=None, **kwargs):
@@ -942,6 +1012,14 @@ class LayerBirdTransferForm(StyledForm):
         self.fields["to_shed"].label = "Move to shed"
         self.fields["quantity"].label = "Birds moved"
         self.fields["to_shed"].help_text = "Any shed you may use, on this farm or another."
+        self.fields["to_flock"].queryset = flocks.filter(
+            Q(status__in=[LayerFlock.ACTIVE, LayerFlock.PLANNED]) | Q(pk=_saved(self.instance, "to_flock")))
+        self.fields["to_flock"].required = False
+        self.fields["to_flock"].label = "Into flock"
+        self.fields["to_flock"].empty_label = "Same flock"
+        self.fields["to_flock"].help_text = (
+            "Leave as it is to keep them in their own flock. Another flock mixes them: give a reason; their cost "
+            "and any medication hold go with them; its breed, age and production standard then apply.")
         self.fields["vehicle"].label = "Vehicle number"
         self.fields["dead_in_transit"].label = "Died on the way"
         self.fields["dead_in_transit"].required = False
@@ -1120,6 +1198,69 @@ class LayerSalesOrderForm(StyledForm):
             if g.pk in self.resolved:
                 qty, rate = self.resolved[g.pk]
                 LayerSalesOrderLine.objects.create(order=instance, grade=g, quantity=qty, rate=rate)
+        instance.recalculate()
+        instance.save()
+
+
+class LayerEggDispatchForm(StyledForm):
+    """Eggs leaving ahead of the bill: the header and, per grade, the eggs sent. Opened with ?order=<id> it
+    starts from that sales order's balance."""
+
+    class Meta:
+        model = LayerEggDispatch
+        fields = ["date", "farm", "customer", "order", "vehicle", "driver", "hold_override_reason", "remarks"]
+        widgets = {"date": DateInput(), "remarks": forms.Textarea}
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["farm"].queryset = _farms_for(user, farm_status.EGGS, _saved(self.instance, "farm"))
+        self.fields["customer"].queryset = _customers()
+        orders = LayerSalesOrder.objects.filter(status=WorkflowDocument.POSTED).select_related("customer")
+        if user is not None:
+            orders = scope(user, orders)
+        self.fields["order"].queryset = orders
+        self.fields["order"].required = False
+        self.fields["order"].label_from_instance = lambda o: f"{o.order_no} - {o.customer.name} ({o.date:%d-%b-%Y})"
+        self.fields["hold_override_reason"].label = "Reason to send eggs during an egg-withdrawal period"
+        existing = {l.grade_id: l.quantity for l in self.instance.lines.all()} if self.instance.pk else {}
+        prefill = {}
+        order_id = self.initial.get("order")
+        if not self.instance.pk and order_id and str(order_id).isdigit():
+            source = orders.filter(pk=int(order_id)).first()          # only an order the user may pick
+            if source is not None:
+                self.initial.setdefault("farm", source.farm_id)
+                self.initial.setdefault("customer", source.customer_id)
+                prefill = {r["grade"].pk: r["balance"] for r in source.balance_rows() if r["balance"]}
+        self.grades = list(LayerEggGrade.objects.filter(Q(is_active=True) | Q(pk__in=set(existing) | set(prefill))))
+        order = ["date", "farm", "customer", "order"]
+        for g in self.grades:
+            self.fields[f"qty_{g.pk}"] = forms.IntegerField(
+                required=False, min_value=0, initial=existing.get(g.pk, prefill.get(g.pk)),
+                label=f"Grade {g.code} - eggs", widget=forms.NumberInput(attrs={"class": "form-control"}))
+            order.append(f"qty_{g.pk}")
+        self.order_fields(order + ["vehicle", "driver", "hold_override_reason", "remarks"])
+
+    def clean(self):
+        data = super().clean()
+        if not self.grades:
+            raise ValidationError("Define at least one egg grade before dispatching eggs.")
+        self.quantities = {g.pk: data.get(f"qty_{g.pk}") for g in self.grades if data.get(f"qty_{g.pk}")}
+        if not self.quantities:
+            raise ValidationError("Enter the eggs dispatched.")
+        return data
+
+    def preview_lines(self):
+        data = getattr(self, "cleaned_data", {})
+        lines = [LayerEggDispatchLine(grade=g, quantity=data[f"qty_{g.pk}"])
+                 for g in self.grades if data.get(f"qty_{g.pk}")]
+        self.instance.recalculate(lines)
+        return lines
+
+    def save_related(self, instance):
+        instance.lines.all().delete()
+        for g in self.grades:
+            if g.pk in self.quantities:
+                LayerEggDispatchLine.objects.create(dispatch=instance, grade=g, quantity=self.quantities[g.pk])
         instance.recalculate()
         instance.save()
 

@@ -75,6 +75,7 @@ MODULE = {
                 ("layer_customer_receipt_list", "Customer Receipt"),
                 ("layer_bird_sale_list", "Spent Hen Sale"),
                 ("layer_sales_order_list", "Sales Order"),
+                ("layer_egg_dispatch_list", "Egg Dispatch"),
             ],
         },
         {
@@ -116,6 +117,7 @@ ACTION_BASES = {
     "layer_feed_schedule": "layer_feed_schedule_list",
     "layer_flock_budget": "layer_flock_budget_list",
     "layer_sales_order": "layer_sales_order_list",
+    "layer_egg_dispatch": "layer_egg_dispatch_list",
     "layer_stock_verification": "layer_stock_verification_list",
     "layer_egg_transfer": "layer_egg_transfer_list",
     "layer_bird_transfer": "layer_bird_transfer_list",
@@ -156,6 +158,8 @@ ACTION_BASES = {
 URL_OVERRIDES = {
     "layer_narration_preview": ("layer_dashboard", "view"),
     "layer_egg_sale_challan": ("layer_egg_sale_list", "view"),
+    "layer_egg_dispatch_challan": ("layer_egg_dispatch_list", "view"),
+    "layer_egg_dispatch_action": ("layer_egg_dispatch_list", "view"),
     "layer_sales_order_action": ("layer_sales_order_list", "view"),
     "layer_stock_verification_action": ("layer_stock_verification_list", "view"),
     "layer_egg_transfer_action": ("layer_egg_transfer_list", "view"),
@@ -200,7 +204,7 @@ ATTACHMENT_DOCS = (
     "daily_record", "feed_consumption", "weight_record", "health_event", "egg_collection", "egg_grading",
     "egg_inspection", "egg_packing", "egg_transfer", "stock_verification", "chick_receipt", "placement",
     "bird_transfer", "flock_closure", "flock_expense", "egg_sale", "egg_sale_return", "customer_receipt",
-    "bird_sale", "sales_order",
+    "bird_sale", "sales_order", "egg_dispatch",
 )
 URL_OVERRIDES.update({f"layer_{key}_attachments": (f"layer_{key}_list", "view") for key in ATTACHMENT_DOCS})
 URL_OVERRIDES["layer_farm_attachments"] = ("layer_farm_list", "view")
@@ -211,7 +215,7 @@ URL_OVERRIDES["layer_farm_attachments"] = ("layer_farm_list", "view")
 LOCATION_DOCS = (
     "chick_receipt", "placement", "daily_record", "feed_consumption", "weight_record", "health_event",
     "egg_collection", "egg_grading", "egg_inspection", "egg_packing", "egg_transfer", "stock_verification",
-    "bird_transfer", "flock_closure", "egg_sale", "bird_sale",
+    "bird_transfer", "flock_closure", "egg_sale", "bird_sale", "egg_dispatch",
 )
 
 # Tabs where several records can be entered in one go (see layer/multi.py). ``common`` fields are entered

@@ -442,6 +442,7 @@ CUSTOMER_RECEIPT, BIRD_SALE, FLOCK_CLOSURE = "customer_receipt", "bird_sale", "f
 FLOCK_EXPENSE = "flock_expense"
 BIRD_TRANSFER, EGG_TRANSFER, STOCK_VERIFICATION = "bird_transfer", "egg_transfer", "stock_verification"
 SALES_ORDER = "sales_order"
+EGG_DISPATCH = "egg_dispatch"
 DOC_TYPES = [(CHICK_RECEIPT, "Chick Receipt"), (PLACEMENT, "Placement"),
              (DAILY_RECORD, "Daily Record"), (FEED_CONSUMPTION, "Feed Consumption"),
              (WEIGHT_RECORD, "Weight Record"), (HEALTH_EVENT, "Vaccination & Medicine"),
@@ -451,7 +452,8 @@ DOC_TYPES = [(CHICK_RECEIPT, "Chick Receipt"), (PLACEMENT, "Placement"),
              (CUSTOMER_RECEIPT, "Customer Receipt"), (BIRD_SALE, "Spent Hen Sale"),
              (FLOCK_CLOSURE, "Flock Closure"), (FLOCK_EXPENSE, "Flock Expense"),
              (BIRD_TRANSFER, "Bird Transfer"), (EGG_TRANSFER, "Egg Transfer"),
-             (STOCK_VERIFICATION, "Stock Verification"), (SALES_ORDER, "Sales Order")]
+             (STOCK_VERIFICATION, "Stock Verification"), (SALES_ORDER, "Sales Order"),
+             (EGG_DISPATCH, "Egg Dispatch")]
 
 
 #: A production standard is a master, not a workflow document, but changing or deleting one that is in use is
@@ -709,10 +711,26 @@ class LayerFlock(NumberedModel, AuditModel):
         return qs.aggregate(t=Sum("quantity"))["t"] or 0
 
     def birds_housed(self):
-        """Original birds housed: placements and opening balances, net of any
-        placement later cancelled, ignoring later mortality or sales."""
-        return (self.ledger.filter(movement_type__in=[LayerBirdLedger.PLACEMENT, LayerBirdLedger.OPENING])
-                .aggregate(t=Sum("quantity"))["t"] or 0)
+        """Birds this flock has taken in: placed or opened, plus those received from other flocks. Birds moved
+        out to another flock are not taken off, so its mortality percentage is not raised by birds that left
+        alive."""
+        placed = (self.ledger.filter(movement_type__in=[LayerBirdLedger.PLACEMENT, LayerBirdLedger.OPENING])
+                  .aggregate(t=Sum("quantity"))["t"] or 0)
+        return placed + self.birds_received()
+
+    def _flock_moves(self, arriving):
+        """The ledger rows of moves into this flock (or out of it), their reversals included."""
+        sign = {"quantity__gt": 0} if arriving else {"quantity__lt": 0}
+        undone = {"quantity__lt": 0} if arriving else {"quantity__gt": 0}
+        rows = self.ledger.filter(movement_type=LayerBirdLedger.FLOCK_MOVE).filter(
+            models.Q(is_reversal=False, **sign) | models.Q(is_reversal=True, **undone))
+        return rows.aggregate(t=Sum("quantity"))["t"] or 0
+
+    def birds_received(self):
+        return self._flock_moves(arriving=True)
+
+    def birds_given(self):
+        return -self._flock_moves(arriving=False)
 
 
 class LayerChickReceipt(NumberedModel, WorkflowDocument):
@@ -791,15 +809,20 @@ class LayerChickReceipt(NumberedModel, WorkflowDocument):
 
     # workflow hooks -------------------------------------------------------
     def on_post(self, user):
-        """Posting a receipt makes its birds available to place; it moves none."""
+        """Posting a receipt makes its birds available to place; it moves none. Its amount goes to the
+        accounts when cost posting is on."""
+        from layer.services import posting
         if self.net_birds <= 0:
             raise ValidationError("A receipt with no live birds cannot be posted.")
+        posting.post_chick_cost(self, user)
 
     def on_cancel(self, user):
+        from layer.services import posting
         live = self.placements.exclude(status=WorkflowDocument.CANCELLED).exists()
         if live:
             raise ValidationError(
                 "Birds from this receipt have been placed. Cancel those placements first.")
+        posting.reverse(self, user, reason=f"{self.receipt_no} cancelled")
 
 
 class LayerPlacement(NumberedModel, WorkflowDocument):
@@ -937,9 +960,11 @@ class LayerBirdLedger(models.Model):
     SALE, TRANSFER = "sale", "transfer"
     #: Birds that died between two farms. Part of the flock's mortality, but not of any day's record.
     TRANSIT = "transit"
+    #: Birds moved out of one flock and into another. Apart from TRANSFER, which keeps a flock's birds its own.
+    FLOCK_MOVE = "flock_move"
     MOVEMENTS = [(PLACEMENT, "Placement"), (OPENING, "Opening balance"),
                  (MORTALITY, "Mortality"), (CULLING, "Culling"), (SALE, "Sale"),
-                 (TRANSFER, "Transfer"), (TRANSIT, "Died on the way")]
+                 (TRANSFER, "Transfer"), (TRANSIT, "Died on the way"), (FLOCK_MOVE, "Moved between flocks")]
 
     date = models.DateField(db_index=True)
     flock = models.ForeignKey(LayerFlock, on_delete=models.PROTECT, related_name="ledger")
@@ -1350,6 +1375,13 @@ class StockMovingDocument(StockLinkedMixin, RearingDocument):
         self.lock_flock_and_shed()
         stock.issue(self, self.item, self.stock_quantity(), self.farm.feed_store,
                     getattr(LayerStockSettings.get_solo(), self.ACCOUNT_FIELD), self.ACCOUNT_LABEL, user)
+        from layer.services import posting
+        posting.post_stock_cost(self, user)
+
+    def on_cancel(self, user):
+        from layer.services import posting
+        super().on_cancel(user)
+        posting.reverse(self, user, reason=f"{self} cancelled")
 
 
 class LayerFeedConsumption(NumberedModel, StockMovingDocument):
@@ -2007,6 +2039,30 @@ class LayerPostingSettings(models.Model):
     expense_credit_account = models.ForeignKey(
         "account.ChartOfAccount", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
         help_text="Credited when a flock expense is posted: the cash, bank or payable the cost is owed from.")
+    # Chick, feed and medicine cost has a switch of its own: turning sales posting on must not suddenly make
+    # feed entries refuse to post for want of these accounts.
+    post_costs = models.BooleanField(
+        default=False, help_text="Post chick receipts, feed and medicine to the accounts as they are used.")
+    costs_cutoff_date = models.DateField(null=True, blank=True,
+                                         help_text="Cost entries dated before this are never posted.")
+    chick_cost_account = models.ForeignKey(
+        "account.ChartOfAccount", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        help_text="The cost account debited for chick.")
+    chick_credit_account = models.ForeignKey(
+        "account.ChartOfAccount", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        help_text="Credited when a chick receipt is posted. Blank = the supplier's own ledger.")
+    feed_cost_account = models.ForeignKey(
+        "account.ChartOfAccount", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        help_text="The cost account debited for feed.")
+    feed_stock_account = models.ForeignKey(
+        "account.ChartOfAccount", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        help_text="The stock (asset) account credited when feed is used.")
+    medicine_cost_account = models.ForeignKey(
+        "account.ChartOfAccount", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        help_text="The cost account debited for vaccine and medicine.")
+    medicine_stock_account = models.ForeignKey(
+        "account.ChartOfAccount", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        help_text="The stock (asset) account credited when vaccine and medicine is used.")
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -2020,6 +2076,11 @@ class LayerPostingSettings(models.Model):
         if not self.enabled:
             return False
         return self.cutoff_date is None or (on_date is not None and on_date >= self.cutoff_date)
+
+    def posts_costs_on(self, on_date):
+        if not self.post_costs:
+            return False
+        return self.costs_cutoff_date is None or (on_date is not None and on_date >= self.costs_cutoff_date)
 
 
 class LayerEggRate(AuditModel):
@@ -2062,6 +2123,59 @@ FREIGHT_CUSTOMER, FREIGHT_BILLED = "paid_by_customer", "include_in_bill"
 FREIGHT_TYPES = [(FREIGHT_CUSTOMER, "Paid by customer (not billed)"), (FREIGHT_BILLED, "Include in the bill")]
 
 
+#: How far back an egg collection counts when asking which flocks could have supplied the eggs in store.
+HOLD_LOOKBACK_DAYS = 14
+
+
+def flocks_holding_eggs(farm_id, day):
+    """``[(flock, last day of its withdrawal)]`` for the flocks whose eggs on that farm must not leave on ``day``.
+
+    Eggs are not tracked back to a flock once they are in the store, so the hold is applied to the flocks that
+    could have supplied them: those that collected eggs on the farm in the ``HOLD_LOOKBACK_DAYS`` days up to
+    ``day``. A young flock that is not laying, and so cannot have supplied any egg, never holds anything up."""
+    from datetime import timedelta
+    from layer.services import rearing
+
+    out = []
+    since = day - timedelta(days=HOLD_LOOKBACK_DAYS)
+    # collected on THIS farm: a flock that has since moved away still holds the eggs it left in the store
+    laying = LayerEggCollection.objects.filter(
+        status=WorkflowDocument.POSTED, date__gte=since, date__lte=day,
+        shed__farm_id=farm_id).values("flock_id")
+    for flock in LayerFlock.objects.filter(status=LayerFlock.ACTIVE, pk__in=laying):
+        until = rearing.egg_sale_blocked_until(flock, as_of=day)
+        if until:
+            out.append((flock, until))
+    return out
+
+
+def refuse_held_eggs(farm_id, day, override_reason, going):
+    held = flocks_holding_eggs(farm_id, day)
+    if held and not (override_reason or "").strip():
+        names = ", ".join(f"{f.name} (until {d:%d-%b-%Y})" for f, d in held)
+        raise ValidationError(
+            f"Eggs on this farm are under an egg-withdrawal period: {names}. "
+            f"They must not be {going}. If that is deliberate, record the reason for overriding.")
+
+
+def check_against_order(order_id, farm_id, customer_id, lines, exclude_sale_pk=None, exclude_dispatch_pk=None,
+                        what="this sale"):
+    """Eggs leaving against a sales order may not exceed what is left of it."""
+    order = LayerSalesOrder.objects.select_for_update().get(pk=order_id)
+    if order.status != WorkflowDocument.POSTED:
+        raise ValidationError(f"Sales order {order.order_no} is not posted.")
+    if order.farm_id != farm_id or order.customer_id != customer_id:
+        raise ValidationError(f"Sales order {order.order_no} is for a different farm or customer.")
+    ordered = {l.grade_id: l.quantity for l in order.lines.all()}
+    supplied = order.supplied_by_grade(exclude_sale_pk=exclude_sale_pk, exclude_dispatch_pk=exclude_dispatch_pk)
+    for line in lines:
+        left = ordered.get(line.grade_id, 0) - supplied.get(line.grade_id, 0)
+        if line.quantity > left:
+            raise ValidationError(
+                f"Grade {line.grade.code}: only {max(left, 0):,} eggs are left on sales order "
+                f"{order.order_no}; {what} is for {line.quantity:,}.")
+
+
 class LayerEggSale(NumberedModel, StockLinkedMixin, NarratedDocument):
     """Graded eggs sold from a farm's egg store to a customer.
 
@@ -2082,6 +2196,9 @@ class LayerEggSale(NumberedModel, StockLinkedMixin, NarratedDocument):
     customer = models.ForeignKey("sales.Customer", on_delete=models.PROTECT, related_name="+")
     vehicle = models.CharField(max_length=50, blank=True)
     driver = models.CharField(max_length=100, blank=True)
+    dispatch = models.ForeignKey(
+        "layer.LayerEggDispatch", on_delete=models.PROTECT, null=True, blank=True, related_name="sales",
+        help_text="The dispatch this bills. Its eggs have already left the store.")
     order = models.ForeignKey("layer.LayerSalesOrder", on_delete=models.PROTECT, null=True, blank=True,
                               related_name="sales", help_text="The sales order this sale supplies, if any.")
     freight_type = models.CharField(max_length=16, choices=FREIGHT_TYPES, default=FREIGHT_CUSTOMER)
@@ -2099,6 +2216,12 @@ class LayerEggSale(NumberedModel, StockLinkedMixin, NarratedDocument):
 
     class Meta:
         ordering = ["-date", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["dispatch"], name="layer_one_bill_per_dispatch",
+                condition=~models.Q(status="cancelled") & models.Q(dispatch__isnull=False),
+                violation_error_message="This dispatch already has a bill."),
+        ]
 
     def __str__(self):
         return self.sale_no or "Egg sale"
@@ -2121,6 +2244,11 @@ class LayerEggSale(NumberedModel, StockLinkedMixin, NarratedDocument):
                 errors["order"] = "This order is for a different farm."
             elif self.customer_id and self.order.customer_id != self.customer_id:
                 errors["order"] = "This order is for a different customer."
+        if self.dispatch_id and self.status != WorkflowDocument.CANCELLED:
+            other = (LayerEggSale.objects.filter(dispatch_id=self.dispatch_id).exclude(pk=self.pk)
+                     .exclude(status=WorkflowDocument.CANCELLED).first())
+            if other is not None:
+                errors["dispatch"] = f"{self.dispatch.dispatch_no} already has a bill ({other.sale_no})."
         if errors:
             raise ValidationError(errors)
 
@@ -2142,28 +2270,9 @@ class LayerEggSale(NumberedModel, StockLinkedMixin, NarratedDocument):
             out[row["grade_id"]] = row["t"]
         return out
 
-    HOLD_LOOKBACK_DAYS = 14
-
     def held_flocks(self):
-        """Flocks on this farm still inside an egg-withdrawal period on the sale date.
-
-        Eggs are not tracked back to a flock once they are in the store, so the hold
-        is applied to the flocks that could have supplied them: those that collected
-        eggs in the ``HOLD_LOOKBACK_DAYS`` days up to the sale. A young flock that is
-        not laying, and so cannot have supplied any egg, never holds up a sale."""
-        from datetime import timedelta
-        from layer.services import rearing
-        out = []
-        since = self.date - timedelta(days=self.HOLD_LOOKBACK_DAYS)
-        # collected on THIS farm: a flock that has since moved away still holds the eggs it left in the store
-        laying = LayerEggCollection.objects.filter(
-            status=WorkflowDocument.POSTED, date__gte=since, date__lte=self.date,
-            shed__farm_id=self.farm_id).values("flock_id")
-        for flock in LayerFlock.objects.filter(status=LayerFlock.ACTIVE, pk__in=laying):
-            until = rearing.egg_sale_blocked_until(flock, as_of=self.date)
-            if until:
-                out.append((flock, until))
-        return out
+        """Flocks on this farm still inside an egg-withdrawal period on the sale date."""
+        return flocks_holding_eggs(self.farm_id, self.date)
 
     def build_narration(self):
         if not (self.farm_id and self.customer_id):
@@ -2171,6 +2280,8 @@ class LayerEggSale(NumberedModel, StockLinkedMixin, NarratedDocument):
         text = f"Sold {self.total_eggs or 0:,} eggs from {self.farm.name} to {self.customer.name}"
         if self.date:
             text += f" on {self.date:%d-%b-%Y}"
+        if self.dispatch_id:
+            text += f" against dispatch {self.dispatch.dispatch_no}"
         lines = self.narration_lines("grade")
         if lines:
             text += ": " + ", ".join(f"{l.quantity:,} {l.grade.code} @ {l.rate}" for l in lines)
@@ -2180,34 +2291,59 @@ class LayerEggSale(NumberedModel, StockLinkedMixin, NarratedDocument):
     def on_post(self, user):
         from layer.services import posting, stock
         lines = list(self.lines.select_related("grade", "grade__item"))
-        if not lines:
-            raise ValidationError("Enter the eggs sold before posting.")
-        held = self.held_flocks()
-        if held and not self.hold_override_reason.strip():
-            names = ", ".join(f"{f.name} (until {d:%d-%b-%Y})" for f, d in held)
-            raise ValidationError(
-                f"Eggs on this farm are under an egg-withdrawal period: {names}. "
-                "They must not be sold. If that is deliberate, record the reason for overriding.")
+        if self.dispatch_id:
+            self._bill_dispatch(lines, user)
+        else:
+            if not lines:
+                raise ValidationError("Enter the eggs sold before posting.")
+            refuse_held_eggs(self.farm_id, self.date, self.hold_override_reason, "sold")
         if self.order_id:
-            order = LayerSalesOrder.objects.select_for_update().get(pk=self.order_id)
-            if order.status != WorkflowDocument.POSTED:
-                raise ValidationError(f"Sales order {order.order_no} is not posted.")
-            if order.farm_id != self.farm_id or order.customer_id != self.customer_id:
-                raise ValidationError(f"Sales order {order.order_no} is for a different farm or customer.")
-            ordered = {l.grade_id: l.quantity for l in order.lines.all()}
-            supplied = order.supplied_by_grade(exclude_sale_pk=self.pk)
+            check_against_order(self.order_id, self.farm_id, self.customer_id, lines, exclude_sale_pk=self.pk,
+                                exclude_dispatch_pk=self.dispatch_id)
+        if not self.dispatch_id:
+            cfg = LayerStockSettings.get_solo()
             for line in lines:
-                left = ordered.get(line.grade_id, 0) - supplied.get(line.grade_id, 0)
-                if line.quantity > left:
-                    raise ValidationError(
-                        f"Grade {line.grade.code}: only {max(left, 0):,} eggs are left on sales order "
-                        f"{order.order_no}; this sale is for {line.quantity:,}.")
-        cfg = LayerStockSettings.get_solo()
-        for line in lines:
-            stock.issue(self, line.grade.item, line.quantity, self.farm.egg_store, cfg.egg_account, "egg",
-                        user, item_label=f"item for grade {line.grade.code}", store_label="egg store")
+                stock.issue(self, line.grade.item, line.quantity, self.farm.egg_store, cfg.egg_account, "egg",
+                            user, item_label=f"item for grade {line.grade.code}", store_label="egg store")
         posting.post_sale(self, self.customer, user, what=f"{self.total_eggs:,} eggs", role="egg_sales_account",
                           net=self.taxable_amount, tax=self.tax_amount, freight=self.freight_billed)
+
+    def _bill_dispatch(self, lines, user):
+        """The eggs left with the dispatch (and its withdrawal hold was checked then). Every one of them must be
+        accounted for here - billed, returned to the store or lost - and those returned go back into stock at
+        the value they left at."""
+        from layer.services import stock
+
+        dispatch = LayerEggDispatch.objects.select_for_update().get(pk=self.dispatch_id)
+        if dispatch.status != WorkflowDocument.POSTED:
+            raise ValidationError(f"Dispatch {dispatch.dispatch_no} is not posted.")
+        if dispatch.farm_id != self.farm_id or dispatch.customer_id != self.customer_id:
+            raise ValidationError(f"Dispatch {dispatch.dispatch_no} is for a different farm or customer.")
+        if self.date < dispatch.date:
+            raise ValidationError(
+                f"The bill cannot be dated before the dispatch ({dispatch.date:%d-%b-%Y}).")
+        if dispatch.sales.exclude(pk=self.pk).exclude(status=WorkflowDocument.CANCELLED).filter(
+                status=WorkflowDocument.POSTED).exists():
+            raise ValidationError(f"Dispatch {dispatch.dispatch_no} already has a bill.")
+        sent = {l.grade_id: l for l in dispatch.lines.select_related("grade", "grade__item")}
+        billed = {l.grade_id: l.quantity for l in lines}
+        short = {s.grade_id: s for s in self.shortfalls.select_related("grade")}
+        for grade_id in set(sent) | set(billed) | set(short):
+            went = sent[grade_id].quantity if grade_id in sent else 0
+            returned = short[grade_id].returned if grade_id in short else 0
+            lost = short[grade_id].lost if grade_id in short else 0
+            if billed.get(grade_id, 0) + returned + lost != went:
+                grade = LayerEggGrade.objects.get(pk=grade_id)
+                raise ValidationError(
+                    f"Grade {grade.code}: {went:,} eggs were dispatched, but {billed.get(grade_id, 0):,} billed + "
+                    f"{returned:,} returned + {lost:,} lost is {billed.get(grade_id, 0) + returned + lost:,}.")
+        cfg = LayerStockSettings.get_solo()
+        for grade_id, row in short.items():
+            if row.returned:
+                item = sent[grade_id].grade.item
+                stock.receive(self, item, row.returned, self.farm.egg_store, cfg.egg_account, "egg",
+                              f"item for grade {row.grade.code}", user, rate=dispatch.issue_rate(item),
+                              store_label="egg store")
 
     def on_cancel(self, user):
         from layer.services import posting, stock
@@ -2669,6 +2805,9 @@ class LayerBirdTransfer(NumberedModel, NarratedDocument):
     transfer_no = models.CharField(max_length=20, unique=True, editable=False, blank=True)
     date = models.DateField(default=timezone.localdate)
     flock = models.ForeignKey(LayerFlock, on_delete=models.PROTECT, related_name="transfers")
+    to_flock = models.ForeignKey(
+        LayerFlock, on_delete=models.PROTECT, null=True, blank=True, related_name="moves_in",
+        help_text="Blank keeps the birds in their own flock.")
     from_shed = models.ForeignKey(LayerShed, on_delete=models.PROTECT, related_name="+")
     to_shed = models.ForeignKey(LayerShed, on_delete=models.PROTECT, related_name="+")
     quantity = models.PositiveIntegerField(validators=[MinValueValidator(1)])
@@ -2682,6 +2821,33 @@ class LayerBirdTransfer(NumberedModel, NarratedDocument):
 
     def __str__(self):
         return self.transfer_no or "Bird transfer"
+
+    @property
+    def mixing(self):
+        """Whether the birds join a different flock."""
+        return bool(self.to_flock_id and self.to_flock_id != self.flock_id)
+
+    @property
+    def destination_flock(self):
+        return self.to_flock if self.mixing else self.flock
+
+    def mixing_warnings(self):
+        """What differs between the two flocks, in words. The receiving flock's breed, age and production
+        standard will apply to the birds that join it."""
+        if not self.mixing:
+            return []
+        giving, taking = self.flock, self.to_flock
+        out = [f"Their costs so far move with the birds, and from then on {taking.name}'s breed, age and "
+               "production standard apply to them."]
+        if giving.breed_id != taking.breed_id:
+            out.append(f"The breeds differ: {giving.breed.name} into {taking.breed.name}.")
+        on = self.date or timezone.localdate()
+        ages = giving.age_weeks(on), taking.age_weeks(on)
+        if None in ages:
+            out.append("The age of one of the flocks is not known.")
+        elif ages[0] != ages[1]:
+            out.append(f"The ages differ: {giving.name} is {ages[0]} weeks old, {taking.name} is {ages[1]}.")
+        return out
 
     @property
     def crossing(self):
@@ -2709,7 +2875,15 @@ class LayerBirdTransfer(NumberedModel, NarratedDocument):
                                              "record them on the Daily Record.")
             elif self.quantity and self.dead_in_transit > self.quantity:
                 errors["dead_in_transit"] = "More birds cannot die on the way than were moved."
-        if self.from_shed_id and self.from_shed_id == self.to_shed_id:
+        if self.to_flock_id and self.to_flock_id == self.flock_id:
+            self.to_flock = None                                  # the same flock is no change of flock
+        if self.mixing:
+            if self.to_flock.status == LayerFlock.CLOSED:
+                errors["to_flock"] = ("This flock is closed. Cancel its flock closure first if birds still have "
+                                      "to join it.")
+            if not (self.reason or "").strip():
+                errors["reason"] = "Give the reason for mixing two flocks."
+        elif self.from_shed_id and self.from_shed_id == self.to_shed_id:
             errors["to_shed"] = "Choose a different shed to move the birds to."
         from layer.services import farm_status
         if self.to_shed_id and not self.to_shed.is_active and not farm_status.unchanged(self, "to_shed"):
@@ -2722,8 +2896,14 @@ class LayerBirdTransfer(NumberedModel, NarratedDocument):
             return ""
         source, target = ((str(self.from_shed), str(self.to_shed)) if self.crossing
                           else (self.from_shed.name, self.to_shed.name))
-        text = (f"Moved {self.quantity or 0:,} birds of flock {self.flock.name} from {source} "
-                f"to {target}")
+        if self.mixing and self.from_shed_id == self.to_shed_id:
+            text = (f"Moved {self.quantity or 0:,} birds of flock {self.flock.name} into flock "
+                    f"{self.to_flock.name} in {self.to_shed.name}")
+        else:
+            text = (f"Moved {self.quantity or 0:,} birds of flock {self.flock.name} from {source} "
+                    f"to {target}")
+            if self.mixing:
+                text += f", into flock {self.to_flock.name}"
         if self.date:
             text += f" on {self.date:%d-%b-%Y}"
         if self.vehicle:
@@ -2733,20 +2913,32 @@ class LayerBirdTransfer(NumberedModel, NarratedDocument):
             text += f"; {self.dead_in_transit:,} died on the way, {self.arrived:,} arrived"
         return text + "."
 
-    def _count(self, shed, on_date=None):
-        qs = LayerBirdLedger.objects.filter(flock_id=self.flock_id, shed_id=shed.pk)
+    def _count(self, shed, on_date=None, flock_id=None):
+        qs = LayerBirdLedger.objects.filter(flock_id=flock_id or self.flock_id, shed_id=shed.pk)
         if on_date:
             qs = qs.filter(date__lte=on_date)
         return qs.aggregate(t=Sum("quantity"))["t"] or 0
 
     def _lock(self):
-        LayerFlock.objects.select_for_update().get(pk=self.flock_id)
+        """Both flocks and both sheds, always in the same order so two postings cannot deadlock."""
+        for pk in sorted({self.flock_id, self.destination_flock.pk}):
+            LayerFlock.objects.select_for_update().get(pk=pk)
         for pk in sorted({self.from_shed_id, self.to_shed_id}):
             LayerShed.objects.select_for_update().get(pk=pk)
+
+    def _movement(self):
+        return LayerBirdLedger.FLOCK_MOVE if self.mixing else LayerBirdLedger.TRANSFER
+
+    def _refresh_flocks(self):
+        from layer.services import flock as flock_svc
+        if self.mixing:
+            for pk in (self.flock_id, self.to_flock_id):
+                flock_svc.refresh_flock_status(LayerFlock.objects.get(pk=pk))
 
     def on_post(self, user):
         from layer.services import flock as flock_svc
         self._lock()
+        into = self.destination_flock
         held = min(self._count(self.from_shed, self.date), self._count(self.from_shed))
         if self.quantity > held:
             raise ValidationError(
@@ -2755,30 +2947,34 @@ class LayerBirdTransfer(NumberedModel, NarratedDocument):
         capacity = self.to_shed.capacity
         if capacity:
             current = flock_svc.shed_birds(self.to_shed_id)
+            if self.to_shed_id == self.from_shed_id:
+                current -= self.quantity                          # mixed where they stand: they take no new room
             if current + self.arrived > capacity:
                 raise ValidationError(
                     f"{self.to_shed.name} holds {current:,} of {capacity:,} birds; "
                     f"{self.arrived:,} more would exceed its capacity.")
-        write_ledger(self, self.flock, self.from_shed, self.date, LayerBirdLedger.TRANSFER, -self.quantity, user)
-        write_ledger(self, self.flock, self.to_shed, self.date, LayerBirdLedger.TRANSFER, self.quantity, user)
+        write_ledger(self, self.flock, self.from_shed, self.date, self._movement(), -self.quantity, user)
+        write_ledger(self, into, self.to_shed, self.date, self._movement(), self.quantity, user)
         if self.dead_in_transit:
-            write_ledger(self, self.flock, self.to_shed, self.date, LayerBirdLedger.TRANSIT,
+            write_ledger(self, into, self.to_shed, self.date, LayerBirdLedger.TRANSIT,
                          -self.dead_in_transit, user)
+        self._refresh_flocks()
 
     def on_cancel(self, user):
         self._lock()
-        at_destination = self._count(self.to_shed)
+        into = self.destination_flock
+        at_destination = self._count(self.to_shed, flock_id=into.pk)
         if self.arrived > at_destination:
             raise ValidationError(
-                f"Only {at_destination:,} birds of this flock are in {self.to_shed.name}; they have been "
+                f"Only {at_destination:,} birds of flock {into.name} are in {self.to_shed.name}; they have been "
                 f"lost or moved since, so the {self.arrived:,} that arrived cannot be moved back.")
         if self.dead_in_transit:
-            write_ledger(self, self.flock, self.to_shed, self.date, LayerBirdLedger.TRANSIT,
+            write_ledger(self, into, self.to_shed, self.date, LayerBirdLedger.TRANSIT,
                          self.dead_in_transit, user, reversal=True)
-        write_ledger(self, self.flock, self.to_shed, self.date, LayerBirdLedger.TRANSFER, -self.quantity, user,
+        write_ledger(self, into, self.to_shed, self.date, self._movement(), -self.quantity, user, reversal=True)
+        write_ledger(self, self.flock, self.from_shed, self.date, self._movement(), self.quantity, user,
                      reversal=True)
-        write_ledger(self, self.flock, self.from_shed, self.date, LayerBirdLedger.TRANSFER, self.quantity, user,
-                     reversal=True)
+        self._refresh_flocks()
 
 
 class LayerEggTransfer(NumberedModel, StockLinkedMixin, NarratedDocument):
@@ -3019,12 +3215,24 @@ class LayerSalesOrder(NumberedModel, NarratedDocument):
         self.total_eggs = sum(l.quantity for l in lines)
         self.total_amount = sum((l.amount for l in lines), Decimal("0"))
 
-    def supplied_by_grade(self, exclude_sale_pk=None):
-        """Eggs already supplied per grade by posted sales against this order."""
+    def supplied_by_grade(self, exclude_sale_pk=None, exclude_dispatch_pk=None):
+        """Eggs already supplied per grade: billed by posted sales against this order, plus eggs dispatched
+        against it and not billed yet. Once billed, a dispatch counts only for what its bill accepted."""
         qs = LayerEggSaleLine.objects.filter(sale__order=self, sale__status=WorkflowDocument.POSTED)
         if exclude_sale_pk:
             qs = qs.exclude(sale_id=exclude_sale_pk)
-        return {r["grade_id"]: r["t"] for r in qs.values("grade_id").annotate(t=Sum("quantity"))}
+        out = {r["grade_id"]: r["t"] for r in qs.values("grade_id").annotate(t=Sum("quantity"))}
+        billed = LayerEggSale.objects.filter(status=WorkflowDocument.POSTED, dispatch__isnull=False)
+        if exclude_sale_pk:
+            billed = billed.exclude(pk=exclude_sale_pk)
+        waiting = LayerEggDispatchLine.objects.filter(
+            dispatch__order=self, dispatch__status=WorkflowDocument.POSTED
+        ).exclude(dispatch_id__in=billed.values("dispatch_id"))
+        if exclude_dispatch_pk:
+            waiting = waiting.exclude(dispatch_id=exclude_dispatch_pk)
+        for r in waiting.values("grade_id").annotate(t=Sum("quantity")):
+            out[r["grade_id"]] = out.get(r["grade_id"], 0) + r["t"]
+        return out
 
     def balance_rows(self):
         """One row per ordered grade: ordered, supplied, still to supply."""
@@ -3059,6 +3267,8 @@ class LayerSalesOrder(NumberedModel, NarratedDocument):
         live = self.sales.exclude(status__in=[WorkflowDocument.DRAFT, WorkflowDocument.CANCELLED]).exists()
         if live:
             raise ValidationError("Egg sales have been made against this order. Cancel them first.")
+        if self.dispatches.exclude(status__in=[WorkflowDocument.DRAFT, WorkflowDocument.CANCELLED]).exists():
+            raise ValidationError("Eggs have been dispatched against this order. Cancel those dispatches first.")
 
 
 class LayerSalesOrderLine(models.Model):
@@ -3245,3 +3455,124 @@ class LayerAttachment(models.Model):
     @property
     def name(self):
         return self.file.name.rsplit("/", 1)[-1]
+
+
+# --------------------------------------------------------------------------
+# egg dispatch: the eggs leave before the sale
+# --------------------------------------------------------------------------
+class LayerEggDispatch(NumberedModel, StockLinkedMixin, NarratedDocument):
+    """Eggs sent to a customer ahead of the bill. Posting issues them from the farm's egg store. The one egg
+    sale made from it bills what the customer accepted and records the rest as returned or lost; that sale
+    moves no stock out. It posts nothing to the accounts."""
+
+    NUMBER_FIELD = "dispatch_no"
+    NUMBER_PREFIX = "LED-"
+    NUMBER_WIDTH = 5
+    DOC_TYPE = EGG_DISPATCH
+
+    dispatch_no = models.CharField(max_length=20, unique=True, editable=False, blank=True)
+    date = models.DateField(default=timezone.localdate)
+    farm = models.ForeignKey(LayerFarm, on_delete=models.PROTECT, related_name="+")
+    customer = models.ForeignKey("sales.Customer", on_delete=models.PROTECT, related_name="+")
+    order = models.ForeignKey(LayerSalesOrder, on_delete=models.PROTECT, null=True, blank=True,
+                              related_name="dispatches")
+    vehicle = models.CharField(max_length=50, blank=True)
+    driver = models.CharField(max_length=80, blank=True)
+    hold_override_reason = models.CharField(
+        max_length=255, blank=True,
+        help_text="Needed only to send eggs while a flock on the farm is in a medication withdrawal.")
+    total_eggs = models.PositiveIntegerField(default=0, editable=False)
+    remarks = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-date", "-id"]
+
+    def __str__(self):
+        return self.dispatch_no or "Egg dispatch"
+
+    def clean(self):
+        if self.date and self.date > timezone.localdate():
+            raise ValidationError({"date": "The date cannot be in the future."})
+
+    def recalculate(self, lines=None):
+        lines = list(self.lines.all()) if lines is None else lines
+        self.total_eggs = sum(l.quantity for l in lines)
+
+    @property
+    def bill(self):
+        """Its sale: the one that is not cancelled, or None."""
+        return self.sales.exclude(status=WorkflowDocument.CANCELLED).first()
+
+    def issue_rate(self, item):
+        """What the eggs of that item left the store at, so that returned ones come back at the same value."""
+        for link in self.stock_links().filter(kind=LayerStockLink.ISSUE, item=item).order_by("-id"):
+            if not link.reversals.exists():
+                return link.rate
+        return None
+
+    def build_narration(self):
+        if not (self.farm_id and self.customer_id):
+            return ""
+        text = f"Dispatched {self.total_eggs or 0:,} eggs from {self.farm.name} to {self.customer.name}"
+        if self.date:
+            text += f" on {self.date:%d-%b-%Y}"
+        lines = self.narration_lines("grade")
+        if lines:
+            text += ": " + ", ".join(f"{l.quantity:,} {l.grade.code}" for l in lines)
+        if self.vehicle:
+            text += f" by vehicle {self.vehicle}"
+        return text + "."
+
+    def on_post(self, user):
+        from layer.services import stock
+        lines = list(self.lines.select_related("grade", "grade__item"))
+        if not lines:
+            raise ValidationError("Enter the eggs dispatched before posting.")
+        refuse_held_eggs(self.farm_id, self.date, self.hold_override_reason, "sent out")
+        if self.order_id:
+            check_against_order(self.order_id, self.farm_id, self.customer_id, lines,
+                                exclude_dispatch_pk=self.pk, what="this dispatch")
+        cfg = LayerStockSettings.get_solo()
+        for line in lines:
+            stock.issue(self, line.grade.item, line.quantity, self.farm.egg_store, cfg.egg_account, "egg",
+                        user, item_label=f"item for grade {line.grade.code}", store_label="egg store")
+
+    def on_cancel(self, user):
+        from layer.services import stock
+        if self.bill is not None:
+            raise ValidationError(
+                f"Dispatch {self.dispatch_no} has a bill ({self.bill.sale_no}). Cancel or delete the bill first.")
+        stock.reverse(self, user)
+
+
+class LayerEggDispatchLine(models.Model):
+    dispatch = models.ForeignKey(LayerEggDispatch, on_delete=models.CASCADE, related_name="lines")
+    grade = models.ForeignKey(LayerEggGrade, on_delete=models.PROTECT, related_name="+")
+    quantity = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+
+    class Meta:
+        ordering = ["grade__sort_order", "grade__min_weight_g"]
+        constraints = [
+            models.UniqueConstraint(fields=["dispatch", "grade"], name="layer_dispatch_line_one_per_grade"),
+        ]
+
+    def __str__(self):
+        return f"{self.grade.code} x {self.quantity}"
+
+
+class LayerEggSaleShortfall(models.Model):
+    """Of the eggs a bill's dispatch sent, those of one grade that are not billed."""
+
+    sale = models.ForeignKey(LayerEggSale, on_delete=models.CASCADE, related_name="shortfalls")
+    grade = models.ForeignKey(LayerEggGrade, on_delete=models.PROTECT, related_name="+")
+    returned = models.PositiveIntegerField(default=0, help_text="Came back into the egg store.")
+    lost = models.PositiveIntegerField(default=0, help_text="Broken or lost on the way.")
+
+    class Meta:
+        ordering = ["grade__sort_order", "grade__min_weight_g"]
+        constraints = [
+            models.UniqueConstraint(fields=["sale", "grade"], name="layer_shortfall_one_per_grade"),
+        ]
+
+    def __str__(self):
+        return f"{self.grade.code}: {self.returned} returned, {self.lost} lost"

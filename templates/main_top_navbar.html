@@ -606,6 +606,7 @@ layouts open it from the account menu.
               {% if 'layer_customer_receipt_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_customer_receipt_list' %}"><i class="fa-solid fa-hand-holding-dollar"></i>Customer Receipt</a></li>{% endif %}
               {% if 'layer_bird_sale_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_bird_sale_list' %}"><i class="fa-solid fa-drumstick-bite"></i>Spent Hen Sale</a></li>{% endif %}
               {% if 'layer_sales_order_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_sales_order_list' %}"><i class="fa-solid fa-clipboard-list"></i>Sales Order</a></li>{% endif %}
+              {% if 'layer_egg_dispatch_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'layer_egg_dispatch_list' %}"><i class="fa-solid fa-truck-fast"></i>Egg Dispatch</a></li>{% endif %}
             </ul>
           </li>
           {% endif %}
