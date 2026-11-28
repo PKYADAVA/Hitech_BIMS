@@ -648,6 +648,9 @@ PUBLIC_URL_NAMES = {
     "login", "logout", "home", "dashboard", "forgot_password",
     "update_password", "reset_password", "user_profile",
     "global_search_api", "dashboard_widgets_api",
+    # The backup notice every page asks for. The backup page itself is for
+    # superusers only, which it checks for itself.
+    "data_backup_status",
     # The alert bell and its centre. Every page polls the unread count and any
     # user may read their own notifications, so these belong to no module's
     # tab. Leaving the rest unmapped also created a loop: opening the centre

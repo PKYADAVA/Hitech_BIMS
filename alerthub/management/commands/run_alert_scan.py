@@ -13,6 +13,7 @@ the work, so keep the interval longer than a scan takes.
 from django.core.management.base import BaseCommand
 
 from alerthub.services import scan
+from databackup.pause import skipped
 
 
 class Command(BaseCommand):
@@ -34,6 +35,8 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        if not options.get("dry_run") and skipped(self):
+            return
         result = scan(
             rule_key=options.get("rule_key"),
             rule_id=options.get("rule_id"),

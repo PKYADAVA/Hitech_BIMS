@@ -497,7 +497,8 @@ CATALOG: tuple[RuleSpec, ...] = (
     RuleSpec(
         "system.backup_failed", "Backup Failed", Module.SYSTEM, Priority.CRITICAL,
         None, (),
-        requires="A backup job that reports its outcome to the ERP.",
+        description="A database backup did not succeed, or no nightly backup has succeeded for "
+                    "over a day. Superusers only.",
     ),
     RuleSpec(
         "system.license_expiry", "License Expiry", Module.SYSTEM, Priority.HIGH,

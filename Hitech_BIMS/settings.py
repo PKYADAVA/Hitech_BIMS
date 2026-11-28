@@ -110,6 +110,8 @@ INSTALLED_APPS = [
     # Business alerting (thresholds, notification centre). Distinct from
     # "alerts" above, which is the CRUD audit trail.
     "alerthub",
+    # Whole-ERP database backups, and the pause on entries that goes with one.
+    "databackup",
     "rest_framework",
     "rest_framework_simplejwt.token_blacklist",
     "drf_spectacular",
@@ -133,6 +135,10 @@ MIDDLEWARE = [
     # request.user is populated. See alerts/middleware.py.
     "alerts.middleware.AlertContextMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # Holds the pause on entries while a backup runs (databackup/pause.py). Inside
+    # the session middleware, so signing-in state is still saved; ahead of the
+    # rest, so that a refused save reaches nothing else.
+    "databackup.middleware.EntriesPauseMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     # Enforces the per-group Web-Access matrix server-side (see user/access.py).
     "user.middleware.WebAccessMiddleware",
@@ -376,6 +382,17 @@ if USE_SPACES:
         else f"{AWS_STORAGE_BUCKET_NAME}.{AWS_S3_REGION_NAME}.digitaloceanspaces.com"
     )
     MEDIA_URL = f"https://{_media_host}/{SPACES_MEDIA_LOCATION}/"
+
+# --- Data backup (databackup app) ----------------------------------------
+# BACKUP_PASSPHRASE encrypts every backup; without it none is taken, and
+# without it none can be opened, so keep a copy away from the server.
+# BACKUP_DIR is used when Spaces is not: it must not be a folder the website
+# serves. PG_BIN_DIR points at pg_dump/pg_restore if they are not found.
+BACKUP_PASSPHRASE = os.getenv("BACKUP_PASSPHRASE", "")
+BACKUP_DIR = os.getenv("BACKUP_DIR") or str(BASE_DIR.parent / f"{BASE_DIR.name}_backups")
+SPACES_BACKUP_LOCATION = os.getenv("SPACES_BACKUP_LOCATION", "backups")
+PG_BIN_DIR = os.getenv("PG_BIN_DIR", "")
+BACKUP_RUNNER = os.getenv("BACKUP_RUNNER", "process")
 
 # Email configuration
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"

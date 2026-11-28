@@ -23,6 +23,7 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 
 from alerthub.dispatch import send_due
+from databackup.pause import skipped
 from alerthub.models import OutgoingNotification
 
 
@@ -41,6 +42,8 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         now = timezone.now()
+        if not options["dry_run"] and skipped(self):
+            return
 
         if options["dry_run"]:
             due = (OutgoingNotification.objects

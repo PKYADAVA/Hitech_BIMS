@@ -22,6 +22,31 @@ from alerthub.measures import safe_url
 from . import detector
 
 
+@detector("system.backup_failed")
+def backup_missed(rule):
+    """No nightly backup has succeeded for over a day.
+
+    A backup that fails says so itself, at once (databackup.services). This is
+    for the other case: nothing ran at all, so nothing was there to say it.
+    """
+    from databackup.services import missed_nightly
+
+    since = missed_nightly()
+    if since is None:
+        return
+    raise_alert(
+        rule,
+        title="No Recent Backup",
+        message=("Nightly backups are switched on, but none has succeeded since "
+                 f"{timezone.localtime(since):%d %b %Y %H:%M}."),
+        dedupe_key=f"{rule.pk}:backup_missed:{timezone.localdate():%Y-%m-%d}",
+        object_label="databackup.BackupRun",
+        object_display="Nightly backup",
+        action_url="/data-backup/",
+        user_filter=lambda user: user.is_superuser,
+    )
+
+
 @detector("system.storage_low")
 def storage_low(rule):
     """Free space on the volume holding the project.

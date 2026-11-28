@@ -17,6 +17,11 @@ db.sqlite3*
 # Log files
 *.log
 
+# Database backups, and anything opened from one. They hold the whole ERP.
+*.htbk
+*.dump
+private_backups/
+
 # Environment files for sensitive keys
 *.env
 .env

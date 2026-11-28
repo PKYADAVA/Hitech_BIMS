@@ -37,6 +37,8 @@ urlpatterns = [
     # Layer Farming: a self-contained module (own masters, flocks, workflow).
     path("", include("layer.urls")),
     path("", include("picklist.urls")),
+    # Data Backup (superusers) and the pause notice every page asks for.
+    path("", include("databackup.urls")),
     # Alert & Audit module: /alerts/center/ page + /api/alerts/ REST API.
     path("", include("alerts.urls")),
     # Business Alerts & Notifications: /notifications/, /alert-config/ and the

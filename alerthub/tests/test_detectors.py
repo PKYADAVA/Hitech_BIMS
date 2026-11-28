@@ -29,7 +29,9 @@ class DetectorSmokeTests(TestCase):
         cls.user = User.objects.create_user("scanner", password="x")
         cls.user.groups.add(cls.group)
 
-        # One enabled rule per supported catalogue entry, at its own defaults.
+        # One enabled rule per supported catalogue entry, at its own defaults. A migration may already have
+        # added a rule (Data Backup's "Backup Failed"), so the count starts from none.
+        AlertRule.objects.all().delete()
         for spec in CATALOG:
             if not spec.supported:
                 continue

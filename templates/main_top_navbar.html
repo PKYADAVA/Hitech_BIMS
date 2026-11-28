@@ -1341,6 +1341,8 @@ layouts open it from the account menu.
      Employee record), so this no longer gates on that too. -->
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+{# The backup notice, for the few pages that show this bar without base.html. It runs once. #}
+{% if request.user.is_authenticated %}<script src="{% static 'js/backup_notice.js' %}?v=20261127" data-status-url="{% url 'data_backup_status' %}" defer></script>{% endif %}
 
 <!-- Check in/out selfie modal, outside the layout branch above for the same
      reason as sign-out below: a modal nested inside the navbar's own

@@ -45,6 +45,14 @@ def api_exception_handler(exc: Exception, context: dict) -> Response:
 
     response = drf_exception_handler(exc, context)
 
+    # A change refused because entries are paused for a backup. Still a 503, so
+    # the phone keeps the entry and tries again.
+    from databackup.pause import EntriesPaused
+    if isinstance(exc, EntriesPaused):
+        response.data = {"code": "backup_in_progress", "message": str(exc.detail), "fields": {}}
+        response["Retry-After"] = "60"
+        return response
+
     if response is None:
         # Not a DRF exception → an unhandled server error. Log it (with stack)
         # and return a safe, generic body. Never surface str(exc) to mobile.

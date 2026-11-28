@@ -1,0 +1,311 @@
+{% extends 'base.html' %}
+{% block title %}Data Backup{% endblock %}
+{% block nav %}
+{% include 'main_top_navbar.html' with active_tab='home' %}
+{% endblock nav %}
+
+{% block content %}
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fas fa-database"></i> Data Backup</div>
+    <div class="page-header-subtitle">The whole ERP database, every module. Uploaded photos and attachments are not included.</div>
+  </div>
+</div>
+
+{% for message in messages %}
+<div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %}" role="alert">{{ message }}</div>
+{% endfor %}
+
+{% if problems %}
+<div class="alert alert-danger" role="alert" id="backupProblems">
+  <strong>Backups cannot be taken yet.</strong>
+  <ul class="mb-0">{% for problem in problems %}<li>{{ problem }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% for warning in warnings %}
+<div class="alert alert-warning" role="alert"><i class="fas fa-triangle-exclamation me-1"></i>{{ warning }}</div>
+{% endfor %}
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header"><i class="fas fa-gauge"></i> Status</div>
+      <div class="card-body" id="backupStatus" data-phase="{{ phase }}" data-run="{{ active.pk|default:'' }}">
+        <p class="fs-5 mb-2">
+          {% if phase == 'warning' %}<span class="badge bg-warning text-dark">Waiting</span> Entries pause at {{ state.starts_at|time:"H:i" }}.
+          {% elif phase == 'paused' %}<span class="badge bg-danger">Backing up</span> Entries are paused.
+          {% elif phase == 'held' %}<span class="badge bg-danger">Paused</span> Backup finished. Entries stay paused until you resume them.
+          {% else %}<span class="badge bg-success">Ready</span> No backup is running. Entries can be saved.{% endif %}
+        </p>
+        <dl class="row mb-0">
+          <dt class="col-sm-4">Last successful</dt>
+          <dd class="col-sm-8">{% if last_good %}{{ last_good.finished_at|date:"d-M-Y H:i" }} ({{ last_good.size|filesizeformat }}){% else %}None yet{% endif %}</dd>
+          <dt class="col-sm-4">Next nightly</dt>
+          <dd class="col-sm-8">{% if next_nightly %}{{ next_nightly|date:"d-M-Y H:i" }}{% else %}Switched off{% endif %}</dd>
+          <dt class="col-sm-4">Files are kept in</dt>
+          <dd class="col-sm-8 text-break">{{ stored_in }}</dd>
+        </dl>
+      </div>
+      <div class="card-footer d-flex flex-wrap gap-2">
+        {% if active %}
+        <form method="post" action="{% url 'data_backup_cancel' %}" onsubmit="return confirm('Cancel this backup and let entries resume?')">
+          {% csrf_token %}<button type="submit" class="btn btn-danger"><i class="fas fa-ban me-1"></i>Cancel backup</button>
+        </form>
+        {% elif phase == 'held' %}
+        <form method="post" action="{% url 'data_backup_resume' %}" onsubmit="return confirm('Let everyone save entries again?')">
+          {% csrf_token %}<button type="submit" class="btn btn-success"><i class="fas fa-play me-1"></i>Resume entries</button>
+        </form>
+        {% else %}
+        <form method="post" action="{% url 'data_backup_start' %}" onsubmit="return confirm('Start a backup? Everyone is warned now, and nobody can save while it runs. The pause begins after {{ config.warning_minutes }} minute(s).')">
+          {% csrf_token %}<button type="submit" class="btn btn-primary" {% if problems %}disabled{% endif %}><i class="fas fa-play me-1"></i>Back up now</button>
+        </form>
+        <form method="post" action="{% url 'data_backup_start' %}" onsubmit="return confirm('Back up and KEEP entries paused? Nobody can save until you press Resume entries. Use this just before an update.')">
+          {% csrf_token %}<input type="hidden" name="keep_paused" value="1">
+          <button type="submit" class="btn btn-outline-secondary" {% if problems %}disabled{% endif %}><i class="fas fa-pause me-1"></i>Back up and keep entries paused</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header"><i class="fas fa-clock"></i> Schedule and limits</div>
+      <form method="post" action="{% url 'data_backup_settings' %}">
+        {% csrf_token %}
+        <div class="card-body row g-2">
+          <div class="col-12 form-check ms-2">
+            {{ form.nightly_enabled }} <label class="form-check-label" for="{{ form.nightly_enabled.id_for_label }}">{{ form.nightly_enabled.label }}</label>
+          </div>
+          {% for field in form %}{% if field.name != 'nightly_enabled' %}
+          <div class="col-sm-6">
+            <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+          </div>
+          {% endif %}{% endfor %}
+          <div class="col-12"><small class="text-muted">Times use the ERP's time zone ({% now "T" %}). A backup that passes the time limit is stopped, counted as failed, and entries resume.</small></div>
+        </div>
+        <div class="card-footer"><button type="submit" class="btn btn-primary">Save settings</button></div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-header"><i class="fas fa-list"></i> Backup history</div>
+  <div class="card-body table-responsive">
+    <table class="table table-hover align-middle mb-0" id="backupHistory">
+      <thead><tr><th>No.</th><th>Date and time</th><th>Started by</th><th>Result</th><th>Size</th><th>Notes</th><th class="no-sort">Action</th></tr></thead>
+      <tbody>
+        {% for run in runs %}
+        <tr>
+          <td>{{ run.pk }}</td>
+          <td class="text-nowrap">{{ run.starts_at|date:"d-M-Y H:i" }}</td>
+          <td>{{ run.started_by_name }}</td>
+          <td>
+            <span class="badge {% if run.status == 'success' %}bg-success{% elif run.status == 'failed' %}bg-danger{% elif run.status == 'cancelled' %}bg-secondary{% else %}bg-warning text-dark{% endif %}">{{ run.get_status_display }}</span>
+          </td>
+          <td class="text-nowrap">{% if run.size %}{{ run.size|filesizeformat }}{% else %}-{% endif %}</td>
+          <td>
+            {% if run.keep_paused %}<div>Kept entries paused.</div>{% endif %}
+            {% if run.error %}<div class="text-danger">{{ run.error|truncatechars:200 }}</div>{% endif %}
+            {% if run.removed_at %}<div class="text-muted">File removed on {{ run.removed_at|date:"d-M-Y" }} (older than the retention period).</div>{% endif %}
+            {% if run.sha256 %}<div class="text-muted small" title="SHA-256 of the file">Check: {{ run.sha256|slice:":16" }}&hellip;</div>{% endif %}
+            {% with test=run.latest_test %}{% if test %}
+              {% if test.status == 'passed' %}<div class="text-success"><i class="fas fa-circle-check me-1"></i>Restore test passed on {{ test.finished_at|date:"d-M-Y H:i" }}{% if not test.counts_compared %} (record counts not compared){% endif %}.</div>
+              {% elif test.status == 'failed' %}<div class="text-danger"><i class="fas fa-circle-xmark me-1"></i>Restore test failed on {{ test.finished_at|date:"d-M-Y H:i" }}.</div>
+              {% elif test.status == 'cancelled' %}<div class="text-muted">Last restore test was cancelled.</div>
+              {% else %}<div>Restore test running.</div>{% endif %}
+            {% endif %}{% endwith %}
+          </td>
+          <td class="text-nowrap">
+            {% if run.downloadable %}
+            <button type="button" class="btn btn-sm btn-outline-primary js-download" data-url="{% url 'data_backup_download' run.pk %}" data-run="{{ run.pk }}" title="Download backup {{ run.pk }}" aria-label="Download backup {{ run.pk }}"><i class="fas fa-download"></i></button>
+            <form method="post" action="{% url 'data_backup_restore_test' run.pk %}" class="d-inline" onsubmit="return confirm('Test that backup {{ run.pk }} restores? It is restored into a temporary database, which is removed afterwards. The data the ERP uses is not changed and saving is not paused. It needs about {{ database_size|filesizeformat }} of free space on the database server and may slow the ERP while it runs.')">
+              {% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-success" title="Test restore of backup {{ run.pk }}" aria-label="Test restore of backup {{ run.pk }}" {% if restore_problems or restore_active or active %}disabled{% endif %}><i class="fas fa-vial me-1"></i>Test restore</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card mb-3" id="restoreTests">
+  <div class="card-header"><i class="fas fa-vial"></i> Restore tests</div>
+  <div class="card-body">
+    <p class="text-muted">A restore test restores a backup into a temporary database, compares the number of records in every table with the numbers saved at the time of the backup, and removes that database. The data the ERP uses is not changed. It does not compare every value, check uploaded files, or prove that your own copy of the passphrase is right.</p>
+    {% if restore_problems and not problems %}
+    <div class="alert alert-warning" role="alert"><strong>Restore tests cannot be run here.</strong> {{ restore_problems|join:" " }}</div>
+    {% endif %}
+    {% for left in restore_leftovers %}
+    <div class="alert alert-warning" role="alert">The temporary database <strong>{{ left.database_name }}</strong> could not be removed yet. It holds a copy of the ERP's data. Removal is tried again at the next restore test and by the backup scheduler.</div>
+    {% endfor %}
+    {% if restore_active %}
+    <div class="alert alert-info d-flex flex-wrap align-items-center gap-2" role="status" id="restoreRunning" data-url="{% url 'data_backup_restore_status' %}" data-test="{{ restore_active.pk }}">
+      <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+      <span>Testing backup {{ restore_active.run_id }}: <strong id="restoreStep">{{ restore_active.step|default:"Starting" }}</strong></span>
+      <form method="post" action="{% url 'data_backup_restore_cancel' %}" class="ms-auto" onsubmit="return confirm('Cancel this restore test?')">
+        {% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-danger"><i class="fas fa-ban me-1"></i>Cancel test</button>
+      </form>
+    </div>
+    {% endif %}
+    {% if restore_tests %}
+    <ul class="list-group list-group-flush">
+      {% for test in restore_tests %}
+      <li class="list-group-item px-0 text-break">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <span class="badge {% if test.status == 'passed' %}bg-success{% elif test.status == 'failed' %}bg-danger{% elif test.status == 'cancelled' %}bg-secondary{% else %}bg-warning text-dark{% endif %}">{{ test.get_status_display }}</span>
+          <strong>Backup {{ test.run_id }}</strong>
+          <span class="text-muted small">tested {{ test.created_at|date:"d-M-Y H:i" }} by {{ test.requested_by.get_username|default:"-" }}</span>
+        </div>
+        {% if test.status == 'passed' %}
+        <div>{% if test.counts_compared %}All {{ test.tables }} tables hold the numbers of records saved with the backup ({{ test.records }} records).{% else %}Restored {{ test.tables }} tables with {{ test.records }} records. Record counts were not compared: none were saved with this backup.{% endif %}</div>
+        {% endif %}
+        {% if test.error %}<div class="text-danger">{{ test.error|truncatechars:400 }}</div>{% endif %}
+        {% if test.differences %}
+        <ul class="mb-0 small">{% for row in test.differences %}<li>{{ row.table }}: saved {{ row.expected|default_if_none:"no such table" }}, restored {{ row.found|default_if_none:"no such table" }}</li>{% endfor %}</ul>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% elif not restore_active %}
+    <p class="mb-0">No restore test has been run yet. Press <strong>Test restore</strong> beside a backup in the history.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header"><i class="fas fa-clock-rotate-left"></i> Recent activity</div>
+      <div class="card-body table-responsive">
+        <table class="table table-sm mb-0">
+          <tbody>
+            {% for event in events %}
+            <tr><td class="text-nowrap">{{ event.at|date:"d-M-Y H:i" }}</td><td>{{ event.user.get_username|default:"System" }}</td><td>{{ event.action }}{% if event.run_id %} (backup {{ event.run_id }}){% endif %}{% if event.note %} <span class="text-muted">&middot; {{ event.note }}</span>{% endif %}</td></tr>
+            {% empty %}
+            <tr><td class="text-muted">Nothing yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header"><i class="fas fa-lock-open"></i> Opening a downloaded backup</div>
+      <div class="card-body">
+        <p>The file is encrypted. To open it you need the server's <strong>backup passphrase</strong>, not your sign-in password. <strong>Without the passphrase the backup cannot be opened.</strong></p>
+        <p class="mb-1">On a computer with this project:</p>
+        <pre class="small bg-body-secondary p-2 rounded">python databackup/crypto.py decrypt backup.dump.htbk backup.dump</pre>
+        <p class="mb-0">Then restore <em>backup.dump</em> with PostgreSQL's pg_restore into a new, empty database. Never restore over the live one.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="downloadModal" tabindex="-1" aria-labelledby="downloadTitle" aria-hidden="true">
+  <div class="modal-dialog">
+    <form method="post" class="modal-content" id="downloadForm">
+      {% csrf_token %}
+      <div class="modal-header">
+        <h5 class="modal-title" id="downloadTitle">Download backup</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>This file holds the whole ERP, including employee, customer and accounting information. Keep it somewhere safe.</p>
+        <label class="form-label" for="downloadPassword">ERP sign-in password for <strong>{{ request.user.get_username }}</strong></label>
+        <div class="input-group">
+          <input type="password" class="form-control" id="downloadPassword" name="password" required autocomplete="current-password" aria-describedby="downloadPasswordHelp">
+          <button type="button" class="btn btn-outline-secondary" id="downloadReveal" aria-label="Show password" aria-pressed="false"><i class="fas fa-eye"></i></button>
+        </div>
+        <div class="form-text" id="downloadPasswordHelp">The password you log in with. <strong>Not the backup passphrase</strong>: that is only needed later, to open the downloaded file.</div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+        <button type="submit" class="btn btn-primary"><i class="fas fa-download me-1"></i>Download</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block js %}
+<script>
+(function () {
+  if (window.jQuery && jQuery.fn.dataTable) {
+    jQuery('#backupHistory').DataTable({
+      responsive: false, autoWidth: false, order: [], pageLength: 10,
+      columnDefs: [{ targets: 'no-sort', orderable: false }],
+      language: { emptyTable: 'No backups yet.' }
+    });
+  }
+  var modal = document.getElementById('downloadModal');
+  var form = document.getElementById('downloadForm');
+  var reveal = document.getElementById('downloadReveal');
+  function showPassword(show) {
+    document.getElementById('downloadPassword').type = show ? 'text' : 'password';
+    reveal.setAttribute('aria-pressed', String(show));
+    reveal.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    reveal.querySelector('i').className = show ? 'fas fa-eye-slash' : 'fas fa-eye';
+  }
+  reveal.addEventListener('click', function () { showPassword(reveal.getAttribute('aria-pressed') !== 'true'); });
+  modal.addEventListener('hidden.bs.modal', function () { showPassword(false); });
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest('.js-download');
+    if (!button) return;
+    form.action = button.dataset.url;
+    showPassword(false);
+    form.querySelector('#downloadPassword').value = '';
+    document.getElementById('downloadTitle').textContent = 'Download backup ' + button.dataset.run;
+    bootstrap.Modal.getOrCreateInstance(modal).show();
+  });
+  modal.addEventListener('shown.bs.modal', function () { document.getElementById('downloadPassword').focus(); });
+  // A download leaves the page where it is, so the button the save guard holds has to be let go again.
+  form.addEventListener('submit', function () {
+    setTimeout(function () {
+      bootstrap.Modal.getOrCreateInstance(modal).hide();
+      var button = form.querySelector('button[type="submit"]');
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+      button.style.cursor = '';
+      var key = form.querySelector('input[name="idempotency_key"]');
+      if (key) key.remove();
+      form.querySelector('#downloadPassword').value = '';
+    }, 1500);
+  });
+
+  // While a restore test runs, say how far it has got, and show the result when it ends.
+  var testing = document.getElementById('restoreRunning');
+  if (testing) {
+    var ask = setInterval(function () {
+      fetch(testing.dataset.url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+        .then(function (response) { return response.ok ? response.json() : null; })
+        .then(function (now) {
+          if (!now) return;
+          if (String(now.active) !== testing.dataset.test) {
+            if (modal.classList.contains('show')) return;
+            clearInterval(ask);
+            window.location.replace(window.location.pathname);
+            return;
+          }
+          document.getElementById('restoreStep').textContent = now.step;
+        })
+        .catch(function () { /* asked again shortly */ });
+    }, 3000);
+  }
+
+  // Show the new state as soon as the backup moves on.
+  var box = document.getElementById('backupStatus');
+  document.addEventListener('bims:backup-status', function (event) {
+    var now = event.detail;
+    var changed = now.phase !== box.dataset.phase || (box.dataset.run && !(now.run && String(now.run) === box.dataset.run));
+    var typing = document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
+    if (changed && !typing && !modal.classList.contains('show')) window.location.replace(window.location.pathname);
+  });
+})();
+</script>
+{% endblock %}

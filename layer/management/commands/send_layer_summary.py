@@ -13,6 +13,7 @@ from datetime import date
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
+from databackup.pause import skipped
 from layer.services import summary
 
 
@@ -31,6 +32,8 @@ class Command(BaseCommand):
             raise CommandError("--date must look like 2026-11-24.")
         if opts["show"]:
             self.stdout.write(summary.build(day)["text"])
+            return
+        if skipped(self):
             return
         result = summary.send(day, force=True) if opts["force"] else summary.send_due()
         if result is None:

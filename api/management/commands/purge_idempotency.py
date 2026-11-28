@@ -16,6 +16,7 @@ from django.core.management.base import BaseCommand
 
 from api.middleware import purge_idempotency_records
 from api.models import IdempotencyRecord
+from databackup.pause import skipped
 
 
 class Command(BaseCommand):
@@ -41,6 +42,8 @@ class Command(BaseCommand):
             self.stdout.write(self.style.WARNING("--dry-run: nothing deleted."))
             return
 
+        if skipped(self):
+            return
         deleted = purge_idempotency_records(days)
         self.stdout.write(self.style.SUCCESS(
             f"Deleted {deleted} idempotency key(s) older than {days} days."))

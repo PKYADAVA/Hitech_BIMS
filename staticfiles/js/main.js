@@ -1182,6 +1182,12 @@ window.loadOptions = function (select, url, data, options) {
 
   function settle(entry, status) {
     release(entry && entry.el);
+    // Refused because entries are paused for a backup: nothing ran, so the key
+    // stays, and the backup notice says why instead of "could not save".
+    if (status === 'paused') {
+      document.dispatchEvent(new CustomEvent('bims:entries-paused'));
+      return;
+    }
     if (!entry || !entry.holder) return;
     const answered = status >= 200 && status < 500;
     if (answered) {
@@ -1244,7 +1250,8 @@ window.loadOptions = function (select, url, data, options) {
       inFlight.set(xhr, { el: hold(pressed), holder: k.holder });
     });
     jQuery(document).ajaxComplete(function (event, xhr) {
-      settle(inFlight.get(xhr), xhr.status || 0);
+      settle(inFlight.get(xhr),
+        xhr.getResponseHeader('X-Entries-Paused') ? 'paused' : (xhr.status || 0));
       inFlight.delete(xhr);
     });
   }
@@ -1287,7 +1294,10 @@ window.loadOptions = function (select, url, data, options) {
         throw e;
       }
       return result.then(
-        function (r) { settle(entry, r.status); return r; },
+        function (r) {
+          settle(entry, r.headers.get('X-Entries-Paused') ? 'paused' : r.status);
+          return r;
+        },
         // No answer at all: the key stays, so the retry is recognised.
         function (e) { settle(entry, 0); throw e; }
       );

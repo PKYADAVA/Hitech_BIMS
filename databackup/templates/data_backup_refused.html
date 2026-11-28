@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Not saved — entries are paused</title>
+  <style>
+    body { margin: 0; font-family: Inter, Segoe UI, Arial, sans-serif; background: #f1f5f9; color: #0f172a; }
+    main { max-width: 34rem; margin: 12vh auto; padding: 2rem; background: #fff; border-radius: 12px;
+           box-shadow: 0 8px 30px rgba(15, 23, 42, .12); }
+    h1 { font-size: 1.35rem; margin-top: 0; }
+    button { font: inherit; padding: .6rem 1.2rem; border: 0; border-radius: 8px; background: #2563eb;
+             color: #fff; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Your change was not saved</h1>
+    <p>{{ message }}</p>
+    <p>Go back to the page you were on, wait until the notice says you can save again, then press Save once
+       more. Going back usually keeps what you typed; check it before saving.</p>
+    <button type="button" onclick="history.back()">Go back</button>
+  </main>
+</body>
+</html>

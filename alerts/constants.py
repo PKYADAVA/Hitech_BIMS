@@ -116,6 +116,8 @@ DEFAULT_IGNORE_APP_LABELS: frozenset[str] = frozenset(
         "sessions",
         "migrations",
         "alerts",
+        # Backups keep their own history, and say they are alive every two seconds.
+        "databackup",
     }
 )
 
