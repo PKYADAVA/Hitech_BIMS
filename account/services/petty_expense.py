@@ -696,12 +696,13 @@ def validate(expense, items=None):
 
 
 @transaction.atomic
-def post(expense, user=None):
+def post(expense, user=None, replacing=None):
     """Put the expense on the books, through the ERP's own journal engine.
 
     One debit per line, to the ledger the line is classified as, and one
     credit to the account the money left. The cost centre rides on every line,
-    which is what makes the cost-centre report see petty spend.
+    which is what makes the cost-centre report see petty spend. ``replacing``
+    is the deleted voucher a correction takes the place of (see ``repost``).
     """
     if expense.status == PettyExpense.STATUS_POSTED:
         raise PettyExpenseError(f"{expense.expense_no} is already posted.")
@@ -764,7 +765,7 @@ def post(expense, user=None):
             auto_narration=written,
             narration_source=("AUTO" if narration.strip() == written.strip()
                               else "MANUAL"),
-            post=True,
+            post=True, replacing=replacing,
         )
     except DjangoValidationError as exc:
         raise PettyExpenseError("  ".join(exc.messages)) from exc
@@ -783,10 +784,11 @@ def post(expense, user=None):
 def repost(expense, user=None):
     """Put a corrected expense back on the books in place of its old voucher.
 
-    The old voucher is deleted rather than cancelled, so the journal shows one
-    entry for one expense instead of a pair that cancel each other out. What
-    it costs is that voucher's number; what it buys is a ledger that always
-    agrees with the register.
+    The old voucher is deleted rather than cancelled, so the books hold one
+    entry for one expense instead of a pair that cancel each other out. It goes
+    first so the cash box is checked without it, and the new voucher takes over
+    its number. Only a date moved into another financial year gets a new one,
+    because the number names the year.
     """
     old = expense.journal
     expense.journal = None
@@ -794,7 +796,7 @@ def repost(expense, user=None):
     expense.save(update_fields=["journal", "status", "updated_at"])
     if old is not None:
         old.delete()
-    return post(expense, user=user)
+    return post(expense, user=user, replacing=old)
 
 
 @transaction.atomic

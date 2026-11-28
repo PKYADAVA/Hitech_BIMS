@@ -68,6 +68,16 @@ export interface LayerMultiRules {
   max_rows: number;
 }
 
+/** A question to put before a save: asked when ``when`` holds a value other than ``unless_same_as``'s. */
+export interface LayerConfirm {
+  when: string;
+  unless_same_as?: string;
+  title: string;
+  message: string;
+  /** Lines about what was chosen: for each, the text for the value held by ``field``. */
+  describe?: { label: string; field: string; values: Record<string, string> }[];
+}
+
 export interface LayerBatchResult {
   saved: { id: number; title: string }[];
   count: number;
@@ -110,6 +120,7 @@ export interface LayerItem {
   fields?: LayerField[];
   preview_narration?: boolean;
   fills?: LayerFills;
+  confirms?: LayerConfirm[];
   multi?: LayerMultiRules | null;
   /** A new entry may carry the phone's position. */
   location?: boolean;

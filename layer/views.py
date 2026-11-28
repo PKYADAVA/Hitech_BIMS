@@ -839,6 +839,7 @@ def _doc_views(key, cfg):
             "detail_rows": cfg["detail_rows"](obj) if cfg.get("detail_rows") else [],
             "stock_links": obj.stock_links() if hasattr(obj, "stock_links") else [],
             "actions": workflow.available_actions(obj, request.user) if changeable else [],
+            "checker_note": workflow.checker_note(obj, request.user) if changeable else "",
             "wf": LayerWorkflowConfig.for_doc(cfg["doc_type"]),
             "can_edit": obj.is_draft and changeable,
             "can_amend": changeable and workflow.can_amend(obj, request.user),
@@ -1795,6 +1796,19 @@ def _flock_facts(user):
             for f in scoped_flocks(user).select_related("breed")}
 
 
+def _mixing_confirms(user):
+    """The question a phone puts before saving a move into another flock: the same warning as the web's,
+    sent as data so that its wording, and what it says about each flock, need no app build."""
+    about = {pk: f"{f['name']}: {f['breed']}, " + ("age not known" if f["weeks"] is None
+                                                   else f"{f['weeks']} weeks old")
+             for pk, f in _flock_facts(user).items()}
+    return [{"when": "to_flock", "unless_same_as": "flock", "title": "Mix two flocks?",
+             "describe": [{"label": "From", "field": "flock", "values": about},
+                          {"label": "Into", "field": "to_flock", "values": about}],
+             "message": "The birds' cost and any medication hold go with them. The receiving flock's breed, "
+                        "age and production standard will apply to them."}]
+
+
 DOCS["bird_transfer"] = dict(
     model=LayerBirdTransfer, form=LayerBirdTransferForm, tab="layer_bird_transfer_list", doc_type=BIRD_TRANSFER,
     title="Bird Transfer", icon="fa-right-left", quick_post=True,
@@ -1805,6 +1819,7 @@ DOCS["bird_transfer"] = dict(
                      str(o.to_shed) if o.crossing else o.to_shed.name, f"{o.quantity:,}"],
     number="transfer_no", select=("flock", "to_flock", "from_shed__farm", "to_shed__farm"),
     context=lambda request: {"flock_facts": _flock_facts(request.user)},
+    confirms=_mixing_confirms,
     detail_rows=lambda o: ([("Flock", f"{o.flock.name} ({o.flock.breed.name})")]
                            + ([("Into flock", f"{o.to_flock.name} ({o.to_flock.breed.name})"),
                                ("Mixing", " ".join(o.mixing_warnings()))] if o.mixing else [])

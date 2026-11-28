@@ -10,8 +10,9 @@ tax and freight, the shared Customer screens, expense posting, budgets, feed sch
 PDF and live narration) built. Phase 6 (phone API and app screens, alerts, the daily WhatsApp summary, over-the-air updates) is
 built, with phone photos and entry location, the phone dashboard and flock page. The Farm and Shed Masters, access
 limits, cross-farm moves and inactive-farm rules are built. Not tried on a physical phone yet.** Phases 1-5 and the
-follow-on round are commit `ae351f8`, the work after them `8a6a33c`, on branch `feature/layer-farm-shed-ui`; changes
-since then are not yet committed. Nothing is pushed.
+follow-on round are commit `ae351f8`, the work after them `8a6a33c`, list pages `911a4c3`, and several-at-once on
+the phone, offline files and line-level narration `8db02ea`. Cost posting, egg dispatch, flock mixing and the
+different-person check (3c, 3l, 3m, 3n) are later than those commits. Nothing is pushed.
 
 Demo data: `python manage.py seed_layer_demo` enters a worked example in
 hierarchy (branch -> farm -> shed -> flock -> documents) through the real
@@ -439,6 +440,8 @@ and there is **one bill per dispatch**.
   are received back at the value they left at; lost ones need no stock entry. A nil bill (nothing accepted) is
   allowed and closes the dispatch. Same farm and customer, not dated before the dispatch, and the dispatch's sales
   order. Billing is allowed on a farm switched off since. Only the accepted eggs are posted to the ledger.
+  The web form offers "returned" and "lost" only for the grades on the chosen dispatch (every grade when a saved
+  bill is moved to another dispatch); a direct sale offers neither.
 - One bill is enforced by the form, the model and a database constraint over bills that are not cancelled.
 - A dispatch with a bill cannot be cancelled or deleted: cancel the bill first, which takes returned eggs out
   again.
@@ -454,8 +457,9 @@ after a warning and with a reason; **cost moves with the birds**; the receiving 
 production standard.
 
 - A reason is required and neither flock may be closed. The shed may be the same one, and mixing in place takes
-  no extra room. The web asks for confirmation, naming differences in breed and age; the record shows them. On the
-  phone the field's help says what follows, the record shows the differences, and no confirmation pops up.
+  no extra room. The web asks for confirmation, naming differences in breed and age; the record shows them. The
+  phone asks too, naming both flocks with breed and age, when the manifest's `confirms` calls for it (one question
+  for several entries at once). An app built before it understands `confirms` saves without asking.
 - The bird ledger books both ends as `flock_move`. A planned flock that receives birds becomes active.
 - **Birds housed** = placed or opened + received from other flocks. Birds moved out are not taken off, so the
   giving flock's mortality percentage is not raised by birds that left alive. Its cost per bird leaves out the
@@ -467,6 +471,19 @@ production standard.
 - **Medication hold:** a medicine given to the giving flock on or before the move date holds the receiving flock's
   eggs until it ends, through any chain of moves (`rearing._withdrawal_events`).
 - Cancelling puts birds and cost back; it is refused if the birds that arrived are no longer there.
+
+## 3n. A different person to check
+
+**Different person** on the Approval Steps tab (`LayerWorkflowConfig.separate_checker`, migration `0028`), set per
+document type and **off** by default.
+
+- Whoever **created or submitted** an entry may not **verify or approve** it: the button is not offered and the
+  step is refused, on the web and the phone. **Administrators are not excused.**
+- It needs Verification or Approval; ticked without either, it is left off and the page says so.
+- The record says "Another user must verify this" to someone who would otherwise have had the button (on the
+  phone as a "Checking" row, so no app build is needed). Posting, returning to draft and cancelling are as before.
+- It does **not** reach corrections of posted entries: those are decided by the Edit posted right (see 9b).
+- At least two people with the rights are needed, or entries wait.
 
 ## 4. Figures
 
@@ -585,7 +602,7 @@ All of it is in `layer/scoping.py`. A group may have a **unit list** (`LayerBran
 
 ## 5c. The Access & Workflow page
 
-`layer/views_settings.py`. Five tabs, each saved on its own: **Group Permissions**, Approval Steps, Stock &
+`layer/views_settings.py`. Five tabs, each saved on its own: **Group Permissions**, Approval Steps (see 3n), Stock &
 Egg Accounts, Ledger Posting, WhatsApp Summary. A save names its tab; one that does not changes nothing.
 
 Group Permissions works on one group: group list (user counts, Administrator / Full access / Farm limits tags),
@@ -666,7 +683,7 @@ Edited in existing code (six small, additive changes):
 
 ## 8. Deployment and rollback
 
-Deploy: the standard push-to-main flow; `migrate` applies `0001`-`0027` (`0027` adds a transfer's destination flock; `0026` the egg dispatch tables and the
+Deploy: the standard push-to-main flow; `migrate` applies `0001`-`0028` (`0028` adds the different-person switch; `0027` adds a transfer's destination flock; `0026` the egg dispatch tables and the
 sale's link to one; `0025` the cost posting switch and accounts; `0024` adds the vehicle number and deaths on the way to bird transfers and the
 `transit` bird movement; `0023` is the entry-location table; `0022` is the permission-template table; `0021` is the two farm and shed access tables; `0020` is the attachment table; `0019` adds six optional columns to the shed for the Shed Master; `0018` only widens two lists of allowed values for the standards right and log; `0017` is the Farm Master: ten new farm columns and the photo and document tables, additive and reversible; `0016` the daily-summary settings; `0011` movements and counts; `0012` sales orders, tax and freight, with a data step that fills the new totals of existing sales from the old figures; `0013`-`0014` expense posting and budgets; `0015` feed schedule and equipment; `0010` adds expense categories and flock expenses; `0009` is the Unit label change, no data; `0006` adds the two workflow rights and the document log; `0007` the Phase 4 commercial tables; `0008` the posting accounts). They
 create tables and add columns to Layer's own tables only; no existing table is
@@ -769,7 +786,8 @@ Change Requests.
 ## 10. Known limits to confirm
 
 - Farm and shed lists limit what is listed and opened; whole-flock and whole-farm figures are not split by shed (see 5b).
-- Maker-checker (the verifier must differ from the submitter) is not enforced.
+- A different person checks an entry only where that is switched on (3n); it is off until someone ticks it, and
+  a correction of a posted entry is not checked again.
 - Workflow rights default to closed: until a group is granted its steps, only
   admins can submit and post.
 - The demo never maps a shed sensor, because the only sensors in the development

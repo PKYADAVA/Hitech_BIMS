@@ -745,6 +745,11 @@ class LayerEggSaleForm(StyledForm):
         named = set(existing) | set(short) | set(prefill)
         named |= set(LayerEggDispatchLine.objects.filter(dispatch__in=waiting).values_list("grade_id", flat=True))
         self.grades = list(LayerEggGrade.objects.filter(Q(is_active=True) | Q(pk__in=named)))
+        # The grades on the dispatch this form shows as chosen: the page offers "returned" and "lost" for these.
+        chosen = str((self.data.get(self.add_prefix("dispatch")) if self.is_bound
+                      else self.initial.get("dispatch") or self.instance.dispatch_id) or "")
+        on_dispatch = set(LayerEggDispatchLine.objects.filter(dispatch__in=waiting, dispatch_id=int(chosen))
+                          .values_list("grade_id", flat=True)) if chosen.isdigit() else set()
         order_fields = ["date", "farm", "customer", "dispatch", "order"]
         for g in self.grades:
             line = existing.get(g.pk)
@@ -763,10 +768,12 @@ class LayerEggSaleForm(StyledForm):
             row = short.get(g.pk)
             for kind, words, value in (("back", "returned to store", row.returned if row else None),
                                        ("lost", "broken or lost", row.lost if row else None)):
+                attrs = {"class": "form-control", "data-dispatch-only": "1"}
+                if g.pk in on_dispatch:
+                    attrs["data-dispatched"] = "1"
                 self.fields[f"{kind}_{g.pk}"] = forms.IntegerField(
                     required=False, min_value=0, initial=value or None, label=f"Grade {g.code} - {words}",
-                    help_text="Only when billing a dispatch",
-                    widget=forms.NumberInput(attrs={"class": "form-control", "data-dispatch-only": "1"}))
+                    help_text="Only when billing a dispatch", widget=forms.NumberInput(attrs=attrs))
             order_fields += [f"qty_{g.pk}", f"rate_{g.pk}", f"tax_{g.pk}", f"back_{g.pk}", f"lost_{g.pk}"]
         self.order_fields(order_fields + ["freight_type", "freight_amount", "vehicle", "driver",
                                           "hold_override_reason", "remarks"])

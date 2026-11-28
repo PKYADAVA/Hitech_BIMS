@@ -305,6 +305,14 @@ class Screens(Base):
         field = next(f for f in item["fields"] if f["name"] == "to_flock")
         self.assertNotIn("narrow", field)                       # any two flocks, wherever they started
         self.assertIn("to_flock", item["multi"]["rows"])
+        asked = item["confirms"][0]                                   # put by the app before it saves
+        self.assertEqual((asked["when"], asked["unless_same_as"]), ("to_flock", "flock"))
+        self.assertEqual([d["field"] for d in asked["describe"]], ["flock", "to_flock"])
+        about = asked["describe"][0]["values"]
+        self.assertIn(f"{self.a.name}: {self.a.breed.name}, ", about[str(self.a.pk)])
+        self.assertNotIn("None", " ".join(about.values()))
+        self.assertEqual(next(i for s in manifest["sections"] for i in s["items"] if i["key"] == "egg_transfer")
+                         ["confirms"], [])
         response = self.client.post("/api/v1/layer/docs/bird_transfer/", data=json.dumps({
             "date": "2026-03-10", "flock": self.a.pk, "from_shed": self.w["shed_a"].pk, "to_flock": self.b.pk,
             "to_shed": self.w["shed_b"].pk, "quantity": 10, "reason": "levelling", "then": "post"}),

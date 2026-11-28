@@ -282,6 +282,27 @@ class Screens(Base):
                              fetch_redirect_response=False)
         self.assertContains(self.client.get(reverse("layer_egg_dispatch_detail", args=[doc.pk])), sale.sale_no)
 
+    def test_returned_and_lost_are_offered_only_for_the_grades_that_were_sent(self):
+        doc = self.dispatch({self.m: 500, self.l: 100})
+
+        def marked(form):
+            return {g.pk for g in form.grades
+                    if {"data-dispatched"} <= set(form.fields[f"back_{g.pk}"].widget.attrs)
+                    and {"data-dispatched"} <= set(form.fields[f"lost_{g.pk}"].widget.attrs)}
+
+        add = self.client.get(reverse("layer_egg_sale_add") + f"?dispatch={doc.pk}")
+        self.assertEqual(marked(add.context["form"]), {self.m.pk, self.l.pk})
+        self.assertContains(add, "data-dispatched")
+        refused = LayerEggSaleForm({"date": "2026-05-04", "farm": doc.farm_id, "customer": doc.customer_id,
+                                    "dispatch": str(doc.pk), f"qty_{self.m.pk}": "1"}, user=self.admin)
+        self.assertEqual(marked(refused), {self.m.pk, self.l.pk})                   # still so when the form comes back
+        sale = self.bill(doc, {self.m: 500, self.l: 100}, posted=False)
+        edit = self.client.get(reverse("layer_egg_sale_edit", args=[sale.pk]))
+        self.assertEqual(marked(edit.context["form"]), {self.m.pk, self.l.pk})      # and on the saved bill
+        for value in ("", "abc", "999999"):
+            self.assertEqual(marked(LayerEggSaleForm({"dispatch": value}, user=self.admin)), set(), value)
+        self.assertEqual(marked(LayerEggSaleForm(user=self.admin)), set())
+
     def test_the_order_page_offers_a_dispatch_and_the_form_starts_from_its_balance(self):
         order = self.order(800)
         self.assertContains(self.client.get(reverse("layer_sales_order_detail", args=[order.pk])),

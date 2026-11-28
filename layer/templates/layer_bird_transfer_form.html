@@ -13,7 +13,9 @@
     var a = facts[from], b = facts[into], lines = ["You are mixing two flocks."];
     if (a && b) {
       if (a.breed !== b.breed) { lines.push("The breeds differ: " + a.breed + " into " + b.breed + "."); }
-      if (a.weeks !== b.weeks) {
+      if (a.weeks === null || b.weeks === null) {
+        lines.push("The age of one of the flocks is not known.");
+      } else if (a.weeks !== b.weeks) {
         lines.push("The ages differ: " + a.name + " is " + a.weeks + " weeks old, " + b.name + " is " + b.weeks + ".");
       }
     }

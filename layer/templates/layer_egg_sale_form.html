@@ -2,15 +2,18 @@
 {% block form_extra %}
 <script>
 (function () {
-  // The "returned" and "lost" boxes belong to billing a dispatch, so they show only when one is chosen.
-  // Choosing a dispatch on a new sale reloads the form filled in from it.
+  // The "returned" and "lost" boxes belong to billing a dispatch, so they show only when one is chosen, and
+  // only for the grades it sent. Choosing a dispatch on a new sale reloads the form filled in from it. On a
+  // saved bill moved to another dispatch the page does not know that one's grades, so every box shows.
   var $dispatch = $('#id_dispatch');
   if (!$dispatch.length) { return; }
+  var opened = $dispatch.val();
   function show() {
-    var billing = !!$dispatch.val();
+    var billing = !!$dispatch.val(), moved = $dispatch.val() !== opened;
     $('[data-dispatch-only]').each(function () {
       var box = this.closest('.row > div');
-      if (box) { box.style.display = billing || this.value ? '' : 'none'; }
+      var wanted = this.value || (billing && (moved || this.hasAttribute('data-dispatched')));
+      if (box) { box.style.display = wanted ? '' : 'none'; }
     });
   }
   var isNew = {% if obj %}false{% else %}true{% endif %};

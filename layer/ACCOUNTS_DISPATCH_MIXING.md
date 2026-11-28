@@ -12,8 +12,14 @@ are suggestions adopted so the work can proceed; any of them can be changed.
 - Automatic postings (every module) are still stored as vouchers marked `system_generated`, so ledgers, trial
   balance, profit and loss and balance sheet are unchanged. The Journal screen, its cards, its phone list and the
   Journal Voucher Report leave them out.
-- **Known effect:** automatic and typed entries share the voucher number series, so the numbers listed in the
-  Journal can skip. A separate series for automatic entries is a possible follow-up; existing numbers would not change.
+- **Numbering (built after the rest):** what a module posts for itself is numbered in its own series, the type's
+  prefix with `-A` (`JV-A/2026-27/0001`, `PV-A/...`), so typed numbers are not skipped. This includes Petty Expense,
+  whose vouchers are automatic ones. Opening vouchers keep `OPV`. Existing numbers do not change, so earlier gaps
+  stay, and typed numbers carry on after the highest already used in the typed series.
+  Editing a posted petty expense replaces its voucher, and the new one keeps the old number, so an older one stays
+  `PV/`. Only a date moved into another financial year gets a new `PV-A/` number.
+- The Journal screen opens on all dates; its two "this month" cards narrow it to the month. It says so when there
+  are more vouchers than one page of 500 holds.
 
 ## 1. Chick, feed and medicine cost in the accounts
 

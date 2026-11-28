@@ -12,6 +12,7 @@ import { notify } from "@/ui/confirm";
 
 import { createBatch, fetchOptions, saveMasterBatch } from "./api";
 import { BatchRow, batchBodies, batchFields, errorsByRow, missingIn, touched } from "./batch";
+import { agreed } from "./confirms";
 import { applyFills, drawable, narrowOptions, startingValues, toFormField } from "./fields";
 import { findItem, useLayerManifest } from "./hooks";
 import { LayerStackParams } from "./LayerStack";
@@ -109,6 +110,7 @@ export function LayerBatchScreen({ route, navigation }: NativeStackScreenProps<L
     }
     setCommonErrors(gaps); setFieldErrors(perRow); setRowErrors({});
     if (Object.keys(gaps).length || Object.keys(perRow).length) { setBanner("Please fill the marked fields."); return; }
+    if (!(await agreed(item.confirms, filled.map((r) => ({ ...shared, ...r.values }))))) return;
 
     setBusy(true); setBanner("");
     try {

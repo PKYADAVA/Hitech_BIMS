@@ -479,7 +479,9 @@ def build_manifest(user):
                     preview_narration=hasattr(cfg["model"], "build_narration") and "narration" not in form.fields,
                     location=key in LOCATION_DOCS,
                     # What choosing one field fills in elsewhere (a scheduled vaccine's withdrawal days).
-                    fills=multi.fills(key))
+                    fills=multi.fills(key),
+                    # Questions to put before a save, e.g. before two flocks are mixed.
+                    confirms=cfg["confirms"](user) if cfg.get("confirms") else [])
                 if perms["add"]:
                     item["multi"] = _multi_rules("doc", key, item["fields"])
             elif kind == "master":
@@ -598,6 +600,9 @@ def _detail(key, cfg, obj, user):
     where = location_svc.describe(obj)
     if where:
         rows.append(["Entry location", where["text"]])
+    note = workflow.checker_note(obj, user) if perms["view"] and changeable else ""
+    if note:                                    # a row, so a phone says why the button is not there with no build
+        rows.append(["Checking", note])
     return {
         "location": None if not where else {"text": where["text"], "map_url": where["map_url"]},
         **_row(cfg, obj), "key": key, "title": cfg["title"], "tab": cfg["tab"],

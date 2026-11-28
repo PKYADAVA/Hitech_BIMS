@@ -54,16 +54,40 @@ def _can_review(user, doc_type):
     return any(can(user, doc_type, a) for a in ("verify", "approve", "post"))
 
 
+def _own_entry(doc, user):
+    return user.pk is not None and user.pk in (doc.created_by_id, doc.submitted_by_id)
+
+
+def _barred(doc, user, cfg):
+    """Whether the type wants a second person and ``user`` is the first one. Admins are not excused: a
+    check anyone can give to their own entry is no check."""
+    return cfg.separate_checker and _own_entry(doc, user)
+
+
+def checker_note(doc, user):
+    """Why ``user`` is not offered the checking step this document is waiting for; "" when that is not why."""
+    cfg = LayerWorkflowConfig.for_doc(doc.DOC_TYPE)
+    waiting = None
+    if cfg.require_verify and doc.status == W.SUBMITTED:
+        waiting = "verify"
+    elif cfg.require_approve and doc.status == (W.VERIFIED if cfg.require_verify else W.SUBMITTED):
+        waiting = "approve"
+    if waiting and _barred(doc, user, cfg) and can(user, doc.DOC_TYPE, waiting):
+        return f"Another user must {waiting} this: you created or submitted it."
+    return ""
+
+
 def available_actions(doc, user):
     """Actions the user can take on this document right now, in button order."""
     cfg = LayerWorkflowConfig.for_doc(doc.DOC_TYPE)
     s, t, out = doc.status, doc.DOC_TYPE, []
     if s == W.DRAFT and can(user, t, "submit"):
         out.append("submit")
-    if s == W.SUBMITTED and cfg.require_verify and can(user, t, "verify"):
+    may_check = not _barred(doc, user, cfg)
+    if s == W.SUBMITTED and cfg.require_verify and may_check and can(user, t, "verify"):
         out.append("verify")
     approvable = W.VERIFIED if cfg.require_verify else W.SUBMITTED
-    if cfg.require_approve and s == approvable and can(user, t, "approve"):
+    if cfg.require_approve and s == approvable and may_check and can(user, t, "approve"):
         out.append("approve")
     if s in _postable_from(cfg) and can(user, t, "post"):
         out.append("post")
@@ -109,6 +133,8 @@ def transition(doc, action, user, reason=""):
 
 
 def _apply(doc, action, user, reason, cfg, now, s):
+    if action in ("verify", "approve") and _barred(doc, user, cfg):
+        raise PermissionDenied(f"Another user must {action} this document: you created or submitted it.")
     if action == "submit":
         _require(s == W.DRAFT, doc, "submitted")
         doc.full_clean()

@@ -470,6 +470,9 @@ class LayerWorkflowConfig(models.Model):
     doc_type = models.CharField(max_length=20, choices=DOC_TYPES, unique=True)
     require_verify = models.BooleanField(default=False)
     require_approve = models.BooleanField(default=False)
+    separate_checker = models.BooleanField(
+        "checked by a different person", default=False,
+        help_text="Whoever created or submitted an entry may not verify or approve it.")
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):

@@ -1137,6 +1137,70 @@ class EndpointTests(PettyExpenseTestCase):
                          Decimal("180.00"))
         self.assertEqual(expense.journal.total_debit, Decimal("180.00"))
 
+    # -- the number an edited expense keeps --------------------------------
+
+    def posted_then(self, count=1):
+        """``count`` posted expenses through the endpoint, as (id, voucher number)."""
+        made = []
+        for _ in range(count):
+            body = self.post_json("/api/petty-expenses/save/", self.payload(post=True)).json()
+            made.append((body["id"], body["voucher_no"]))
+        return made
+
+    def edit(self, expense_id, **over):
+        response = self.post_json(f"/api/petty-expenses/{expense_id}/save/", self.payload(**over))
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()["voucher_no"]
+
+    def typed_payment(self):
+        voucher = journal.create_voucher(
+            self.company, TODAY,
+            [{"account": self.expense_ledger.pk, "debit": 10, "credit": 0},
+             {"account": self.cash_ledger.pk, "debit": 0, "credit": 10}],
+            user=self.user, voucher_type="Payment", manual=False, post=True)
+        return voucher.voucher_no
+
+    def test_an_edited_expense_keeps_its_voucher_number_when_it_is_not_the_latest(self):
+        self.fund_cash(5000)
+        (first, first_no), (_, second_no) = self.posted_then(2)
+        self.assertNotEqual(first_no, second_no)
+
+        self.assertEqual(self.edit(first, paid_to_name="Corner Shop"), first_no)
+        self.assertEqual(self.edit(first), first_no)
+        self.assertEqual(PettyExpense.objects.get(pk=first).journal.voucher_no, first_no)
+
+    def test_an_old_number_from_the_typed_series_stays_and_is_not_handed_out_again(self):
+        """Expenses posted before automatic vouchers had their own series are numbered ``PV/``."""
+        from account.models import Voucher
+
+        self.fund_cash(5000)
+        [(expense_id, new_series)] = self.posted_then()
+        self.assertTrue(new_series.startswith("PV-A/"), new_series)
+        old_style = new_series.replace("PV-A/", "PV/").rsplit("/", 1)[0] + "/0008"
+        Voucher.objects.filter(
+            pk=PettyExpense.objects.get(pk=expense_id).journal_id).update(voucher_no=old_style)
+
+        self.assertEqual(self.edit(expense_id, paid_to_name="Corner Shop"), old_style)
+        self.assertEqual(self.typed_payment(), old_style[:-4] + "0009")
+        # What is posted for itself afterwards still runs in its own series.
+        [(_, later)] = self.posted_then()
+        self.assertTrue(later.startswith("PV-A/"), later)
+
+    def test_a_date_moved_into_another_year_takes_a_number_of_that_year(self):
+        self.fund_cash(5000)
+        this_year = FinancialYear.objects.get(start_date__lte=TODAY, end_date__gte=TODAY)
+        last_day = this_year.start_date - datetime.timedelta(days=1)
+        FinancialYear.objects.create(
+            start_date=this_year.start_date.replace(year=this_year.start_date.year - 1),
+            end_date=last_day, is_active=False, state="Open")
+        [(expense_id, before)] = self.posted_then()
+
+        after = self.edit(expense_id, expense_date=last_day.isoformat())
+        voucher = PettyExpense.objects.get(pk=expense_id).journal
+        self.assertNotEqual(voucher.financial_year_id, this_year.pk)
+        self.assertEqual(after, f"PV-A/{journal.fy_label(voucher.financial_year)}/0001")
+        self.assertNotEqual(after, before)
+
     def test_an_edit_that_cannot_post_leaves_the_posted_expense_alone(self):
         """A refused correction must not quietly unpost what was there."""
         self.fund_cash(500)

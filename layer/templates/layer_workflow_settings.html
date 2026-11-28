@@ -29,11 +29,13 @@
 <form method="post" action="{% url 'layer_workflow_settings_save' %}">{% csrf_token %}<input type="hidden" name="section" value="steps">
   <div class="card mb-3"><div class="card-header">Approval steps</div><div class="card-body">
     <p class="small text-muted">Every document is drafted and submitted, then posted. Tick a step to make it mandatory before posting. Who may take each step is set on the Group Permissions tab.</p>
+    <p class="small text-muted">With <strong>Different person</strong> ticked, whoever created or submitted an entry cannot verify or approve it, administrators included, so at least two people are needed. It needs Verification or Approval. Correcting an entry after it is posted is not checked again: that is decided by the Edit posted right.</p>
     {% for c in configs %}
     <div class="row align-items-center mb-2">
       <div class="col-md-3 fw-semibold">{{ c.label }}</div>
       <div class="col-auto"><div class="form-check"><input class="form-check-input" type="checkbox" name="verify_{{ c.code }}" id="v_{{ c.code }}" {% if c.cfg.require_verify %}checked{% endif %}{% if not tp.edit %} disabled{% endif %}><label class="form-check-label" for="v_{{ c.code }}">Verification</label></div></div>
       <div class="col-auto"><div class="form-check"><input class="form-check-input" type="checkbox" name="approve_{{ c.code }}" id="a_{{ c.code }}" {% if c.cfg.require_approve %}checked{% endif %}{% if not tp.edit %} disabled{% endif %}><label class="form-check-label" for="a_{{ c.code }}">Approval</label></div></div>
+      <div class="col-auto"><div class="form-check"><input class="form-check-input" type="checkbox" name="separate_{{ c.code }}" id="s_{{ c.code }}" {% if c.cfg.separate_checker %}checked{% endif %}{% if not tp.edit %} disabled{% endif %}><label class="form-check-label" for="s_{{ c.code }}">Different person</label></div></div>
     </div>
     {% endfor %}
   </div></div>

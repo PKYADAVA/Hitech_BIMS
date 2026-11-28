@@ -51,6 +51,23 @@ class JournalListsOnlyItsOwnEntries(EngineTestCase):
                         {"account": self.cash.id, "debit": 0, "credit": "5"}])
         self.assertIn(draft.pk, self.listed())
 
+    def test_automatic_entries_are_numbered_in_their_own_series(self):
+        self.assertEqual(self.typed.voucher_no, "JV/2026-27/0001")
+        self.assertEqual(self.automatic.voucher_no, "JV-A/2026-27/0001")
+        again = self.make("10", manual=False, system_generated=True)
+        typed = self.make("20")
+        self.assertEqual((again.voucher_no, typed.voucher_no), ("JV-A/2026-27/0002", "JV/2026-27/0002"))
+
+    def test_typed_numbers_carry_on_after_automatic_ones_already_in_the_old_series(self):
+        # Numbered before automatic entries had a series of their own: it keeps its number.
+        type(self.automatic).objects.filter(pk=self.automatic.pk).update(voucher_no="JV/2026-27/0007")
+        self.assertEqual(self.make("20").voucher_no, "JV/2026-27/0008")
+        self.assertEqual(self.make("30", manual=False, system_generated=True).voucher_no, "JV-A/2026-27/0001")
+
+    def test_opening_vouchers_keep_their_series(self):
+        self.assertEqual(journal.voucher_prefix("Opening", automatic=True), "OPV")
+        self.assertEqual(journal.voucher_prefix("Payment", automatic=True), "PV-A")
+
     def test_the_cards_count_what_the_register_lists(self):
         cards = self.client.get(reverse("api_voucher_cards")).json()
         self.assertEqual(cards["drafts"], 0)

@@ -9,7 +9,8 @@ this service):
 - the voucher date must fall inside an Open financial year,
 - posted vouchers are immutable; they can only be cancelled (kept forever),
 - voucher numbers are assigned at posting time, sequential per
-  company + financial year + voucher type.
+  company + financial year + voucher type, with a separate series for what
+  modules post for themselves.
 """
 from decimal import Decimal, InvalidOperation
 
@@ -79,12 +80,22 @@ def _resolve_sector(sector):
     return resolved
 
 
-def next_voucher_no(company, fy, voucher_type):
+def voucher_prefix(voucher_type, automatic=False):
+    """The series a voucher is numbered in. What a module posts for itself runs in its own series
+    ("JV-A"), so the numbers typed in the Journal are not skipped by entries it does not list.
+    Opening vouchers are only ever generated and already have a type to themselves."""
     prefix = VOUCHER_PREFIX.get(voucher_type, 'JV')
-    label = fy_label(fy)
+    return f"{prefix}-A" if automatic and voucher_type != 'Opening' else prefix
+
+
+def next_voucher_no(company, fy, voucher_type, automatic=False):
+    """The next free number in a series. Each series counts only the numbers that carry its own prefix,
+    whoever posted them: automatic entries numbered before they had a series of their own stay as they
+    are, and typed numbers carry on after the highest of them."""
+    series = f"{voucher_prefix(voucher_type, automatic)}/{fy_label(fy)}/"
     existing = Voucher.objects.filter(
         company=company, financial_year=fy, voucher_type=voucher_type,
-        voucher_no__isnull=False,
+        voucher_no__startswith=series,
     ).values_list('voucher_no', flat=True)
     max_seq = 0
     for number in existing:
@@ -92,7 +103,7 @@ def next_voucher_no(company, fy, voucher_type):
             max_seq = max(max_seq, int(number.rsplit('/', 1)[-1]))
         except (ValueError, IndexError):
             continue
-    return f"{prefix}/{label}/{max_seq + 1:04d}"
+    return f"{series}{max_seq + 1:04d}"
 
 
 def validate_lines(company, lines_data, manual=True):
@@ -176,7 +187,7 @@ def _apply_narration_fields(voucher, user, auto_narration, narration_source):
 def create_voucher(company, date, lines_data, user=None, voucher_type='Journal',
                    narration='', reference='', post=False, manual=True,
                    system_generated=False, sector=None,
-                   auto_narration=None, narration_source=None):
+                   auto_narration=None, narration_source=None, replacing=None):
     date = parse_date(date)
     fy = resolve_financial_year(date)
     cleaned = validate_lines(company, lines_data, manual=manual)
@@ -197,7 +208,7 @@ def create_voucher(company, date, lines_data, user=None, voucher_type='Journal',
     voucher.save()
     _write_lines(voucher, cleaned)
     if post:
-        post_voucher(voucher, user=user)
+        post_voucher(voucher, user=user, replacing=replacing)
     return voucher
 
 
@@ -258,7 +269,7 @@ def repost_voucher(voucher, date, lines_data, user=None, narration=None, referen
     pair that would read as two different transactions.
 
     An earlier version of this deleted the voucher and reposted a new one,
-    matching account.services.petty_expense.repost — but that only keeps the
+    as account.services.petty_expense.repost then did — but that only keeps the
     same number when the edited voucher happens to already be the last one
     issued; otherwise next_voucher_no hands out a new, higher number, which
     is not what "edit in place" is supposed to mean. This avoids that by
@@ -293,8 +304,21 @@ def repost_voucher(voucher, date, lines_data, user=None, narration=None, referen
     return voucher
 
 
+def _kept_number(voucher, replacing):
+    """The number of the voucher this one takes the place of, if it can carry on: same company, year and
+    type (the number names the year and type), and free because the old voucher has been deleted."""
+    if replacing is None or not replacing.voucher_no:
+        return None
+    series = ('company_id', 'financial_year_id', 'voucher_type')
+    if any(getattr(replacing, name) != getattr(voucher, name) for name in series):
+        return None
+    taken = Voucher.objects.filter(voucher_no=replacing.voucher_no,
+                                   **{name: getattr(voucher, name) for name in series})
+    return None if taken.exists() else replacing.voucher_no
+
+
 @transaction.atomic
-def post_voucher(voucher, user=None):
+def post_voucher(voucher, user=None, replacing=None):
     if voucher.status != 'Draft':
         raise ValidationError(f"Voucher is already {voucher.status.lower()}.")
     # Re-read the year: it may have been closed/locked since the draft loaded.
@@ -306,7 +330,8 @@ def post_voucher(voucher, user=None):
     totals = voucher.lines.aggregate(debit=Sum('debit'), credit=Sum('credit'))
     if not totals['debit'] or totals['debit'] != totals['credit']:
         raise ValidationError("Voucher is not balanced.")
-    voucher.voucher_no = next_voucher_no(voucher.company, fy, voucher.voucher_type)
+    voucher.voucher_no = _kept_number(voucher, replacing) or next_voucher_no(
+        voucher.company, fy, voucher.voucher_type, automatic=voucher.system_generated)
     voucher.status = 'Posted'
     voucher.posted_by = user
     voucher.posted_at = timezone.now()

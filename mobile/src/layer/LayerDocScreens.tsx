@@ -11,6 +11,7 @@ import { makeStyles, spacing, useTheme } from "@/theme";
 
 import { actOnDoc, actOnMaster, createDoc, deleteDoc, deleteMaster, fetchOptions, getDoc, getMaster, saveMaster, updateDoc, uploadAttachments } from "./api";
 import { AttachmentPicker, AttachmentsCard } from "./Attachments";
+import { agreed } from "./confirms";
 import {
   NEEDS_REASON, WORKFLOW_LABELS, applyFills, drawable, narrowOptions, payloadOf, startingValues, statusTone, toFormField,
   withInitial,
@@ -167,6 +168,7 @@ export function LayerFormScreen({ route, navigation }: NativeStackScreenProps<La
     if (Object.keys(gaps).length) { setErrors(gaps); setBanner("Please fill the marked fields."); return; }
     if (amending && !reason.trim()) { setBanner("Give a reason for the correction."); return; }
     if (inUse && !reason.trim()) { setBanner("Give a reason for this change."); return; }
+    if (!(await agreed(item.confirms, [v]))) return;
     setBusy(true); setErrors({}); setBanner("");
     try {
       const body = payloadOf(fields, v);

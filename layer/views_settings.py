@@ -354,11 +354,19 @@ def _save_access(request, group):
 
 
 def _save_steps(request):
-    for code, _label in DOC_TYPES:
+    unchecked = []                                   # asked for a second person with no step for them to take
+    for code, label in DOC_TYPES:
         cfg = LayerWorkflowConfig.for_doc(code)
         cfg.require_verify = f"verify_{code}" in request.POST
         cfg.require_approve = f"approve_{code}" in request.POST
+        wanted = f"separate_{code}" in request.POST
+        cfg.separate_checker = wanted and (cfg.require_verify or cfg.require_approve)
+        if wanted and not cfg.separate_checker:
+            unchecked.append(str(label))
         cfg.save()
+    if unchecked:
+        messages.error(request, "A different person can be required only where there is a Verification or "
+                                f"Approval step, so it was left off for: {', '.join(unchecked)}.")
     messages.success(request, "Approval steps saved.")
 
 

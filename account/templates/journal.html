@@ -218,6 +218,7 @@
 <div class="card jv-card">
   <div class="card-header"><i class="fas fa-table"></i> Vouchers</div>
   <div class="card-body p-0">
+    <div class="alert alert-warning rounded-0 mb-0 py-2 small d-none" id="jv-truncated" role="status"></div>
     <div class="table-responsive">
       <table class="table table-hover table-bordered mb-0 ds-grid" id="vouchers-table">
         <thead>
@@ -681,9 +682,13 @@ $(document).ready(function () {
             + '-' + String(d.getDate()).padStart(2, '0');
     }
 
-    // The register opens on the month being worked in, which is the window
-    // the figures above it are counted over -- so the list and the numbers
-    // above it are talking about the same period.
+    // The register opens on every date: it lists only what was typed here, and
+    // a window of one month would often show nothing. The month's two figures
+    // narrow it to the month they are counted over when pressed.
+    function allDates() {
+        $('#filter-from, #filter-to').val('');
+    }
+
     function thisMonth() {
         const today = new Date();
         $('#filter-from').val(iso(new Date(today.getFullYear(), today.getMonth(), 1)));
@@ -694,7 +699,7 @@ $(document).ready(function () {
         kpi = '';
         $('#filter-type, #filter-status, #filter-sector').val('');
         $('#filter-q').val('');
-        thisMonth();
+        allDates();
         $('.jv-kpi').removeClass('is-on');
     }
 
@@ -746,7 +751,7 @@ $(document).ready(function () {
     }
 
     // Pressing a figure takes the register to the rows behind it; pressing
-    // it again puts the register back to the month it opened on.
+    // it again puts the register back to how it opened.
     $('#jv-kpis').on('click', '.jv-kpi', function () {
         const key = this.dataset.kpi, same = kpi === key;
         clearFilters();
@@ -757,13 +762,13 @@ $(document).ready(function () {
                 $('#filter-to').val(cards.today_date);
                 $('#filter-status').val('Posted');
             } else if (key === 'month') {
+                thisMonth();
                 $('#filter-status').val('Posted');
             } else if (key === 'drafts') {
                 // A draft can be any age, so its figure is not a month's worth.
-                $('#filter-from').val('');
-                $('#filter-to').val('');
                 $('#filter-status').val('Draft');
             } else if (key === 'cancelled') {
+                thisMonth();
                 $('#filter-status').val('Cancelled');
             }
             $('.jv-kpi[data-kpi="' + kpi + '"]').addClass('is-on');
@@ -841,6 +846,12 @@ $(document).ready(function () {
             }
             const body = table.find('tbody').empty();
             response.results.forEach(v => body.append(voucherRow(v)));
+            // One request holds only so many rows: say so rather than let the
+            // older ones go missing without a word.
+            const shown = response.results.length;
+            $('#jv-truncated').toggleClass('d-none', response.count <= shown)
+                .text('Showing ' + shown + ' of ' + response.count
+                      + ' vouchers, the latest dates first. Narrow the dates or other filters to see the rest.');
             table.DataTable({
                 responsive: true,
                 order: [[1, 'desc']],          // by date, newest first
@@ -1422,7 +1433,6 @@ $(document).ready(function () {
         // offering a pick here that would just get rejected on save.
         costCenters = response.filter(cc => cc.is_active && cc.allow_manual_selection && !cc.allow_children_only);
     });
-    thisMonth();
     refresh();
 });
 </script>
