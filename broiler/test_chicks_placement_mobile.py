@@ -89,11 +89,15 @@ class ChicksPlacementMobileTests(TestCase):
                               {"farm": self.farm.id}).json()
         self.assertEqual(phone, web)
 
-        # Closed batches are offered too — a correction filed later belongs to
-        # the batch it was about — with the current one flagged.
-        self.assertEqual(len(phone), 2)
-        active = [b for b in phone if b["is_active"]]
-        self.assertEqual([b["id"] for b in active], [open_batch.id])
+        # A closed batch is not offered for new stock...
+        self.assertEqual([(b["id"], b["is_active"]) for b in phone],
+                         [(open_batch.id, True)])
+        # ...but a record being edited can ask for the one it was saved with.
+        closed = BroilerBatch.objects.get(batch_name="BR2606")
+        kept = self.client.get("/api/v1/inventory/farm-batches",
+                               {"farm": self.farm.id, "keep": closed.id}).json()["data"]
+        self.assertEqual([(b["batch_name"], b["is_active"]) for b in kept],
+                         [("BR2607", True), ("BR2606", False)])
 
     def test_a_farm_with_no_batches_answers_empty_rather_than_erroring(self):
         resp = self.client.get("/api/v1/inventory/farm-batches", {"farm": self.farm.id})

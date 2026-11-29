@@ -118,6 +118,11 @@ function row(data = {}) {
     tr.querySelector('.uom').value = opt ? (opt.dataset.uom || '') : '';
   }
   if (data.location_type && data.location_id) {
+    // What this line was saved with: its batch stays on offer even if closed.
+    if (data.location_type === 'farm') {
+      tr.dataset.savedFarm = data.location_id;
+      tr.dataset.savedBatch = data.batch || '';
+    }
     tr.querySelector('.location').value = `${data.location_type}:${data.location_id}`;
     if (data.location_type === 'farm') { refreshBatchBox(tr, data.batch); }
   }
@@ -155,10 +160,11 @@ async function refreshBatchBox(tr, selected) {
   }
   batchSelect.disabled = false;
   batchSelect.innerHTML = '<option value="">loading…</option>';
-  const resp = await fetch(`{% url 'stock_issue_farm_batches' %}?farm=${loc.id}`);
+  const keep = tr.dataset.savedFarm === String(loc.id) ? tr.dataset.savedBatch : '';
+  const resp = await fetch(`{% url 'stock_issue_farm_batches' %}?farm=${loc.id}&keep=${keep || ''}`);
   const batches = await resp.json();
   batchSelect.innerHTML = '<option value="">select</option>' + batches.map(b =>
-    `<option value="${b.id}">${b.batch_name}${b.is_active ? ' (Active)' : ''}</option>`).join('');
+    `<option value="${b.id}">${b.batch_name}${b.is_active ? ' (Active)' : ' (Closed)'}</option>`).join('');
   if (selected) { batchSelect.value = selected; }
 }
 

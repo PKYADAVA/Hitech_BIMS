@@ -4,7 +4,7 @@ import { Alert, Pressable, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { loadDocument } from "@/api/documents";
-import { farmBatches } from "@/api/lookups";
+import { farmBatchLabel, farmBatches } from "@/api/lookups";
 import { ApiError, Row } from "@/api/types";
 import { AppIcon, IconName } from "@/components/AppIcon";
 import { FormControl } from "@/components/form";
@@ -145,13 +145,14 @@ function LocationControl({
   useEffect(() => {
     if (!farmId) { setBatches([]); return; }
     let live = true;
-    farmBatches(farmId)
+    // The batch already set when the farm arrives is the saved record's own.
+    farmBatches(farmId, values[batchKey] ?? "")
       .then((rows) => {
         if (!live) return;
         setBatches(rows.map((b) => ({
           value: String(b.id),
-          // Which flock is running now is the one thing that tells them apart.
-          label: b.is_active ? `${b.batch_name} (Active)` : b.batch_name,
+          // Open, or the saved record's closed one: say which.
+          label: farmBatchLabel(b),
         })));
       })
       .catch(() => { if (live) setBatches([]); });

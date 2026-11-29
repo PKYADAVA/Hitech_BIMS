@@ -120,7 +120,8 @@ describe("the batch box on a farm location", () => {
     const src = fs.readFileSync(
       require("path").join(__dirname, "..", "screens", "DocumentFormScreen.tsx"),
       "utf8");
-    expect(src).toContain("farmBatches(farmId)");
+    // One farm's, plus the saved record's batch when one is already set.
+    expect(src).toContain('farmBatches(farmId, values[batchKey] ?? "")');
     expect(src).not.toContain("optionsPath: BATCH_OPTIONS_PATH");
     expect(typeof farmBatches).toBe("function");
   });

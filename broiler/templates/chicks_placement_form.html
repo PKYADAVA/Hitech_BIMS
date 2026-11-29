@@ -144,8 +144,16 @@ async function refreshBatchBox(tr) {
   batchSelect.innerHTML = '<option value="">loading…</option>';
   const resp = await fetch(`{% url 'stock_transfer_farm_batches' %}?farm=${farmId}`);
   const batches = await resp.json();
-  batchSelect.innerHTML = '<option value="">select</option>' + batches.map(b =>
-    `<option value="${b.id}" ${b.is_active ? 'selected' : ''}>${b.batch_name}${b.is_active ? ' (Active)' : ''}</option>`).join('');
+  // An answer for a farm the row has since moved off is dropped.
+  if (tr.querySelector('.farm').value !== farmId) return;
+  const first = batches.length ? 'select batch' : 'no open batch';
+  batchSelect.innerHTML = `<option value="">${first}</option>` + batches.map(b =>
+    `<option value="${b.id}">${escapeHtml(b.batch_name)}${b.is_active ? ' (Active)' : ' (Closed)'}</option>`).join('');
+  // One open batch is filled in. With more than one the user chooses: marking
+  // each of them selected left the box on the last listed, the oldest, and the
+  // chicks were placed there without a word.
+  batchSelect.value = batches.length === 1 ? String(batches[0].id) : '';
+  if (window.jQuery) jQuery(batchSelect).trigger('change.select2');
 }
 
 // A Warehouse can have several Hatcheries mapped to it (Inventory > Office
@@ -273,6 +281,13 @@ get('chicks-placement-form').addEventListener('submit', function (e) {
   }
   if (rows.some(r => !Number(r.chicks_ordered))) {
     alert('Enter Chicks Ordered for every row.');
+    return;
+  }
+  // Said before sending, with the row numbers, so the one to fix is easy to
+  // find. The server refuses a placement with no batch as well.
+  const unbatched = rows.map((r, i) => (r.to_batch ? 0 : i + 1)).filter(Boolean);
+  if (unbatched.length) {
+    alert('Select the Batch on row ' + unbatched.join(', ') + '.');
     return;
   }
   roomForThem(rows).then(function (go) {

@@ -112,6 +112,10 @@ function parseLocation(value) {
   return { type, id };
 }
 
+// The farm and batch the adjustment being edited was saved with. Only open
+// batches are offered; that one stays even if it has since closed.
+let savedPlace = {};
+
 // The Batch box beside Location only applies when Location is a Farm — a
 // Warehouse has no batches.
 async function refreshLocationBatchBox(selected) {
@@ -125,10 +129,11 @@ async function refreshLocationBatchBox(selected) {
   }
   wrap.classList.remove('d-none');
   batchSelect.innerHTML = '<option value="">loading…</option>';
-  const resp = await fetch(`{% url 'inventory_adjustment_farm_batches' %}?farm=${loc.id}`);
+  const keep = String(savedPlace.farm) === String(loc.id) ? savedPlace.batch || '' : '';
+  const resp = await fetch(`{% url 'inventory_adjustment_farm_batches' %}?farm=${loc.id}&keep=${keep}`);
   const batches = await resp.json();
   batchSelect.innerHTML = '<option value="">select</option>' + batches.map(b =>
-    `<option value="${b.id}">${b.batch_name}${b.is_active ? ' (Active)' : ''}</option>`).join('');
+    `<option value="${b.id}">${b.batch_name}${b.is_active ? ' (Active)' : ' (Closed)'}</option>`).join('');
   if (selected) { batchSelect.value = selected; }
 }
 
@@ -288,6 +293,7 @@ async function loadForEdit() {
   get('chart-of-account').value = data.chart_of_account || '';
   get('row-table').tBodies[0].innerHTML = '';
   (data.items.length ? data.items : [{}]).forEach(row);
+  savedPlace = { farm: data.location_id, batch: data.batch };
   if (data.location_type === 'farm') { await refreshLocationBatchBox(data.batch || ''); }
   recomputeStockPreview();
 }
