@@ -16,7 +16,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, Prefetch, ProtectedError, Q, Sum
+from django.db.models import Count, Max, Min, Prefetch, ProtectedError, Q, Sum
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -290,12 +290,20 @@ STANDARD_COLUMNS = ["age_weeks", "hen_day_pct", "hen_housed_eggs", "egg_weight_g
 
 @login_required
 def standard_list(request):
-    qs = (LayerProductionStandard.objects.select_related("breed").annotate(n=Count("lines"))
+    qs = (LayerProductionStandard.objects.select_related("breed")
+          .annotate(n=Count("lines"), first_week=Min("lines__age_weeks"), last_week=Max("lines__age_weeks"))
           .order_by("breed__name", "-version"))
     breed = parse_int(request.GET.get("breed"))
     if breed:
         qs = qs.filter(breed_id=breed)
+    status = request.GET.get("status", "")
+    if status in dict(LayerProductionStandard.STATUSES):
+        qs = qs.filter(status=status)
     pg, more = listed(qs)
+    # The cards describe every standard, whatever is filtered below them.
+    totals = dict(LayerProductionStandard.objects.values_list("status").annotate(c=Count("pk")).order_by())
+    uncovered = list(LayerBreed.objects.filter(is_active=True)
+                     .exclude(standards__status=LayerProductionStandard.ACTIVE).values_list("name", flat=True))
     may_edit, may_delete = (std_svc.may_change_in_use(request.user, a) for a in ("edit", "delete"))
     for s in pg:
         s.may_edit = s.is_editable or may_edit
@@ -303,6 +311,9 @@ def standard_list(request):
         s.delete_warning = "" if s.is_editable or not may_delete else " ".join(std_svc.in_use_warnings(s, "delete"))
     return page(request, "layer_standard_list.html", "layer_standard_list", {
         "page_obj": pg, "more": more, "breeds": LayerBreed.objects.all(), "breed": breed,
+        "statuses": LayerProductionStandard.STATUSES, "status": status,
+        "kpis": {"active": totals.get("active", 0), "draft": totals.get("draft", 0),
+                 "retired": totals.get("retired", 0), "uncovered": uncovered},
         "history": std_svc.change_history()})
 
 

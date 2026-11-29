@@ -78,7 +78,7 @@ class WhoMayTests(Base):
         self.assertEqual((self.lines(), self.std.name), (before, "Guide"))
         self.assertFalse(LayerDocumentLog.objects.exists())
         html = self.client.get(reverse("layer_standard_list")).content.decode()
-        for hidden in ("Edit details", ">Delete<", "Edit values"):
+        for hidden in ('title="Edit details"', 'title="Delete"', 'title="Edit values"'):
             self.assertNotIn(hidden, html)
 
     def test_the_in_use_right_alone_is_not_enough_either(self):
@@ -91,7 +91,7 @@ class WhoMayTests(Base):
     def test_with_both_keys_the_buttons_appear_for_a_version_in_use(self):
         self.person("both", in_use=("edit", "delete"))
         html = self.client.get(reverse("layer_standard_list")).content.decode()
-        for shown in ("Edit details", ">Delete<", "Edit values"):
+        for shown in ('title="Edit details"', 'title="Delete"', 'title="Edit values"'):
             self.assertIn(shown, html)
 
     def test_edit_and_delete_are_granted_separately(self):
@@ -214,6 +214,43 @@ class DeletingTests(Base):
     def test_a_new_version_asks_for_confirmation(self):
         self.client.force_login(self.admin)
         self.assertContains(self.client.get(reverse("layer_standard_list")), "into a new draft?")
+
+
+class RegisterPageTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.admin)
+
+    def page(self, **query):
+        return self.client.get(reverse("layer_standard_list"), query)
+
+    def test_status_filters_the_rows_while_the_cards_count_everything(self):
+        draft = self.make()
+        shown = self.page(status="draft")
+        self.assertEqual([s.pk for s in shown.context["page_obj"]], [draft.pk])
+        kpis = shown.context["kpis"]
+        self.assertEqual((kpis["active"], kpis["draft"], kpis["retired"]), (1, 1, 0))
+        self.assertEqual(len(self.page(status="nonsense").context["page_obj"]), 2)
+
+    def test_it_names_the_active_breeds_that_have_nothing_in_force(self):
+        LayerBreed.objects.create(name="Only A Draft")
+        self.make(breed=LayerBreed.objects.get(name="Only A Draft"))
+        LayerBreed.objects.create(name="No Standard At All")
+        LayerBreed.objects.create(name="Switched Off", is_active=False)
+        page = self.page()
+        self.assertEqual(sorted(page.context["kpis"]["uncovered"]), ["No Standard At All", "Only A Draft"])
+        self.assertContains(page, "A flock of such a breed has nothing to be compared with.")
+
+    def test_a_breed_with_an_active_standard_is_not_warned_about(self):
+        self.assertEqual(self.page().context["kpis"]["uncovered"], [])
+        self.assertNotContains(self.page(), "has nothing to be compared with")
+
+    def test_the_ages_covered_are_shown(self):
+        LayerProductionStandard.objects.create(breed=self.breed, name="Empty")
+        page = self.page()
+        self.assertContains(page, "20 to 21")
+        self.assertContains(page, "(2 rows)")
+        self.assertContains(page, "No values yet")
 
 
 class DraftsAreUnchangedTests(Base):

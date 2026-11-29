@@ -12,6 +12,14 @@
 {% endblock nav %}
 
 {% block content %}
+<style>
+  /* A long description would otherwise take the whole row and drop the header's buttons below it, on the left.
+     Only above the width where the ERP stacks the header on purpose (style.css). */
+  @media (min-width: 769px) {
+    .page-header > .page-header-main { flex: 1 1 360px; }
+    .page-header > .page-header-right { margin-left: auto; }
+  }
+</style>
 {% include '_layer_subnav.html' %}
 {% block layer_content %}{% endblock %}
 {% endblock content %}

@@ -2,15 +2,24 @@
 {% block layer_title %}Production Standard{% endblock %}
 
 {% block layer_content %}
+{% include "_layer_master_ui.html" %}
 <div class="page-header">
   <div class="page-header-main">
     <div class="page-header-title"><i class="fa-solid fa-chart-line"></i>Production Standard</div>
-    <div class="page-header-subtitle">Versioned breed benchmarks: weekly hen-day %, eggs per hen housed, egg and body weight, feed and mortality. A Draft is edited freely. A version in use is normally replaced with New version; people given the right can also edit or delete it, with a reason that is logged.</div>
+    <div class="page-header-subtitle">Weekly targets for each breed. Change a Draft freely; replace a version in use with a new one. Correcting or deleting one in use needs a special right and a logged reason.</div>
   </div>
   <div class="page-header-right">
     {% if tp.add %}<a class="btn btn-primary" href="{% url 'layer_standard_add' %}"><i class="fas fa-plus"></i> Add</a>{% endif %}
   </div>
 </div>
+
+<div class="lm-kpis">
+  <div class="lm-kpi kpi-green"><div><div class="kpi-num">{{ kpis.active }}</div><div class="kpi-label">Active</div></div><div class="kpi-icon"><i class="fa-solid fa-circle-check"></i></div></div>
+  <div class="lm-kpi kpi-amber"><div><div class="kpi-num">{{ kpis.draft }}</div><div class="kpi-label">Drafts</div></div><div class="kpi-icon"><i class="fa-solid fa-pen-ruler"></i></div></div>
+  <div class="lm-kpi kpi-blue"><div><div class="kpi-num">{{ kpis.retired }}</div><div class="kpi-label">Retired</div></div><div class="kpi-icon"><i class="fa-solid fa-box-archive"></i></div></div>
+  <div class="lm-kpi kpi-violet"><div><div class="kpi-num">{{ kpis.uncovered|length }}</div><div class="kpi-label">Breeds with no Active standard</div></div><div class="kpi-icon"><i class="fa-solid fa-triangle-exclamation"></i></div></div>
+</div>
+{% if kpis.uncovered %}<div class="alert alert-warning py-2 small">No Active standard for {{ kpis.uncovered|join:", " }}. A flock of such a breed has nothing to be compared with.</div>{% endif %}
 
 <div class="card mb-3"><div class="card-body">
 <form method="get" class="row g-2 align-items-end">
@@ -20,6 +29,12 @@
       {% for b in breeds %}<option value="{{ b.pk }}" {% if b.pk == breed %}selected{% endif %}>{{ b.name }}</option>{% endfor %}
     </select>
   </div>
+  <div class="col-12 col-md-2"><label class="form-label small mb-1">Status</label>
+    <select class="form-select" name="status">
+      <option value="">All status</option>
+      {% for v, l in statuses %}<option value="{{ v }}" {% if v == status %}selected{% endif %}>{{ l }}</option>{% endfor %}
+    </select>
+  </div>
   <div class="col-auto d-flex gap-2"><button class="btn btn-primary">Submit</button><a class="btn btn-outline-secondary" href="?">Clear</a></div>
 </form>
 </div></div>
@@ -27,36 +42,38 @@
 {% include "_layer_list_more.html" with shown=page_obj|length %}
 <div class="card"><div class="card-header"><i class="fas fa-list"></i> Production Standard Register</div><div class="card-body p-0"><div class="layer-register-box">
   <table class="table table-hover table-bordered mb-0 ds-grid layer-register" data-export="{% if tp.print %}1{% endif %}" data-empty="No production standards yet.">
-    <thead><tr><th>Breed</th><th>Version</th><th>Name</th><th>Effective from</th><th>Weeks</th><th>Status</th><th class="text-center no-sort">Action</th></tr></thead>
+    <thead><tr><th>Breed</th><th>Version</th><th>Name</th><th>Effective from</th><th>Ages (weeks)</th><th>Status</th><th class="text-center no-sort">Action</th></tr></thead>
     <tbody>
     {% for s in page_obj %}
       <tr>
         <td>{{ s.breed.name }}</td><td>v{{ s.version }}</td><td>{{ s.name|default:"-" }}</td>
-        <td>{{ s.effective_from|date:"d-M-Y"|default:"-" }}</td><td>{{ s.n }}</td>
+        <td>{{ s.effective_from|date:"d-M-Y"|default:"-" }}</td>
+        <td data-order="{{ s.n }}">{% if s.n %}{{ s.first_week }}{% if s.last_week != s.first_week %} to {{ s.last_week }}{% endif %} <span class="text-muted small">({{ s.n }} row{{ s.n|pluralize }})</span>{% else %}<span class="text-muted">No values yet</span>{% endif %}</td>
         <td>{% if s.status == 'active' %}<span class="badge bg-success">Active</span>
             {% elif s.status == 'draft' %}<span class="badge bg-warning text-dark">Draft</span>
             {% else %}<span class="badge bg-secondary">Retired</span>{% endif %}</td>
         <td class="text-center text-nowrap">
-          <a class="btn btn-sm btn-outline-primary" href="{% url 'layer_standard_lines' s.pk %}">{% if s.may_edit and tp.edit %}Edit values{% else %}View{% endif %}</a>
+          {% if s.may_edit and tp.edit %}<a class="btn btn-sm btn-outline-primary" href="{% url 'layer_standard_lines' s.pk %}" title="Edit values" aria-label="Edit values"><i class="fas fa-table-list"></i></a>
+          {% else %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'layer_standard_lines' s.pk %}" title="View" aria-label="View"><i class="fas fa-eye"></i></a>{% endif %}
           {% if s.may_edit and tp.edit %}
-            <a class="btn btn-sm btn-outline-secondary" href="{% url 'layer_standard_edit' s.pk %}">Edit details</a>
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'layer_standard_edit' s.pk %}" title="Edit details" aria-label="Edit details"><i class="fas fa-pen"></i></a>
           {% endif %}
           {% if s.status == 'draft' and tp.edit %}
             <form method="post" action="{% url 'layer_standard_activate' s.pk %}" class="d-inline"
                   onsubmit="return confirm('Make v{{ s.version }} the standard in force for {{ s.breed.name|escapejs }}? Any active version is retired.');">{% csrf_token %}
-              <button class="btn btn-sm btn-success">Activate</button></form>
+              <button class="btn btn-sm btn-outline-success" title="Activate" aria-label="Activate"><i class="fas fa-circle-check"></i></button></form>
           {% endif %}
           {% if tp.add %}
             <form method="post" action="{% url 'layer_standard_new_version' s.pk %}" class="d-inline"
                   onsubmit="return confirm('Copy v{{ s.version }} of {{ s.breed.name|escapejs }} into a new draft? The version you copy does not change.');">{% csrf_token %}
-              <button class="btn btn-sm btn-outline-secondary">New version</button></form>
+              <button class="btn btn-sm btn-outline-secondary" title="New version" aria-label="New version"><i class="fas fa-copy"></i></button></form>
           {% endif %}
           {% if s.may_delete and tp.delete %}
             <form method="post" action="{% url 'layer_standard_delete' s.pk %}" class="d-inline"
                   {% if s.status == 'draft' %}onsubmit="return confirm('Delete this draft?');"
                   {% else %}onsubmit="var r = prompt('WARNING: deleting a standard that is in use.\n\n{{ s.delete_warning|escapejs }}\n\nReason for deleting:'); if (!r || !r.trim()) { return false; } this.elements.reason.value = r; return true;"{% endif %}>{% csrf_token %}
               <input type="hidden" name="reason" value="">
-              <button class="btn btn-sm btn-outline-danger">Delete</button></form>
+              <button class="btn btn-sm btn-outline-danger" title="Delete" aria-label="Delete"><i class="fas fa-trash"></i></button></form>
           {% endif %}
         </td>
       </tr>
