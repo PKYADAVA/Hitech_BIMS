@@ -113,6 +113,46 @@ class StyledForm(forms.ModelForm):
             if isinstance(w, forms.Textarea):
                 w.attrs["rows"] = 3
 
+    #: Boxes that repeat for each egg grade or counted item are named "<prefix>_<id>": the columns, in order.
+    GRID_COLUMNS = (("grade", "Eggs"), ("qty", "Eggs"), ("rate", "Rate per egg"), ("tax", "Tax %"),
+                    ("back", "Returned to store"), ("lost", "Broken or lost"), ("count", "Counted"))
+    #: A form's own wording for a column, by prefix.
+    grid_titles = {}
+
+    def grid(self):
+        """Those boxes as a table: a row for each grade (or item), a column for each kind of box. ``None``
+        for a form without them. Only how they are drawn: the boxes and their names are the form's own."""
+        grades, items = getattr(self, "grades", None), getattr(self, "items", None)
+        subjects = ([(g.pk, f"{g.code} - {g.name}") for g in grades] if grades
+                    else [(it.pk, f"{it.item_code} - {it.description or ''}") for it in items or []])
+        columns = [(prefix, self.grid_titles.get(prefix, title)) for prefix, title in self.GRID_COLUMNS
+                   if any(f"{prefix}_{pk}" in self.fields for pk, _ in subjects)]
+        if not columns:
+            return None
+        names, rows, notes = [], [], {}
+        for pk, title in subjects:
+            cells, row_note = [], ""
+            for prefix, heading in columns:
+                name = f"{prefix}_{pk}"
+                field = self.fields.get(name)
+                if field is None:
+                    cells.append({"key": prefix, "title": heading, "field": None})
+                    continue
+                names.append(name)
+                field.widget.attrs.setdefault("aria-label", str(field.label))    # what the box is, out of its column
+                if prefix == "grade":
+                    row_note = field.help_text                                   # the grade's weight band
+                elif prefix == "count":
+                    # what is not an egg here is whatever the farm's sheds have used: feed, vaccines, medicine
+                    row_note = "feed or medicine" if str(field.label).endswith("(feed)") else "eggs"
+                elif field.help_text:
+                    notes[prefix] = field.help_text                              # the same for every row
+                cells.append({"key": prefix, "title": heading, "field": self[name]})
+            rows.append({"title": title, "note": row_note, "cells": cells})
+        in_form = [name for name in self.fields if name in set(names)]
+        return {"subject": "Grade" if grades else "Item", "rows": rows, "names": set(names), "first": in_form[0],
+                "columns": [{"key": p, "title": t, "note": notes.get(p, "")} for p, t in columns]}
+
 
 class DateInput(forms.DateInput):
     input_type = "date"
@@ -864,6 +904,8 @@ def timezone_today():
 
 
 class LayerEggSaleReturnForm(StyledForm):
+    grid_titles = {"qty": "Eggs returned"}
+
     class Meta:
         model = LayerEggSaleReturn
         fields = ["date", "sale", "reason", "remarks"]

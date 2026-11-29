@@ -322,6 +322,18 @@ touched; any change to shared files would be asked about first.
 6. Access page, Compare Groups, Change History.
 7. Phone, grouping what needs an app update into one update.
 
+**Progress, 29-Nov-2026** (design approved by the owner; none of this is committed):
+
+- Step 1, done: the nine faults. Step 4 and later: not started.
+- Step 2, partly: the shared entry form (`layer_form.html`) keeps the Save buttons in view, folds Attachments
+  away when empty, puts the narration above the buttons, says at the top when a save was refused and warns before
+  unsaved work is left. Registers were refitted (narrow Action column, a plain dividing line, shadow only when
+  something is underneath). Not yet: number and date formats, one filter bar, totals cards, record page,
+  empty states, the compact page switcher.
+- Step 3, layout done: grade and item boxes stand one row each on the six grade forms and Stock Verification
+  (`StyledForm.grid()`, `_layer_grade_grid.html`). Not yet: amounts, totals, rate in force and stock beside
+  each row, which must come from the server's own calculations.
+
 ## 9. Decisions needed
 
 1. Approve this design direction?

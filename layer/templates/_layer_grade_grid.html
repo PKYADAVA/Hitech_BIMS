@@ -1,0 +1,33 @@
+{% comment %}
+  The boxes that repeat for each egg grade (or counted item): one row for each, one column for each kind of
+  box. ``grid`` comes from StyledForm.grid(). A box a page script hides is hidden with its wrapper
+  (data-box); a column with nothing to show is hidden by that same script (data-col).
+  On a phone each row becomes a small card with its own captions.
+{% endcomment %}
+<style>
+  table.layer-grid th[scope=row] { white-space: nowrap; }
+  table.layer-grid td { min-width: 110px; }
+  table.layer-grid thead th .layer-col-note { display: block; font-weight: 400; font-size: .72rem; text-transform: none;
+    letter-spacing: 0; color: var(--text-muted); }
+  @media (max-width: 575.98px) {
+    table.layer-grid, table.layer-grid tbody, table.layer-grid tr, table.layer-grid th[scope=row] { display: block; width: 100%; }
+    table.layer-grid thead { display: none; }
+    table.layer-grid tr { border: 1px solid var(--border); border-radius: .5rem; margin-bottom: .5rem; padding: .25rem; }
+    table.layer-grid td { display: inline-block; width: 49%; min-width: 0; border: 0; vertical-align: top; }
+    table.layer-grid td::before { content: attr(data-label); display: block; font-size: .75rem; color: var(--text-muted); }
+  }
+</style>
+<table class="table table-sm table-bordered align-middle mb-0 layer-grid">
+  <thead><tr><th>{{ grid.subject }}</th>
+    {% for c in grid.columns %}<th data-col="{{ c.key }}">{{ c.title }}{% if c.note %}<span class="layer-col-note">{{ c.note }}</span>{% endif %}</th>{% endfor %}
+  </tr></thead>
+  <tbody>
+  {% for row in grid.rows %}
+    <tr><th scope="row">{{ row.title }}{% if row.note %}<div class="small text-muted fw-normal">{{ row.note }}</div>{% endif %}</th>
+    {% for cell in row.cells %}<td data-col="{{ cell.key }}" data-label="{{ cell.title }}">{% if cell.field %}<div data-box>{{ cell.field }}{% for e in cell.field.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}</div>{% endif %}</td>{% endfor %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{# the notes under the headings, which a phone does not show #}
+<div class="d-sm-none small text-muted mt-1">{% for c in grid.columns %}{% if c.note %}<div>{{ c.title }}: {{ c.note }}</div>{% endif %}{% endfor %}</div>

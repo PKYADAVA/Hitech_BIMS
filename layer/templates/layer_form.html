@@ -41,7 +41,12 @@
       </div>
       {% endif %}
       <div class="row g-3">
+        {% with grid=form.grid %}
         {% for field in form %}
+        {% if grid and field.name == grid.first %}
+        <div class="col-12">{% include "_layer_grade_grid.html" %}</div>
+        {% elif grid and field.name in grid.names %}
+        {% else %}
         <div class="{% if field.field.widget.input_type == 'textarea' or field.name == 'narration' or field.name == 'remarks' %}col-12{% else %}col-md-4{% endif %}">
           {% if field.field.widget.input_type == 'checkbox' %}
           <div class="form-check mt-4">
@@ -54,7 +59,9 @@
           {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
           {% for e in field.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
         </div>
+        {% endif %}
         {% endfor %}
+        {% endwith %}
       </div>
       {% if attach_box and tp.add %}
       <hr class="my-3">

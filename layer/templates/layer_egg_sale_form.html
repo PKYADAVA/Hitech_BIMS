@@ -11,9 +11,15 @@
   function show() {
     var billing = !!$dispatch.val(), moved = $dispatch.val() !== opened;
     $('[data-dispatch-only]').each(function () {
-      var box = this.closest('.row > div');
+      var box = this.closest('[data-box], .row > div');
       var wanted = this.value || (billing && (moved || this.hasAttribute('data-dispatched')));
       if (box) { box.style.display = wanted ? '' : 'none'; }
+    });
+    // A column of the grade table with no box to offer is not shown at all.
+    ['back', 'lost'].forEach(function (key) {
+      var cells = $('table.layer-grid [data-col="' + key + '"]');
+      var any = cells.find('[data-box]').filter(function () { return this.style.display !== 'none'; }).length > 0;
+      cells.css('display', any ? '' : 'none');
     });
   }
   var isNew = {% if obj %}false{% else %}true{% endif %};
