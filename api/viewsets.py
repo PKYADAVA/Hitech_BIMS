@@ -435,6 +435,7 @@ def register_model(
     permission_classes=None,
     basename: Optional[str] = None,
     extra_filters: Optional[dict] = None,
+    mixins: tuple = (),
 ) -> None:
     """Build and register a resource viewset in one call.
 
@@ -446,6 +447,8 @@ def register_model(
         search_fields/ordering: forwarded to the DRF filter backends.
         extra_filters: ``{param: (queryset, value) -> queryset}`` for filters
             the generic exact-match rule cannot express.
+        mixins: classes placed ahead of the base viewset, for a resource whose
+            deletes carry rules of their own.
     """
     serializer_cls = serializer or serializer_factory(
         model, fields=fields, exclude=exclude
@@ -473,7 +476,7 @@ def register_model(
     if extra_filters:
         attrs["extra_filters"] = extra_filters
 
-    viewset = type(f"{model.__name__}ViewSet", (base,), attrs)
+    viewset = type(f"{model.__name__}ViewSet", (*mixins, base), attrs)
     router.register(prefix, viewset, basename=basename or _default_basename(prefix))
 
 

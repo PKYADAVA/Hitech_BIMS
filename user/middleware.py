@@ -7,7 +7,8 @@ from django.core.cache import cache
 from django.http import JsonResponse
 from django.shortcuts import redirect
 
-from .access import (MASTER_REFERENCE_URLS, PUBLIC_URL_NAMES, URLNAME_TO_TAB, derive_tab,
+from .access import (MASTER_REFERENCE_URLS, METHOD_ACTIONS, PUBLIC_URL_NAMES, SHARED_TAB_URLS,
+                     URLNAME_TO_TAB, derive_tab,
                      picker_read_allowed, resolve_action, user_can)
 
 logger = logging.getLogger(__name__)
@@ -77,6 +78,9 @@ class WebAccessMiddleware:
             return None
 
         url_name = match.url_name
+        if url_name in SHARED_TAB_URLS:
+            return self._check_shared(request, view_func, url_name, user)
+
         tab = URLNAME_TO_TAB.get(url_name)
         if tab is not None:
             action = "view"
@@ -118,6 +122,19 @@ class WebAccessMiddleware:
             return None
 
         self._record(request, view_func, url_name, user, "denied", tab, action)
+        return self._deny(request, action)
+
+    # ---- endpoints two tabs share ------------------------------------------
+
+    def _check_shared(self, request, view_func, url_name, user):
+        """Allow the request when any of the sharing tabs grants its action."""
+        tabs = SHARED_TAB_URLS[url_name]
+        action = METHOD_ACTIONS.get(request.method, "view")
+        if action == "view" and self._is_export(request):
+            action = "print"
+        if any(user_can(user, tab, action) for tab in tabs):
+            return None
+        self._record(request, view_func, url_name, user, "denied", tabs[0], action)
         return self._deny(request, action)
 
     # ---- read-only impersonation ------------------------------------------

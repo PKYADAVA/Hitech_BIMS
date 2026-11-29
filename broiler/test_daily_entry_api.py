@@ -139,10 +139,13 @@ class DailyEntryApiTests(APITestCase):
         self.post()
         self.assertEqual(DailyEntry.objects.get().entry_by_id, self.user.id)
 
-    def test_age_is_never_negative_before_placement(self):
+    def test_a_day_before_placement_is_refused(self):
+        """It used to save with its age held at 0: a day of a flock that was
+        not yet on the farm."""
         resp = self.post(date="2026-06-20")
-        self.assertEqual(resp.status_code, 201, resp.content)
-        self.assertEqual(DailyEntry.objects.get().age_days, 0)
+        self.assertEqual(resp.status_code, 400, resp.content)
+        self.assertIn("before this batch was placed", resp.content.decode())
+        self.assertFalse(DailyEntry.objects.exists())
 
     def deliver(self, item=None, kg="500", when="2026-07-01"):
         """Book feed onto the farm.

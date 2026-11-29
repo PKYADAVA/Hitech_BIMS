@@ -75,6 +75,10 @@ def _split(data: Any) -> tuple[str, dict]:
             return str(data["detail"]), {}
         # Field-level validation errors: {"field": ["msg", ...], ...}
         fields = {k: (v if isinstance(v, list) else [str(v)]) for k, v in data.items()}
+        # A rule about the record as a whole belongs to no box on the form, so
+        # it is the message; "Validation failed." would tell the user nothing.
+        if set(fields) == {"non_field_errors"}:
+            return " ".join(str(x) for x in fields["non_field_errors"]), fields
         return "Validation failed.", fields
     if isinstance(data, list):
         return "; ".join(str(x) for x in data), {}

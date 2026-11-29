@@ -726,6 +726,25 @@ for _nav, _s, _code, _l, _extra in iter_tabs():
         URLNAME_TO_TAB[_u] = _code
 
 
+#: Endpoints that two tabs share. Daily Entry and Single Batch Daily Entry are
+#: two screens over the same records, saved and read through the same urls, so
+#: holding either tab is what entitles. The right asked for follows the request:
+#: reading needs view, and add, edit and delete each need their own tick.
+#: Without this the urls answered to the Daily Entry tab alone, and any right on
+#: it -- view included -- was enough to write.
+_DAILY_ENTRY_TABS = ("daily_entry_list", "daily_entry_single_list")
+SHARED_TAB_URLS = {
+    url_name: _DAILY_ENTRY_TABS
+    for url_name in (
+        "daily_entry_api_list", "daily_entry_api", "daily_entry_group_delete",
+        "daily_entry_farm_lookup", "daily_entry_stock_lookup",
+    )
+}
+
+#: The matrix action a request method stands for on those endpoints.
+METHOD_ACTIONS = {"POST": "add", "PUT": "edit", "PATCH": "edit", "DELETE": "delete"}
+
+
 #: Master feeds any signed-in user may *read*.
 #:
 #: A master's JSON endpoints are registered under that master's tab, so a user

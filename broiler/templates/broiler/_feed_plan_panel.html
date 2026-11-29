@@ -25,6 +25,8 @@
      repeating "kg" on 20 numbers. */
   .fp-unit { color:#94a3b8; font-weight:500; text-transform:none; }
   .fp-flag { padding-left:.25rem; }
+  /* The row the server would not take. */
+  #row-table tbody tr.row-refused > td { background:#fee2e2 !important; }
   .fp-total { border-top:1px solid #e2e8f0; margin-top:.15rem;
               padding-top:.15rem; font-weight:700; color:#0f172a; }
   .fp-stock { font-size:.64rem; color:#475569; background:#f8fafc;
@@ -71,6 +73,32 @@ function openingBirds(tr) {
 }
 
 
+/** The unsaved rows ahead of this one: on the same farm, dated earlier, or the
+ *  same date and higher up the sheet. `sameFlock` keeps to this row's batch --
+ *  the store is the farm's, the feeding and the birds are the flock's. */
+function earlierRows(tr, sameFlock) {
+  const here = rowFlock(tr), rows = entryRows(), at = rows.indexOf(tr);
+  const date = tr.querySelector('.date').value;
+  return rows.filter((other, i) => {
+    if (other === tr) return false;
+    const flock = rowFlock(other);
+    if (flock.farm !== here.farm || (sameFlock && flock.batch !== here.batch)) return false;
+    const on = other.querySelector('.date').value;
+    return on < date || (on === date && i < at);
+  });
+}
+
+/** Kgs these rows feed, by item id. */
+function fedByItem(rows) {
+  const fed = {};
+  rows.forEach(r => [['.feed-1', '.kgs-1'], ['.feed-2', '.kgs-2']].forEach(([fc, kc]) => {
+    const sel = r.querySelector(fc), box = r.querySelector(kc);
+    const kg = Number(box?.value) || 0;
+    if (sel?.value && kg > 0) fed[sel.value] = (fed[sel.value] || 0) + kg;
+  }));
+  return fed;
+}
+
 // Per feed type: what the phase needs for this flock, what has reached the
 // farm, what has been fed, and what is left — recomputed as the kilos are
 // typed, so the balance on screen is the balance after this entry rather than
@@ -105,13 +133,20 @@ function feedPlanTable(tr) {
   // the server last saw.
   const lostNow = (Number(tr.querySelector('.mortality')?.value) || 0)
                 + (Number(tr.querySelector('.culls')?.value) || 0);
+  // The unsaved days ahead of this one have fed and lost birds too.
+  const ownEarlier = earlierRows(tr, true);
+  const flockFed = fedByItem(ownEarlier);
+  const storeTaken = fedByItem(earlierRows(tr, false));
+  const lostBefore = ownEarlier.reduce((n, r) => n
+    + (Number(r.querySelector('.mortality')?.value) || 0)
+    + (Number(r.querySelector('.culls')?.value) || 0), 0);
   const cell = (v, cls) => `<div class="fp-num ${cls || ''}">${v.toFixed(1)}</div>`;
   // Summed as the rows are built: the whole flock's feed, which is the figure
   // an order is actually placed against.
   const sum = { required: 0, sent: 0, fed: 0, balance: 0, remaining: 0 };
   const body = plan.map(p => {
     const now = typing[String(p.item)] || 0;
-    const fed = Number(p.fed_kg) + now;
+    const fed = Number(p.fed_kg) + (flockFed[String(p.item)] || 0) + now;
     // The server's figure: every surviving bird's full cap, plus what the
     // birds that have gone actually ate. Recomputing it here as cap × live
     // threw the second half away — a flock that had sold out showed a
@@ -121,9 +156,9 @@ function feedPlanTable(tr) {
     // the server has not seen: a bird booked as lost now gives back the
     // allowance it had not eaten yet, and keeps what it had.
     const unspent = Number(p.cap_per_bird_kg) - Number(p.per_bird_fed_kg || 0);
-    const required = Number(p.required_kg) - lostNow * unspent;
-    // The farm's store, less what this row is about to take out of it.
-    const balance = Number(p.balance_kg) - now;
+    const required = Number(p.required_kg) - (lostBefore + lostNow) * unspent;
+    // The farm's store, less what the rows ahead and this one take out of it.
+    const balance = Number(p.balance_kg) - (storeTaken[String(p.item)] || 0) - now;
     const remaining = required - fed;
     const spare = balance - Math.max(remaining, 0);
 
@@ -148,7 +183,10 @@ function feedPlanTable(tr) {
 
   const stockLine = stock.length ? `<div class="fp-stock">
       <i class="fas fa-warehouse me-1"></i>On the farm now:
-      ${stock.map(x => `${escapeHtml(x.name)} <strong class="${Number(x.kg) < 0 ? 'text-danger' : ''}">${Number(x.kg).toFixed(1)}</strong>`).join(' &middot; ')} kg
+      ${stock.map(x => {
+        const kg = Number(x.kg) - (storeTaken[String(x.item)] || 0);
+        return `${escapeHtml(x.name)} <strong class="${kg < 0 ? 'text-danger' : ''}">${kg.toFixed(1)}</strong>`;
+      }).join(' &middot; ')} kg
     </div>` : '';
 
   // Divs, not a table: this sits inside the grid's own <tbody>, and every
@@ -207,5 +245,235 @@ function updateBirdStock(tr) {
  */
 function updateAllBirdStock() {
   entryRows().forEach(updateBirdStock);
+}
+
+// ===== Which flock a row belongs to =====
+// The Day Record form picks a farm and batch on each row; the Single Batch form
+// picks them once in the header.
+function rowFlock(tr) {
+  const pick = (cls, id) => (tr.querySelector(cls) || document.getElementById(id))?.value || '';
+  return { farm: pick('.farm', 'farm'), batch: pick('.batch', 'batch') };
+}
+
+// ===== Live running-stock preview =====
+// Each row's balance is what the farm holds *on that row's own date* -- so feed
+// delivered part-way down the sheet appears from the day it arrived -- less
+// what the unsaved rows dated up to then have fed.
+//
+// Answers are reused for a short while so that typing a quantity does not ask
+// the server about every row again, yet a delivery booked meanwhile in another
+// tab still shows up.
+const STOCK_CACHE_MS = 30000;
+const stockCache = new Map();
+let stockPreviewToken = 0;
+
+function openingStock(farmId, itemId, dateVal) {
+  const key = `${farmId}:${itemId}:${dateVal}`;
+  const hit = stockCache.get(key);
+  if (hit && Date.now() - hit.at < STOCK_CACHE_MS) return hit.value;
+  // entry=EDIT_ID excludes this row's own saved Kgs from the balance it is
+  // being weighed against -- otherwise an unchanged edit would look short by
+  // its own already-counted consumption.
+  const entryQ = EDIT_ID ? `&entry=${EDIT_ID}` : '';
+  const value = fetch(`{% url 'daily_entry_stock_lookup' %}?farm=${farmId}&item=${itemId}&date=${dateVal}${entryQ}`)
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(data => Number(data.stock) || 0)
+    .catch(() => { stockCache.delete(key); return null; });
+  stockCache.set(key, { at: Date.now(), value });
+  return value;
+}
+
+async function recomputeStockPreview() {
+  const myToken = ++stockPreviewToken;
+  const cells = [];
+  entryRows().forEach((tr, index) => {
+    const farm = rowFlock(tr).farm;
+    const date = tr.querySelector('.date').value;
+    [['.feed-1', '.stock-1', '.kgs-1'], ['.feed-2', '.stock-2', '.kgs-2']]
+      .forEach(([feedCls, stockCls, kgsCls], slot) => {
+        cells.push({
+          index, slot, farm, date,
+          item: tr.querySelector(feedCls).value,
+          box: tr.querySelector(stockCls),
+          kgs: Number(tr.querySelector(kgsCls).value) || 0,
+        });
+      });
+  });
+  const openings = await Promise.all(cells.map(c =>
+    (c.farm && c.item && c.date) ? openingStock(c.farm, c.item, c.date) : null));
+  if (myToken !== stockPreviewToken) return; // a newer recompute superseded this one
+  // Fed by this sheet up to and including this cell, in date order; rows of the
+  // same date count in the order they appear.
+  const upTo = (o, c) => o.date < c.date
+    || (o.date === c.date && (o.index < c.index || (o.index === c.index && o.slot <= c.slot)));
+  cells.forEach((c, i) => {
+    if (openings[i] === null) { c.box.value = ''; flagShortfall(c.box, 0, 0); return; }
+    const fed = cells.reduce((sum, o) =>
+      (o.farm === c.farm && o.item === c.item && upTo(o, c)) ? sum + o.kgs : sum, 0);
+    // Rounded first, so a store fed to exactly nothing is not shown as -0.00.
+    const closing = Math.round((openings[i] - fed) * 100) / 100 || 0;
+    c.box.value = closing.toFixed(2);
+    flagShortfall(c.box, closing, c.kgs);
+  });
+}
+
+// ===== Body weight =====
+// Whole calendar days between two "YYYY-MM-DD" strings -- parsed as date
+// parts, not timestamps, so a browser timezone can't shift which day either
+// one lands on.
+function daysBetween(fromISO, toISO) {
+  const [fy, fm, fd] = fromISO.split('-').map(Number);
+  const [ty, tm, td] = toISO.split('-').map(Number);
+  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86400000);
+}
+
+/** The latest weighing this row can be measured against: the last saved one,
+ *  or a later one typed on another row of the same flock dated no later than
+ *  this row. null when the flock has none. */
+function lastWeighing(tr) {
+  const flock = rowFlock(tr);
+  const dateVal = tr.querySelector('.date').value;
+  let last = tr.dataset.lastWeightDate
+    ? { date: tr.dataset.lastWeightDate, grams: Number(tr.dataset.lastWeightG), saved: true }
+    : null;
+  entryRows().forEach(other => {
+    if (other === tr) return;
+    const f = rowFlock(other);
+    if (f.farm !== flock.farm || f.batch !== flock.batch) return;
+    const grams = Number(other.querySelector('.avg-wt').value) || 0;
+    const date = other.querySelector('.date').value;
+    if (grams > 0 && date && date <= dateVal && (!last || date > last.date)) {
+      last = { date, grams, saved: false };
+    }
+  });
+  return last;
+}
+
+/** The line under Avg. Wt. saying when this flock was last weighed. */
+function renderLastWeight(tr) {
+  const box = tr.querySelector('.last-wt');
+  if (!box) return;
+  // Nothing to say until this row's own flock figures have arrived.
+  if (!tr.dataset.flockLoaded) { box.textContent = ''; return; }
+  const dateVal = tr.querySelector('.date').value;
+  const last = lastWeighing(tr);
+  box.classList.remove('text-danger', 'fw-semibold');
+  if (!last) { box.textContent = 'No weight recorded yet'; return; }
+  const days = daysBetween(last.date, dateVal);
+  const shown = last.date.split('-').reverse().join('-');
+  const ago = days === 0 ? 'same day' : days === 1 ? '1 day ago' : `${days} days ago`;
+  box.textContent = `Last: ${Number(last.grams.toFixed(2))} g on ${shown} (${ago}`
+    + `${last.saved ? '' : ', not saved yet'})`;
+  if (days > 2) box.classList.add('text-danger', 'fw-semibold');
+}
+
+// Rows whose flock has gone more than two days without a weighing, as of this
+// row's own entry date, and carry none on this entry either. Flagged with a
+// confirm-to-proceed prompt at save time rather than refused -- a 0 weight is a
+// legitimate entry (e.g. weighing skipped that day), so the office can choose
+// to save past it.
+function staleWeightRows() {
+  const bad = [];
+  entryRows().forEach((tr, i) => {
+    const farmSel = tr.querySelector('.farm');
+    const farm = farmSel && farmSel.value
+      ? farmSel.options[farmSel.selectedIndex].text : `Row ${i + 1}`;
+    if (parseFloat(tr.querySelector('.avg-wt').value || '0')) return;
+    const last = lastWeighing(tr);
+    if (!last) return;   // never weighed at all — a different problem
+    const entryDate = tr.querySelector('.date').value || TODAY;
+    if (daysBetween(last.date, entryDate) > 2) {
+      bad.push(`${farm}, ${entryDate.split('-').reverse().join('-')}: `
+               + `Body weight hasn't been recorded in over 2 days `
+               + `(last: ${last.date.split('-').reverse().join('-')}) — `
+               + `consider entering this entry's Avg. Weight`);
+    }
+  });
+  return bad;
+}
+
+// ===== Saving =====
+/** Mark the row the server named and bring it into view. */
+function markRefusedRow(number) {
+  entryRows().forEach(tr => tr.classList.remove('row-refused'));
+  const tr = entryRows()[number - 1];
+  if (!tr) return;
+  tr.classList.add('row-refused');
+  tr.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  tr.addEventListener('input', () => tr.classList.remove('row-refused'), { once: true });
+}
+
+/** Send the sheet once. The button stays off until the answer, so a second
+ *  click cannot send it again. */
+async function saveSheet(form, url, method, body, doneUrl) {
+  const button = form.querySelector('button[type=submit]');
+  if (button.disabled) return;
+  button.disabled = true;
+  let response, data;
+  try {
+    response = await fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
+      body: JSON.stringify(body),
+    });
+    data = await response.json().catch(() => ({}));
+  } catch (e) {
+    button.disabled = false;
+    alert('Could not reach the server. Check the register to see whether this was '
+          + 'saved before you try again.');
+    return;
+  }
+  if (!response.ok) {
+    button.disabled = false;
+    if (data.row) markRefusedRow(data.row);
+    alert((data.error || 'Failed to save.') + (data.row ? '\n\nNothing was saved.' : ''));
+    return;
+  }
+  window.dispatchEvent(new Event('bims:saved'));
+  window.location.href = doneUrl;
+}
+
+// ===== Leaving with unsaved entries =====
+const TYPED_BOXES = ['.mortality', '.culls', '.kgs-1', '.kgs-2', '.avg-wt', '.remarks'];
+
+/** What the user has put into the sheet. When adding, dates, batches and feed
+ *  choices are filled in by the page, so only typed figures count; when editing
+ *  a saved entry any change counts. */
+function typedWork() {
+  const lines = entryRows().map(tr => {
+    if (EDIT_ID) {
+      return ['.batch', '.date', '.feed-1', '.feed-2', ...TYPED_BOXES]
+        .map(c => tr.querySelector(c)?.value || '').join('|');
+    }
+    const typed = TYPED_BOXES.map(c => {
+      const v = (tr.querySelector(c)?.value || '').trim();
+      return c === '.remarks' || Number(v) ? v : '';
+    });
+    return typed.some(Boolean) ? typed.join('|') : '';
+  }).filter(Boolean);
+  if (EDIT_ID) lines.push(document.getElementById('batch')?.value || '');
+  return lines.join('\n');
+}
+
+function watchUnsavedWork(form) {
+  // What the sheet held when it was first touched is the yardstick.
+  let before = null, saved = false;
+  const mark = () => { if (before === null) before = typedWork(); };
+  ['pointerdown', 'keydown'].forEach(name => form.addEventListener(name, mark, true));
+  window.addEventListener('bims:saved', () => { saved = true; });
+  window.addEventListener('beforeunload', e => {
+    if (saved || before === null || typedWork() === before) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
+}
+
+/** Take a row's flock figures off the screen, for when it has no batch yet. */
+function clearFlockData(tr) {
+  applyFeedPhase(tr, {});
+  tr.dataset.flockLoaded = '';
+  tr.dataset.liveBirds = '';
+  updateBirdStock(tr);
+  updateFeedFeedback();
 }
 </script>

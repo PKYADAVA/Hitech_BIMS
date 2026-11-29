@@ -189,9 +189,9 @@
 <script>
 const EDIT_ID = {{ edit_id|default:"null" }};
 const REQUEST_MODE = {{ request_mode|yesno:"true,false" }};
-const feedOptions = `<option value="">select</option>{% for item in items %}<option value="{{ item.id }}">{{ item.item_code|escapejs }} - {{ item.description|escapejs }}</option>{% endfor %}`;
+const feedOptions = `<option value="">select</option>{% for item in items %}<option value="{{ item.id }}">{{ item.item_code|force_escape|escapejs }} - {{ item.description|force_escape|escapejs }}</option>{% endfor %}`;
 const NO_SUPERVISOR = '<option value="">select a supervisor first</option>';
-const allFarmOptions = `<option value="">select</option>{% for f in farms %}<option value="{{ f.id }}">{{ f.farm_name|escapejs }}</option>{% endfor %}`;
+const allFarmOptions = `<option value="">select</option>{% for f in farms %}<option value="{{ f.id }}">{{ f.farm_name|force_escape|escapejs }}</option>{% endfor %}`;
 // Farms assigned to each supervisor (BroilerFarm.supervisor) — picking a
 // supervisor narrows the Farm dropdown to just their farms.
 const FARMS_BY_SUPERVISOR = {};
@@ -206,6 +206,15 @@ const TODAY = "{{ today }}";
 // The farm's next entry date — the day after its last recorded entry. Set when
 // a farm is chosen, and used to date rows added afterwards.
 let nextEntryDate = null;
+
+/** Said when a batch is chosen that has nothing left to record. The date can be
+ *  changed here, to fill a day that was missed. */
+function warnRecordedUpToToday(next) {
+  if (next && next > TODAY) {
+    alert('This batch is already recorded up to today. To fill a missed day, change '
+          + 'the date. A day that already has an entry cannot be saved again.');
+  }
+}
 
 function addDaysISO(iso, n) {
   // UTC throughout, so a timezone ahead of UTC does not drop the added day.
@@ -282,7 +291,7 @@ function row(dateVal) {
     <td class="fg2"><select class="form-select feed-2">${feedOptions}</select><div class="phase-hint-2 small mt-1"></div></td>
     <td class="fg2"><input class="form-control bg-light stock-2" readonly placeholder="auto"><div class="stock-warn small mt-1"></div></td>
     <td class="fg2"><input class="form-control kgs-2" type="number" min="0" step=".01" value="0"></td>
-    <td><input class="form-control avg-wt" type="number" min="0" step=".01" value="0"><div class="wt-hint small mt-1"></div></td>
+    <td><input class="form-control avg-wt" type="number" min="0" step=".01" value="0"><div class="wt-hint small mt-1"></div><div class="last-wt small text-muted mt-1"></div></td>
     <td><input class="form-control remarks"></td>
     <td class="text-nowrap">
       <button type="button" class="btn btn-sm btn-outline-primary add-row-inline me-1" title="Add Row"><i class="fas fa-plus"></i></button>
@@ -319,10 +328,18 @@ function refreshRowAddButtons() {
 // row's date — same farm+batch for every row (from the header).
 function refreshRowData(tr) {
   const farmId = value('farm');
+  const batchId = value('batch');
   const dateVal = tr.querySelector('.date').value;
-  if (!farmId || !dateVal) return;
-  fetch(`{% url 'daily_entry_farm_lookup' %}?farm=${farmId}&date=${dateVal}`)
-    .then(r => r.json()).then(data => applyFeedPhase(tr, data));
+  // Without a batch the server would answer for the farm's newest open flock,
+  // so nothing is asked or shown until one is chosen.
+  if (!farmId || !batchId || !dateVal) { clearFlockData(tr); return; }
+  fetch(`{% url 'daily_entry_farm_lookup' %}?farm=${farmId}&batch=${batchId}&date=${dateVal}`)
+    .then(r => r.json()).then(data => {
+      // An answer for a selection the sheet has since moved off is dropped.
+      if (value('farm') !== farmId || value('batch') !== batchId
+          || tr.querySelector('.date').value !== dateVal) return;
+      applyFeedPhase(tr, data);
+    });
 }
 
 /**
@@ -343,50 +360,6 @@ function entryRows() {
     // This page carries one Farm for the whole document, so an entry row is
     // recognised by the Date control every one of them has.
     .filter(tr => tr.querySelector('.date'));
-}
-
-// Live running-stock preview: fetch each feed item's real opening balance once
-// (as of the earliest row that uses it), then walk the grid subtracting each
-// row's Kgs so later rows show the balance after earlier consumption.
-let stockPreviewToken = 0;
-async function recomputeStockPreview() {
-  const farmId = value('farm');
-  const myToken = ++stockPreviewToken;
-  const rows = entryRows();
-  if (!farmId) {
-    rows.forEach(tr => ['.stock-1', '.stock-2'].forEach(cls => {
-      const box = tr.querySelector(cls);
-      box.value = '';
-      flagShortfall(box, 0, 0);
-    }));
-    return;
-  }
-  const openingCache = {}, running = {};
-  for (const tr of rows) {
-    const dateVal = tr.querySelector('.date').value;
-    for (const [selCls, stockCls, kgsCls] of [['.feed-1', '.stock-1', '.kgs-1'], ['.feed-2', '.stock-2', '.kgs-2']]) {
-      const itemId = tr.querySelector(selCls).value;
-      const stockInput = tr.querySelector(stockCls);
-      if (!itemId) { stockInput.value = ''; flagShortfall(stockInput, 0, 0); continue; }
-      if (!(itemId in running)) {
-        if (!(itemId in openingCache)) {
-          // entry=EDIT_ID excludes this row's own saved Kgs from the balance
-          // it is being weighed against — otherwise an unchanged edit would
-          // look short by its own already-counted consumption.
-          const entryQ = EDIT_ID ? `&entry=${EDIT_ID}` : '';
-          const resp = await fetch(`{% url 'daily_entry_stock_lookup' %}?farm=${farmId}&item=${itemId}&date=${dateVal}${entryQ}`);
-          const data = await resp.json();
-          if (myToken !== stockPreviewToken) return;
-          openingCache[itemId] = Number(data.stock) || 0;
-        }
-        running[itemId] = openingCache[itemId];
-      }
-      const kgs = Number(tr.querySelector(kgsCls).value) || 0;
-      running[itemId] -= kgs;
-      stockInput.value = running[itemId].toFixed(2);
-      flagShortfall(stockInput, running[itemId], kgs);
-    }
-  }
 }
 
 /**
@@ -433,6 +406,7 @@ function applyFeedPhase(tr, data) {
   tr.dataset.farmFeedStock = JSON.stringify(data.farm_feed_stock || []);
   tr.dataset.lastWeightG = data.last_weight_g || '';
   tr.dataset.lastWeightDate = data.last_weight_date || '';
+  tr.dataset.flockLoaded = '1';
   updateBirdStock(tr);   // needs liveBirds, so it follows it
   tr.dataset.expectName = (cur && cur.phase_name) || '';
   tr.dataset.nextFeed   = (cur && cur.next_feed_item) || '';
@@ -469,6 +443,7 @@ function updateFeedFeedback() {
   const rows = entryRows();
   rows.forEach(tr => {
     renderInlineHints(tr);
+    renderLastWeight(tr);
     const n = rowNotification(tr);
     if (!n) return;
     const note = document.createElement('tr');
@@ -556,39 +531,6 @@ function negativeStockRows() {
                    + `${Math.abs(closing).toFixed(2)} kg`);
         }
       });
-  });
-  return bad;
-}
-
-// Whole calendar days between two "YYYY-MM-DD" strings — parsed as date
-// parts, not timestamps, so a browser timezone can't shift which day either
-// one lands on.
-function daysBetween(fromISO, toISO) {
-  const [fy, fm, fd] = fromISO.split('-').map(Number);
-  const [ty, tm, td] = toISO.split('-').map(Number);
-  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86400000);
-}
-
-// Rows whose flock has gone more than two days without a weighing, as of
-// this row's own entry date, and carry none on this entry either — the same
-// rule the app enforces (see mobile's adviseDailyEntry). Missing data, not a
-// judgement call the office can defend the way an off-standard weight can, so
-// it is refused rather than merely warned about.
-function staleWeightRows() {
-  const bad = [];
-  entryRows().forEach((tr, i) => {
-    const farmSel = tr.querySelector('.farm');
-    const farm = farmSel && farmSel.value
-      ? farmSel.options[farmSel.selectedIndex].text : `Row ${i + 1}`;
-    const lastDate = tr.dataset.lastWeightDate || '';
-    if (!lastDate) return;   // never weighed at all — a different problem
-    const actW = parseFloat(tr.querySelector('.avg-wt').value || '0');
-    if (actW) return;        // resolved the moment this entry carries a weight
-    const entryDate = tr.querySelector('.date').value || TODAY;
-    if (daysBetween(lastDate, entryDate) > 2) {
-      bad.push(`${farm}: Body weight hasn't been recorded in over 2 days `
-                + `(last: ${lastDate}) — enter this entry's Avg. Weight before saving`);
-    }
   });
   return bad;
 }
@@ -893,23 +835,34 @@ get('supervisor').addEventListener('change', function () {
   get('farm').value = '';
   if (window.jQuery) jQuery(get('farm')).trigger('change.select2');
   fillBatchSelect(get('batch'), []); batchStartDate = null;
-  entryRows().forEach(recomputeAge);
+  entryRows().forEach(tr => { recomputeAge(tr); clearFlockData(tr); });
   recomputeStockPreview();
   updateFeedFeedback();
 });
 
 get('farm').addEventListener('change', function () {
   const farmId = this.value;
+  entryRows().forEach(clearFlockData);   // the old farm's figures go with it
   if (!farmId) { fillBatchSelect(get('batch'), []); batchStartDate = null; recomputeStockPreview(); updateFeedFeedback(); return; }
   fetch(`{% url 'daily_entry_farm_lookup' %}?farm=${farmId}`).then(r => r.json()).then(data => {
+    if (get('farm').value !== farmId) return;
     fillBatchSelect(get('batch'), data.batches);
-    batchStartDate = data.start_date;
     const rows = entryRows();
+    if (!get('batch').value && (data.batches || []).length > 1) {
+      // Several open flocks: age, dates and figures all wait for the choice.
+      batchStartDate = null;
+      nextEntryDate = null;
+      rows.forEach(tr => { recomputeAge(tr); clearFlockData(tr); });
+      recomputeStockPreview();
+      return;
+    }
+    batchStartDate = data.start_date;
     // Every row is dated from the farm's next entry date, one day apart —
     // not just the first. Guarding on rows.length === 1 left every other row
     // sitting on today, so a sheet started before the farm was picked, or a
     // farm changed afterwards, recorded the wrong dates.
     nextEntryDate = data.next_date || null;
+    warnRecordedUpToToday(nextEntryDate);
     if (nextEntryDate) {
       rows.forEach((tr, i) => {
         const target = i ? addDaysISO(nextEntryDate, i) : nextEntryDate;
@@ -924,7 +877,13 @@ get('farm').addEventListener('change', function () {
 
 get('batch').addEventListener('change', function () {
   const farmId = get('farm').value;
-  if (!farmId || !this.value) return;
+  if (!farmId || !this.value) {
+    batchStartDate = null;
+    nextEntryDate = null;
+    entryRows().forEach(tr => { if (!EDIT_ID) recomputeAge(tr); clearFlockData(tr); });
+    return;
+  }
+  entryRows().forEach(clearFlockData);   // the last batch's figures go while these load
   if (EDIT_ID) {
     // Editing: the row keeps its own saved date — switching batch just
     // re-reads age/phase/standards for that date under the newly chosen
@@ -941,6 +900,7 @@ get('batch').addEventListener('change', function () {
     .then(r => r.json()).then(data => {
       batchStartDate = data.start_date;
       nextEntryDate = data.next_date || null;
+      warnRecordedUpToToday(nextEntryDate);
       const rows = entryRows();
       if (nextEntryDate) {
         rows.forEach((tr, i) => {
@@ -1032,8 +992,8 @@ get('single-batch-form').addEventListener('submit', function (e) {
     return;
   }
   const staleWeights = staleWeightRows();
-  if (staleWeights.length) {
-    alert("Can't save yet:\n\n" + staleWeights.join('\n'));
+  if (staleWeights.length
+      && !confirm("Warning:\n\n" + staleWeights.join('\n') + '\n\nSave anyway?')) {
     return;
   }
   const rows = entryRows().map(tr => ({
@@ -1057,26 +1017,16 @@ get('single-batch-form').addEventListener('submit', function (e) {
       return;
     }
     // One saved row, in place — not the multi-row create endpoint.
-    fetch(`/daily_entry_api/${EDIT_ID}/`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
-      body: JSON.stringify(rows[0]),
-    }).then(async r => {
-      if (!r.ok) { const err = await r.json(); throw new Error(err.error || 'Failed to save.'); }
-      window.location.href = "{% url 'daily_entry_single_list' %}";
-    }).catch(err => alert(err.message));
+    saveSheet(this, `/daily_entry_api/${EDIT_ID}/`, 'PUT', rows[0],
+              "{% url 'daily_entry_single_list' %}");
     return;
   }
 
-  fetch("{% url 'daily_entry_api_list' %}", {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
-    body: JSON.stringify({ supervisor: supervisor, farm: farm, rows: rows }),
-  }).then(async r => {
-    if (!r.ok) { const err = await r.json(); throw new Error(err.error || 'Failed to save.'); }
-    window.location.href = "{% url 'daily_entry_single_list' %}";
-  }).catch(err => alert(err.message));
+  saveSheet(this, "{% url 'daily_entry_api_list' %}", 'POST',
+            { supervisor: supervisor, farm: farm, rows: rows },
+            "{% url 'daily_entry_single_list' %}");
 });
+watchUnsavedWork(get('single-batch-form'));
 
 // Editing one saved entry (opened from the register's Edit action): load it,
 // lock Supervisor/Farm to its own values, and build exactly one row from its
@@ -1118,6 +1068,7 @@ if (EDIT_ID) {
         if (window.jQuery) jQuery(batchSel).trigger('change.select2').prop('disabled', true);
         else batchSel.disabled = true;
       }
+      entryRows().forEach(refreshRowData);
     });
 
     const tr = row(entry.date);

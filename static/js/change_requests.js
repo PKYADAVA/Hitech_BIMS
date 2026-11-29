@@ -39,6 +39,8 @@
       return window.showToast("danger", err.error || "Unable to submit change request.");
     }
     window.showToast("success", "Change request submitted for approval.");
+    // Tells a form watching for unsaved work that this one has been sent.
+    window.dispatchEvent(new Event("bims:saved"));
     location.href = listUrl;
   };
 

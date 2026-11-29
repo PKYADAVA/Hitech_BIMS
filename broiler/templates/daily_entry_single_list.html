@@ -154,6 +154,7 @@
 {% endblock %}
 {% block js %}
 <script src="{% static 'js/change_requests.js' %}"></script>
+{% include 'broiler/_daily_entry_export.html' %}
 <script>
 $(function () {
   const csrfToken = "{{ csrf_token }}";
@@ -163,8 +164,17 @@ $(function () {
   // Last 7 days by default, not just today — a register opened fresh should
   // show something to work from, not one narrow day.
   const weekAgo = localDay(new Date(Date.now() - 6 * 86400000));
-  $("#from-date").val(weekAgo);
-  $("#to-date").val(today);
+  const deepLinkParams = new URLSearchParams(window.location.search);
+  const deepLinkBatch = deepLinkParams.get("batch");
+  const deepLinkNoBatchFarm = deepLinkParams.get("nobatch_farm");
+  // A batch opened in its own tab is shown whole, however old it is and whether
+  // or not it has closed. Held to the last 7 days, the tab came up empty.
+  if (deepLinkBatch || deepLinkNoBatchFarm) {
+    $("#status").val("");
+  } else {
+    $("#from-date").val(weekAgo);
+    $("#to-date").val(today);
+  }
 
   function escapeHtml(str) {
     if (str === null || str === undefined) return "";
@@ -175,9 +185,6 @@ $(function () {
 
   function groupKey(r) { return r.batch ? `batch-${r.batch}` : `farm-${r.farm}`; }
 
-  const deepLinkParams = new URLSearchParams(window.location.search);
-  const deepLinkBatch = deepLinkParams.get("batch");
-  const deepLinkNoBatchFarm = deepLinkParams.get("nobatch_farm");
 
   // The expanded detail content for one batch group — DataTables' official
   // "child rows" pattern (row.child(...).show()), which is what gives us a
@@ -317,8 +324,8 @@ $(function () {
     order: [],
     columns: [
       { data: null, orderable: false, className: "dt-control", defaultContent: '<i class="fas fa-chevron-right group-chevron"></i>' },
-      { data: "farm_name" },
-      { data: "label" },
+      { data: "farm_name", render: v => escapeHtml(v) },
+      { data: "label", render: v => escapeHtml(v) },
       { data: "is_active", render: v => v ? '<span class="badge bg-success">Active</span>' : '<span class="badge bg-secondary">Inactive</span>' },
       { data: "rows", render: rws => rws.length },
       {
@@ -327,21 +334,23 @@ $(function () {
           const editHref = g.batchId ? `?batch=${g.batchId}` : `?nobatch_farm=${g.farmId}`;
           return `<div class="d-flex gap-1 justify-content-center">
             {% if page_perms.edit %}<a class="btn btn-outline-primary btn-sm" href="${editHref}" target="_blank" rel="noopener" title="Open batch in a new tab"><i class="fas fa-pen"></i></a>{% endif %}
-            {% if page_perms.delete %}<button type="button" class="btn btn-outline-danger btn-sm group-delete-button" data-batch="${g.batchId}" data-farm="${g.farmId}" data-count="${g.rows.length}" data-label="${escapeHtml(g.farm_name)} — ${escapeHtml(g.label)}" title="Delete entire batch"><i class="fas fa-trash"></i></button>{% endif %}
+            ${!g.is_active ? "" : `{% if page_perms.delete %}<button type="button" class="btn btn-outline-danger btn-sm group-delete-button" data-batch="${g.batchId}" data-farm="${g.farmId}" data-count="${g.rows.length}" data-label="${escapeHtml(g.farm_name)} — ${escapeHtml(g.label)}" title="Delete entire batch"><i class="fas fa-trash"></i></button>{% endif %}`}
           </div>`;
         },
       },
     ],
     dom: "Bfrtip",
-    buttons: ["copy", "csv", "excel", "pdf", "print", "colvis"],
+    buttons: ["copy", "csv", "excel", "pdf", "print", "colvis", {
+      text: '<i class="fas fa-file-csv me-1"></i>All entries (CSV)',
+      action: (e, dt) => exportDailyEntries(dt),
+    }],
     language: { emptyTable: "No data available in table" },
   });
 
-  function renderGroups(rows, qualifyingKeys) {
+  function renderGroups(rows) {
     const groups = {};
     rows.forEach(function (r) {
       const key = groupKey(r);
-      if (!qualifyingKeys.has(key)) return;
       if (!groups[key]) {
         groups[key] = {
           label: r.batch_name || "No Active Batch", farm_name: r.farm_name, is_active: r.is_active,
@@ -389,17 +398,18 @@ $(function () {
   });
 
   function loadRows() {
-    const filterParams = { status: $("#status").val() };
-    if (deepLinkBatch) { filterParams.batch = deepLinkBatch; }
-    if (deepLinkNoBatchFarm) { filterParams.nobatch_farm = deepLinkNoBatchFarm; }
-    const dateParams = Object.assign({}, filterParams, { from_date: $("#from-date").val(), to_date: $("#to-date").val(), branch: $("#f-branch").val() || "", });
-    $.getJSON("{% url 'daily_entry_api_list' %}", dateParams, function (filteredRows) {
-      const qualifyingKeys = new Set(filteredRows.map(groupKey));
-      if (!qualifyingKeys.size) { renderGroups([], qualifyingKeys); return; }
-      $.getJSON("{% url 'daily_entry_api_list' %}", filterParams, function (allRows) {
-        renderGroups(allRows, qualifyingKeys);
-      });
-    }).fail(function () {
+    // whole_batches: every batch with an entry in these dates, with all of its
+    // history, and nothing else.
+    const params = {
+      status: $("#status").val(),
+      from_date: $("#from-date").val(),
+      to_date: $("#to-date").val(),
+      branch: $("#f-branch").val() || "",
+      whole_batches: 1,
+    };
+    if (deepLinkBatch) { params.batch = deepLinkBatch; }
+    if (deepLinkNoBatchFarm) { params.nobatch_farm = deepLinkNoBatchFarm; }
+    $.getJSON("{% url 'daily_entry_api_list' %}", params, renderGroups).fail(function () {
       alert("Failed to load daily entries.");
     });
   }

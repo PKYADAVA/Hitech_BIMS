@@ -334,7 +334,11 @@ class DailyEntryGroupDeleteView(V1ViewMixin, APIView):
     permission_classes = [IsAuthenticated]
 
     def delete(self, request):
+        from django.db import transaction
+
         from user.access import user_can
+
+        from .services.daily_entry_rules import batch_is_closed, delete_entries
         if not user_can(request.user, "daily_entry_list", "delete"):
             return Response({"error": "Not permitted."}, status=403)
         batch_id = (request.query_params.get("batch") or "").strip()
@@ -348,7 +352,14 @@ class DailyEntryGroupDeleteView(V1ViewMixin, APIView):
         count = qs.count()
         if not count:
             return Response({"error": "No entries found for this batch"}, status=404)
-        qs.delete()
+        if web._scope_rows(request.user, qs).count() != count:
+            return Response({"error": web.FARM_REFUSED}, status=403)
+        if batch_id and batch_is_closed(BroilerBatch.objects.filter(id=batch_id).first()):
+            return Response(
+                {"error": "This batch is closed, so its entries cannot be deleted."},
+                status=400)
+        with transaction.atomic():
+            delete_entries(qs)
         return Response({"message": f"Deleted {count} entries"})
 
 

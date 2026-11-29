@@ -649,7 +649,7 @@ describe("negative stock is a blocker, not a warning", () => {
   });
 });
 
-describe("a weighing gone stale is a blocker too", () => {
+describe("a weighing gone stale is asked about, not refused", () => {
   const lookup = (lastWeightDate: string | null) => ({
     batch: 1, batch_name: "B1", age_days: 20, start_date: "2026-07-01",
     next_date: "2026-07-23", feed_phase: null, std_feed_kg: null,
@@ -662,43 +662,37 @@ describe("a weighing gone stale is a blocker too", () => {
   const advise = (lastWeightDate: string | null, today: string, values: Record<string, string> = {}) =>
     adviseDailyEntry(lookup(lastWeightDate), values, undefined, undefined, today);
 
-  it("refuses to save with no weight entered three days after the last weighing", () => {
+  const warned = (a: ReturnType<typeof advise>) =>
+    a.issues.filter((i) => i.includes("Body weight"));
+
+  it("warns with no weight entered three days after the last weighing", () => {
     const a = advise("2026-07-18", "2026-07-21");
-    expect(a.blockers).toHaveLength(1);
-    expect(a.blockers[0]).toContain("2 days");
+    expect(warned(a)).toHaveLength(1);
+    expect(warned(a)[0]).toContain("2 days");
   });
 
-  it("is not merely a confirmable warning", () => {
-    const a = advise("2026-07-18", "2026-07-21");
-    expect(a.issues.join(" ")).not.toContain("Body weight");
+  it("does not stop the save", () => {
+    expect(advise("2026-07-18", "2026-07-21").blockers).toEqual([]);
   });
 
   it("is resolved the moment today's weight is entered", () => {
     const a = advise("2026-07-18", "2026-07-21", { avg_weight_gms: "620" });
-    expect(a.blockers).toEqual([]);
+    expect(warned(a)).toEqual([]);
   });
 
-  it("does not block at a two-day gap, only three and beyond", () => {
-    expect(advise("2026-07-19", "2026-07-21").blockers).toEqual([]);
+  it("does not warn at a two-day gap, only three and beyond", () => {
+    expect(warned(advise("2026-07-19", "2026-07-21"))).toEqual([]);
   });
 
-  it("does not block a flock that has never been weighed at all", () => {
-    expect(advise(null, "2026-07-21").blockers).toEqual([]);
+  it("does not warn about a flock that has never been weighed at all", () => {
+    expect(warned(advise(null, "2026-07-21"))).toEqual([]);
   });
 
   it("measures against the entry's own date, not whenever it happens to be saved", () => {
     // A supervisor backfilling a missed day is filing an entry dated
-    // 2026-07-19 — two days after the last weighing, so no block — even
+    // 2026-07-19 — two days after the last weighing, so no warning — even
     // though this is actually being saved much later, on 2026-07-25.
-    const a = advise("2026-07-18", "2026-07-19");
-    expect(a.blockers).toEqual([]);
-  });
-
-  it("still blocks a backfilled day that was itself three days stale", () => {
-    // The entry being filed is dated 2026-07-21 — three real days after the
-    // last weighing on 2026-07-18 — regardless of when it is actually saved.
-    const a = advise("2026-07-18", "2026-07-21");
-    expect(a.blockers).toHaveLength(1);
+    expect(warned(advise("2026-07-18", "2026-07-19"))).toEqual([]);
   });
 });
 
