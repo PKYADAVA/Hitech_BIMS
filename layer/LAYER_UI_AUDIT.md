@@ -341,8 +341,13 @@ touched; any change to shared files would be asked about first.
 - Step 2, numbers done: Indian grouping on Layer screens, record summaries, entry figures, PDFs, the daily
   summary and the phone's dashboard, flock and record pages (`layer/formats.py`, `layer_format` filters).
   Eggs and birds are whole, money has two places, rates and weighed quantities lose trailing zeros. The
-  registers' Copy, CSV and Excel send plain numbers. In a report's Excel file, columns that were numbers
-  stay numbers; amount columns were already written as text before this and still are (not yet fixed).
+  registers' Copy, CSV and Excel send plain numbers, and a report's Excel file holds every formatted figure
+  as a number (`formats.Figure`). Percentages and dates in it are still text.
+- Download faults in Layer's own export code, found on 29-Nov-2026 and fixed: text starting with "=" was
+  saved as a formula in report Excel files (and sent unguarded by the registers' Copy and CSV); a "<" in
+  a name or remark stopped a PDF download or changed how it looked; a control character in pasted text
+  stopped an Excel download. Tests: `layer/tests/test_export_safety.py`. Exports of other ERP modules were
+  not checked.
   Unchanged: stored values, narrations, error messages, the numbers in the phone's report rows, and dates
   the phone gets as 2026-11-24.
 

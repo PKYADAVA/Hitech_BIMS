@@ -68,6 +68,9 @@
 
   // Figures are shown grouped the Indian way (1,25,480), which a spreadsheet would take as text: what is
   // copied or saved to CSV or Excel goes without the commas. PDF and Print keep them.
+  // A spreadsheet also runs CSV or pasted text as a formula when it starts with = + - or @, so such text (a
+  // name, say) is sent with an apostrophe in front. Numbers and the lone dash are left as they are. The Excel
+  // button needs no apostrophe: it writes every such value as text.
   var GROUPED = /^[+-]?\d{1,2}(,\d{2})*,\d{3}(\.\d+)?$/;
   function ungroup(data) {
     data.body.forEach(function (row) {
@@ -77,10 +80,22 @@
       });
     });
   }
+  var FORMULA = /^[=+\-@\t\r]/, PLAIN_NUMBER = /^[+-]?\d+(\.\d+)?%?$/;
+  function ungroupAsText(data) {
+    ungroup(data);
+    data.body.forEach(function (row) {
+      row.forEach(function (cell, i) {
+        var text = String(cell);
+        if (FORMULA.test(text) && text !== "-" && !PLAIN_NUMBER.test(text)) row[i] = "'" + text;
+      });
+    });
+  }
   function exportButtons() {
     return $.map($.fn.dataTable.defaults.buttons, function (button) {
-      return /^(copy|csv|excel)Html5$/.test(button.extend || "")
-        ? $.extend(true, {}, button, { exportOptions: { customizeData: ungroup } }) : button;
+      var kind = /^(copy|csv|excel)Html5$/.exec(button.extend || "");
+      if (!kind) return button;
+      return $.extend(true, {}, button,
+        { exportOptions: { customizeData: kind[1] === "excel" ? ungroup : ungroupAsText } });
     });
   }
 

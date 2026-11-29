@@ -2,9 +2,28 @@
 
 Indian grouping (1,00,000), as the ERP's amounts are grouped elsewhere (``indian_currency``). Eggs and birds
 are whole, money has two places, and rates and quantities lose the zeros that say nothing (5.6000 is 5.6).
-Display only: nothing stored or worked out changes, and Excel keeps real numbers.
+Display only: nothing stored or worked out changes, and Excel gets real numbers (see ``Figure``).
 """
 from decimal import ROUND_HALF_UP, Decimal
+
+
+class Figure(str):
+    """A number as it is shown. A screen, a PDF or the phone reads the text; a spreadsheet takes ``value``,
+    so that its totals add up. Only what is formatted here is a Figure: a code or a name that happens to look
+    like a number stays text. Put into a sentence it is ordinary text again."""
+
+    __slots__ = ()
+
+    @property
+    def value(self):
+        return Decimal(self.replace(",", ""))
+
+    @property
+    def excel_format(self):
+        """The same number of decimal places as shown, and the + of a change."""
+        places = len(self.partition(".")[2])
+        shape = "#,##0" + ("." + "0" * places if places else "")
+        return f"+{shape};-{shape};{shape}" if self.startswith("+") else shape
 
 
 def _grouped(digits):
@@ -22,7 +41,7 @@ def _text(number, places):
     text = f"{abs(number):.{places}f}"
     whole, _, fraction = text.partition(".")
     sign = "-" if number < 0 and text.strip("0.") else ""          # never "-0.00"
-    return sign + _grouped(whole) + (f".{fraction}" if fraction else "")
+    return Figure(sign + _grouped(whole) + (f".{fraction}" if fraction else ""))
 
 
 def number(value):
@@ -35,13 +54,13 @@ def number(value):
         return str(value)
     places = max(-value.as_tuple().exponent, 0)
     text = _text(value, places)
-    return text.rstrip("0").rstrip(".") if places > 2 else text
+    return Figure(text.rstrip("0").rstrip(".")) if places > 2 else text
 
 
 def signed(value):
     """A change, with its direction: +500, -3, 0."""
     text = number(value)
-    return f"+{text}" if value > 0 else str(text)
+    return Figure(f"+{text}") if value > 0 else text
 
 
 def money(value):
