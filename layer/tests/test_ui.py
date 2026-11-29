@@ -133,9 +133,9 @@ class LayerPlacementFlowTests(StaticLiveServerTestCase):
 
         # The flock page, the dashboard and the receipt all agree.
         page.goto(self._url("layer_flock_detail", flock.pk))
-        self.assertIn("6000", page.locator(".fs-3").first.inner_text())
+        self.assertIn("6,000", page.locator(".fs-3").first.inner_text())
         page.goto(self._url("layer_chick_receipt_detail", self.receipt.pk))
-        self.assertIn("Left to place: 4050", page.locator("text=Left to place").first.inner_text())
+        self.assertIn("Left to place: 4,050", page.locator("text=Left to place").first.inner_text())
         self._shot("4-receipt")
         self.assertEqual(self.errors, [])
 

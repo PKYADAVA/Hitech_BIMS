@@ -1,4 +1,5 @@
 {% extends "layer_base.html" %}
+{% load layer_format %}
 {% block layer_title %}{{ shed.name }}{% endblock %}
 
 {% block layer_content %}
@@ -28,11 +29,11 @@
 </div>
 
 <div class="lm-kpis">
-  <div class="lm-kpi kpi-amber"><div><div class="kpi-num">{% if shed.capacity %}{{ shed.capacity|floatformat:0 }}{% else %}No limit{% endif %}</div><div class="kpi-label">Capacity (birds)</div></div><div class="kpi-icon"><i class="fa-solid fa-cubes"></i></div></div>
-  <div class="lm-kpi kpi-teal"><div><div class="kpi-num">{{ row.housed|floatformat:0 }}</div><div class="kpi-label">Birds housed</div></div><div class="kpi-icon"><i class="fa-solid fa-right-to-bracket"></i></div></div>
-  <div class="lm-kpi kpi-green"><div><div class="kpi-num">{{ row.live|floatformat:0 }}</div><div class="kpi-label">Live birds</div></div><div class="kpi-icon"><i class="fa-solid fa-feather"></i></div></div>
+  <div class="lm-kpi kpi-amber"><div><div class="kpi-num">{% if shed.capacity %}{{ shed.capacity|layer_count }}{% else %}No limit{% endif %}</div><div class="kpi-label">Capacity (birds)</div></div><div class="kpi-icon"><i class="fa-solid fa-cubes"></i></div></div>
+  <div class="lm-kpi kpi-teal"><div><div class="kpi-num">{{ row.housed|layer_count }}</div><div class="kpi-label">Birds housed</div></div><div class="kpi-icon"><i class="fa-solid fa-right-to-bracket"></i></div></div>
+  <div class="lm-kpi kpi-green"><div><div class="kpi-num">{{ row.live|layer_count }}</div><div class="kpi-label">Live birds</div></div><div class="kpi-icon"><i class="fa-solid fa-feather"></i></div></div>
   <div class="lm-kpi kpi-blue"><div><div class="kpi-num">{% if row.used is not None %}{{ row.used }}%{% else %}-{% endif %}</div><div class="kpi-label">Capacity used</div></div><div class="kpi-icon"><i class="fa-solid fa-gauge-high"></i></div></div>
-  <div class="lm-kpi kpi-violet"><div><div class="kpi-num">{% if free is not None %}{{ free|floatformat:0 }}{% else %}-{% endif %}</div><div class="kpi-label">Room for more birds</div></div><div class="kpi-icon"><i class="fa-solid fa-plus"></i></div></div>
+  <div class="lm-kpi kpi-violet"><div><div class="kpi-num">{% if free is not None %}{{ free|layer_count }}{% else %}-{% endif %}</div><div class="kpi-label">Room for more birds</div></div><div class="kpi-icon"><i class="fa-solid fa-plus"></i></div></div>
 </div>
 
 <div class="row g-3">
@@ -71,7 +72,7 @@
     {% for h in row.flocks %}
       <tr><td>{{ h.flock.code }}</td><td><a href="{% url 'layer_flock_detail' h.flock.pk %}">{{ h.flock.name }}</a></td>
         <td>{{ h.flock.breed.name }}</td><td class="col-num">{{ h.age_weeks|default_if_none:"-" }}</td>
-        <td class="col-num">{{ h.housed|floatformat:0 }}</td><td class="col-num">{{ h.live|floatformat:0 }}</td></tr>
+        <td class="col-num">{{ h.housed|layer_count }}</td><td class="col-num">{{ h.live|layer_count }}</td></tr>
     {% empty %}<tr><td colspan="6" class="text-center text-muted py-3">The shed is empty.</td></tr>{% endfor %}
     </tbody>
   </table>
@@ -116,7 +117,7 @@
     {% for m in movements %}
       <tr><td>{{ m.date|date:"d-M-Y" }}</td><td>{{ m.flock.name }}</td>
         <td>{{ m.get_movement_type_display }}{% if m.is_reversal %} <span class="badge bg-warning text-dark">Reversal</span>{% endif %}</td>
-        <td class="col-num">{% if m.quantity > 0 %}+{% endif %}{{ m.quantity|floatformat:0 }}</td>
+        <td class="col-num">{% if m.quantity > 0 %}+{% endif %}{{ m.quantity|layer_count }}</td>
         <td>{{ m.source|default:"-" }}</td><td>{{ m.created_by.get_username|default:"-" }}</td></tr>
     {% empty %}<tr><td colspan="6" class="text-center text-muted py-3">No birds have been recorded in this shed.</td></tr>{% endfor %}
     </tbody>

@@ -16,6 +16,7 @@ from django.db.models import Sum
 from django.urls import reverse
 from django.shortcuts import redirect
 
+from layer import formats
 from layer import workflow
 from layer.models import LayerBirdLedger, LayerVaccinationSchedule
 from layer.registry import MULTI
@@ -90,10 +91,10 @@ def _label(key, name, obj):
     """The picker's text; a placement also shows the room left in a shed and the birds left on a receipt."""
     if key == "placement" and name == "shed":
         held = flock_svc.shed_birds(obj.pk)
-        room = f"{max(obj.capacity - held, 0):,} free" if obj.capacity else "no limit"
-        return f"{obj} ({held:,} held, {room})"
+        room = f"{formats.number(max(obj.capacity - held, 0))} free" if obj.capacity else "no limit"
+        return f"{obj} ({formats.number(held)} held, {room})"
     if key == "placement" and name == "receipt":
-        return f"{obj} - {obj.net_birds - obj.placed_birds():,} left"
+        return f"{obj} - {formats.number(obj.net_birds - obj.placed_birds())} left"
     return str(obj)
 
 

@@ -50,7 +50,7 @@ attachment screens; speed with large data. With the **top menu**, only the heade
 
 These are errors rather than design choices. None changes a calculation.
 
-**All nine were fixed on 28-Nov-2026** (not yet committed). The table below describes them as they were found.
+**All nine were fixed on 28-Nov-2026.** The table below describes them as they were found.
 How they were fixed, where it differs from the "Fix" column:
 
 - F2: Print opens every row on one page, without the menus, and prints it. The totals sit above the table and
@@ -322,7 +322,7 @@ touched; any change to shared files would be asked about first.
 6. Access page, Compare Groups, Change History.
 7. Phone, grouping what needs an app update into one update.
 
-**Progress, 29-Nov-2026** (design approved by the owner; none of this is committed):
+**Progress, 29-Nov-2026** (design approved by the owner; committed up to the grade-row figures, not pushed):
 
 - Step 1, done: the nine faults. Step 4 and later: not started.
 - Step 2, partly: the shared entry form (`layer_form.html`) keeps the Save buttons in view, folds Attachments
@@ -338,6 +338,13 @@ touched; any change to shared files would be asked about first.
   `stock.available()`. Shown only to those who may add or edit. As before, the preview also needs the Layer
   Dashboard view right. Stock Verification shows no book stock (decision 6 is open). The phone app has no
   figures yet.
+- Step 2, numbers done: Indian grouping on Layer screens, record summaries, entry figures, PDFs, the daily
+  summary and the phone's dashboard, flock and record pages (`layer/formats.py`, `layer_format` filters).
+  Eggs and birds are whole, money has two places, rates and weighed quantities lose trailing zeros. The
+  registers' Copy, CSV and Excel send plain numbers. In a report's Excel file, columns that were numbers
+  stay numbers; amount columns were already written as text before this and still are (not yet fixed).
+  Unchanged: stored values, narrations, error messages, the numbers in the phone's report rows, and dates
+  the phone gets as 2026-11-24.
 
 ## 9. Decisions needed
 
@@ -348,7 +355,8 @@ touched; any change to shared files would be asked about first.
 5. Confirm Compare Groups and Change History, which were left out before.
 6. Stock Verification: should the person counting see book stock?
 7. Feed report: what difference from plan should be highlighted?
-8. Number grouping: Indian (1,00,000) or western (100,000)?
+8. Number grouping: Indian (1,00,000) or western (100,000)? *Taken as Indian, as the ERP's amounts already
+   are; one function changes it.*
 
 ## 10. Brief's deliverables
 

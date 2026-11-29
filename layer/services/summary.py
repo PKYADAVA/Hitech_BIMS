@@ -18,6 +18,7 @@ from decimal import Decimal
 from django.db.models import Sum
 from django.utils import timezone
 
+from layer import formats
 from layer.models import (LayerDailyRecord, LayerEggSale, LayerFeedConsumption, LayerFlock, LayerSummarySettings,
                           WorkflowDocument)
 from layer.services import eggs, rearing
@@ -33,7 +34,7 @@ RETRY_AFTER = timedelta(minutes=60)
 
 
 def _num(value):
-    return f"{int(value):,}"
+    return formats.number(int(value))
 
 
 def _pct(value):
@@ -76,14 +77,14 @@ def build(day):
         "Date": f"{day:%d %b %Y}", "Flocks": str(totals["flocks"]), "LiveBirds": _num(totals["live"]),
         "Deaths": _num(totals["deaths"]), "HenDay": _pct(totals["hen_day"]),
         "EggsCollected": _num(totals["eggs"]), "EggsSold": _num(totals["sold"]),
-        "SalesAmount": f"Rs {totals['amount']:,.0f}"}
+        "SalesAmount": f"Rs {formats.whole(totals['amount'])}"}
     lines = [f"Layer summary - {context['Date']}",
              f"Live birds {context['LiveBirds']} | deaths {context['Deaths']} | hen-day {context['HenDay']}",
              f"Eggs collected {context['EggsCollected']} | eggs sold {context['EggsSold']} ({context['SalesAmount']})"]
     for f in flocks:
-        part = f"{f['live']:,} birds, {f['deaths']} dead"
+        part = f"{formats.number(f['live'])} birds, {f['deaths']} dead"
         if f["eggs"]:
-            part += f", {f['eggs']:,} eggs, hen-day {_pct(f['hen_day'])}"
+            part += f", {formats.number(f['eggs'])} eggs, hen-day {_pct(f['hen_day'])}"
         if f["feed_g"] is not None:
             part += f", feed {f['feed_g']} g/bird"
         lines.append(f"- {f['flock']} ({f['farm']}): {part}")

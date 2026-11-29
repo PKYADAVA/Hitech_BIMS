@@ -499,7 +499,7 @@ class ReportAndPageTests(TestCase):
 
     def test_the_sale_detail_lists_its_lines_and_returns(self):
         html = self.client.get(reverse("layer_egg_sale_detail", args=[LayerEggSale.objects.get().pk])).content.decode()
-        self.assertIn("500 eggs @ 5.0000", html)
+        self.assertIn("500 eggs @ 5 ", html)
         self.assertIn("Returns", html)
 
     def test_other_branches_do_not_see_these_documents_or_balances(self):

@@ -1,4 +1,5 @@
 {% extends "layer_base.html" %}
+{% load layer_format %}
 {% block layer_title %}{{ cfg.title }}{% endblock %}
 
 {% block layer_content %}
@@ -32,7 +33,7 @@
     <tbody>
     {% for r in rows %}
       <tr>
-        {% for c in r.cells %}<td>{% if forloop.first %}<a href="{% url 'layer_'|add:key|add:'_detail' r.obj.pk %}">{{ c }}</a>{% else %}{{ c }}{% endif %}</td>{% endfor %}
+        {% for c in r.cells %}<td>{% if forloop.first %}<a href="{% url 'layer_'|add:key|add:'_detail' r.obj.pk %}">{{ c }}</a>{% else %}{{ c|layer_num }}{% endif %}</td>{% endfor %}
         <td><span class="badge {% if r.obj.status == 'posted' %}bg-success{% elif r.obj.status == 'cancelled' %}bg-secondary{% elif r.obj.status == 'draft' %}bg-warning text-dark{% else %}bg-info text-dark{% endif %}">{{ r.obj.get_status_display }}</span></td>
         {% url 'layer_'|add:key|add:'_attachments' r.obj.pk as att_url %}
         <td class="text-center text-nowrap">{% include "_layer_attach_cell.html" with files=r.files att_url=att_url att_title=r.obj %}</td>

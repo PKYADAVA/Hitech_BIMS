@@ -1,4 +1,5 @@
 {% extends "layer_base.html" %}
+{% load layer_format %}
 {% block layer_title %}Delivery challan {{ sale.sale_no }}{% endblock %}
 
 {% block layer_content %}
@@ -30,8 +31,8 @@
   <table class="table table-bordered table-sm">
     <thead><tr><th>Grade</th><th>Description</th><th class="text-end">Eggs</th></tr></thead>
     <tbody>
-    {% for l in lines %}<tr><td>{{ l.grade.code }}</td><td>{{ l.grade.name }}</td><td class="text-end">{{ l.quantity }}</td></tr>{% endfor %}
-    <tr><th colspan="2" class="text-end">Total eggs</th><th class="text-end">{{ sale.total_eggs }}</th></tr>
+    {% for l in lines %}<tr><td>{{ l.grade.code }}</td><td>{{ l.grade.name }}</td><td class="text-end">{{ l.quantity|layer_num }}</td></tr>{% endfor %}
+    <tr><th colspan="2" class="text-end">Total eggs</th><th class="text-end">{{ sale.total_eggs|layer_num }}</th></tr>
     </tbody>
   </table>
   <div class="row mt-5 pt-4 text-center small text-muted">

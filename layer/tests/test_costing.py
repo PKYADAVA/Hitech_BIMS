@@ -231,13 +231,13 @@ class ScreenTests(TestCase):
                                {"flock": self.w["flock"].pk}).context["rows"]
         self.assertEqual([r[1] for r in rows[:-1]], ["Chicks", "Feed", "Other"])
         self.assertEqual(rows[-1][0], "Total")
-        self.assertEqual(rows[-1][4], "390,000.00")
-        self.assertEqual(rows[-2][5], "390,000.00")
+        self.assertEqual(rows[-1][4], "3,90,000.00")
+        self.assertEqual(rows[-2][5], "3,90,000.00")
 
     def test_the_profitability_report_totals_and_exports(self):
         resp = self.client.get(reverse("layer_flock_profit_report"))
         total = [r for r in resp.context["rows"] if r[0] == "Total"][0]
-        self.assertEqual((total[7], total[11], total[12]), ("390,000.00", "2,500.00", "-387,500.00"))
+        self.assertEqual((total[7], total[11], total[12]), ("3,90,000.00", "2,500.00", "-3,87,500.00"))
         self.assertContains(resp, "allocation")
         self.assertEqual(self.client.get(reverse("layer_flock_profit_report"), {"export": "excel"}).status_code, 200)
 

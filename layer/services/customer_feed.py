@@ -14,6 +14,7 @@ lowers it (a return or a receipt).
 from collections import namedtuple
 from decimal import Decimal
 
+from layer import formats
 from layer.models import (LayerBirdSale, LayerCustomerReceipt, LayerEggSale, LayerEggSaleReturn,
                           WorkflowDocument)
 
@@ -38,10 +39,10 @@ def events(customer_ids=None, customer=None):
     out = []
     for o in only(LayerEggSale.objects.filter(status=POSTED)):
         out.append(Event(o.customer_id, o.date, DEBIT, "Egg Sale", o.sale_no,
-                         f"{o.total_eggs:,} eggs", o.total_amount, 0, o.remarks))
+                         f"{formats.number(o.total_eggs)} eggs", o.total_amount, 0, o.remarks))
     for o in only(LayerBirdSale.objects.filter(status=POSTED)):
         out.append(Event(o.customer_id, o.date, DEBIT, "Spent Hen Sale", o.sale_no,
-                         f"{o.birds:,} spent hens", o.total_amount, o.birds, o.remarks))
+                         f"{formats.number(o.birds)} spent hens", o.total_amount, o.birds, o.remarks))
     for o in only(LayerEggSaleReturn.objects.filter(status=POSTED).select_related("sale"), "sale__customer_id"):
         out.append(Event(o.sale.customer_id, o.date, CREDIT, "Egg Sale Return", o.return_no,
                          f"returned against {o.sale.sale_no}", o.total_amount, 0, o.remarks))

@@ -1,14 +1,15 @@
 {% extends "layer_doc_detail.html" %}
+{% load layer_format %}
 {% block doc_rows %}
 <tr><th style="width:30%">Flock</th><td><a href="{% url 'layer_flock_detail' obj.flock.pk %}">{{ obj.flock.name }}</a> ({{ obj.flock.breed.name }})</td></tr>
 <tr><th>Supplier</th><td>{{ obj.supplier.name }}</td></tr>
 <tr><th>Hatchery</th><td>{{ obj.hatchery|default:"-" }}</td></tr>
 <tr><th>Hatch date</th><td>{{ obj.hatch_date|date:"d-M-Y"|default:"-" }}</td></tr>
-<tr><th>Chargeable birds</th><td>{{ obj.qty_received }}</td></tr>
-<tr><th>Free birds</th><td>{{ obj.free_qty }}</td></tr>
-<tr><th>Dead on arrival</th><td>{{ obj.initial_mortality }}</td></tr>
-<tr><th>Net live birds</th><td><b>{{ obj.net_birds }}</b></td></tr>
-<tr><th>Rate / amount</th><td>{{ obj.rate }} / <b>{{ obj.amount }}</b></td></tr>
+<tr><th>Chargeable birds</th><td>{{ obj.qty_received|layer_num }}</td></tr>
+<tr><th>Free birds</th><td>{{ obj.free_qty|layer_num }}</td></tr>
+<tr><th>Dead on arrival</th><td>{{ obj.initial_mortality|layer_num }}</td></tr>
+<tr><th>Net live birds</th><td><b>{{ obj.net_birds|layer_num }}</b></td></tr>
+<tr><th>Rate / amount</th><td>{{ obj.rate|layer_num }} / <b>{{ obj.amount|layer_money }}</b></td></tr>
 <tr><th>Invoice</th><td>{{ obj.invoice_no|default:"-" }}</td></tr>
 <tr><th>Purchase entry</th><td>{{ obj.purchase_ref|default:"-" }}</td></tr>
 <tr><th>Documents</th><td>
@@ -20,8 +21,8 @@
 {% block doc_extra %}
 <div class="card"><div class="card-header">Placement of these birds</div><div class="card-body p-0">
   <div class="table-responsive"><table class="table table-sm mb-0 text-nowrap"><thead><tr><th>Placement</th><th>Shed</th><th class="text-end">Birds</th><th>Status</th></tr></thead><tbody>
-  {% for p in obj.placements.all %}<tr><td><a href="{% url 'layer_placement_detail' p.pk %}">{{ p.placement_no }}</a></td><td>{{ p.shed.name }}</td><td class="text-end">{{ p.quantity }}</td><td>{{ p.get_status_display }}</td></tr>
+  {% for p in obj.placements.all %}<tr><td><a href="{% url 'layer_placement_detail' p.pk %}">{{ p.placement_no }}</a></td><td>{{ p.shed.name }}</td><td class="text-end">{{ p.quantity|layer_num }}</td><td>{{ p.get_status_display }}</td></tr>
   {% empty %}<tr><td colspan="4" class="text-center text-muted py-3">Not placed yet.</td></tr>{% endfor %}
   </tbody></table></div>
-  <div class="p-2 small text-muted">Left to place: <b>{{ obj.unplaced_birds }}</b> of {{ obj.net_birds }}</div></div></div>
+  <div class="p-2 small text-muted">Left to place: <b>{{ obj.unplaced_birds|layer_num }}</b> of {{ obj.net_birds|layer_num }}</div></div></div>
 {% endblock %}

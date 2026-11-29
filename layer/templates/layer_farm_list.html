@@ -1,4 +1,5 @@
 {% extends "layer_base.html" %}
+{% load layer_format %}
 {% block layer_title %}Farm Master{% endblock %}
 
 {% block layer_content %}
@@ -19,8 +20,8 @@
 <div class="lm-kpis">
   <div class="lm-kpi kpi-blue"><div><div class="kpi-num">{{ kpis.farms }}</div><div class="kpi-label">Farms ({{ kpis.active }} active)</div></div><div class="kpi-icon"><i class="fa-solid fa-tractor"></i></div></div>
   <div class="lm-kpi kpi-teal"><div><div class="kpi-num">{{ kpis.sheds }}</div><div class="kpi-label">Sheds</div></div><div class="kpi-icon"><i class="fa-solid fa-warehouse"></i></div></div>
-  <div class="lm-kpi kpi-amber"><div><div class="kpi-num">{{ kpis.capacity|floatformat:0 }}</div><div class="kpi-label">Total capacity (birds)</div></div><div class="kpi-icon"><i class="fa-solid fa-cubes"></i></div></div>
-  <div class="lm-kpi kpi-green"><div><div class="kpi-num">{{ kpis.birds|floatformat:0 }}</div><div class="kpi-label">Live birds{% if kpis.utilisation is not None %} ({{ kpis.utilisation }}% full){% endif %}</div></div><div class="kpi-icon"><i class="fa-solid fa-feather"></i></div></div>
+  <div class="lm-kpi kpi-amber"><div><div class="kpi-num">{{ kpis.capacity|layer_count }}</div><div class="kpi-label">Total capacity (birds)</div></div><div class="kpi-icon"><i class="fa-solid fa-cubes"></i></div></div>
+  <div class="lm-kpi kpi-green"><div><div class="kpi-num">{{ kpis.birds|layer_count }}</div><div class="kpi-label">Live birds{% if kpis.utilisation is not None %} ({{ kpis.utilisation }}% full){% endif %}</div></div><div class="kpi-icon"><i class="fa-solid fa-feather"></i></div></div>
   <div class="lm-kpi kpi-violet"><div><div class="kpi-num">{{ kpis.flocks }}</div><div class="kpi-label">Active flocks</div></div><div class="kpi-icon"><i class="fa-solid fa-layer-group"></i></div></div>
 </div>
 
@@ -61,8 +62,8 @@
             <td><span class="lm-pill pill-{{ farm.farm_type }}">{{ farm.get_farm_type_display }}</span></td>
             <td>{{ farm.manager.full_name|default:"-" }}</td>
             <td class="col-num">{{ farm.shed_count }}</td>
-            <td class="col-num" data-order="{{ farm.total_capacity|default:0 }}">{{ farm.total_capacity|floatformat:0 }}</td>
-            <td class="col-num" data-order="{{ farm.live_birds|default:0 }}">{{ farm.live_birds|floatformat:0 }}</td>
+            <td class="col-num" data-order="{{ farm.total_capacity|default:0 }}">{{ farm.total_capacity|layer_count }}</td>
+            <td class="col-num" data-order="{{ farm.live_birds|default:0 }}">{{ farm.live_birds|layer_count }}</td>
             <td class="col-num">{{ farm.active_flocks }}</td>
             <td>{% if farm.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-secondary">Inactive</span>{% endif %}</td>
             {% url 'layer_farm_attachments' farm.pk as att_url %}

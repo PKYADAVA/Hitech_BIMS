@@ -201,7 +201,7 @@ class BudgetTests(TestCase):
         resp = self.client.get(reverse("layer_budget_report"))
         self.assertEqual(resp.status_code, 200)
         line = resp.context["rows"][0]
-        self.assertEqual(tuple(line[:4]), (self.flock.name, "416,500.00", "405,000.00", "-11,500.00"))
+        self.assertEqual(tuple(line[:4]), (self.flock.name, "4,16,500.00", "4,05,000.00", "-11,500.00"))
         detail = self.client.get(reverse("layer_budget_report"), {"flock": self.flock.pk})
         self.assertEqual([r[0] for r in detail.context["rows"]],
                          ["Chicks", "Feed", "Medicine", "Other costs", "Total cost", "Eggs laid", "Revenue", "Profit"])

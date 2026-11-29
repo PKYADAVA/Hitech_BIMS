@@ -180,7 +180,7 @@ class PhoneRecordTests(TestCase):
         grade = self.w["grades"]["M"]
         LayerSalesOrderLine.objects.create(order=order, grade=grade, quantity=3000, rate="5.1000")
         rows = dict(self.detail("sales_order", order.pk)["rows"])
-        self.assertEqual(rows[f"Grade {grade.code} - {grade.name}"], "3,000 eggs @ 5.1000")
+        self.assertEqual(rows[f"Grade {grade.code} - {grade.name}"], "3,000 eggs @ 5.1")
 
     def test_a_record_with_no_summary_of_its_own_keeps_its_values(self):
         from layer.tests.factories import make_receipt

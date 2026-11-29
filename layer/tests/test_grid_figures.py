@@ -111,10 +111,10 @@ class MoneyFigureTests(FiguresBase):
         LayerEggRate.objects.create(grade=self.m, customer=self.w["customer"], effective_from=date(2026, 1, 1),
                                     rate_per_egg=Decimal("5.5"))
         own = self.ask("egg_sale", **{f"qty_{self.m.pk}": "10"})
-        self.assertEqual((self.row(own, self.m)["rate"], self.row(own, self.m)["amount"]), ("5.5000", "55.00"))
+        self.assertEqual((self.row(own, self.m)["rate"], self.row(own, self.m)["amount"]), ("5.5", "55.00"))
         other = self.ask("egg_sale", customer=make_customer().pk, **{f"qty_{self.m.pk}": "10"})
-        self.assertEqual(self.row(other, self.m)["rate"], "5.0000")
-        self.assertEqual(self.row(own, self.s)["rate"], "3.0000")      # shown before anything is typed
+        self.assertEqual(self.row(other, self.m)["rate"], "5")
+        self.assertEqual(self.row(own, self.s)["rate"], "3")      # shown before anything is typed
 
     def test_a_grade_with_no_rate_says_so_instead_of_billing_nothing(self):
         LayerEggRate.objects.filter(grade=self.m).delete()

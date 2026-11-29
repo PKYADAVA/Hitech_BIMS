@@ -3,6 +3,7 @@ from django.db.models import Sum
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 
+from layer import formats
 from layer.forms import scoped_farms, scoped_flocks
 from layer.models import (LayerBirdLedger, LayerChickReceipt, LayerDailyRecord, LayerEggCollection,
                           LayerFeedConsumption, LayerFlock, LayerPlacement, LayerProductionStandard, LayerShed,
@@ -84,7 +85,8 @@ def dashboard(user, day=None):
     # Every egg store of the user's farms, inactive ones included: eggs held there are still stock.
     stock = egg_svc.stock_by_grade(farms=[f for f in scoped_farms(user) if f.egg_store_id],
                                    as_of=day if past else None)
-    laying_cards["Graded eggs in stock"] = sum(v for k, v in stock["totals"].items() if k != "Ungraded")
+    laying_cards["Graded eggs in stock"] = formats.plain_count(
+        sum(v for k, v in stock["totals"].items() if k != "Ungraded"))
     return {
         "day": day, "today": today, "past": past,
         "rearing_cards": rearing_cards, "laying_cards": laying_cards, "flocks": active,

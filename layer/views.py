@@ -25,7 +25,8 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from layer import workflow
+from layer import formats, workflow
+from layer.formats import number as grouped
 from layer.exports import excel_response
 from layer import attachments as attach_svc
 from layer.forms import (LayerBranchForm, LayerBreedForm, LayerChickReceiptForm,
@@ -204,7 +205,7 @@ def _master_views(key, cfg):
         messages.success(request, f"{obj} is now {'active' if obj.is_active else 'inactive'}.")
         if isinstance(obj, LayerFarm) and not obj.is_active:
             birds = farm_status.birds_on(obj.pk)
-            left = f"{birds:,} birds" if birds else ("eggs in stock" if farm_status.has_eggs(obj) else "")
+            left = f"{grouped(birds)} birds" if birds else ("eggs in stock" if farm_status.has_eggs(obj) else "")
             if left:
                 messages.warning(request, f"{obj.name} still has {left}. Work on what is there, selling and moving "
                                           "it out stay open; nothing new can be sent to this farm.")
@@ -1521,9 +1522,9 @@ def egg_stock_report(request):
             for k, v in part["totals"].items():
                 merged["totals"][k] = merged["totals"].get(k, 0) + v
         data = merged
-    rows = [[r["store"].name] + list(r["cells"]) for r in data["rows"]]
+    rows = [[r["store"].name] + [formats.plain_count(c) for c in r["cells"]] for r in data["rows"]]
     if rows:
-        rows.append(["Total"] + [data["totals"].get(l, 0) for l in data["labels"]])
+        rows.append(["Total"] + [formats.plain_count(data["totals"].get(l, 0)) for l in data["labels"]])
     return _report(request, "layer_egg_stock_report", "Egg Stock",
                    ["Egg store"] + data["labels"], rows,
                    {"farms": scoped_farms(request.user), "show": ("farm",), "f": request.GET},
@@ -1569,7 +1570,7 @@ from layer.views_settings import (permission_template_delete, permission_templat
 # Phase 4: commercial - rates, sales, returns, receipts, spent hens, closure
 # ==========================================================================
 def _money(value):
-    return f"{Decimal(value or 0):,.2f}"
+    return formats.money(value)
 
 
 MASTERS["egg_rate"] = dict(
@@ -1590,13 +1591,13 @@ def _sale_rows(o):
     if o.dispatch_id:
         rows.append(("Bills dispatch", f"{o.dispatch.dispatch_no} ({o.dispatch.date:%d-%b-%Y})"))
         rows += [(f"Grade {s.grade.code} - not billed",
-                  f"{s.returned:,} returned to store, {s.lost:,} broken or lost")
+                  f"{grouped(s.returned)} returned to store, {grouped(s.lost)} broken or lost")
                  for s in o.shortfalls.select_related("grade")]
     rows += [(f"Grade {l.grade.code} - {l.grade.name}",
-              f"{l.quantity:,} eggs @ {l.rate} = {_money(l.amount)}"
+              f"{grouped(l.quantity)} eggs @ {grouped(l.rate)} = {_money(l.amount)}"
               + (f" + tax {l.tax_percent}% {_money(l.tax_amount)}" if l.tax_percent else ""))
              for l in o.lines.select_related("grade")]
-    rows += [("Total eggs", f"{o.total_eggs:,}"), ("Eggs before tax", _money(o.taxable_amount))]
+    rows += [("Total eggs", grouped(o.total_eggs)), ("Eggs before tax", _money(o.taxable_amount))]
     if o.tax_amount:
         rows.append(("Tax", _money(o.tax_amount)))
     if o.freight_amount:
@@ -1613,7 +1614,7 @@ def _sale_rows(o):
 def _return_rows(o):
     rows = [("Against sale", f"{o.sale.sale_no} ({o.sale.date:%d-%b-%Y})"), ("Customer", o.sale.customer.name),
             ("Farm", o.sale.farm.name), ("Reason", o.reason or "-")]
-    rows += [(f"Grade {l.grade.code}", f"{l.quantity:,} eggs @ {l.rate} = {_money(l.amount)}")
+    rows += [(f"Grade {l.grade.code}", f"{grouped(l.quantity)} eggs @ {grouped(l.rate)} = {_money(l.amount)}")
              for l in o.lines.select_related("grade")]
     if o.tax_amount:
         rows.append(("Tax credited", _money(o.tax_amount)))
@@ -1625,7 +1626,7 @@ DOCS["egg_sale"] = dict(
     model=LayerEggSale, form=LayerEggSaleForm, tab="layer_egg_sale_list", doc_type=EGG_SALE,
     title="Egg Sale", icon="fa-cart-shopping", quick_post=True, has_flock=False,
     headers=["Sale No", "Date", "Farm", "Customer", "Eggs", "Amount"],
-    cells=lambda o: [o.sale_no, _date(o), o.farm.name, o.customer.name, f"{o.total_eggs:,}", _money(o.total_amount)],
+    cells=lambda o: [o.sale_no, _date(o), o.farm.name, o.customer.name, grouped(o.total_eggs), _money(o.total_amount)],
     number="sale_no", select=("farm", "customer"), detail_rows=_sale_rows)
 DOCS["egg_sale_return"] = dict(
     model=LayerEggSaleReturn, form=LayerEggSaleReturnForm, tab="layer_egg_sale_return_list",
@@ -1646,14 +1647,14 @@ DOCS["bird_sale"] = dict(
     model=LayerBirdSale, form=LayerBirdSaleForm, tab="layer_bird_sale_list", doc_type=BIRD_SALE,
     title="Spent Hen Sale", icon="fa-drumstick-bite", quick_post=True,
     headers=["Sale No", "Date", "Flock", "Shed", "Customer", "Birds", "Amount"],
-    cells=lambda o: [o.sale_no, _date(o), o.flock.name, o.shed.name, o.customer.name, f"{o.birds:,}",
+    cells=lambda o: [o.sale_no, _date(o), o.flock.name, o.shed.name, o.customer.name, grouped(o.birds),
                      _money(o.total_amount)],
     number="sale_no", select=("flock", "shed", "customer"),
     detail_rows=lambda o: [
         ("Flock", f"{o.flock.name} ({o.flock.breed.name})"), ("Shed", f"{o.shed.farm.name} / {o.shed.name}"),
-        ("Customer", o.customer.name), ("Birds sold", f"{o.birds:,}"),
+        ("Customer", o.customer.name), ("Birds sold", grouped(o.birds)),
         ("Live weight (kg)", o.weight_kg if o.weight_kg is not None else "-"),
-        ("Rate", f"{o.rate} {o.get_rate_basis_display().lower()}"), ("Birds at the rate", _money(o.amount)),
+        ("Rate", f"{grouped(o.rate)} {o.get_rate_basis_display().lower()}"), ("Birds at the rate", _money(o.amount)),
         ("Tax", f"{_money(o.tax_amount)} ({o.tax_percent}%)" if o.tax_percent else "-"),
         ("Freight", f"{_money(o.freight_amount)} ({o.get_freight_type_display().lower()})" if o.freight_amount else "-"),
         ("Total amount", _money(o.total_amount)), ("Vehicle", o.vehicle or "-")])
@@ -1664,7 +1665,7 @@ DOCS["flock_closure"] = dict(
     cells=lambda o: [o.closure_no, _date(o), o.flock.name, o.get_reason_display()],
     number="closure_no", select=("flock",),
     detail_rows=lambda o: [("Flock", f"{o.flock.name} ({o.flock.breed.name})"),
-                           ("Reason", o.get_reason_display()), ("Birds housed", f"{o.flock.birds_housed():,}")])
+                           ("Reason", o.get_reason_display()), ("Birds housed", grouped(o.flock.birds_housed()))])
 
 (egg_sale_list, egg_sale_form, egg_sale_detail, egg_sale_action, egg_sale_delete
  ) = _doc_views("egg_sale", DOCS["egg_sale"])
@@ -1705,7 +1706,7 @@ def sales_report(request):
              + [(o.date, o.return_no, "Egg return", o.sale.farm.name, o.sale.customer.name,
                  -sum(l.quantity for l in o.lines.all()), -o.total_amount) for o in returns])
     lines.sort(key=lambda r: (r[0], r[1]))
-    rows = [[d.strftime("%d-%b-%Y"), no, kind, farm_name, cust, f"{qty:,}", _money(amt)]
+    rows = [[d.strftime("%d-%b-%Y"), no, kind, farm_name, cust, grouped(qty), _money(amt)]
             for d, no, kind, farm_name, cust, qty, amt in lines]
     if lines:
         rows.append(["Net", "", "", "", "", "", _money(sum(r[6] for r in lines))])
@@ -1785,7 +1786,7 @@ DOCS["flock_expense"] = dict(
 
 
 def _pct_or_dash(value, places="0.01"):
-    return "-" if value is None else f"{value:,}"
+    return "-" if value is None else grouped(value)
 
 
 @login_required
@@ -1823,8 +1824,8 @@ def flock_profit_report(request):
     for f in qs.order_by("name"):
         r = costing.summary(f, end=d_to)
         k = r["by_kind"]
-        rows.append([f.name, f.farm_label(), f"{r['housed']:,}", _money(k["Chicks"]), _money(k["Feed"]),
-                     _money(k["Medicine"]), _money(k["Other"]), _money(r["cost"]), f"{r['laid']:,}",
+        rows.append([f.name, f.farm_label(), grouped(r['housed']), _money(k["Chicks"]), _money(k["Feed"]),
+                     _money(k["Medicine"]), _money(k["Other"]), _money(r["cost"]), grouped(r['laid']),
                      _pct_or_dash(r["cost_per_egg"]), _pct_or_dash(r["cost_per_dozen"]), _money(r["revenue"]),
                      _money(r["profit"]), _pct_or_dash(r["profit_per_bird"]),
                      "-" if r["stock_value"] is None else _money(r["stock_value"]),
@@ -1856,7 +1857,7 @@ def weekly_cost_report(request):
     rows = []
     if flock:
         for w in costing.weekly(flock):
-            rows.append([w["start"].strftime("%d-%b-%Y"), f"{w['eggs']:,}", w["feed_kg"], _money(w["cost"]),
+            rows.append([w["start"].strftime("%d-%b-%Y"), grouped(w['eggs']), w["feed_kg"], _money(w["cost"]),
                          _pct_or_dash(w["per_egg"]), _pct_or_dash(w["feed_per_egg_g"])])
     return _report(request, "layer_weekly_cost_report", "Weekly Cost per Egg",
                    ["Week from (Mon)", "Eggs laid", "Feed (kg)", "Operating cost", "Cost / egg", "Feed g / egg"],
@@ -1896,7 +1897,7 @@ DOCS["bird_transfer"] = dict(
     # between farms each end is named with its farm
     cells=lambda o: [o.transfer_no, _date(o), f"{o.flock.name} into {o.to_flock.name}" if o.mixing else o.flock.name,
                      str(o.from_shed) if o.crossing else o.from_shed.name,
-                     str(o.to_shed) if o.crossing else o.to_shed.name, f"{o.quantity:,}"],
+                     str(o.to_shed) if o.crossing else o.to_shed.name, grouped(o.quantity)],
     number="transfer_no", select=("flock", "to_flock", "from_shed__farm", "to_shed__farm"),
     context=lambda request: {"flock_facts": _flock_facts(request.user)},
     confirms=_mixing_confirms,
@@ -1904,36 +1905,36 @@ DOCS["bird_transfer"] = dict(
                            + ([("Into flock", f"{o.to_flock.name} ({o.to_flock.breed.name})"),
                                ("Mixing", " ".join(o.mixing_warnings()))] if o.mixing else [])
                            + [("From shed", o.from_shed),
-                            ("To shed", o.to_shed), ("Birds moved", f"{o.quantity:,}"), ("Vehicle", o.vehicle or "-")]
-                           + ([("Died on the way", f"{o.dead_in_transit:,}"), ("Arrived", f"{o.arrived:,}")]
+                            ("To shed", o.to_shed), ("Birds moved", grouped(o.quantity)), ("Vehicle", o.vehicle or "-")]
+                           + ([("Died on the way", grouped(o.dead_in_transit)), ("Arrived", grouped(o.arrived))]
                               if o.crossing else [])
                            + [("Reason", o.reason or "-"),
                               ((f"{o.to_flock.name} now in {o.to_shed.name}" if o.mixing
                                 else "Now in " + o.to_shed.name),
-                               f"{o._count(o.to_shed, flock_id=o.destination_flock.pk):,}")]))
+                               grouped(o._count(o.to_shed, flock_id=o.destination_flock.pk)))]))
 DOCS["egg_transfer"] = dict(
     model=LayerEggTransfer, form=LayerEggTransferForm, tab="layer_egg_transfer_list", doc_type=EGG_TRANSFER,
     title="Egg Transfer", icon="fa-truck-fast", quick_post=True, has_flock=False,
     headers=["Transfer No", "Date", "From farm", "To farm", "Eggs"],
-    cells=lambda o: [o.transfer_no, _date(o), o.from_farm.name, o.to_farm.name, f"{o.total_eggs:,}"],
+    cells=lambda o: [o.transfer_no, _date(o), o.from_farm.name, o.to_farm.name, grouped(o.total_eggs)],
     number="transfer_no", select=("from_farm", "to_farm"),
     detail_rows=lambda o: ([("From", f"{o.from_farm.name} ({o.from_farm.egg_store or 'no egg store'})"),
                             ("To", f"{o.to_farm.name} ({o.to_farm.egg_store or 'no egg store'})"),
                             ("Vehicle", o.vehicle or "-")]
-                           + [(f"Grade {l.grade.code} - {l.grade.name}", f"{l.quantity:,} eggs")
+                           + [(f"Grade {l.grade.code} - {l.grade.name}", f"{grouped(l.quantity)} eggs")
                               for l in o.lines.select_related("grade")]
-                           + [("Ungraded", f"{o.ungraded_qty:,} eggs"), ("Total eggs", f"{o.total_eggs:,}")]))
+                           + [("Ungraded", f"{grouped(o.ungraded_qty)} eggs"), ("Total eggs", grouped(o.total_eggs))]))
 DOCS["stock_verification"] = dict(
     model=LayerStockVerification, form=LayerStockVerificationForm, tab="layer_stock_verification_list",
     doc_type=STOCK_VERIFICATION, title="Stock Verification", icon="fa-clipboard-check", quick_post=True,
     has_flock=False,
     headers=["Verification No", "Date", "Farm", "Items counted", "Net difference"],
-    cells=lambda o: [o.verification_no, _date(o), o.farm.name, o.lines.count(), f"{o.difference_total:+,.3f}"],
+    cells=lambda o: [o.verification_no, _date(o), o.farm.name, o.lines.count(), f"{formats.signed(o.difference_total)}"],
     number="verification_no", select=("farm",),
     detail_rows=lambda o: ([("Farm", o.farm.name), ("Egg store", o.farm.egg_store or "-"),
                             ("Feed store", o.farm.feed_store or "-")]
                            + [(l.item.description or l.item.item_code,
-                               f"counted {l.counted_qty:,.3f} - books {l.book_qty:,.3f} = {l.difference:+,.3f}")
+                               f"counted {grouped(l.counted_qty)} - books {grouped(l.book_qty)} = {formats.signed(l.difference)}")
                               for l in o.lines.select_related("item")]))
 
 (bird_transfer_list, bird_transfer_form, bird_transfer_detail, bird_transfer_action, bird_transfer_delete
@@ -1952,13 +1953,13 @@ DOCS["sales_order"] = dict(
     model=LayerSalesOrder, form=LayerSalesOrderForm, tab="layer_sales_order_list", doc_type=SALES_ORDER,
     title="Sales Order", icon="fa-clipboard-list", quick_post=True, has_flock=False,
     headers=["Order No", "Date", "Farm", "Customer", "Eggs", "Value", "Deliver by"],
-    cells=lambda o: [o.order_no, _date(o), o.farm.name, o.customer.name, f"{o.total_eggs:,}", _money(o.total_amount),
+    cells=lambda o: [o.order_no, _date(o), o.farm.name, o.customer.name, grouped(o.total_eggs), _money(o.total_amount),
                      f"{o.delivery_date:%d-%b-%Y}" if o.delivery_date else "-"],
     number="order_no", select=("farm", "customer"),
     detail_rows=lambda o: [("Farm", o.farm.name), ("Customer", o.customer.name),
                            ("Deliver by", f"{o.delivery_date:%d-%b-%Y}" if o.delivery_date else "-"),
-                           ("Total eggs", f"{o.total_eggs:,}"), ("Value before tax", _money(o.total_amount))],
-    summary_lines=lambda o: [(f"Grade {l.grade.code} - {l.grade.name}", f"{l.quantity:,} eggs @ {l.rate}")
+                           ("Total eggs", grouped(o.total_eggs)), ("Value before tax", _money(o.total_amount))],
+    summary_lines=lambda o: [(f"Grade {l.grade.code} - {l.grade.name}", f"{grouped(l.quantity)} eggs @ {grouped(l.rate)}")
                              for l in o.lines.select_related("grade")])
 (sales_order_list, sales_order_form, sales_order_detail, sales_order_action, sales_order_delete
  ) = _doc_views("sales_order", DOCS["sales_order"])
@@ -1975,8 +1976,8 @@ def _dispatch_rows(o):
     rows = [("Farm", o.farm.name), ("Customer", o.customer.name),
             ("Sales order", o.order.order_no if o.order_id else "-"),
             ("Vehicle", o.vehicle or "-"), ("Driver", o.driver or "-")]
-    rows += [(f"Grade {l.grade.code} - {l.grade.name}", f"{l.quantity:,} eggs") for l in o.lines.select_related("grade")]
-    rows += [("Total eggs", f"{o.total_eggs:,}"), ("Bill", _dispatch_bill(o))]
+    rows += [(f"Grade {l.grade.code} - {l.grade.name}", f"{grouped(l.quantity)} eggs") for l in o.lines.select_related("grade")]
+    rows += [("Total eggs", grouped(o.total_eggs)), ("Bill", _dispatch_bill(o))]
     if o.hold_override_reason:
         rows.append(("Withdrawal override", o.hold_override_reason))
     return rows
@@ -1986,7 +1987,7 @@ DOCS["egg_dispatch"] = dict(
     model=LayerEggDispatch, form=LayerEggDispatchForm, tab="layer_egg_dispatch_list", doc_type=EGG_DISPATCH,
     title="Egg Dispatch", icon="fa-truck-fast", quick_post=True, has_flock=False,
     headers=["Dispatch No", "Date", "Farm", "Customer", "Eggs", "Vehicle", "Bill"],
-    cells=lambda o: [o.dispatch_no, _date(o), o.farm.name, o.customer.name, f"{o.total_eggs:,}", o.vehicle or "-",
+    cells=lambda o: [o.dispatch_no, _date(o), o.farm.name, o.customer.name, grouped(o.total_eggs), o.vehicle or "-",
                      _dispatch_bill(o)],
     number="dispatch_no", select=("farm", "customer", "order"), detail_rows=_dispatch_rows)
 (egg_dispatch_list, egg_dispatch_form, egg_dispatch_detail, egg_dispatch_action, egg_dispatch_delete
@@ -2030,7 +2031,7 @@ MASTERS["flock_budget"] = dict(
     title="Flock Budget", icon="fa-bullseye",
     headers=["Flock", "Chicks", "Feed", "Medicine", "Other", "Total cost", "Eggs expected", "Revenue expected"],
     row=lambda o: [o.flock.name, _money(o.chicks), _money(o.feed), _money(o.medicine), _money(o.other),
-                   _money(o.cost), f"{o.eggs:,}", _money(o.revenue)],
+                   _money(o.cost), grouped(o.eggs), _money(o.revenue)],
     wants_user=True,
     queryset=lambda u: scope(u, LayerFlockBudget.objects.select_related("flock", "flock__farm")),
     change_queryset=lambda u: scope(u, LayerFlockBudget.objects.all(), change=True),
@@ -2050,7 +2051,7 @@ def budget_report(request):
         rows = []
         for r in (data or []):
             money = r["label"] != "Eggs laid"
-            fmt = _money if money else (lambda x: f"{int(x):,}")
+            fmt = _money if money else (lambda x: grouped(int(x)))
             rows.append([r["label"], fmt(r["budget"]), fmt(r["actual"]), fmt(r["variance"]),
                          "-" if r["used_pct"] is None else f"{r['used_pct']}%"])
         headers = ["Line", "Budget", "Actual", "Variance (actual - budget)", "Budget used"]
@@ -2060,7 +2061,7 @@ def budget_report(request):
         for b in LayerFlockBudget.objects.filter(is_active=True, flock__in=flocks).select_related("flock"):
             r = costing.summary(b.flock)
             rows.append([b.flock.name, _money(b.cost), _money(r["cost"]), _money(r["cost"] - b.cost),
-                         f"{b.eggs:,}", f"{r['laid']:,}", _money(b.revenue), _money(r["revenue"])])
+                         grouped(b.eggs), grouped(r['laid']), _money(b.revenue), _money(r["revenue"])])
         headers = ["Flock", "Budget cost", "Actual cost", "Over / (under)", "Eggs expected", "Eggs laid",
                    "Revenue expected", "Actual revenue"]
         note = "Choose a flock for every line of its budget."

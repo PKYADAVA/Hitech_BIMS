@@ -9,6 +9,8 @@ use too. A tap is offered only where ``perms`` says the user may follow it.
 """
 from decimal import Decimal
 
+from layer import formats
+from layer.formats import number as grouped
 from layer.models import LayerFlock
 from layer.scoping import scope
 from layer.services import overview
@@ -24,11 +26,9 @@ FLOCK_ENTRIES = (("daily_record", "Daily record"), ("egg_collection", "Egg colle
 def _text(value):
     if value is None or value == "":
         return "-"
-    if isinstance(value, int):
-        return f"{value:,}"
     if isinstance(value, Decimal) and value == value.to_integral_value():
-        return f"{int(value):,}"                     # stock counts arrive as 62006.00
-    return str(value)
+        value = int(value)                           # stock counts arrive as 62006.00
+    return str(grouped(value))
 
 
 def _day(value):
@@ -36,7 +36,7 @@ def _day(value):
 
 
 def _money(value):
-    return f"{value:,.2f}"
+    return formats.money(value)
 
 
 def figures(title, pairs):
@@ -84,11 +84,11 @@ def dashboard_page(user, perms, day=None):
     for flock in data["flocks"].order_by("farm__name", "name"):
         weeks = flock.age_weeks(day)
         flocks.append(row(flock.name, f"{flock.farm_label()} · " + (f"week {weeks}" if weeks is not None else "age unknown"),
-                          f"{flock.live_birds(as_of=day if past else None):,}", go=flock_target(flock) if may_open_flocks else None))
+                          grouped(flock.live_birds(as_of=day if past else None)), go=flock_target(flock) if may_open_flocks else None))
     sheds = []
     for r in data["shed_rows"]:
         shed = r["shed"]
-        size = f"{r['birds']:,} / {shed.capacity:,}" if shed.capacity else f"{r['birds']:,}"
+        size = f"{grouped(r['birds'])} / {grouped(shed.capacity)}" if shed.capacity else grouped(r['birds'])
         sheds.append(row(f"{shed.farm.name} / {shed.name}", r["flocks"] or "No flock", size,
                          "bad" if r["util"] is not None and r["util"] > 100 else ""))
     flock_title = "Flocks with birds" if past else "Active flocks"
@@ -101,7 +101,7 @@ def dashboard_page(user, perms, day=None):
         figures("Awaiting action now" if past else "Awaiting action", waiting),
         listing(flock_title, flocks, "No flocks had birds that day." if past else "No active flocks."),
         listing("Farms", [row(r["farm"].name, f"{r['farm'].branch.name} · {r['sheds']} shed(s)"
-                              + ("" if r["farm"].is_active else " · inactive farm"), f"{r['birds']:,}")
+                              + ("" if r["farm"].is_active else " · inactive farm"), grouped(r['birds']))
                           for r in data["farm_rows"]], "No layer farms yet."),
         listing("Sheds", sheds, "No sheds yet.")]
     # "date" asks the app to draw a date box; the day picked comes back as that query parameter.
@@ -127,7 +127,7 @@ def _flock_actions(flock, perms, may_edit):
 
 def _rearing_blocks(rearing):
     totals = rearing["mortality"]
-    dead = f"{totals['mortality']:,}" + (f" ({totals['mortality_pct']}%)" if totals["mortality_pct"] is not None else "")
+    dead = grouped(totals['mortality']) + (f" ({totals['mortality_pct']}%)" if totals["mortality_pct"] is not None else "")
     weight = rearing["weight"]
     feed = rearing["feed_g_per_bird_day"]
     blocks = []
@@ -186,15 +186,15 @@ def flock_page(user, flock, perms):
         blocks.append(note("Your access is limited to some sheds. The sheds, placements and movements below show "
                            "those only; the flock's totals cover all of its sheds.", ""))
     blocks.append(listing("Where the birds are", [
-        row(a["shed"].name, a["shed"].farm.name, f"{a['birds']:,}") for a in data["allocations"]],
+        row(a["shed"].name, a["shed"].farm.name, grouped(a['birds'])) for a in data["allocations"]],
         "No birds placed yet."))
     blocks.append(listing("Placements", _document_rows(
         data["placements"], "placement_no", perms, "placement",
-        lambda p: f"{_day(p.date)} · {p.shed.name} · {p.get_status_display()}", lambda p: f"{p.quantity:,}"), "None."))
+        lambda p: f"{_day(p.date)} · {p.shed.name} · {p.get_status_display()}", lambda p: grouped(p.quantity)), "None."))
     blocks.append(listing("Chick receipts", _document_rows(
         data["receipts"], "receipt_no", perms, "chick_receipt",
-        lambda r: f"{_day(r.date)} · {r.get_status_display()}", lambda r: f"{r.net_birds:,}"), "None."))
+        lambda r: f"{_day(r.date)} · {r.get_status_display()}", lambda r: grouped(r.net_birds)), "None."))
     blocks.append(listing("Recent bird movements", [
         row(f"{e.get_movement_type_display()}" + (" (reversal)" if e.is_reversal else ""),
-            f"{_day(e.date)} · {e.shed.name}", f"{e.quantity:+,}") for e in data["ledger"]], "No movements."))
+            f"{_day(e.date)} · {e.shed.name}", f"{formats.signed(e.quantity)}") for e in data["ledger"]], "No movements."))
     return {"title": flock.name, "blocks": blocks}

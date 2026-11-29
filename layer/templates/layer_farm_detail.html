@@ -1,4 +1,5 @@
 {% extends "layer_base.html" %}
+{% load layer_format %}
 {% load static %}
 {% block css %}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endblock %}
 {% block layer_title %}{{ farm.name }}{% endblock %}
@@ -30,8 +31,8 @@
 
 <div class="lm-kpis">
   <div class="lm-kpi kpi-teal"><div><div class="kpi-num">{{ farm.shed_count }}</div><div class="kpi-label">Sheds</div></div><div class="kpi-icon"><i class="fa-solid fa-warehouse"></i></div></div>
-  <div class="lm-kpi kpi-amber"><div><div class="kpi-num">{{ farm.total_capacity|floatformat:0 }}</div><div class="kpi-label">Total capacity (birds)</div></div><div class="kpi-icon"><i class="fa-solid fa-cubes"></i></div></div>
-  <div class="lm-kpi kpi-green"><div><div class="kpi-num">{{ farm.live_birds|floatformat:0 }}</div><div class="kpi-label">Live birds</div></div><div class="kpi-icon"><i class="fa-solid fa-feather"></i></div></div>
+  <div class="lm-kpi kpi-amber"><div><div class="kpi-num">{{ farm.total_capacity|layer_count }}</div><div class="kpi-label">Total capacity (birds)</div></div><div class="kpi-icon"><i class="fa-solid fa-cubes"></i></div></div>
+  <div class="lm-kpi kpi-green"><div><div class="kpi-num">{{ farm.live_birds|layer_count }}</div><div class="kpi-label">Live birds</div></div><div class="kpi-icon"><i class="fa-solid fa-feather"></i></div></div>
   <div class="lm-kpi kpi-blue"><div><div class="kpi-num">{% if utilisation is not None %}{{ utilisation }}%{% else %}-{% endif %}</div><div class="kpi-label">Capacity used</div></div><div class="kpi-icon"><i class="fa-solid fa-gauge-high"></i></div></div>
   <div class="lm-kpi kpi-violet"><div><div class="kpi-num">{{ farm.active_flocks }}</div><div class="kpi-label">Active flocks</div></div><div class="kpi-icon"><i class="fa-solid fa-layer-group"></i></div></div>
 </div>
@@ -76,10 +77,10 @@
       <tr>
         <td>{{ r.shed.code }}</td><td><a href="{% url 'layer_shed_detail' r.shed.pk %}">{{ r.shed.name }}</a>{% if not r.shed.is_active %} <span class="badge bg-secondary">Inactive</span>{% endif %}</td>
         <td>{{ r.shed.get_shed_type_display }}</td><td>{{ r.shed.get_housing_display }}</td>
-        <td class="col-num">{% if r.shed.capacity %}{{ r.shed.capacity|floatformat:0 }}{% else %}No limit{% endif %}</td>
-        <td class="col-num">{{ r.live|floatformat:0 }}</td>
+        <td class="col-num">{% if r.shed.capacity %}{{ r.shed.capacity|layer_count }}{% else %}No limit{% endif %}</td>
+        <td class="col-num">{{ r.live|layer_count }}</td>
         <td>{% if r.util is not None %}<div class="lm-util"><div class="bar"><div class="fill {% if r.util >= 95 %}high{% elif r.util >= 80 %}mid{% endif %}" style="width:{% if r.util > 100 %}100{% else %}{{ r.util }}{% endif %}%"></div></div><span class="small">{{ r.util }}%</span></div>{% else %}-{% endif %}</td>
-        <td>{% for name, n in r.flocks %}{{ name }} ({{ n|floatformat:0 }}){% if not forloop.last %}, {% endif %}{% empty %}<span class="text-muted">Empty</span>{% endfor %}</td>
+        <td>{% for name, n in r.flocks %}{{ name }} ({{ n|layer_count }}){% if not forloop.last %}, {% endif %}{% empty %}<span class="text-muted">Empty</span>{% endfor %}</td>
       </tr>
     {% empty %}<tr><td colspan="8" class="text-center text-muted py-3">No sheds yet. Add them in Shed Master.</td></tr>{% endfor %}
     </tbody>
@@ -93,7 +94,7 @@
     <tbody>
     {% for r in flocks %}
       <tr><td>{{ r.flock.code }}</td><td><a href="{% url 'layer_flock_detail' r.flock.pk %}">{{ r.flock.name }}</a></td>
-        <td>{{ r.flock.breed.name }}</td><td class="col-num">{{ r.live|floatformat:0 }}</td></tr>
+        <td>{{ r.flock.breed.name }}</td><td class="col-num">{{ r.live|layer_count }}</td></tr>
     {% empty %}<tr><td colspan="4" class="text-center text-muted py-3">No active flocks on this farm.</td></tr>{% endfor %}
     </tbody>
   </table>

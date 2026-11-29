@@ -1,4 +1,5 @@
 {% extends "layer_base.html" %}
+{% load layer_format %}
 {% block layer_title %}{{ obj }}{% endblock %}
 
 {% block layer_content %}
@@ -32,7 +33,7 @@
     <div class="card mb-3"><div class="card-header">Details</div><div class="card-body p-0">
       <div class="table-responsive"><table class="table table-sm mb-0"><tbody>
         {% block doc_rows %}{% for label, value in detail_rows %}
-        <tr><th style="width:30%">{{ label }}</th><td>{{ value }}</td></tr>{% endfor %}{% endblock %}
+        <tr><th style="width:30%">{{ label }}</th><td>{{ value|layer_num }}</td></tr>{% endfor %}{% endblock %}
         <tr><th style="width:30%">Narration</th><td>{{ obj.narration|default:"-" }}</td></tr>
         {% if obj.remarks %}<tr><th>Remarks</th><td>{{ obj.remarks }}</td></tr>{% endif %}
       </tbody></table></div></div></div>
@@ -40,7 +41,7 @@
     <div class="card mb-3"><div class="card-header">Inventory documents generated</div><div class="card-body p-0">
       <div class="table-responsive"><table class="table table-sm mb-0 text-nowrap"><thead><tr><th>Kind</th><th>Document</th><th>Item</th><th class="text-end">Qty</th><th class="text-end">Rate</th><th class="text-end">Amount</th></tr></thead><tbody>
       {% for l in stock_links %}<tr><td>{{ l.get_kind_display }}</td><td>{{ l.stock_document }}</td><td>{{ l.item.description|default:l.item.item_code }}</td>
-        <td class="text-end">{{ l.quantity }}</td><td class="text-end">{{ l.rate }}</td><td class="text-end">{{ l.amount }}</td></tr>{% endfor %}
+        <td class="text-end">{{ l.quantity|layer_num }}</td><td class="text-end">{{ l.rate|layer_num }}</td><td class="text-end">{{ l.amount|layer_money }}</td></tr>{% endfor %}
       </tbody></table></div></div></div>
     {% endif %}
     {% url 'layer_'|add:key|add:'_attachments' obj.pk as att_url %}

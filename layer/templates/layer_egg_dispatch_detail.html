@@ -1,4 +1,5 @@
 {% extends "layer_doc_detail.html" %}
+{% load layer_format %}
 {% block doc_extra %}
 {% if obj.status == 'posted' %}
 <div class="mb-3 d-flex flex-wrap gap-2">
@@ -8,6 +9,6 @@
 {% if not obj.bill %}<div class="alert alert-info">These eggs have left the store and are not billed yet.</div>{% endif %}
 {% endif %}
 {% for sale in obj.sales.all %}{% if forloop.first %}<div class="card mb-3"><div class="card-header">Bill</div><div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0"><tbody>{% endif %}
-  <tr><td><a href="{% url 'layer_egg_sale_detail' sale.pk %}">{{ sale.sale_no }}</a></td><td>{{ sale.date|date:"d-M-Y" }}</td><td>{{ sale.get_status_display }}</td><td class="text-end">{{ sale.total_eggs }} eggs billed</td></tr>
+  <tr><td><a href="{% url 'layer_egg_sale_detail' sale.pk %}">{{ sale.sale_no }}</a></td><td>{{ sale.date|date:"d-M-Y" }}</td><td>{{ sale.get_status_display }}</td><td class="text-end">{{ sale.total_eggs|layer_num }} eggs billed</td></tr>
 {% if forloop.last %}</tbody></table></div></div></div>{% endif %}{% endfor %}
 {% endblock %}

@@ -8,6 +8,8 @@ from io import BytesIO
 from django.http import HttpResponse
 from django.utils import timezone
 
+from layer import formats
+
 
 def excel_response(title, headers, rows, criteria="", filename=None):
     from openpyxl import Workbook
@@ -91,7 +93,7 @@ def pdf_response(title, headers, rows, criteria="", filename=None):
                        + (f"<br/>{criteria}" if criteria else ""), st["sub"]), Spacer(1, 4)]
     data = [[Paragraph(str(h), st["head"]) for h in headers]]
     for r in rows:
-        data.append([Paragraph(str(c), st["cell"]) for c in r])
+        data.append([Paragraph(str(formats.number(c)), st["cell"]) for c in r])
     table = Table(data, repeatRows=1)
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1F4E78")),
@@ -121,7 +123,8 @@ def document_pdf_response(title, number, status, subtitle, rows, narration="", s
              Spacer(1, 6)]
 
     def block(data, widths):
-        t = Table([[Paragraph(f"<b>{a}</b>", st["body"]), Paragraph(str(b), st["body"])] for a, b in data],
+        t = Table([[Paragraph(f"<b>{a}</b>", st["body"]), Paragraph(str(formats.number(b)), st["body"])]
+                   for a, b in data],
                   colWidths=widths)
         t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#999999")),
                                ("VALIGN", (0, 0), (-1, -1), "TOP"),

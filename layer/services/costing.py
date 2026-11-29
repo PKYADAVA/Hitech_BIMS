@@ -37,6 +37,7 @@ from decimal import Decimal
 
 from django.db.models import Sum
 
+from layer import formats
 from layer.models import (LayerBirdSale, LayerBirdTransfer, LayerChickReceipt, LayerEggCollection, LayerEggSale,
                           LayerEggSaleReturn, LayerFeedConsumption, LayerFlock, LayerFlockExpense,
                           LayerHealthEvent, LayerStockLink, WorkflowDocument)
@@ -110,8 +111,8 @@ def _moved_entries(flock, start=None, end=None):
     moves = _in_range(_mixes(), start, end)
     for move, sign in [(m, -1) for m in moves.filter(flock=flock)] + [(m, 1) for m in moves.filter(to_flock=flock)]:
         other = move.to_flock if sign < 0 else move.flock
-        words = (f"{move.quantity:,} birds moved to {other.name}: their share of cost" if sign < 0
-                 else f"{move.quantity:,} birds came from {other.name}: their share of cost")
+        words = (f"{formats.number(move.quantity)} birds moved to {other.name}: their share of cost" if sign < 0
+                 else f"{formats.number(move.quantity)} birds came from {other.name}: their share of cost")
         for kind, amount in move_share(move, known).items():
             if amount:
                 out.append({"date": move.date, "kind": kind, "doc": move.transfer_no, "label": words,
@@ -132,7 +133,7 @@ def _own_entries(flock, start=None, end=None):
     out = []
     for r in _in_range(LayerChickReceipt.objects.filter(flock=flock, status=POSTED), start, end):
         out.append({"date": r.date, "kind": "Chicks", "doc": r.receipt_no,
-                    "label": f"{r.qty_received:,} chicks at {r.rate}", "amount": r.amount})
+                    "label": f"{formats.number(r.qty_received)} chicks at {formats.number(r.rate)}", "amount": r.amount})
     for d in _in_range(LayerFeedConsumption.objects.filter(flock=flock, status=POSTED).select_related("item"),
                        start, end):
         out.append({"date": d.date, "kind": "Feed", "doc": d.consumption_no,
