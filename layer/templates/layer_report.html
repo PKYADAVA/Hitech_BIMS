@@ -2,6 +2,23 @@
 {% block layer_title %}{{ title }}{% endblock %}
 
 {% block layer_content %}
+<style>
+  /* A wide report scrolls sideways with its first column held, instead of breaking amounts across lines. */
+  .layer-report td { white-space: nowrap; }
+  .layer-report th { vertical-align: bottom; }
+  .layer-report th:first-child, .layer-report td:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; }
+  .layer-report tr.report-total td { font-weight: 700; border-top: 2px solid var(--text-muted); }
+  @media print {
+    @page { size: A4 landscape; margin: 10mm; }
+    /* The shared styles leave the menus on paper, where they take a third of the sheet. */
+    .ds-sidebar, .ds-topbar, .bims-navbar, .module-subnav, .ds-breadcrumb, .content > nav, .content > header,
+    footer, .page-header-right { display: none !important; }
+    body.ds-shell .content { margin-left: 0 !important; }
+    .table-responsive { overflow: visible !important; }
+    .layer-report { font-size: 9px; }
+    .layer-report th, .layer-report td { position: static !important; white-space: normal; padding: 2px 3px !important; }
+  }
+</style>
 <div class="page-header">
   <div class="page-header-main">
     <div class="page-header-title"><i class="fa-solid fa-table-list"></i>{{ title }}</div>
@@ -10,7 +27,8 @@
   <div class="page-header-right">
     {% if tp.print %}<a class="btn btn-outline-success" href="?{{ qs_keep }}export=excel"><i class="fas fa-file-excel"></i> Excel</a>
     <a class="btn btn-outline-danger" href="?{{ qs_keep }}export=pdf"><i class="fas fa-file-pdf"></i> PDF</a>{% endif %}
-    <button class="btn btn-outline-secondary" onclick="window.print()"><i class="fas fa-print"></i> Print</button>
+    {% if printing %}<button class="btn btn-outline-secondary" onclick="window.print()"><i class="fas fa-print"></i> Print</button>
+    {% else %}<a class="btn btn-outline-secondary" href="?{{ qs_keep }}print=all" target="_blank" rel="noopener" title="Opens every row on one page and prints it"><i class="fas fa-print"></i> Print</a>{% endif %}
   </div>
 </div>
 
@@ -19,7 +37,7 @@
     {% for x in farms %}<option value="{{ x.pk }}" {% if f.farm == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>{% endif %}
   {% if 'customer' in show %}<div class="col-md-3"><select class="form-select" name="customer"><option value="">All customers</option>
     {% for x in customers %}<option value="{{ x.pk }}" {% if f.customer == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>{% endif %}
-  {% if 'flock' in show %}<div class="col-md-3"><select class="form-select" name="flock"><option value="">All flocks</option>
+  {% if 'flock' in show %}<div class="col-md-3"><select class="form-select" name="flock"><option value="">{% if flock_required %}Choose a flock{% else %}All flocks{% endif %}</option>
     {% for x in flocks %}<option value="{{ x.pk }}" {% if f.flock == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>{% endif %}
   {% if 'breed' in show %}<div class="col-md-2"><select class="form-select" name="breed"><option value="">All breeds</option>
     {% for x in breeds %}<option value="{{ x.pk }}" {% if f.breed == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>{% endif %}
@@ -31,14 +49,25 @@
   <div class="col-auto"><button class="btn btn-outline-secondary">Run</button></div>
 </form>
 
+{% if totals %}
+<div class="d-flex flex-wrap gap-2 align-items-center mb-2 report-totals">
+  <span class="text-muted small">Totals for all {{ line_count }} row{{ line_count|pluralize }}:</span>
+  {% for head, value in totals %}<span class="badge text-bg-light border fs-6 fw-normal">{{ head }} <strong>{{ value }}</strong></span>{% endfor %}
+</div>
+{% endif %}
+{% if not printing and page_obj.paginator.num_pages > 1 %}
+<div class="alert alert-warning d-none d-print-block">Only page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }} is shown. Use the report's Print button to print every row.</div>
+{% endif %}
+
 <div class="card"><div class="card-body p-0"><div class="table-responsive">
-  <table class="table table-sm table-bordered mb-0 ds-grid">
+  <table class="table table-sm table-bordered mb-0 ds-grid layer-report">
     <thead><tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
     <tbody>
-    {% for r in rows %}<tr>{% for c in r %}<td>{{ c }}</td>{% endfor %}</tr>
-    {% empty %}<tr><td colspan="{{ headers|length }}" class="text-center text-muted py-4">Nothing matches these filters.</td></tr>{% endfor %}
+    {% for r in rows %}<tr{% if has_total and forloop.last %} class="report-total"{% endif %}>{% for c in r %}<td>{{ c }}</td>{% endfor %}</tr>
+    {% empty %}<tr><td colspan="{{ headers|length }}" class="text-center text-muted py-4">{% if flock_required and not f.flock %}Choose a flock above, then press Run.{% else %}Nothing matches these filters.{% endif %}</td></tr>{% endfor %}
     </tbody>
   </table>
 </div></div></div>
-{% include '_layer_pager.html' %}
+{% if not printing %}{% include '_layer_pager.html' %}{% endif %}
+{% if printing %}<script>window.addEventListener("load", function () { setTimeout(function () { window.print(); }, 300); });</script>{% endif %}
 {% endblock %}

@@ -93,8 +93,7 @@
 
     {% if can_remove and tp.delete %}
     <div class="card mb-3 border-danger"><div class="card-header text-danger">Delete this {{ obj.get_status_display|lower }} entry</div><div class="card-body">
-      <p class="small text-muted mb-2">{% if obj.status == 'posted' %}Its bird-ledger and stock effects are reversed first, then it is removed.{% else %}It is removed from the register.{% endif %}
-        The reversing entries and a log line stay on record.</p>
+      <p class="small text-muted mb-2">{{ delete_note }}</p>
       <form method="post" action="{% url 'layer_'|add:key|add:'_delete' obj.pk %}"
             onsubmit="return confirm('Delete {{ obj }}? This cannot be undone.');">{% csrf_token %}
         <input class="form-control form-control-sm mb-2" name="reason" placeholder="Reason (required)" required maxlength="255">

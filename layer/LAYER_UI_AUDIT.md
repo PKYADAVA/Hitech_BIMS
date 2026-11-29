@@ -50,6 +50,19 @@ attachment screens; speed with large data. With the **top menu**, only the heade
 
 These are errors rather than design choices. None changes a calculation.
 
+**All nine were fixed on 28-Nov-2026** (not yet committed). The table below describes them as they were found.
+How they were fixed, where it differs from the "Fix" column:
+
+- F2: Print opens every row on one page, without the menus, and prints it. The totals sit above the table and
+  at its foot on every page. The browser's own print command still prints one page and says so on the paper.
+- F4: a register wider than its box gets narrower cells and wrapped words (dates, numbers and short codes are
+  never broken). At 1366 and 1920 wide no register then hides a column, with either menu. The Action column
+  is unpinned only below 576 wide; a narrow or zoomed window still keeps it in view.
+- F5: server only. A record with its own summary now sends that and no second list of form values.
+- F6: needs an app update. The same update carries a corrected question when deleting.
+- F7: the panel names what the entry really changed. The edit warning no longer names bird ledger and stock.
+- F9: report tables scroll sideways with the first column held. Cost columns were not regrouped.
+
 | # | Where | Fault | Fix | Backend |
 |---|---|---|---|---|
 | F1 | Reports with farm, breed, customer or flock filters | The heading prints the internal ID: filtering by Sunrise Layer Farm shows **"Farm: 2"**. Seen on screen for farm; the same code pattern is used for the others, and the same text is passed to Excel and PDF | Print names | Yes: report heading text |

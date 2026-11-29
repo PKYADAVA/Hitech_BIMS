@@ -14,6 +14,7 @@ import { makeStyles, spacing, type, useTheme, withAlpha } from "@/theme";
 
 import { useLayerManifest } from "./hooks";
 import { safeIcon } from "./fields";
+import { onShortcut } from "./tabs";
 
 export function LayerTabBar() {
   const styles = useStyles();
@@ -26,9 +27,10 @@ export function LayerTabBar() {
   // Which screen of the Layer stack is showing, so the bar does not claim the hub while a list is open.
   const where = useNavigationState((state) => {
     const route = state?.routes?.[state.index ?? 0];
-    const nested = route?.state as { index?: number; routes?: { name: string; params?: { only?: string } }[] } | undefined;
+    const nested = route?.state as
+      { index?: number; routes?: { name: string; params?: { only?: string; key?: string } }[] } | undefined;
     const current = nested?.routes?.[nested.index ?? 0];
-    return { name: current?.name ?? "Hub", only: current?.params?.only };
+    return { name: current?.name ?? "Hub", only: current?.params?.only, key: current?.params?.key };
   });
 
   // Always five in a row, as in every other module. The shortcut falls back to the first register the
@@ -45,7 +47,7 @@ export function LayerTabBar() {
     { key: "module", label: "Layer", icon: "view-grid-outline", on: onHub, go: () => navigation.navigate("Hub", {}) },
     {
       key: "shortcut", label: shortcut?.label ?? "Entries", icon: safeIcon(shortcut?.icon, "clipboard-text-outline"),
-      on: where.name === "List" || where.name === "Detail", off: !shortcut,
+      on: onShortcut(where, shortcut?.key), off: !shortcut,
       go: () => shortcut && navigation.navigate("List", { kind: shortcut.kind, key: shortcut.key }),
     },
     { key: "reports", label: "Reports", icon: "chart-bar", on: onReports, off: !hasReports,

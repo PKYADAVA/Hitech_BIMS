@@ -15,12 +15,39 @@
   table.layer-register td.layer-wrap { white-space: normal; min-width: 190px; }
   table.layer-register > thead > tr > th:last-child,
   table.layer-register > tbody > tr > td:last-child {
-    position: sticky !important; right: 0; box-shadow: -10px 0 10px -10px rgba(15, 23, 42, .35);
+    /* as wide as its buttons, so the room goes to the figures; parted from them by an ordinary line */
+    width: 1%; position: sticky !important; right: 0; box-shadow: -1px 0 0 var(--border);
+  }
+  /* The shadow means "there is more underneath", so it is drawn only while that is so. */
+  .layer-scroll.layer-under > table.layer-register > thead > tr > th:last-child,
+  .layer-scroll.layer-under > table.layer-register > tbody > tr > td:last-child {
+    box-shadow: -10px 0 10px -10px rgba(15, 23, 42, .35);
   }
   table.layer-register > tbody > tr > td:last-child { z-index: 2; background: var(--surface); }
   table.layer-register > thead > tr > th:last-child { z-index: 3; background: var(--surface-hover); }
   table.layer-register > tbody > tr:hover > td:last-child { background: var(--surface-hover); }
   table.layer-register > tbody > tr > td.dataTables_empty { position: static !important; box-shadow: none; text-align: center; }
+  /* Set by the script below, only when a table is wider than its box: narrower cells and wrapped words, so the
+     pinned column covers nothing on an ordinary screen. */
+  table.layer-register.layer-tight > thead > tr > th, table.layer-register.layer-tight > tbody > tr > td {
+    padding-left: 6px !important; padding-right: 6px !important; }
+  table.layer-register.layer-tight > thead > tr > th { white-space: normal; }
+  table.layer-register.layer-tight > tbody > tr > td:not(:last-child) { white-space: normal; }
+  table.layer-register.layer-tight > tbody > tr > td .badge, table.layer-register.layer-tight > tbody > tr > td a,
+  table.layer-register.layer-tight > tbody > tr > td.layer-keep { white-space: nowrap; }
+  table.layer-register.layer-tighter { font-size: .8rem; }
+  table.layer-register.layer-tighter .btn-sm { padding: .2rem .35rem; }
+  table.layer-register.layer-tightest > thead > tr > th { font-size: .68rem; letter-spacing: 0;
+    padding-left: 4px !important; padding-right: 4px !important; }
+  /* Last resort before anything is covered: the row's buttons stand two to a line. */
+  table.layer-register.layer-tightest > tbody > tr > td:last-child { white-space: normal !important; min-width: 74px; }
+  table.layer-register.layer-tightest > tbody > tr > td:last-child .btn { margin: 1px; }
+  table.layer-register.layer-tightest { font-size: .76rem; }
+  /* On a phone there is no room to hold a column in place: it would hide most of the row. */
+  @media (max-width: 575.98px) {
+    table.layer-register > thead > tr > th:last-child, table.layer-register > tbody > tr > td:last-child {
+      position: static !important; box-shadow: none; }
+  }
 </style>
 <script>
 (function ($) {
@@ -51,6 +78,43 @@
     $table.DataTable(options);
     // Only the table scrolls sideways; the toolbar and its menus stay put and are not clipped.
     $table.wrap('<div class="layer-scroll"></div>');
+    $table.parent().on("scroll", function () { underneath(this); });
+    fit($table);
+    $table.on("draw.dt column-visibility.dt", function () { fit($table); });
+    watch($table);
   });
+
+  // Fit again whenever the room or the words change size: the window, the sidebar being opened or closed
+  // (which tells the window nothing), and fonts and icons that arrive after the table is first drawn.
+  function watch($table) {
+    var box = $table.parent()[0], width = box.clientWidth, waiting = null;
+    function again() { clearTimeout(waiting); waiting = setTimeout(function () { fit($table); }, 150); }
+    $(window).on("resize load", again);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(again);
+    if (window.ResizeObserver) {
+      new ResizeObserver(function () {
+        if (box.clientWidth !== width) { width = box.clientWidth; again(); }
+      }).observe(box);
+    }
+  }
+
+  function underneath(box) {
+    $(box).toggleClass("layer-under", box.scrollWidth - box.scrollLeft - box.clientWidth > 1);
+  }
+
+  // Squeeze only as far as needed, and not at all on a phone, where the table simply scrolls.
+  function fit($table) {
+    var box = $table.parent()[0];
+    $table.removeClass("layer-tight layer-tighter layer-tightest");
+    // A date, a number or a short code reads as one thing and is never broken; only longer text wraps.
+    $table.find("tbody td").each(function () { $(this).toggleClass("layer-keep", $(this).text().trim().length <= 14); });
+    if (!box) return;
+    if (window.innerWidth >= 576) {
+      ["layer-tight", "layer-tighter", "layer-tightest"].forEach(function (step) {
+        if (box.scrollWidth > box.clientWidth + 1) $table.addClass(step);
+      });
+    }
+    underneath(box);
+  }
 })(window.jQuery);
 </script>

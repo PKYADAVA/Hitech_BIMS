@@ -412,7 +412,7 @@ export function LayerDetailScreen({ route, navigation }: NativeStackScreenProps<
         { text: "Delete", style: "destructive", onPress: () => run(async () => { await deleteDoc(key, id); navigation.goBack(); }) },
       ]);
     } else {
-      setAsk({ title: "Delete: why? Its effects are reversed first.",
+      setAsk({ title: "Delete: why? Anything it posted is reversed first.",
         run: (reason) => run(async () => { await deleteDoc(key, id, reason); navigation.goBack(); }) });
     }
   };

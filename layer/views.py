@@ -13,6 +13,7 @@ from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
@@ -73,6 +74,7 @@ from layer.models import (CHICK_RECEIPT, DAILY_RECORD, DOC_TYPES, EGG_COLLECTION
                           WorkflowDocument)
 from layer.scoping import allowed_shed_ids, scope
 from layer.services import flock as flock_svc
+from layer.services import posting
 from layer.services import eggs as egg_svc
 from layer.services import rearing
 from layer.services.standards import line_for, standard_for, variance_pct
@@ -707,6 +709,30 @@ def doc_filter(cfg, qs, params):
     return qs, f
 
 
+def delete_note(obj):
+    """What deleting this entry will really undo, in words, for the panel that asks."""
+    if obj.status == WorkflowDocument.CANCELLED:
+        return ("What it had posted was reversed when it was cancelled. It is removed from the register; "
+                "a log line stays on record.")
+    if obj.status != WorkflowDocument.POSTED:
+        return "It has not been posted, so there is nothing to reverse. It is removed; a log line stays on record."
+    if isinstance(obj, LayerFlockClosure):
+        return "The flock is reopened, then the closure is removed. A log line stays on record."
+    undone = []
+    ct = ContentType.objects.get_for_model(type(obj))
+    if LayerBirdLedger.objects.filter(source_content_type=ct, source_object_id=obj.pk).exists():
+        undone.append("bird counts")
+    if hasattr(obj, "stock_links") and obj.stock_links():
+        undone.append("stock")
+    if posting.vouchers_for(obj).filter(status="Posted").exists():
+        undone.append("the accounts")
+    if not undone:
+        return "It changed no bird counts, stock or accounts. It is removed; a log line stays on record."
+    named = " and ".join([", ".join(undone[:-1]), undone[-1]]) if len(undone) > 1 else undone[0]
+    return (f"Its effect on {named} is reversed first, then it is removed. "
+            "The reversal and a log line stay on record.")
+
+
 def _doc_views(key, cfg):
     model, tab = cfg["model"], cfg["tab"]
     doc_type = cfg["doc_type"]
@@ -852,6 +878,7 @@ def _doc_views(key, cfg):
             "actions": workflow.available_actions(obj, request.user) if changeable else [],
             "checker_note": workflow.checker_note(obj, request.user) if changeable else "",
             "wf": LayerWorkflowConfig.for_doc(cfg["doc_type"]),
+            "delete_note": delete_note(obj),
             "can_edit": obj.is_draft and changeable,
             "can_amend": changeable and workflow.can_amend(obj, request.user),
             "can_remove": changeable and workflow.can_remove(obj, request.user),
@@ -1146,6 +1173,26 @@ def report_payload(title, headers, rows, filters_ctx, criteria):
             "rows": [["" if c is None else str(c) for c in r] for r in rows]}
 
 
+def _picked(options, pk, attr="name"):
+    """The name behind a report filter, for its heading. Looked up only among what this user is offered,
+    so an id typed into the address names nothing."""
+    if not pk:
+        return "All"
+    found = options.filter(pk=pk).first()
+    return getattr(found, attr) if found else "not available"
+
+
+#: How a report labels the closing row it appends.
+TOTAL_LABELS = ("Total", "Net")
+
+
+def _split_total(rows):
+    """``(lines, closing totals row or None)``. The screen shows the totals on every page, not only the last."""
+    if rows and any(isinstance(c, str) and c in TOTAL_LABELS for c in rows[-1]):
+        return rows[:-1], rows[-1]
+    return rows, None
+
+
 def _report(request, tab, title, headers, rows, filters_ctx, criteria):
     kind = (request.GET.get("export") or "").lower()
     if kind == "excel":
@@ -1156,10 +1203,17 @@ def _report(request, tab, title, headers, rows, filters_ctx, criteria):
         # What the phone app reads: the same rows, plus which filters this report understands
         # (so the app draws them from the report itself rather than from a copy of this list).
         return JsonResponse(report_payload(title, headers, rows, filters_ctx, criteria))
-    pg = _paginate(request, rows)
+    lines, total = _split_total(rows)
+    printing = request.GET.get("print") == "all"        # every line on one page, for the printer
+    pg = None if printing else _paginate(request, lines)
+    shown = list(lines if printing else pg.object_list)
+    totals = [] if total is None else [
+        (head, cell) for head, cell in zip(headers, total) if str(cell) not in ("", "-", *TOTAL_LABELS)]
     return page(request, "layer_report.html", tab, {
-        "title": title, "headers": headers, "page_obj": pg, "rows": pg.object_list,
-        "total_rows": len(rows), "criteria": criteria, **filters_ctx})
+        "title": title, "headers": headers, "page_obj": pg, "printing": printing,
+        "rows": shown + ([total] if total is not None else []), "has_total": total is not None,
+        "totals": totals, "line_count": len(lines), "total_rows": len(rows), "criteria": criteria,
+        **filters_ctx})
 
 
 @login_required
@@ -1182,7 +1236,9 @@ def flock_register_report(request):
                    rows, {"farms": scoped_farms(request.user), "breeds": LayerBreed.objects.all(),
                           "statuses": LayerFlock.STATUSES, "show": ("farm", "breed", "status"),
                           "f": request.GET},
-                   f"Farm: {farm or 'All'}  Breed: {breed or 'All'}  Status: {status or 'All'}")
+                   f"Farm: {_picked(scoped_farms(request.user), farm)}  "
+                   f"Breed: {_picked(LayerBreed.objects.all(), breed)}  "
+                   f"Status: {dict(LayerFlock.STATUSES).get(status, 'All')}")
 
 
 @login_required
@@ -1205,7 +1261,7 @@ def placement_report(request):
     return _report(request, "layer_placement_report", "Placement Report",
                    ["Date", "Placement", "Flock", "Farm", "Shed", "Kind", "Receipt", "Birds"],
                    rows, {"farms": scoped_farms(request.user), "show": ("farm", "dates"), "f": request.GET},
-                   f"From: {d_from or '-'}  To: {d_to or '-'}  Farm: {farm or 'All'}")
+                   f"From: {d_from or '-'}  To: {d_to or '-'}  Farm: {_picked(scoped_farms(request.user), farm)}")
 
 
 @login_required
@@ -1226,7 +1282,7 @@ def population_report(request):
     return _report(request, "layer_population_report", "Bird Population",
                    ["Farm", "Shed", "Flock", "Breed", "Live birds", "Shed capacity"], rows,
                    {"farms": scoped_farms(request.user), "show": ("farm", "as_of"), "f": request.GET,
-                    "as_of": as_of}, f"As of: {as_of}  Farm: {farm or 'All'}")
+                    "as_of": as_of}, f"As of: {as_of}  Farm: {_picked(scoped_farms(request.user), farm)}")
 
 
 def _doc_report_filters(request, qs, shed="shed"):
@@ -1241,7 +1297,8 @@ def _doc_report_filters(request, qs, shed="shed"):
         qs = qs.filter(date__gte=d_from)
     if d_to:
         qs = qs.filter(date__lte=d_to)
-    crit = f"From: {d_from or '-'}  To: {d_to or '-'}  Farm: {farm or 'All'}  Flock: {flock or 'All'}"
+    crit = (f"From: {d_from or '-'}  To: {d_to or '-'}  Farm: {_picked(scoped_farms(request.user), farm)}  "
+            f"Flock: {_picked(scoped_flocks(request.user), flock)}")
     return qs, crit
 
 
@@ -1344,7 +1401,8 @@ def vaccination_due_report(request):
     return _report(request, "layer_vaccination_due_report", "Vaccinations Due",
                    ["Flock", "Farm", "Age (wks)", "Vaccination", "Route", "Due date", "Status", "Days late"],
                    rows, _rearing_ctx(request, show=("farm", "flock")),
-                   f"Farm: {farm or 'All'}  Flock: {flock or 'All'}")
+                   f"Farm: {_picked(scoped_farms(request.user), farm)}  "
+                   f"Flock: {_picked(scoped_flocks(request.user), flock)}")
 
 
 def _collections_in_scope(request):
@@ -1427,7 +1485,7 @@ def egg_grading_report(request):
     return _report(request, "layer_egg_grading_report", "Egg Grading",
                    ["Date", "Grading", "Farm", "Ungraded used"] + [f"Grade {x.code}" for x in grades] + ["Wasted"],
                    rows, {"farms": scoped_farms(request.user), "show": ("farm", "dates"), "f": request.GET},
-                   f"From: {d_from or '-'}  To: {d_to or '-'}  Farm: {farm or 'All'}")
+                   f"From: {d_from or '-'}  To: {d_to or '-'}  Farm: {_picked(scoped_farms(request.user), farm)}")
 
 
 @login_required
@@ -1459,7 +1517,7 @@ def egg_stock_report(request):
     return _report(request, "layer_egg_stock_report", "Egg Stock",
                    ["Egg store"] + data["labels"], rows,
                    {"farms": scoped_farms(request.user), "show": ("farm",), "f": request.GET},
-                   f"Farm: {farm or 'All'}  (read from Inventory)")
+                   f"Farm: {_picked(scoped_farms(request.user), farm)}  (read from Inventory)")
 
 
 @login_required
@@ -1485,7 +1543,7 @@ def reconciliation_report(request):
     return _report(request, "layer_reconciliation_report", "Daily Flock Reconciliation",
                    ["Date", "Shed", "Opening", "In", "Dead", "Culled", "Closing", "Eggs", "Hen-day",
                     "Daily record", "Check"], rows,
-                   {"flocks": scoped_flocks(request.user), "show": ("flock", "dates"),
+                   {"flock_required": True, "flocks": scoped_flocks(request.user), "show": ("flock", "dates"),
                     "f": {"flock": str(flock.pk) if flock else "", "from": d_from, "to": d_to}},
                    f"Flock: {flock.name if flock else '-'}  From: {d_from}  To: {d_to}")
 
@@ -1646,7 +1704,8 @@ def sales_report(request):
                    ["Date", "Document", "Type", "Farm", "Customer", "Quantity", "Amount"], rows,
                    {"farms": scoped_farms(request.user), "customers": Customer.objects.order_by("name"),
                     "show": ("farm", "customer", "dates"), "f": request.GET},
-                   f"From: {d_from or '-'}  To: {d_to or '-'}  Farm: {farm or 'All'}  Customer: {customer or 'All'}")
+                   f"From: {d_from or '-'}  To: {d_to or '-'}  Farm: {_picked(scoped_farms(request.user), farm)}  "
+                   f"Customer: {_picked(Customer.objects.all(), customer)}")
 
 
 def customer_balances(user, upto=None):
@@ -1735,7 +1794,7 @@ def flock_cost_ledger_report(request):
             rows.append(["Total", "", "", "", _money(running), ""])
     return _report(request, "layer_flock_cost_ledger_report", "Flock Cost Ledger",
                    ["Date", "Cost", "Document", "Detail", "Amount", "Running total"], rows,
-                   {"flocks": flocks, "show": ("flock", "dates"),
+                   {"flock_required": True, "flocks": flocks, "show": ("flock", "dates"),
                     "f": {"flock": str(flock.pk) if flock else "", "from": d_from, "to": d_to}},
                    f"Flock: {flock.name if flock else '-'}  From: {d_from or '-'}  To: {d_to or '-'}"
                    + ("" if flock else "  (choose a flock)"))
@@ -1791,7 +1850,7 @@ def weekly_cost_report(request):
                          _pct_or_dash(w["per_egg"]), _pct_or_dash(w["feed_per_egg_g"])])
     return _report(request, "layer_weekly_cost_report", "Weekly Cost per Egg",
                    ["Week from (Mon)", "Eggs laid", "Feed (kg)", "Operating cost", "Cost / egg", "Feed g / egg"],
-                   rows, {"flocks": flocks, "show": ("flock",),
+                   rows, {"flock_required": True, "flocks": flocks, "show": ("flock",),
                           "f": {"flock": str(flock.pk) if flock else ""}},
                    f"Flock: {flock.name if flock else '-'}. Operating cost = feed + medicine + other "
                    "expenses; the chicks are a one-off and are left out." + ("" if flock else "  (choose a flock)"))
@@ -1888,7 +1947,9 @@ DOCS["sales_order"] = dict(
     number="order_no", select=("farm", "customer"),
     detail_rows=lambda o: [("Farm", o.farm.name), ("Customer", o.customer.name),
                            ("Deliver by", f"{o.delivery_date:%d-%b-%Y}" if o.delivery_date else "-"),
-                           ("Total eggs", f"{o.total_eggs:,}"), ("Value before tax", _money(o.total_amount))])
+                           ("Total eggs", f"{o.total_eggs:,}"), ("Value before tax", _money(o.total_amount))],
+    summary_lines=lambda o: [(f"Grade {l.grade.code} - {l.grade.name}", f"{l.quantity:,} eggs @ {l.rate}")
+                             for l in o.lines.select_related("grade")])
 (sales_order_list, sales_order_form, sales_order_detail, sales_order_action, sales_order_delete
  ) = _doc_views("sales_order", DOCS["sales_order"])
 
@@ -2016,7 +2077,7 @@ MASTERS["feed_schedule"] = dict(
 MASTERS["equipment"] = dict(
     model=LayerEquipment, form=LayerEquipmentForm, tab="layer_equipment_list",
     title="Equipment", icon="fa-screwdriver-wrench",
-    headers=["Equipment", "Type", "Farm", "Shed", "Serial no", "Installed", "Status"],
+    headers=["Equipment", "Type", "Farm", "Shed", "Serial no", "Installed", "Condition"],
     row=lambda o: [o.name, o.get_equipment_type_display(), o.farm.name, o.shed.name if o.shed_id else "-",
                    o.serial_no or "-", f"{o.installed_on:%d-%b-%Y}" if o.installed_on else "-",
                    o.get_status_display()],
@@ -2040,5 +2101,5 @@ def feed_plan_report(request):
     return _report(request, "layer_feed_plan_report", "Feed Plan vs Actual",
                    ["Age (weeks)", "Planned feed", "Planned g/bird/day", "Fed", "Actual g/bird/day", "Kg fed",
                     "Against plan"], rows,
-                   {"flocks": flocks, "show": ("flock",), "f": {"flock": str(flock.pk) if flock else ""}},
+                   {"flock_required": True, "flocks": flocks, "show": ("flock",), "f": {"flock": str(flock.pk) if flock else ""}},
                    f"Flock: {flock.name if flock else '-'}" + ("" if flock else "  (choose a flock)"))

@@ -591,6 +591,14 @@ def _detail(key, cfg, obj, user):
     if not changeable:
         perms = {**perms, "add": False, "edit": False, "delete": False}
     rows = [[str(a), "" if b is None else str(b)] for a, b in (cfg["detail_rows"](obj) if cfg.get("detail_rows") else [])]
+    if cfg.get("detail_rows"):
+        # The record's own summary is the whole record, as on the web. The phone also lists every form value in
+        # ``display``, which showed most of them twice; ``values`` still fills the form when it is edited.
+        display = {}
+        extra = cfg["summary_lines"](obj) if cfg.get("summary_lines") else []
+        rows = [["Date", f"{obj.date:%d-%b-%Y}"]] + [[str(a), str(b)] for a, b in extra] + rows
+        if getattr(obj, "remarks", "") and not any(r[0] == "Remarks" for r in rows):
+            rows.append(["Remarks", obj.remarks])
     links = [{"kind": l.get_kind_display(), "document": str(l.stock_document), "item": l.item.description or l.item.item_code,
               "quantity": _plain(l.quantity), "rate": _plain(l.rate)}
              for l in (obj.stock_links() if hasattr(obj, "stock_links") else [])]

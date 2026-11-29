@@ -232,7 +232,8 @@ class DocumentTests(ApiBase):
         d = self.data(self.client.get(f"{BASE}/docs/daily_record/{rec.pk}/"))
         self.assertEqual(d["values"]["mortality"], 8)
         self.assertEqual(d["values"]["flock"], self.w["flock"].pk)
-        self.assertEqual(d["display"]["flock"], str(self.w["flock"]))
+        self.assertIn(self.w["flock"].name, dict(d["rows"])["Flock"])    # in the summary, and only there
+        self.assertEqual(d["display"], {})
         self.assertIn("submit", d["actions"])
         self.assertTrue(d["can_edit"])
         self.assertFalse(d["can_amend"])

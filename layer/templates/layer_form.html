@@ -26,7 +26,7 @@
         {% if amend_warnings %}<strong><i class="fas fa-triangle-exclamation"></i> Warning: {{ obj }} is in use.</strong>
         <ul class="mb-1">{% for w in amend_warnings %}<li>{{ w }}</li>{% endfor %}</ul>
         {% else %}
-        <strong>{{ obj }} is posted.</strong> Saving reverses its earlier entries (bird ledger and stock) and posts the
+        <strong>{{ obj }} is posted.</strong> Saving reverses whatever it posted before and posts the
         new figures in one step. If anything cannot be re-posted, nothing changes. The correction is logged with your reason.
         {% endif %}
         <div class="mt-2"><label class="form-label mb-1" for="amend_reason">Reason for the correction <span class="text-danger">*</span></label>

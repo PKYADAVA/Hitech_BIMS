@@ -1331,3 +1331,4 @@ class LayerEquipmentForm(StyledForm):
         self.fields["shed"].queryset = _sheds_for(user, current=_saved(self.instance, "shed"))
         self.fields["shed"].required = False
         self.fields["equipment_type"].label = "Type"
+        self.fields["status"].label = "Condition"          # "Status" is the Active column beside it
