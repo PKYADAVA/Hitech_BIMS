@@ -2670,15 +2670,67 @@ def _batch_options(farm_id):
             for b in _open_batches_for_farm(farm_id)]
 
 
+def _row_figure(row, key, label, whole=False):
+    """A quantity typed on an entry row. Blank is nought; anything that is not
+    a sensible number is refused in words rather than failing later."""
+    raw = row.get(key)
+    if raw is None or str(raw).strip() == "":
+        return 0 if whole else Decimal("0")
+    try:
+        number = Decimal(str(raw).strip())
+    except InvalidOperation:
+        number = None
+    if number is None or not number.is_finite():
+        raise ValidationError("%s must be a number." % label)
+    if number < 0:
+        raise ValidationError("%s cannot be negative." % label)
+    if number >= Decimal("100000000"):
+        raise ValidationError("%s is too large." % label)
+    if whole:
+        if number != number.to_integral_value():
+            raise ValidationError("%s must be a whole number." % label)
+        return int(number)
+    return number
+
+
+def _row_id(value, label):
+    """A record id sent by a page (as text) as a number, or None when blank.
+
+    Converted up front so that junk is refused in words rather than failing in
+    a query.
+    """
+    if value is None or str(value).strip() == "":
+        return None
+    try:
+        return int(str(value).strip())
+    except ValueError:
+        raise ValidationError("Choose a valid %s." % label)
+
+
+def _entry_day(value):
+    try:
+        return timezone.datetime.fromisoformat(str(value)).date()
+    except ValueError:
+        raise ValidationError("%s is not a valid date." % value)
+
+
 def _apply_daily_entry_row(instance, row, entry_date, user, default_farm_id=None):
     # Daily Entry sends farm per row; Single Batch Daily Entry fixes one farm
     # for the whole submission and only varies date/mortality/etc per row —
     # default_farm_id backs a row that omits its own "farm".
-    farm_id = row.get("farm") or default_farm_id
+    farm_id = _row_id(row.get("farm") or default_farm_id, "farm")
     if row.get("date"):
-        entry_date = timezone.datetime.fromisoformat(row["date"]).date()
+        entry_date = _entry_day(row["date"])
     reject_future_date(entry_date)
-    batch = _resolve_batch(farm_id, row.get("batch"))
+    chosen = _row_id(row.get("batch"), "batch")
+    if not chosen and instance.pk and instance.farm_id == farm_id:
+        # An edit that names no batch keeps the one the entry is on.
+        batch = instance.batch
+    else:
+        if not chosen and _open_batches_for_farm(farm_id).count() > 1:
+            raise ValidationError(
+                "This farm has more than one open batch. Choose the batch.")
+        batch = _resolve_batch(farm_id, chosen)
     instance.date = entry_date
     instance.farm_id = farm_id
     instance.batch = batch
@@ -2692,20 +2744,65 @@ def _apply_daily_entry_row(instance, row, entry_date, user, default_farm_id=None
         instance.age_days = max((entry_date - placed_on).days, 0)
     else:
         instance.age_days = 0
-    instance.mortality = int(row.get("mortality") or 0)
-    instance.culls = int(row.get("culls") or 0)
-    instance.feed_1_id = row.get("feed_1") or None
-    instance.feed_1_qty = Decimal(str(row.get("feed_1_qty") or 0))
-    instance.feed_2_id = row.get("feed_2") or None
-    instance.feed_2_qty = Decimal(str(row.get("feed_2_qty") or 0))
-    instance.avg_weight_gms = Decimal(str(row.get("avg_weight_gms") or 0))
-    instance.remarks = row.get("remarks") or ""
+    instance.mortality = _row_figure(row, "mortality", "Mortality", whole=True)
+    instance.culls = _row_figure(row, "culls", "Culls", whole=True)
+    instance.feed_1_id = _row_id(row.get("feed_1"), "feed item")
+    instance.feed_1_qty = _row_figure(row, "feed_1_qty", "Feed 1 Kgs")
+    instance.feed_2_id = _row_id(row.get("feed_2"), "feed item")
+    instance.feed_2_qty = _row_figure(row, "feed_2_qty", "Feed 2 Kgs")
+    wanted = {i for i in (instance.feed_1_id, instance.feed_2_id) if i}
+    if wanted and Item.objects.filter(id__in=wanted).count() != len(wanted):
+        raise ValidationError("A chosen feed item no longer exists.")
+    instance.avg_weight_gms = _row_figure(row, "avg_weight_gms", "Avg. Weight")
+    instance.remarks = str(row.get("remarks") or "")
     if not instance.pk:
         instance.entry_by = user
     prev1 = DailyEntry.previous_stock(farm_id, instance.feed_1_id, entry_date, instance.pk)
     instance.feed_1_stock = Decimal(str(prev1)) - instance.feed_1_qty if instance.feed_1_id else 0
     prev2 = DailyEntry.previous_stock(farm_id, instance.feed_2_id, entry_date, instance.pk)
     instance.feed_2_stock = Decimal(str(prev2)) - instance.feed_2_qty if instance.feed_2_id else 0
+
+
+def _refusal_text(error):
+    """A ValidationError as the sentences to put in front of the user."""
+    if not hasattr(error, "error_dict"):
+        return " ".join(error.messages)
+    parts = []
+    for field, messages_ in error.message_dict.items():
+        text = " ".join(messages_)
+        if field != "__all__":
+            label = str(DailyEntry._meta.get_field(field).verbose_name)
+            text = "%s: %s" % (label[:1].upper() + label[1:], text)
+        parts.append(text)
+    return " ".join(parts)
+
+
+class _RowRefused(Exception):
+    """One row of a sheet could not be saved. Raised out of the transaction so
+    that every row saved before it is undone with it."""
+
+    def __init__(self, number, row, farm_id, error):
+        super().__init__(_refusal_text(error))
+        self.number = number
+        where = []
+        day = str(row.get("date") or "")
+        try:
+            where.append(_entry_day(day).strftime("%d-%m-%Y"))
+        except ValidationError:
+            pass
+        name = BroilerFarm.objects.filter(id=farm_id).values_list("farm_name", flat=True).first()
+        if name:
+            where.append(name)
+        self.message = "Row %d%s: %s" % (
+            number, " (%s)" % ", ".join(where) if where else "", _refusal_text(error))
+
+
+def _lock_farms(farm_ids):
+    """Make two saves for the same farm take turns, so each is checked against
+    what the other has written. Call inside a transaction."""
+    list(BroilerFarm.objects.select_for_update()
+         .filter(id__in=sorted(i for i in farm_ids if i))
+         .order_by("id").values_list("id", flat=True))
 
 
 def _recompute_stock_chain(farm_id, item_id):
@@ -2775,6 +2872,55 @@ def _scope_rows(user, qs, farm_field="farm"):
                        branches=f"{farm_field}__branch_id")
 
 
+def _farm_in_scope(user, farm_id):
+    """Whether this user may work with this farm -- the same rule that decides
+    which farms the entry forms offer."""
+    return farms_for(user, BroilerFarm.objects.all()).filter(id=farm_id).exists()
+
+
+FARM_REFUSED = "You do not have access to this farm."
+
+
+# What a Daily Entry attachment may be, matching the upload box. Each is checked
+# against the file's opening bytes: a name is whatever the sender typed, and a
+# web page saved as "proof" would run when somebody opened it.
+ATTACHMENT_TYPES = {
+    ".jpg": ("image/jpeg", (b"\xff\xd8\xff",)),
+    ".jpeg": ("image/jpeg", (b"\xff\xd8\xff",)),
+    ".png": ("image/png", (b"\x89PNG\r\n",)),
+    ".gif": ("image/gif", (b"GIF87a", b"GIF89a")),
+    ".webp": ("image/webp", (b"RIFF",)),
+    ".bmp": ("image/bmp", (b"BM",)),
+    ".heic": ("image/heic", ()),
+    ".heif": ("image/heif", ()),
+    ".pdf": ("application/pdf", (b"%PDF",)),
+}
+ATTACHMENT_MAX_MB = 15
+
+
+def _attachment_refusal(upload):
+    """Why this file may not be attached, or None. Also states the type it is
+    stored as, whatever the sender claimed."""
+    name = (upload.name or "").lower()
+    ext = name[name.rfind("."):] if "." in name else ""
+    kind = ATTACHMENT_TYPES.get(ext)
+    if kind is None:
+        return "%s: only pictures and PDF files can be attached." % upload.name
+    if upload.size > ATTACHMENT_MAX_MB * 1024 * 1024:
+        return "%s is larger than %d MB." % (upload.name, ATTACHMENT_MAX_MB)
+    content_type, openings = kind
+    head = upload.read(16)
+    upload.seek(0)
+    genuine = (head.startswith(openings) if openings
+               else head[4:8] == b"ftyp")          # HEIC / HEIF
+    if ext == ".webp":
+        genuine = genuine and head[8:12] == b"WEBP"
+    if not genuine:
+        return "%s is not really a %s file." % (upload.name, ext[1:].upper())
+    upload.content_type = content_type
+    return None
+
+
 @login_required
 def daily_entry_attachments(request, id):
     """List (GET) / upload (POST) / delete (DELETE ?attachment=<id>) proof
@@ -2782,9 +2928,12 @@ def daily_entry_attachments(request, id):
     Daily Entry — they read/write the same DailyEntry rows."""
     from user.access import user_can
 
-    entry = get_object_or_404(DailyEntry, id=id)
+    entry = get_object_or_404(_scope_rows(request.user, DailyEntry.objects.all()), id=id)
 
     if request.method == "GET":
+        if not (user_can(request.user, "daily_entry_list", "view")
+                or user_can(request.user, "daily_entry_single_list", "view")):
+            return JsonResponse({"error": "Not permitted."}, status=403)
         return JsonResponse([{
             "id": a.id, "url": a.file.url, "name": a.file.name.rsplit("/", 1)[-1],
             "caption": a.caption,
@@ -2799,6 +2948,10 @@ def daily_entry_attachments(request, id):
         uploads = request.FILES.getlist("files")
         if not uploads:
             return JsonResponse({"error": "Choose at least one file."}, status=400)
+        # All checked before any is stored.
+        refusals = [reason for reason in map(_attachment_refusal, uploads) if reason]
+        if refusals:
+            return JsonResponse({"error": " ".join(refusals)}, status=400)
         caption = (request.POST.get("caption") or "").strip()
         created = [DailyEntryAttachment.objects.create(
             entry=entry, file=upload, caption=caption, uploaded_by=request.user)
@@ -2816,6 +2969,16 @@ def daily_entry_attachments(request, id):
         return JsonResponse({"message": "Attachment deleted."})
 
     return JsonResponse({"error": "Unsupported method."}, status=405)
+
+
+def _form_feed_items(entry_id):
+    """Active feed, plus whatever the entry being edited already records. Left
+    out, a feed since made inactive showed as blank and saving removed it."""
+    offered = Q(id__in=feed_items().filter(is_active=True).values("id"))
+    if entry_id:
+        for pair in DailyEntry.objects.filter(id=entry_id).values_list("feed_1_id", "feed_2_id"):
+            offered |= Q(id__in=[i for i in pair if i])
+    return Item.objects.filter(offered).order_by("item_code")
 
 
 @method_decorator(login_required, name="dispatch")
@@ -2852,7 +3015,7 @@ class SingleBatchDailyEntryFormTemplateView(View):
             "farms": farms_for(request.user, BroilerFarm.objects.select_related("branch").order_by("farm_name")),
             # Feed only: the Feed-1/Feed-2 columns are the only pickers on this
             # page, and the whole master offered Day Old Chicks among them.
-            "items": feed_items().filter(is_active=True),
+            "items": _form_feed_items(id),
             "today": timezone.localdate().isoformat(),
             # The register's Edit action loads this same page (in a modal
             # iframe) in edit mode for one saved row. request_mode mirrors the
@@ -2876,7 +3039,7 @@ class DailyEntryFormTemplateView(View):
             "farms": farms_for(request.user, BroilerFarm.objects.select_related("branch").order_by("farm_name")),
             # Feed only: the Feed-1/Feed-2 columns are the only pickers on this
             # page, and the whole master offered Day Old Chicks among them.
-            "items": feed_items().filter(is_active=True),
+            "items": _form_feed_items(id),
             "today": timezone.localdate().isoformat(),
             # The register's Edit action loads this same page (in a modal
             # iframe) in edit mode for one saved row. request_mode mirrors the
@@ -2907,7 +3070,8 @@ class DailyEntryAPI(BaseAPIView):
                 return JsonResponse(_daily_entry_to_dict(row))
 
             qs = _scope_rows(request.user, DailyEntry.objects.select_related(
-                "farm__branch", "batch", "feed_1", "feed_2").prefetch_related("photos", "attachments"))
+                "farm__branch", "batch", "feed_1", "feed_2", "entry_by")
+                .prefetch_related("photos", "attachments"))
             qs = _apply_place_filters(request, qs, branch="farm__branch")
             from_date = (request.GET.get("from_date") or "").strip()
             to_date = (request.GET.get("to_date") or "").strip()
@@ -2915,10 +3079,6 @@ class DailyEntryAPI(BaseAPIView):
             farm_id = (request.GET.get("farm") or "").strip()
             batch_id = (request.GET.get("batch") or "").strip()
             nobatch_farm_id = (request.GET.get("nobatch_farm") or "").strip()
-            if from_date:
-                qs = qs.filter(date__gte=date_from_query(from_date))
-            if to_date:
-                qs = qs.filter(date__lte=date_from_query(to_date))
             if farm_id:
                 qs = qs.filter(farm_id=farm_id)
             if batch_id:
@@ -2929,48 +3089,84 @@ class DailyEntryAPI(BaseAPIView):
                 qs = qs.filter(batch__end_date__isnull=True)
             elif status == "Inactive":
                 qs = qs.filter(batch__end_date__isnull=False)
+            dated = qs
+            if from_date and date_from_query(from_date):
+                dated = dated.filter(date__gte=date_from_query(from_date))
+            if to_date and date_from_query(to_date):
+                dated = dated.filter(date__lte=date_from_query(to_date))
+            if request.GET.get("whole_batches"):
+                # The registers list every batch with an entry in the dates, and
+                # open each on its whole history. Only those batches are sent --
+                # asking for all history and discarding most of it grew with
+                # every day on record.
+                if dated is not qs:
+                    qs = qs.filter(
+                        Q(batch_id__in=dated.exclude(batch__isnull=True).values("batch_id"))
+                        | Q(batch__isnull=True,
+                            farm_id__in=dated.filter(batch__isnull=True).values("farm_id")))
+            else:
+                qs = dated
             return JsonResponse([_daily_entry_to_dict(r) for r in qs.order_by("-date", "-id")], safe=False)
         except Exception as e:
             return self.handle_exception(e)
 
-    @transaction.atomic
     def post(self, request) -> JsonResponse:
         try:
             data = json.loads(request.body)
-            supervisor_id = data.get("supervisor")
+            supervisor_id = _row_id(data.get("supervisor"), "supervisor")
             default_farm_id = data.get("farm")  # Single Batch Daily Entry: one farm for the whole submission
             rows = data.get("rows") or []
             if not supervisor_id:
                 return JsonResponse({"error": "Supervisor is required"}, status=400)
             if not rows:
                 return JsonResponse({"error": "Add at least one entry row"}, status=400)
-            entry_date = data.get("date") or timezone.localdate().isoformat()
+            sheet_date = _entry_day(data.get("date") or timezone.localdate().isoformat())
+            wanted = [(number, row, _row_id(row.get("farm") or default_farm_id, "farm"))
+                      for number, row in enumerate(rows, start=1)
+                      if row.get("farm") or default_farm_id]
+            farm_ids = {farm_id for _, _, farm_id in wanted}
+            # Checked before anything is written.
+            for farm_id in farm_ids:
+                if not _farm_in_scope(request.user, farm_id):
+                    return JsonResponse({"error": FARM_REFUSED}, status=403)
             created = []
-            for row in rows:
-                if not (row.get("farm") or default_farm_id):
-                    continue
-                instance = DailyEntry(supervisor_id=supervisor_id)
-                _apply_daily_entry_row(instance, row, timezone.datetime.fromisoformat(entry_date).date(),
-                                       request.user, default_farm_id=default_farm_id)
-                instance.full_clean(exclude=["entry_no", "batch"])
-                instance.save()
-                created.append(instance.id)
-                # A backdated row can land ahead of already-saved later rows
-                # in the chain; recompute so every row's stored stock reflects
-                # its true chronological position, not just the ones after it
-                # at the moment each was individually inserted.
-                _recompute_stock_chain(instance.farm_id, instance.feed_1_id)
-                _recompute_stock_chain(instance.farm_id, instance.feed_2_id)
+            # All rows or none. The block sits inside the ``try`` on purpose: a
+            # refused row has to leave it as an exception for the rows already
+            # saved to be undone. When the whole method was atomic the error was
+            # caught inside the transaction, which then committed those rows.
+            with transaction.atomic():
+                _lock_farms(farm_ids)
+                for number, row, farm_id in wanted:
+                    instance = DailyEntry(supervisor_id=supervisor_id)
+                    try:
+                        _apply_daily_entry_row(instance, row, sheet_date, request.user,
+                                               default_farm_id=default_farm_id)
+                        instance.full_clean(exclude=["entry_no", "batch"])
+                    except ValidationError as error:
+                        raise _RowRefused(number, row, farm_id, error)
+                    instance.save()
+                    created.append(instance.id)
+                    # A backdated row can land ahead of already-saved later rows
+                    # in the chain; recompute so every row's stored stock reflects
+                    # its true chronological position, not just the ones after it
+                    # at the moment each was individually inserted.
+                    _recompute_stock_chain(instance.farm_id, instance.feed_1_id)
+                    _recompute_stock_chain(instance.farm_id, instance.feed_2_id)
             if not created:
                 return JsonResponse({"error": "Add at least one entry row with a Farm selected"}, status=400)
             return JsonResponse({"message": "Daily entries created", "ids": created}, status=201)
+        except _RowRefused as refused:
+            return JsonResponse({"error": refused.message, "row": refused.number}, status=400)
+        except ValidationError as error:
+            return JsonResponse({"error": _refusal_text(error)}, status=400)
         except Exception as e:
             return self.handle_exception(e)
 
-    @transaction.atomic
     def put(self, request, id: int) -> JsonResponse:
         try:
-            instance = DailyEntry.objects.get(id=id)
+            instance = _scope_rows(request.user, DailyEntry.objects.all()).filter(id=id).first()
+            if instance is None:
+                return JsonResponse({"error": "Daily entry not found."}, status=404)
             # A settlement finalizes the batch's figures — an entry filed
             # against it afterwards would silently drift from what was paid
             # out for. Frozen the moment the batch closes, not just hidden
@@ -2978,54 +3174,49 @@ class DailyEntryAPI(BaseAPIView):
             if not instance.is_batch_active:
                 return JsonResponse(
                     {"error": "This entry's batch is closed and cannot be edited."}, status=400)
-            old_feed_ids = {instance.feed_1_id, instance.feed_2_id}
+            from broiler.services.daily_entry_rules import feed_chains, recompute_chains
+
+            old_chains = feed_chains([instance])
             data = json.loads(request.body)
             if data.get("supervisor"):
-                instance.supervisor_id = data["supervisor"]
-            entry_date = instance.date
-            if data.get("date"):
-                entry_date = timezone.datetime.fromisoformat(data["date"]).date()
+                instance.supervisor_id = _row_id(data["supervisor"], "supervisor")
             # Farm isn't editable from the edit modal (it's the grouping key),
             # so fall back to the row's existing farm rather than letting a
             # payload without "farm" wipe it out.
-            _apply_daily_entry_row(instance, data, entry_date, request.user, default_farm_id=instance.farm_id)
-            instance.full_clean(exclude=["entry_no", "batch"])
-            instance.save()
-            # Editing this row's date/Kgs/feed item invalidates the stored
-            # closing stock of every later row chained after it — recompute
-            # both the old and new feed items' full chains, not just this row.
-            for item_id in old_feed_ids | {instance.feed_1_id, instance.feed_2_id}:
-                _recompute_stock_chain(instance.farm_id, item_id)
+            new_farm = _row_id(data.get("farm"), "farm")
+            if new_farm and not _farm_in_scope(request.user, new_farm):
+                return JsonResponse({"error": FARM_REFUSED}, status=403)
+            # One unit, inside the ``try`` for the same reason as in post().
+            with transaction.atomic():
+                _lock_farms({instance.farm_id, new_farm})
+                _apply_daily_entry_row(instance, data, instance.date, request.user,
+                                       default_farm_id=instance.farm_id)
+                instance.full_clean(exclude=["entry_no", "batch"])
+                instance.save()
+                # Editing this row's date/Kgs/feed item invalidates the stored
+                # closing stock of every later row chained after it — recompute
+                # both the old and new feed items' full chains, not just this row.
+                recompute_chains(old_chains | feed_chains([instance]))
             return JsonResponse({"message": "Daily entry updated"})
-        except DailyEntry.DoesNotExist:
-            raise Http404("Daily entry not found")
+        except ValidationError as error:
+            return JsonResponse({"error": _refusal_text(error)}, status=400)
         except Exception as e:
             return self.handle_exception(e)
 
     def delete(self, request, id: int) -> JsonResponse:
+        from broiler.services.daily_entry_rules import delete_entries, delete_refusal
+
         try:
-            instance = DailyEntry.objects.get(id=id)
-            if not instance.is_batch_active:
-                return JsonResponse(
-                    {"error": "This entry's batch is closed and cannot be deleted."}, status=400)
-            # Deleting a middle entry would leave every later row's stored
-            # stock chained off a balance that no longer exists — restrict
-            # deletion to the most recent entry in the batch (or, for entries
-            # with no batch, the most recent for that farm) so entries can
-            # only be removed newest-first, back toward older ones.
-            group_filter = ({"batch_id": instance.batch_id} if instance.batch_id
-                             else {"farm_id": instance.farm_id, "batch_id": None})
-            newer_exists = (DailyEntry.objects.filter(**group_filter).exclude(id=instance.id)
-                             .filter(Q(date__gt=instance.date) | (Q(date=instance.date) & Q(id__gt=instance.id)))
-                             .exists())
-            if newer_exists:
-                return JsonResponse(
-                    {"error": "Only the most recent entry in this batch can be deleted. Delete newer entries first."},
-                    status=400)
-            instance.delete()
+            instance = _scope_rows(request.user, DailyEntry.objects.all()).filter(id=id).first()
+            if instance is None:
+                return JsonResponse({"error": "Daily entry not found."}, status=404)
+            with transaction.atomic():
+                _lock_farms({instance.farm_id})
+                refusal = delete_refusal(instance)
+                if refusal:
+                    return JsonResponse({"error": refusal}, status=400)
+                delete_entries([instance])
             return JsonResponse({"message": "Daily entry deleted"})
-        except DailyEntry.DoesNotExist:
-            raise Http404("Daily entry not found")
         except Exception as e:
             return self.handle_exception(e)
 
@@ -3544,9 +3735,17 @@ def daily_entry_lookup_payload(farm_id, date_str=None, batch_id=None):
 def daily_entry_farm_lookup(request):
     """GET ?farm=&date= — the web form's wrapper around
     ``daily_entry_lookup_payload``."""
-    return JsonResponse(daily_entry_lookup_payload(request.GET.get("farm"),
-                                                   request.GET.get("date"),
-                                                   request.GET.get("batch")))
+    try:
+        farm_id = _row_id(request.GET.get("farm"), "farm")
+        batch_id = _row_id(request.GET.get("batch"), "batch")
+    except ValidationError as error:
+        return JsonResponse({"error": _refusal_text(error)}, status=400)
+    if farm_id and not _farm_in_scope(request.user, farm_id):
+        return JsonResponse({"error": FARM_REFUSED}, status=403)
+    # An unreadable date is treated as none given.
+    day = date_from_query(request.GET.get("date"))
+    return JsonResponse(daily_entry_lookup_payload(
+        farm_id, day.isoformat() if day else None, batch_id))
 
 
 @login_required
@@ -3568,11 +3767,18 @@ def daily_entry_stock_lookup(request):
     if not farm_id or not item_id or not entry_date:
         return JsonResponse({"stock": "0"})
     try:
+        farm_id = _row_id(farm_id, "farm")
+        item_id = _row_id(item_id, "feed item")
+        d = _entry_day(entry_date)
+    except ValidationError as error:
+        return JsonResponse({"error": _refusal_text(error)}, status=400)
+    if not _farm_in_scope(request.user, farm_id):
+        return JsonResponse({"error": FARM_REFUSED}, status=403)
+    try:
         editing = int(request.GET.get("entry") or 0) or None
     except ValueError:
         editing = None
-    d = timezone.datetime.fromisoformat(entry_date).date()
-    stock = DailyEntry.previous_stock(farm_id, int(item_id), d, editing)
+    stock = DailyEntry.previous_stock(farm_id, item_id, d, editing)
     return JsonResponse({"stock": str(stock)})
 
 
@@ -3870,8 +4076,13 @@ def daily_entry_group_delete(request):
     group at once leaves no later row anywhere still chained to it."""
     if request.method != "DELETE":
         return JsonResponse({"error": "Method not allowed"}, status=405)
-    batch_id = (request.GET.get("batch") or "").strip()
-    farm_id = (request.GET.get("farm") or "").strip()
+    from broiler.services.daily_entry_rules import batch_is_closed, delete_entries
+
+    try:
+        batch_id = _row_id(request.GET.get("batch"), "batch")
+        farm_id = _row_id(request.GET.get("farm"), "farm")
+    except ValidationError as error:
+        return JsonResponse({"error": _refusal_text(error)}, status=400)
     if batch_id:
         qs = DailyEntry.objects.filter(batch_id=batch_id)
     elif farm_id:
@@ -3881,7 +4092,13 @@ def daily_entry_group_delete(request):
     count = qs.count()
     if not count:
         return JsonResponse({"error": "No entries found for this batch"}, status=404)
-    qs.delete()
+    if _scope_rows(request.user, qs).count() != count:
+        return JsonResponse({"error": FARM_REFUSED}, status=403)
+    if batch_id and batch_is_closed(BroilerBatch.objects.filter(id=batch_id).first()):
+        return JsonResponse(
+            {"error": "This batch is closed, so its entries cannot be deleted."}, status=400)
+    with transaction.atomic():
+        delete_entries(qs)
     return JsonResponse({"message": f"Deleted {count} entries"})
 
 
@@ -12502,46 +12719,47 @@ def _save_farm_location_capture(data, oid):
     return instance
 
 
+@transaction.atomic
 def _save_daily_entry(data, oid):
     """What an approved Daily Entry (or Single Batch Daily Entry — same model,
     a different tab) change request replays — same field application as
     DailyEntryAPI.put(), dict-in rather than request-in. Add is never
     requested through this path (a user needs the add right for that), so oid
-    is always given in practice."""
+    is always given in practice.
+
+    Atomic in its own right: the reviewing view catches errors inside its own
+    transaction, which would otherwise keep a half-applied change."""
+    from broiler.services.daily_entry_rules import feed_chains, recompute_chains
+
     instance = get_object_or_404(DailyEntry, id=oid) if oid else DailyEntry()
-    old_feed_ids = {instance.feed_1_id, instance.feed_2_id}
+    old_chains = feed_chains([instance]) if instance.pk else set()
     if data.get("supervisor"):
-        instance.supervisor_id = data["supervisor"]
+        instance.supervisor_id = _row_id(data["supervisor"], "supervisor")
     entry_date = instance.date if instance.pk else timezone.localdate()
-    if data.get("date"):
-        entry_date = timezone.datetime.fromisoformat(data["date"]).date()
+    _lock_farms({instance.farm_id, _row_id(data.get("farm"), "farm")})
     # Farm isn't editable from the edit modal (it's the grouping key), so fall
     # back to the row's existing farm rather than letting a payload without
     # "farm" wipe it out.
     _apply_daily_entry_row(instance, data, entry_date, None, default_farm_id=instance.farm_id)
     instance.full_clean(exclude=["entry_no", "batch"])
     instance.save()
-    for item_id in old_feed_ids | {instance.feed_1_id, instance.feed_2_id}:
-        _recompute_stock_chain(instance.farm_id, item_id)
+    recompute_chains(old_chains | feed_chains([instance]))
     return instance
 
 
+@transaction.atomic
 def _delete_daily_entry(instance):
-    """Re-checks the tail-only invariant at approval time rather than trusting
-    it was still true when the request was submitted — a newer entry may have
-    landed in the meantime, which a bare delete would leave chained off a
-    balance that no longer exists. Raising here (rather than deleting) leaves
-    the request pending for a reviewer to reject or revisit, instead of
-    silently corrupting a later row's stored stock."""
-    group_filter = ({"batch_id": instance.batch_id} if instance.batch_id
-                     else {"farm_id": instance.farm_id, "batch_id": None})
-    newer_exists = (DailyEntry.objects.filter(**group_filter).exclude(id=instance.id)
-                     .filter(Q(date__gt=instance.date) | (Q(date=instance.date) & Q(id__gt=instance.id)))
-                     .exists())
-    if newer_exists:
-        raise ValidationError(
-            "Only the most recent entry in this batch can be deleted. Delete newer entries first.")
-    instance.delete()
+    """Re-checks the closed-batch and newest-first rules at approval time rather
+    than trusting they held when the request was submitted — a newer entry may
+    have landed, or the batch closed, in the meantime. Raising leaves the
+    request pending for a reviewer to reject or revisit."""
+    from broiler.services.daily_entry_rules import delete_entries, delete_refusal
+
+    _lock_farms({instance.farm_id})
+    refusal = delete_refusal(instance)
+    if refusal:
+        raise ValidationError(refusal)
+    delete_entries([instance])
 
 
 def _save_medicine_entry(data, oid):

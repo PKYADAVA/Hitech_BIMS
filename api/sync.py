@@ -6,6 +6,8 @@ ERP can only know what a device is sitting on if the device says. That is all
 the heartbeat is: the latest word from one phone, kept as a snapshot for the
 administrator's monitor.
 """
+from decimal import Decimal, InvalidOperation
+
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers, status
@@ -107,6 +109,14 @@ def wants_override(payload):
     return str(payload.get(OVERRIDE_FLAG, "")) == OVERRIDE_VALUE
 
 
+def _same_figure(theirs, mine):
+    """850 and 850.00 are one weight, so numbers are compared as numbers."""
+    try:
+        return Decimal(str(theirs).strip()) == Decimal(str(mine).strip())
+    except InvalidOperation:
+        return str(theirs).strip() == str(mine).strip()
+
+
 def check_daily_entry_conflict(payload, existing):
     """Whether a queued Daily Entry disagrees with one already filed.
 
@@ -126,7 +136,11 @@ def check_daily_entry_conflict(payload, existing):
     compared = (
         ("mortality", "Mortality"),
         ("culls", "Culls"),
-        ("avg_weight", "Average Weight"),
+        ("avg_weight_gms", "Average Weight"),
+        ("feed_1", "Feed 1"),
+        ("feed_1_qty", "Feed 1 Kgs"),
+        ("feed_2", "Feed 2"),
+        ("feed_2_qty", "Feed 2 Kgs"),
     )
     differences = []
     for field, label in compared:
@@ -136,7 +150,7 @@ def check_daily_entry_conflict(payload, existing):
         mine = payload.get(field)
         if theirs is None or mine in (None, ""):
             continue
-        if str(theirs).strip() != str(mine).strip():
+        if not _same_figure(theirs, mine):
             differences.append({"field": field, "label": label,
                                 "server": str(theirs), "local": str(mine)})
     if not differences:

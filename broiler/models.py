@@ -1260,7 +1260,8 @@ class DailyEntry(models.Model):
 
     @property
     def is_batch_active(self):
-        return bool(self.batch and self.batch.end_date is None)
+        return bool(self.batch and self.batch.end_date is None
+                    and not self.batch.is_closed)
 
     def save(self, *args, **kwargs):
         is_new = self._state.adding
@@ -1321,24 +1322,24 @@ class DailyEntry(models.Model):
         return short
 
     def clean(self):
-        """Refuse an entry that feeds more than the farm has been sent.
+        """Refuse what the farm's records could not hold.
 
-        The Stock column has shown the shortfall for a while; it was still
-        possible to save through it, and the balance then carried the error
-        forward into every later entry on that farm — which is how a feed
-        ledger ends up reading minus twenty-five kilograms.
+        Feeding more than the farm has been sent, and every rule in
+        ``broiler.services.daily_entry_rules``: closed batches, a second entry
+        for a day, more birds lost than are alive and so on.
         """
+        from broiler.services.daily_entry_rules import entry_errors, saved_version
+
         super().clean()
         short = self.feed_shortfalls()
-        if short:
-            raise ValidationError({
-                "feed_1_qty": [
-                    "%s: only %s kg is at this farm on %s, and this entry feeds %s."
-                    % (item, available, self.date.strftime("%d-%m-%Y") if self.date else "",
-                       qty)
-                    for item, qty, available in short
-                ]
-            })
+        errors = entry_errors(self, saved_version(self), later_feed=not short)
+        errors += [
+            "%s: only %s kg is at this farm on %s, and this entry feeds %s."
+            % (item, available, self.date.strftime("%d-%m-%Y") if self.date else "", qty)
+            for item, qty, available in short
+        ]
+        if errors:
+            raise ValidationError(errors)
 
     @staticmethod
     def previous_stock(farm_id, item_id, before_date, before_id):

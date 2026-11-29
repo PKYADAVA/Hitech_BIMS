@@ -184,6 +184,22 @@ class DailyEntryPhotoSerializer(serializer_factory(DailyEntryPhoto)):
         return attrs
 
 
+class DailyEntryDeleteRules:
+    """Deleting from the phone: closed batches and newest-first, as on the web,
+    and the farm's stored stock restated afterwards."""
+
+    def perform_destroy(self, instance):
+        from django.db import transaction
+
+        from .services.daily_entry_rules import delete_entries, delete_refusal
+
+        with transaction.atomic():
+            refusal = delete_refusal(instance)
+            if refusal:
+                raise serializers.ValidationError(refusal)
+            delete_entries([instance])
+
+
 class DailyEntrySerializer(serializer_factory(DailyEntry)):
     """Daily Entry write logic identical to the web form's
     ``broiler.views._apply_daily_entry_row``: the batch, the birds' age and the
@@ -202,25 +218,121 @@ class DailyEntrySerializer(serializer_factory(DailyEntry)):
     every row after it (same reason the web form calls it).
     """
 
+    #: Every field a rule reads, so the check sees the row as it would be saved.
+    _RULE_FIELDS = ("farm", "batch", "date", "mortality", "culls", "feed_1",
+                    "feed_1_qty", "feed_2", "feed_2_qty", "avg_weight_gms")
+
     def validate(self, attrs):
-        from .views import _resolve_batch
+        from .views import _open_batches_for_farm, _resolve_batch
 
         attrs = super().validate(attrs)
+        self._already_filed, self._take_phone_figures = None, False
 
-        # DRF does not run Model.clean, so the feed-stock guard is called here
-        # too. Both doors have to be shut: the phone posts through this
-        # serializer and the web form through full_clean, and a rule enforced on
-        # one of them is a rule the other route walks straight past.
-        probe = DailyEntry(
-            farm=attrs.get("farm") or getattr(self.instance, "farm", None),
-            date=attrs.get("date") or getattr(self.instance, "date", None),
-            feed_1=attrs.get("feed_1", getattr(self.instance, "feed_1", None)),
-            feed_2=attrs.get("feed_2", getattr(self.instance, "feed_2", None)),
-            feed_1_qty=attrs.get("feed_1_qty", getattr(self.instance, "feed_1_qty", 0)) or 0,
-            feed_2_qty=attrs.get("feed_2_qty", getattr(self.instance, "feed_2_qty", 0)) or 0,
-        )
-        probe.pk = self.instance.pk if self.instance else None
+        farm = attrs.get("farm") or getattr(self.instance, "farm", None)
+        if farm is not None:
+            self._require_farm(farm)
+            # The chosen batch, checked against the farm, falling back to the
+            # farm's active one — the web form's rule. Overriding with the
+            # active batch unconditionally meant a supervisor who picked one of
+            # two open flocks had the entry filed against the other.
+            chosen = attrs.get("batch") or getattr(self.instance, "batch", None)
+            if (chosen is None and self.instance is None
+                    and _open_batches_for_farm(farm.id).count() > 1):
+                raise serializers.ValidationError(
+                    {"non_field_errors": [
+                        "This farm has more than one open batch. Choose the batch."]})
+            if self.instance is not None and "batch" not in attrs and farm == self.instance.farm:
+                attrs["batch"] = self.instance.batch      # unnamed, so unchanged
+            else:
+                attrs["batch"] = _resolve_batch(farm.id, chosen.id if chosen else None)
+
+        # A day that is already recorded is not a second record to add. Only on
+        # create: an edit is somebody deliberately changing a row they can
+        # already see, which is the opposite situation.
+        existing = None
+        if self.instance is None:
+            existing = self._filed_already(attrs)
+        if existing is not None:
+            self._already_filed = existing
+            if not self._take_phone_figures:
+                return attrs                    # the same figures: nothing to do
+
+        # DRF does not run Model.clean, so the same guards are called here. Both
+        # doors have to be shut: the phone posts through this serializer and the
+        # web form through full_clean, and a rule enforced on one of them is a
+        # rule the other route walks straight past.
+        self._check_rules(attrs, existing or self.instance)
+        return attrs
+
+    def _require_farm(self, farm):
+        """The same farm limit the web forms apply."""
+        from user.services.scoping import farms_for
+
+        request = self.context.get("request")
+        if request is not None and not farms_for(
+                request.user, BroilerFarm.objects.all()).filter(id=farm.id).exists():
+            raise serializers.ValidationError(
+                {"farm": ["You do not have access to this farm."]})
+
+    def _filed_already(self, attrs):
+        """The entry already saved for this flock and day, if there is one.
+
+        Different figures are handed back to the phone as a conflict, to be
+        decided. The same figures need no second row. A second row for the day
+        is never made: it counted the deaths and the feed twice.
+        """
+        from api.sync import check_daily_entry_conflict, wants_override
+
+        farm, batch, on = attrs.get("farm"), attrs.get("batch"), attrs.get("date")
+        if not (farm and on):
+            return None
+        existing = DailyEntry.objects.filter(farm=farm, date=on, batch=batch).first()
+        if existing is None:
+            return None
+        raw = getattr(self, "initial_data", {}) or {}
+        payload = {**raw, **attrs}
+        if wants_override(payload):
+            # "Accept mine": their figures replace the saved ones, which is an
+            # edit and needs the right to edit.
+            self._require_edit_right()
+            self._take_phone_figures = True
+            return existing
+        conflict = check_daily_entry_conflict(payload, existing)
+        if conflict:
+            raise conflict
+        return existing
+
+    def _require_edit_right(self):
+        from user.access import user_can
+        from user.services.mobile_access import mobile_can
+
+        request = self.context.get("request")
+        if request is None:
+            return
+        if not (user_can(request.user, "daily_entry_list", "edit")
+                and mobile_can(request.user, "daily_entry_list", "edit")):
+            raise serializers.ValidationError({"non_field_errors": [
+                "This day is already recorded, and replacing it needs the right "
+                "to edit Daily Entry. Ask the office to correct it."]})
+
+    def _check_rules(self, attrs, saved):
+        from .services.daily_entry_rules import entry_errors, saved_version
+
+        values = {}
+        for name in self._RULE_FIELDS:
+            if name in attrs:
+                values[name] = attrs[name]
+            elif saved is not None:
+                values[name] = getattr(saved, name)
+        probe = DailyEntry(**{k: v for k, v in values.items() if v is not None})
+        probe.pk = saved.pk if saved is not None else None
+        if not (probe.farm_id and probe.date):
+            return
+        old = saved_version(probe)
         short = probe.feed_shortfalls()
+        errors = entry_errors(probe, old, later_feed=not short)
+        if errors:
+            raise serializers.ValidationError({"non_field_errors": errors})
         if short:
             raise serializers.ValidationError({
                 "feed_1_qty": [
@@ -229,44 +341,6 @@ class DailyEntrySerializer(serializer_factory(DailyEntry)):
                     for item, qty, available in short
                 ]
             })
-        farm = attrs.get("farm") or getattr(self.instance, "farm", None)
-        if farm is not None:
-            # The chosen batch, checked against the farm, falling back to the
-            # farm's active one — the web form's rule. Overriding with the
-            # active batch unconditionally meant a supervisor who picked one of
-            # two open flocks had the entry filed against the other.
-            chosen = attrs.get("batch") or getattr(self.instance, "batch", None)
-            attrs["batch"] = _resolve_batch(farm.id, chosen.id if chosen else None)
-
-        # A day that is already recorded, with different figures, is not a
-        # correction to apply — it is two people's counts of the same shed. Only
-        # on create: an edit is somebody deliberately changing a row they can
-        # already see, which is the opposite situation.
-        if self.instance is None:
-            self._raise_if_conflicting(attrs)
-        return attrs
-
-    def _raise_if_conflicting(self, attrs):
-        """Refuse to overwrite a day somebody else has already filed.
-
-        A supervisor records ten dead birds in Shed 2 on the 8th; by the time
-        their phone finds signal the office has entered seven for the same day.
-        Taking the newer one means taking whichever handset found signal last,
-        and losing a real number without telling anybody. The phone is handed
-        both figures instead (see api/sync.py).
-        """
-        from api.sync import check_daily_entry_conflict
-
-        farm = attrs.get("farm")
-        batch = attrs.get("batch")
-        on = attrs.get("date")
-        if not (farm and on):
-            return
-        existing = DailyEntry.objects.filter(farm=farm, date=on, batch=batch).first()
-        raw = getattr(self, "initial_data", {}) or {}
-        conflict = check_daily_entry_conflict({**raw, **attrs}, existing)
-        if conflict:
-            raise conflict
 
     def _current(self, validated_data, name, default=None):
         """Field value for this write: the incoming value when supplied,
@@ -313,6 +387,15 @@ class DailyEntrySerializer(serializer_factory(DailyEntry)):
         _recompute_stock_chain(instance.farm_id, instance.feed_2_id)
 
     def create(self, validated_data):
+        existing = getattr(self, "_already_filed", None)
+        if existing is not None:
+            if not self._take_phone_figures:
+                return existing
+            self.instance = existing
+            try:
+                return self.update(existing, validated_data)
+            finally:
+                self.instance = None
         request = self.context.get("request")
         if request is not None and not validated_data.get("entry_by"):
             validated_data["entry_by"] = request.user
@@ -764,6 +847,20 @@ class FeedItemListView(V1ViewMixin, APIView):
         return Response(_item_options(feed_items().filter(is_active=True)))
 
 
+def _refuse_farm(request):
+    """A response refusing the ``farm`` asked about, or None when it is theirs."""
+    from user.services.scoping import farms_for
+
+    farm_id = (request.query_params.get("farm") or "").strip()
+    if not farm_id:
+        return None
+    if not farm_id.isdigit():
+        return Response({"error": "Choose a valid farm."}, status=400)
+    if not farms_for(request.user, BroilerFarm.objects.all()).filter(id=farm_id).exists():
+        return Response({"error": "You do not have access to this farm."}, status=403)
+    return None
+
+
 class DailyEntryLookupView(V1ViewMixin, APIView):
     """GET /api/v1/broiler/daily-entry-lookup?farm=<id>&date=<iso> — everything
     the Daily Entry form needs to advise the user: the active batch and age,
@@ -785,6 +882,9 @@ class DailyEntryLookupView(V1ViewMixin, APIView):
     def get(self, request):
         from .views import daily_entry_lookup_payload
 
+        refused = _refuse_farm(request)
+        if refused:
+            return refused
         return Response(daily_entry_lookup_payload(
             request.query_params.get("farm"),
             request.query_params.get("date"),
@@ -840,6 +940,11 @@ class DailyEntryStockLookupView(V1ViewMixin, APIView):
         entry_date = parse_date(request.query_params.get("date") or "")
         if not farm_id or not item_id or not entry_date:
             return Response({"stock": "0"})
+        refused = _refuse_farm(request)
+        if refused:
+            return refused
+        if not str(item_id).isdigit():
+            return Response({"error": "Choose a valid feed item."}, status=400)
         stock = DailyEntry.previous_stock(farm_id, int(item_id), entry_date, None)
         return Response({"stock": str(stock)})
 
@@ -875,7 +980,8 @@ def register(router) -> None:
 
     # --- Transactions (full CRUD, cursor-paginated feeds) ---------------
     register_model(router, "broiler/daily-entries", DailyEntry,
-                   serializer=DailyEntrySerializer, cursor=True)
+                   serializer=DailyEntrySerializer, cursor=True,
+                   mixins=(DailyEntryDeleteRules,))
     # Extra photo evidence, one row per picture. Uploaded after the entry
     # itself, since each photo needs the entry's id to hang off.
     register_model(router, "broiler/daily-entry-photos", DailyEntryPhoto,

@@ -94,6 +94,10 @@ class SyncConflictTests(TestCase):
         self.post_entry(7)
         forced = self.post_entry(10, __resolve_conflict="accept_offline")
         self.assertEqual(forced.status_code, 201)
+        # Theirs replaces the saved figure. A second row for the day would
+        # count seven deaths and ten, seventeen birds that did not die.
+        self.assertEqual(list(DailyEntry.objects.filter(date=self.today)
+                              .values_list("mortality", flat=True)), [10])
 
 
 class SyncHeartbeatTests(TestCase):

@@ -12,10 +12,9 @@
  *
  * Almost none of it blocks a save — a farm genuinely can be off standard, and
  * a supervisor standing in the shed is the one who knows why, so most of this
- * is advisory (`issues`, confirmed through rather than refused). The two
- * exceptions are `blockers` (see `Advice.blockers`): feeding more than stock
- * allows, and a weighing gone stale — both are missing/wrong data the app can
- * check for certain, not a judgement call to defer to the supervisor on.
+ * is advisory (`issues`, confirmed through rather than refused). The one
+ * exception is `blockers` (see `Advice.blockers`): feeding more than stock
+ * allows, which the app can check for certain and the server refuses.
  */
 
 /** Allow 10% over the breed-standard daily feed before flagging (web FEED_TOLERANCE). */
@@ -251,12 +250,9 @@ export interface Advice {
   /**
    * Problems that must not be saved through at all, as opposed to confirmed.
    *
-   * Two cases: feeding more than the farm has been sent (the server refuses
-   * it outright, and saving through it would put that farm's feed ledger into
-   * a deficit every later entry then carries forward), and a weighing gone
-   * more than two days stale with no fresh one on this entry (missing data,
-   * not a judgement call a supervisor can defend the way an off-standard
-   * reading can).
+   * One case: feeding more than the farm has been sent. The server refuses it
+   * outright, and saving through it would put that farm's feed ledger into a
+   * deficit every later entry then carries forward.
    */
   blockers: string[];
   /** The changeover gauge, when a capped item is selected. */
@@ -536,18 +532,16 @@ export function adviseDailyEntry(
     }
   }
 
-  // Weighing gone three days stale (as of this entry's own date) is the one
-  // other thing here that blocks a save (alongside feeding more than stock
-  // allows, above) rather than just warning: a supervisor can defend an
-  // off-standard weight, but a flock nobody has actually weighed in three
-  // days is missing data, not a judgement call. Resolved the moment this
-  // entry carries its own weight — the gap is measured off the *last saved*
-  // weighing, not this one.
+  // A weighing gone three days stale (as of this entry's own date) is asked
+  // about before saving, not refused: weighing is sometimes skipped for a day,
+  // and a refusal only invites a made-up figure. Same as the web forms.
+  // Resolved the moment this entry carries its own weight — the gap is
+  // measured off the *last saved* weighing, not this one.
   if (!actW && weighGapTone(lastWeightNote(lookup, today)?.days ?? null) === "bad") {
-    blockers.push(
+    issues.push(
       `Body weight hasn't been recorded in over 2 days (last: ${
         lookup.last_weight_date ? shortDate(lookup.last_weight_date) : "never"
-      }) — enter this entry's Avg. Weight before saving`
+      }) — consider entering this entry's Avg. Weight`
     );
   }
 

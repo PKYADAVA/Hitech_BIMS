@@ -869,9 +869,8 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
     const advised = filled.map((r) =>
       [r, adviseDailyEntry(r.lookup, r.values, openingFor(r), priorFor(r), r.date || undefined)] as const);
 
-    // Refused, not confirmed — see Advice.blockers for the two cases (feed
-    // over stock, a weighing gone stale): both are missing/wrong data, not a
-    // judgement call to let the supervisor save through.
+    // Refused, not confirmed — see Advice.blockers: feeding more than the
+    // farm holds is not a judgement call to let the supervisor save through.
     const blockers = advised.flatMap(([r, a]) =>
       a.blockers.map((b) => `${farmLabel(r)}: ${b}`));
     if (blockers.length) {

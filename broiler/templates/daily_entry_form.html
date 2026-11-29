@@ -187,8 +187,8 @@
 <script>
 const EDIT_ID = {{ edit_id|default:"null" }};
 const REQUEST_MODE = {{ request_mode|yesno:"true,false" }};
-const farmOptions = `<option value="">select</option>{% for f in farms %}<option value="{{ f.id }}">{{ f.farm_name|escapejs }}</option>{% endfor %}`;
-const feedOptions = `<option value="">select</option>{% for item in items %}<option value="{{ item.id }}">{{ item.item_code|escapejs }} - {{ item.description|escapejs }}</option>{% endfor %}`;
+const farmOptions = `<option value="">select</option>{% for f in farms %}<option value="{{ f.id }}">{{ f.farm_name|force_escape|escapejs }}</option>{% endfor %}`;
+const feedOptions = `<option value="">select</option>{% for item in items %}<option value="{{ item.id }}">{{ item.item_code|force_escape|escapejs }} - {{ item.description|force_escape|escapejs }}</option>{% endfor %}`;
 // Farms assigned to each supervisor (BroilerFarm.supervisor) — picking a
 // supervisor narrows the Farm dropdown to just their farms.
 const FARMS_BY_SUPERVISOR = {};
@@ -282,7 +282,7 @@ function row() {
     <td class="fg2"><select class="form-select feed-2">${feedOptions}</select><div class="phase-hint-2 small mt-1"></div></td>
     <td class="fg2"><input class="form-control bg-light stock-2" readonly placeholder="auto"><div class="stock-warn small mt-1"></div></td>
     <td class="fg2"><input class="form-control kgs-2" type="number" min="0" step=".01" value="0"></td>
-    <td><input class="form-control avg-wt" type="number" min="0" step=".01" value="0"><div class="wt-hint small mt-1"></div></td>
+    <td><input class="form-control avg-wt" type="number" min="0" step=".01" value="0"><div class="wt-hint small mt-1"></div><div class="last-wt small text-muted mt-1"></div></td>
     <td><input class="form-control remarks"></td>
     <td class="text-nowrap">
       <button type="button" class="btn btn-sm btn-outline-primary add-row-inline me-1" title="Add Row"><i class="fas fa-plus"></i></button>
@@ -295,7 +295,7 @@ function row() {
   // fillRowForFarm counts the rows already on this farm, so the carried row
   // lands on the next day rather than repeating the last one's date.
   const carried = carryFarmAndBatch(prev, tr);
-  if (carried) fillRowForFarm(tr, carried, true);
+  if (carried) fillRowForFarm(tr, carried);
   refreshRowAddButtons();
   return tr;
 }
@@ -327,46 +327,6 @@ function refreshRowAddButtons() {
 function entryRows() {
   return [...document.querySelectorAll('#row-table tbody tr')]
     .filter(tr => tr.querySelector('.farm'));
-}
-
-// Live running-stock preview. Each row here has its own Farm, so the
-// balance is chained per farm+item pair — most rows use a different farm
-// so each just shows its own opening-minus-own-kgs, but if the same farm
-// is entered on two rows the same day, the second correctly shows the
-// balance after the first row's consumption rather than repeating it.
-let stockPreviewToken = 0;
-async function recomputeStockPreview() {
-  const myToken = ++stockPreviewToken;
-  const rows = entryRows();
-  const openingCache = {};
-  const running = {};
-  for (const tr of rows) {
-    const farmId = tr.querySelector('.farm').value;
-    const dateVal = tr.querySelector('.date').value;
-    for (const [selCls, stockCls, kgsCls] of [['.feed-1', '.stock-1', '.kgs-1'], ['.feed-2', '.stock-2', '.kgs-2']]) {
-      const itemId = tr.querySelector(selCls).value;
-      const stockInput = tr.querySelector(stockCls);
-      if (!farmId || !itemId) { stockInput.value = ''; flagShortfall(stockInput, 0, 0); continue; }
-      const key = `${farmId}:${itemId}`;
-      if (!(key in running)) {
-        if (!(key in openingCache)) {
-          // entry=EDIT_ID excludes this row's own saved Kgs from the balance
-          // it is being weighed against — otherwise an unchanged edit would
-          // look short by its own already-counted consumption.
-          const entryQ = EDIT_ID ? `&entry=${EDIT_ID}` : '';
-          const resp = await fetch(`{% url 'daily_entry_stock_lookup' %}?farm=${farmId}&item=${itemId}&date=${dateVal}${entryQ}`);
-          const data = await resp.json();
-          if (myToken !== stockPreviewToken) return; // a newer recompute superseded this one
-          openingCache[key] = Number(data.stock) || 0;
-        }
-        running[key] = openingCache[key];
-      }
-      const kgs = Number(tr.querySelector(kgsCls).value) || 0;
-      running[key] -= kgs;
-      stockInput.value = running[key].toFixed(2);
-      flagShortfall(stockInput, running[key], kgs);
-    }
-  }
 }
 
 /**
@@ -405,38 +365,64 @@ function addDaysISO(iso, n) {
   return dt.toISOString().slice(0, 10);
 }
 
-function fillRowForFarm(tr, farmId, isNew) {
-  // Count other rows already using this farm NOW (synchronously) — each repeat
+function fillRowForFarm(tr, farmId) {
+  const batchSel = tr.querySelector('.batch');
+  const chosen = batchSel.value;
+  // Count the rows above on the same flock NOW (synchronously) — each repeat
   // advances the date one day. Order- and timing-independent.
-  let others = 0;
-  entryRows().forEach(r => {
-    const s = r.querySelector('.farm');
-    if (r !== tr && s && s.value === farmId) others++;
-  });
-  fetch(`{% url 'daily_entry_farm_lookup' %}?farm=${farmId}`).then(r => r.json()).then(base => {
-    let target = others > 0 ? addDaysISO(base.next_date, others) : base.next_date;
-    if (target > TODAY) {
-      if (isNew) {
-        // The carried flock has no day left to record — but the row itself is
-        // still wanted, because the usual reason for adding one is a *different*
-        // farm. Removing it would block that, so it is handed back empty.
-        alert('This flock is already recorded up to today. Choose another farm for this row.');
-        const farmSel = tr.querySelector('.farm');
-        farmSel.value = '';
-        if (window.jQuery) jQuery(farmSel).trigger('change.select2');
-        fillBatchSelect(tr.querySelector('.batch'), []);
+  const rowsAbove = batchId => {
+    let n = 0;
+    for (const r of entryRows()) {
+      if (r === tr) break;
+      const f = rowFlock(r);
+      if (f.farm === String(farmId) && f.batch === batchId) n++;
+    }
+    return n;
+  };
+  // An answer for a farm or batch the row has since moved off is dropped.
+  const moved = batchId => tr.querySelector('.farm').value !== String(farmId)
+    || batchSel.value !== batchId;
+  // Every lookup names the row's batch: without it the server answers for the
+  // farm's newest open flock, which is not necessarily the one chosen.
+  const lookup = (batchId, dateVal) => fetch(`{% url 'daily_entry_farm_lookup' %}?farm=${farmId}`
+    + (batchId ? `&batch=${batchId}` : '') + (dateVal ? `&date=${dateVal}` : '')).then(r => r.json());
+
+  lookup(chosen).then(base => {
+    if (moved(chosen)) return;
+    if (!chosen) {
+      fillBatchSelect(batchSel, base.batches);
+      // More than one open flock: nothing about the day can be said until one
+      // is picked, and picking it runs this again.
+      if (!batchSel.value && (base.batches || []).length > 1) {
         tr.querySelector('.date').value = TODAY;
         tr.querySelector('.age').value = '';
+        clearFlockData(tr);
         recomputeStockPreview();
         return;
       }
-      target = TODAY;                     // never past today
+    }
+    const batchId = batchSel.value;
+    const others = rowsAbove(batchId);
+    let target = others > 0 ? addDaysISO(base.next_date, others) : base.next_date;
+    if (target > TODAY) {
+      // The flock has no day left to record, and a day is recorded once. The
+      // row is still wanted -- usually for a different farm -- so it is handed
+      // back empty rather than removed.
+      alert('This flock is already recorded up to today. Choose another farm for this '
+            + 'row, or edit the saved entry from the register.');
+      const farmSel = tr.querySelector('.farm');
+      farmSel.value = '';
+      if (window.jQuery) jQuery(farmSel).trigger('change.select2');
+      fillBatchSelect(batchSel, []);
+      tr.querySelector('.date').value = TODAY;
+      tr.querySelector('.age').value = '';
+      clearFlockData(tr);
+      recomputeStockPreview();
+      return;
     }
     // Age / phase / std / live birds are all date-specific — resolve for target.
-    const chosen = tr.querySelector('.batch').value;
-    const batchQ = chosen ? `&batch=${chosen}` : '';
-    fetch(`{% url 'daily_entry_farm_lookup' %}?farm=${farmId}&date=${target}${batchQ}`).then(r => r.json()).then(data => {
-      if (!chosen) fillBatchSelect(tr.querySelector('.batch'), data.batches);
+    lookup(batchId, target).then(data => {
+      if (moved(batchId)) return;
       tr.querySelector('.date').value = data.batch ? target : TODAY;
       tr.querySelector('.age').value = data.batch ? data.age_days : '';
       applyFeedPhase(tr, data);
@@ -445,10 +431,33 @@ function fillRowForFarm(tr, farmId, isNew) {
   });
 }
 
+/** A saved entry keeps its own date. Opening it, or moving it to another
+ *  batch, only re-reads that day's figures for the batch -- fillRowForFarm is
+ *  for new rows, and dates them from the batch's next unrecorded day. */
+function readSavedDay(tr, updateAge) {
+  const { farm, batch } = rowFlock(tr);
+  const dateVal = tr.querySelector('.date').value;
+  if (!farm || !batch || !dateVal) {
+    if (updateAge) tr.querySelector('.age').value = '';
+    clearFlockData(tr);
+    recomputeStockPreview();
+    return;
+  }
+  clearFlockData(tr);   // the previous batch's figures go while these load
+  fetch(`{% url 'daily_entry_farm_lookup' %}?farm=${farm}&batch=${batch}&date=${dateVal}`)
+    .then(r => r.json()).then(data => {
+      if (rowFlock(tr).batch !== batch) return;   // moved on while loading
+      if (updateAge) tr.querySelector('.age').value = data.age_days;
+      applyFeedPhase(tr, data);
+      recomputeStockPreview();
+    });
+}
+
 get('row-table').addEventListener('change', e => {
   if (e.target.classList.contains('farm')) {
     const tr = e.target.closest('tr');
     const farmId = e.target.value;
+    clearFlockData(tr);   // the old farm's figures go with it
     if (!farmId) { fillBatchSelect(tr.querySelector('.batch'), []); tr.querySelector('.age').value = ''; tr.querySelector('.date').value = TODAY; recomputeStockPreview(); return; }
     fillBatchSelect(tr.querySelector('.batch'), []);   // drop the old farm's batch
     fillRowForFarm(tr, farmId);
@@ -458,7 +467,9 @@ get('row-table').addEventListener('change', e => {
   if (e.target.classList.contains('batch')) {
     const tr = e.target.closest('tr');
     const farmId = tr.querySelector('.farm').value;
-    if (farmId && e.target.value) fillRowForFarm(tr, farmId);
+    if (EDIT_ID) readSavedDay(tr, true);
+    else if (farmId && e.target.value) fillRowForFarm(tr, farmId);
+    else { tr.querySelector('.age').value = ''; clearFlockData(tr); recomputeStockPreview(); }
   }
   if (e.target.classList.contains('feed-1') || e.target.classList.contains('feed-2')) {
     updateFeedFeedback();
@@ -485,6 +496,7 @@ function applyFeedPhase(tr, data) {
   tr.dataset.farmFeedStock = JSON.stringify(data.farm_feed_stock || []);
   tr.dataset.lastWeightG = data.last_weight_g || '';
   tr.dataset.lastWeightDate = data.last_weight_date || '';
+  tr.dataset.flockLoaded = '1';
   tr.dataset.liveBirds = data.live_birds || 0;
   updateBirdStock(tr);   // needs liveBirds, so it follows it
   tr.dataset.expectName = (cur && cur.phase_name) || '';   // current phase feed
@@ -527,6 +539,7 @@ function updateFeedFeedback() {
   const rows = entryRows();
   rows.forEach(tr => {
     renderInlineHints(tr);              // the tiny per-cell hints (kept)
+    renderLastWeight(tr);
     const n = rowNotification(tr);      // this row's own feed-check detail
     if (!n) return;
     const note = document.createElement('tr');
@@ -617,39 +630,6 @@ function negativeStockRows() {
                    + `${Math.abs(closing).toFixed(2)} kg`);
         }
       });
-  });
-  return bad;
-}
-
-// Whole calendar days between two "YYYY-MM-DD" strings — parsed as date
-// parts, not timestamps, so a browser timezone can't shift which day either
-// one lands on.
-function daysBetween(fromISO, toISO) {
-  const [fy, fm, fd] = fromISO.split('-').map(Number);
-  const [ty, tm, td] = toISO.split('-').map(Number);
-  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86400000);
-}
-
-// Rows whose flock has gone more than two days without a weighing, as of
-// this row's own entry date, and carry none on this entry either. Flagged
-// with a confirm-to-proceed prompt at save time rather than refused — a 0
-// weight is a legitimate entry (e.g. weighing skipped that day), not an
-// error, so the office can choose to save past it.
-function staleWeightRows() {
-  const bad = [];
-  entryRows().forEach((tr, i) => {
-    const farmSel = tr.querySelector('.farm');
-    const farm = farmSel && farmSel.value
-      ? farmSel.options[farmSel.selectedIndex].text : `Row ${i + 1}`;
-    const lastDate = tr.dataset.lastWeightDate || '';
-    if (!lastDate) return;   // never weighed at all — a different problem
-    const actW = parseFloat(tr.querySelector('.avg-wt').value || '0');
-    if (actW) return;        // resolved the moment this entry carries a weight
-    const entryDate = tr.querySelector('.date').value || TODAY;
-    if (daysBetween(lastDate, entryDate) > 2) {
-      bad.push(`${farm}: Body weight hasn't been recorded in over 2 days `
-                + `(last: ${lastDate}) — consider entering this entry's Avg. Weight`);
-    }
   });
   return bad;
 }
@@ -999,7 +979,7 @@ get('row-table').addEventListener('input', e => {
 
 get('row-table').addEventListener('click', e => {
   if (e.target.closest('.remove') && !e.target.closest('.remove').disabled) {
-    e.target.closest('tr').remove(); refreshRowAddButtons(); recomputeStockPreview();
+    e.target.closest('tr').remove(); refreshRowAddButtons(); updateFeedFeedback(); recomputeStockPreview();
   }
   if (e.target.closest('.add-row-inline')) { row(); recomputeStockPreview(); }
 });
@@ -1051,26 +1031,16 @@ get('daily-entry-form').addEventListener('submit', function (e) {
       return;
     }
     // One saved row, in place — not the multi-row create endpoint.
-    fetch(`/daily_entry_api/${EDIT_ID}/`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
-      body: JSON.stringify(rows[0]),
-    }).then(async r => {
-      if (!r.ok) { const err = await r.json(); throw new Error(err.error || 'Failed to save.'); }
-      window.location.href = "{% url 'daily_entry_list' %}";
-    }).catch(err => alert(err.message));
+    saveSheet(this, `/daily_entry_api/${EDIT_ID}/`, 'PUT', rows[0],
+              "{% url 'daily_entry_list' %}");
     return;
   }
 
-  fetch("{% url 'daily_entry_api_list' %}", {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
-    body: JSON.stringify({ supervisor: supervisor, date: TODAY, rows: rows }),
-  }).then(async r => {
-    if (!r.ok) { const err = await r.json(); throw new Error(err.error || 'Failed to save.'); }
-    window.location.href = "{% url 'daily_entry_list' %}";
-  }).catch(err => alert(err.message));
+  saveSheet(this, "{% url 'daily_entry_api_list' %}", 'POST',
+            { supervisor: supervisor, date: TODAY, rows: rows },
+            "{% url 'daily_entry_list' %}");
 });
+watchUnsavedWork(get('daily-entry-form'));
 
 // Selecting a supervisor narrows every row's Farm dropdown to that
 // supervisor's assigned farms (does NOT auto-create rows).
@@ -1084,6 +1054,7 @@ get('supervisor').addEventListener('change', function () {
     fillBatchSelect(tr.querySelector('.batch'), []);
     tr.querySelector('.age').value = '';
     tr.querySelector('.date').value = TODAY;
+    clearFlockData(tr);
   });
   recomputeStockPreview();
   updateFeedFeedback();
@@ -1149,7 +1120,8 @@ if (EDIT_ID) {
         if (window.jQuery) jQuery(batchSel).trigger('change.select2').prop('disabled', true);
         else batchSel.disabled = true;
       }
-      recomputeStockPreview();
+      // Bird count, feed advice and last weight, as on the Add form.
+      readSavedDay(tr, false);
     });
     updateFeedFeedback();
   });

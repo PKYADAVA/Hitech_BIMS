@@ -1,0 +1,40 @@
+{% comment %}
+  "All entries (CSV)" for the two Daily Entry registers. Their own export
+  buttons carry the batch lines only, not the days behind them.
+{% endcomment %}
+<script>
+const DAILY_ENTRY_EXPORT_COLUMNS = [
+  ['Date', r => fmtDate(r.date)], ['Trnum', r => r.entry_no], ['Branch', r => r.branch_name],
+  ['Farm', r => r.farm_name], ['Batch', r => r.batch_name], ['Age', r => r.age_days],
+  ['Mortality', r => r.mortality], ['Culls', r => r.culls],
+  ['Feed 1', r => r.feed_1_name], ['Feed 1 Kgs', r => r.feed_1_qty],
+  ['Feed 2', r => r.feed_2_name], ['Feed 2 Kgs', r => r.feed_2_qty],
+  ['Avg Wt (g)', r => r.avg_weight_gms], ['Remarks', r => r.remarks],
+  ['Entry By', r => r.entry_by], ['Entry Time', r => r.entry_time],
+];
+
+function dailyEntryCsvCell(value) {
+  let text = String(value ?? '');
+  // A spreadsheet runs a cell opening with one of these as a formula.
+  if (/^[=+\-@\t\r]/.test(text) && isNaN(Number(text))) text = "'" + text;
+  return '"' + text.replace(/"/g, '""') + '"';
+}
+
+/** Every entry of the batches listed (after the search box), one line each. */
+function exportDailyEntries(table) {
+  const groups = table.rows({ search: 'applied', order: 'applied' }).data().toArray();
+  if (!groups.length) { alert('There are no entries to export.'); return; }
+  const lines = [DAILY_ENTRY_EXPORT_COLUMNS.map(c => dailyEntryCsvCell(c[0])).join(',')];
+  groups.forEach(g => g.rows.forEach(r => lines.push(
+    DAILY_ENTRY_EXPORT_COLUMNS.map(c => dailyEntryCsvCell(c[1](r))).join(','))));
+  // The leading mark tells Excel the file is UTF-8.
+  const blob = new Blob([String.fromCharCode(0xFEFF) + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'daily-entries.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+</script>
