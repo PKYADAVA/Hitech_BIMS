@@ -331,8 +331,13 @@ touched; any change to shared files would be asked about first.
   something is underneath). Not yet: number and date formats, one filter bar, totals cards, record page,
   empty states, the compact page switcher.
 - Step 3, layout done: grade and item boxes stand one row each on the six grade forms and Stock Verification
-  (`StyledForm.grid()`, `_layer_grade_grid.html`). Not yet: amounts, totals, rate in force and stock beside
-  each row, which must come from the server's own calculations.
+  (`StyledForm.grid()`, `_layer_grade_grid.html`).
+- Step 3, figures done: while typing, the server sends stock, what is left on an order or a sale, the rate in
+  force (as the empty rate box's hint), amounts and totals (`layer/services/figures.py`, in the narration
+  preview's answer). Each uses the code saving or posting uses; the posting's stock check is now
+  `stock.available()`. Shown only to those who may add or edit. As before, the preview also needs the Layer
+  Dashboard view right. Stock Verification shows no book stock (decision 6 is open). The phone app has no
+  figures yet.
 
 ## 9. Decisions needed
 

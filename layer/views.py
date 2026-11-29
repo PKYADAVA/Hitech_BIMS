@@ -8,6 +8,7 @@ register are the contract with the Web-Access matrix - see ``layer.registry``.
 import csv
 import datetime
 import io
+import logging
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -74,6 +75,7 @@ from layer.models import (CHICK_RECEIPT, DAILY_RECORD, DOC_TYPES, EGG_COLLECTION
                           WorkflowDocument)
 from layer.scoping import allowed_shed_ids, scope
 from layer.services import flock as flock_svc
+from layer.services import figures
 from layer.services import posting
 from layer.services import eggs as egg_svc
 from layer.services import rearing
@@ -84,6 +86,7 @@ from layer.models import PERMISSION_TYPES, STANDARD_DOC
 from layer.ui import flash_validation, listed, page, parse_int
 
 PAGE_SIZE = 25
+logger = logging.getLogger(__name__)
 
 
 def _scoped_sheds(user):
@@ -680,7 +683,14 @@ def narration_preview(request, key):
         text = form.instance.build_narration() or ""
     except Exception:
         text = ""
-    return JsonResponse({"narration": text})
+    answer = {"narration": text}
+    # Stock and rates are for someone entering or correcting: seeing the register is not enough.
+    if user_can(request.user, cfg["tab"], "add") or user_can(request.user, cfg["tab"], "edit"):
+        try:
+            answer["figures"] = figures.grid_figures(form)
+        except Exception:                                 # a half-typed form must never break the page
+            logger.exception("Layer figures could not be worked out for %s", key)
+    return JsonResponse(answer)
 
 
 def doc_queryset(cfg, user, change=False):

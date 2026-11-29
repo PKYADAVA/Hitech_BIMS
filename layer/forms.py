@@ -118,6 +118,9 @@ class StyledForm(forms.ModelForm):
                     ("back", "Returned to store"), ("lost", "Broken or lost"), ("count", "Counted"))
     #: A form's own wording for a column, by prefix.
     grid_titles = {}
+    #: Read-only columns before and after the boxes, filled while typing from layer.services.figures.
+    figures_before = ()
+    figures_after = ()
 
     def grid(self):
         """Those boxes as a table: a row for each grade (or item), a column for each kind of box. ``None``
@@ -148,10 +151,11 @@ class StyledForm(forms.ModelForm):
                 elif field.help_text:
                     notes[prefix] = field.help_text                              # the same for every row
                 cells.append({"key": prefix, "title": heading, "field": self[name]})
-            rows.append({"title": title, "note": row_note, "cells": cells})
+            rows.append({"id": pk, "title": title, "note": row_note, "cells": cells})
         in_form = [name for name in self.fields if name in set(names)]
         return {"subject": "Grade" if grades else "Item", "rows": rows, "names": set(names), "first": in_form[0],
-                "columns": [{"key": p, "title": t, "note": notes.get(p, "")} for p, t in columns]}
+                "columns": [{"key": p, "title": t, "note": notes.get(p, "")} for p, t in columns],
+                "before": self.figures_before, "after": self.figures_after}
 
 
 class DateInput(forms.DateInput):
@@ -726,6 +730,9 @@ class LayerEggSaleForm(StyledForm):
     taken from the rate master as of the sale date; tax defaults to none. Opened with
     ?order=<id> it starts filled in from that sales order's balance."""
 
+    figures_before = (("stock", "In stock"), ("pending", "Still to supply"))
+    figures_after = (("amount", "Amount"),)
+
     class Meta:
         model = LayerEggSale
         fields = ["date", "farm", "customer", "dispatch", "order", "freight_type", "freight_amount", "vehicle",
@@ -905,6 +912,8 @@ def timezone_today():
 
 class LayerEggSaleReturnForm(StyledForm):
     grid_titles = {"qty": "Eggs returned"}
+    figures_before = (("left", "Can still be returned"),)
+    figures_after = (("amount", "Credit"),)
 
     class Meta:
         model = LayerEggSaleReturn
@@ -935,13 +944,12 @@ class LayerEggSaleReturnForm(StyledForm):
         if not self.quantities:
             raise ValidationError("Enter the eggs returned.")
         if sale:
-            sold = {l.grade_id: l.quantity for l in sale.lines.all()}
-            already = sale.returned_by_grade(exclude_pk=self.instance.pk)
+            returnable = sale.returnable_by_grade(exclude_pk=self.instance.pk)
             for g in self.grades:
                 qty = self.quantities.get(g.pk)
                 if not qty:
                     continue
-                left = sold.get(g.pk, 0) - already.get(g.pk, 0)
+                left = returnable.get(g.pk, 0)
                 if qty > left:
                     self.add_error(f"qty_{g.pk}", f"Only {left:,} eggs of grade {g.code} can still be returned on {sale.sale_no}.")
         return data
@@ -1079,6 +1087,8 @@ class LayerBirdTransferForm(StyledForm):
 
 
 class LayerEggTransferForm(StyledForm):
+    figures_before = (("stock", "In stock"),)
+
     class Meta:
         model = LayerEggTransfer
         fields = ["date", "from_farm", "to_farm", "ungraded_qty", "vehicle", "remarks"]
@@ -1185,6 +1195,9 @@ class LayerStockVerificationForm(StyledForm):
 class LayerSalesOrderForm(StyledForm):
     """A customer's order: the header and, per grade, eggs ordered and an optional rate."""
 
+    figures_before = (("stock", "In stock"),)
+    figures_after = (("amount", "Amount"),)
+
     class Meta:
         model = LayerSalesOrder
         fields = ["date", "farm", "customer", "delivery_date", "remarks"]
@@ -1252,6 +1265,8 @@ class LayerSalesOrderForm(StyledForm):
 
 
 class LayerEggDispatchForm(StyledForm):
+    figures_before = (("stock", "In stock"), ("pending", "Still to supply"))
+
     """Eggs leaving ahead of the bill: the header and, per grade, the eggs sent. Opened with ?order=<id> it
     starts from that sales order's balance."""
 

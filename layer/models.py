@@ -2262,6 +2262,11 @@ class LayerEggSale(NumberedModel, StockLinkedMixin, NarratedDocument):
         self.tax_amount = sum((l.tax_amount for l in lines), Decimal("0"))
         self.total_amount = self.taxable_amount + self.tax_amount + self.freight_billed
 
+    def returnable_by_grade(self, exclude_pk=None):
+        """Eggs of each grade sold on this sale that a return may still take back."""
+        returned = self.returned_by_grade(exclude_pk=exclude_pk)
+        return {line.grade_id: line.quantity - returned.get(line.grade_id, 0) for line in self.lines.all()}
+
     def returned_by_grade(self, exclude_pk=None):
         """Eggs already returned against this sale, per grade (non-cancelled returns)."""
         qs = LayerEggSaleReturnLine.objects.filter(
@@ -2434,8 +2439,8 @@ class LayerEggSaleReturn(NumberedModel, StockLinkedMixin, NarratedDocument):
         if errors:
             raise ValidationError(errors)
 
-    def recalculate(self):
-        lines = list(self.lines.all())
+    def recalculate(self, lines=None):
+        lines = list(self.lines.all()) if lines is None else lines
         self.tax_amount = sum((l.tax_amount for l in lines), Decimal("0"))
         self.total_amount = sum((l.amount + l.tax_amount for l in lines), Decimal("0"))
 
@@ -2503,12 +2508,15 @@ class LayerEggSaleReturnLine(models.Model):
         return f"{self.grade.code} x {self.quantity}"
 
     def save(self, *args, **kwargs):
-        sold = self.sale_return.sale.lines.filter(grade_id=self.grade_id).first()
+        self.price_from(self.sale_return.sale.lines.filter(grade_id=self.grade_id).first())
+        super().save(*args, **kwargs)
+
+    def price_from(self, sold):
+        """Credited at the rate and tax of the sale's own line."""
         self.rate = sold.rate if sold else 0
         self.tax_percent = sold.tax_percent if sold else 0
         self.amount = (Decimal(self.quantity) * Decimal(str(self.rate))).quantize(Decimal("0.01"))
         self.tax_amount = (self.amount * Decimal(str(self.tax_percent or 0)) / 100).quantize(Decimal("0.01"))
-        super().save(*args, **kwargs)
 
 
 class LayerCustomerReceipt(NumberedModel, NarratedDocument):

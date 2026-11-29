@@ -57,6 +57,31 @@ def _remark(doc, text=""):
     return f"Layer {doc.number_label}{ctx}{text}"[:255]
 
 
+def available(item_id, warehouse_id, on_date):
+    """What may be issued on ``on_date``: no more than the store held that day, nor than it holds now."""
+    from inventory.models import warehouse_item_stock
+
+    return min(warehouse_item_stock(item_id, warehouse_id, as_of_date=on_date),
+               warehouse_item_stock(item_id, warehouse_id))
+
+
+def available_to(doc, item_id, warehouse_id, on_date):
+    """What posting ``doc`` would find: as :func:`available`, counting back what the entry itself has taken
+    and not yet had reversed, because saving a correction reverses that first."""
+    from inventory.models import warehouse_item_stock
+
+    held_then = warehouse_item_stock(item_id, warehouse_id, as_of_date=on_date)
+    held_now = warehouse_item_stock(item_id, warehouse_id)
+    if doc.pk:
+        for link in doc.stock_links().filter(kind=LayerStockLink.ISSUE, item_id=item_id,
+                                             warehouse_id=warehouse_id):
+            if not link.reversals.exists():
+                held_now += link.quantity
+                if link.stock_document.date <= on_date:
+                    held_then += link.quantity
+    return min(held_then, held_now)
+
+
 def issue(doc, item, quantity, warehouse, account, account_label, user, item_label="item",
           store_label="feed store"):
     """Issue ``quantity`` of ``item`` out of ``warehouse`` for ``doc``.
@@ -65,8 +90,7 @@ def issue(doc, item, quantity, warehouse, account, account_label, user, item_lab
     is missing, or the store does not hold enough. Runs inside the workflow's
     transaction, so a failure leaves no half-written stock document. Returns the link.
     """
-    from inventory.models import (StockIssue, StockIssueItem, Warehouse,
-                                  warehouse_item_stock)
+    from inventory.models import StockIssue, StockIssueItem, Warehouse
     from inventory.services.valuation import compute_issue_rate
 
     _require(doc, item, warehouse, account, account_label, item_label, store_label)
@@ -75,11 +99,10 @@ def issue(doc, item, quantity, warehouse, account, account_label, user, item_lab
     # check below against the same stock.
     Warehouse.objects.select_for_update().get(pk=warehouse.pk)
 
-    available = min(warehouse_item_stock(item.pk, warehouse.pk, as_of_date=doc.date),
-                    warehouse_item_stock(item.pk, warehouse.pk))
-    if quantity > available:
+    held = available(item.pk, warehouse.pk, doc.date)
+    if quantity > held:
         raise ValidationError(
-            f"Not enough stock: only {available} of {_unit(item)} available at {warehouse} "
+            f"Not enough stock: only {held} of {_unit(item)} available at {warehouse} "
             f"as of {doc.date:%d-%b-%Y} - cannot issue {quantity}.")
 
     rate = compute_issue_rate(item, warehouse.pk, doc.date, quantity)

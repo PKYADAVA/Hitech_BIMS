@@ -143,13 +143,63 @@
 (function () {
   var form = document.getElementById("layer-form"), box = document.getElementById("narration-preview"), timer = null;
   if (!form || !box) { return; }
+  // The figures beside the grade rows. All of them are worked out by the server; this only places them.
+  function place(figures) {
+    var table = form.querySelector("table.layer-grid");
+    if (!table || !figures) { return; }
+    var rows = figures.rows || {};
+    ["stock", "pending", "left", "amount"].forEach(function (key) {
+      var shown = Object.keys(rows).some(function (id) { return !!rows[id][key]; });
+      table.querySelectorAll('[data-fig="' + key + '"]').forEach(function (cell) {
+        cell.classList.toggle("d-none", !shown);
+        if (cell.tagName === "TH") {
+          if (!cell.dataset.title) { cell.dataset.title = cell.textContent; }
+          cell.textContent = (figures.titles || {})[key] || cell.dataset.title;
+          return;
+        }
+        var row = rows[cell.dataset.row] || {}, why = (row.over || {})[key];
+        cell.textContent = row[key] || "";
+        cell.classList.toggle("text-danger", !!why);
+        cell.classList.toggle("fw-bold", !!why);
+        if (why) {                                   // said in words too, not only in colour
+          var note = document.createElement("span");
+          note.className = "layer-why"; note.textContent = why; cell.appendChild(note);
+        }
+        var head = table.querySelector('th[data-fig="' + key + '"]');
+        if (head) { cell.setAttribute("data-label", (figures.titles || {})[key] || head.dataset.title || head.textContent); }
+      });
+    });
+    Object.keys(rows).forEach(function (id) {
+      var rate = form.querySelector('[name="rate_' + id + '"]');
+      if (rate) { rate.placeholder = rows[id].rate || ""; }      // what a blank box will be billed at
+    });
+    var summary = form.querySelector(".layer-figure-summary");
+    if (!summary) { return; }
+    summary.textContent = "";
+    (figures.summary || []).forEach(function (item) {
+      var chip = document.createElement("span"), value = document.createElement("strong");
+      chip.className = "badge border fs-6 fw-normal " + (item[2] ? "text-bg-danger" : "text-bg-light");
+      chip.textContent = item[0] + " ";
+      value.textContent = item[1];
+      chip.appendChild(value);
+      summary.appendChild(chip);
+    });
+    summary.classList.toggle("d-none", !(figures.summary || []).length);
+    summary.classList.toggle("d-flex", !!(figures.summary || []).length);
+  }
+  var asked = 0;
   function refresh() {
+    var mine = ++asked;
     var typed = new FormData(form);
     Array.from(typed.keys()).forEach(function (k) { if (typed.get(k) instanceof File) { typed.delete(k); } });
     fetch("{{ preview_url }}", {method: "POST", body: typed, credentials: "same-origin",
                                  headers: {"X-Requested-With": "XMLHttpRequest"}})
       .then(function (r) { return r.ok ? r.json() : {narration: ""}; })
-      .then(function (d) { box.textContent = d.narration || "(fill in the details above)"; })
+      .then(function (d) {
+        if (mine !== asked) { return; }               // an older answer, arriving late
+        box.textContent = d.narration || "(fill in the details above)";
+        place(d.figures);
+      })
       .catch(function () {});
   }
   function later() { clearTimeout(timer); timer = setTimeout(refresh, 400); }

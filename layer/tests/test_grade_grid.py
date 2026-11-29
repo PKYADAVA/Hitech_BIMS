@@ -70,8 +70,9 @@ class GradeGridTests(TestCase):
     def test_a_form_without_grade_boxes_has_no_table(self):
         for form_class in (LayerDailyRecordForm, LayerEggPackingForm):
             self.assertIsNone(form_class(user=self.admin).grid(), form_class.__name__)
-        self.assertNotContains(self.client.get(reverse("layer_daily_record_add")), "layer-grid")
-        self.assertNotContains(self.client.get(reverse("layer_breed_add")), "layer-grid")
+        # the table itself: the page script names its class on every entry form
+        for name in ("layer_daily_record_add", "layer_breed_add"):
+            self.assertNotContains(self.client.get(reverse(name)), 'mb-0 layer-grid"')
 
     def test_saving_through_the_table_and_a_refused_row_work_as_before(self):
         m = self.grades[1]
