@@ -2,6 +2,12 @@
 {% block layer_title %}{{ title }}{% endblock %}
 
 {% block layer_content %}
+<style>
+  /* Save stays in reach however long the form is. */
+  .layer-actions { position: sticky; bottom: 0; z-index: 20; background: var(--surface); border-top: 1px solid var(--border);
+                   margin: 1rem -.25rem 0; padding: .6rem .25rem; }
+  .layer-more > summary { cursor: pointer; font-weight: 600; list-style-position: inside; padding: .25rem 0; }
+</style>
 <div class="page-header">
   <div class="page-header-main">
     <div class="page-header-title"><i class="fa-solid {{ icon }}"></i>{{ title }}</div>
@@ -21,6 +27,7 @@
           onsubmit="return confirm('{{ obj|escapejs }} is in use. Past reports and alerts will use the new figures. Save the change?');"{% endif %}>
       {% csrf_token %}
       {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+      {% if form.errors %}<div class="alert alert-danger py-2" id="layer-form-refused"><i class="fas fa-triangle-exclamation me-1"></i>Not saved. Please correct what is marked below.</div>{% endif %}
       {% if amending %}
       <div class="alert alert-warning">
         {% if amend_warnings %}<strong><i class="fas fa-triangle-exclamation"></i> Warning: {{ obj }} is in use.</strong>
@@ -50,8 +57,10 @@
         {% endfor %}
       </div>
       {% if attach_box and tp.add %}
-      <hr class="my-4">
-      <div class="row g-3">
+      <hr class="my-3">
+      <details class="layer-more" id="layer-attach-more"{% if att_list or form.errors %} open{% endif %}>
+      <summary><i class="fas fa-paperclip me-1"></i>Attachments <span class="text-muted fw-normal small">(optional{% if att_list %}, {{ att_list|length }} attached{% endif %})</span></summary>
+      <div class="row g-3 mt-0">
         <div class="col-md-6"><label class="form-label" for="layer-attachments"><i class="fas fa-paperclip me-1"></i>Attachments</label>
           <input type="file" class="form-control" name="attachments" id="layer-attachments" multiple accept="image/*,application/pdf" data-paste-drop>
           <div class="form-text">Pictures and PDF, up to 10 MB each. They are saved with the entry. You can also paste (Ctrl+V) or drag &amp; drop.</div></div>
@@ -61,8 +70,15 @@
           {% for a in att_list %}<a class="me-3" href="{{ a.url }}" target="_blank" rel="noopener"><i class="fas {% if a.image %}fa-image{% else %}fa-file-pdf{% endif %} me-1"></i>{{ a.caption|default:a.name }}</a>{% endfor %}
           <span class="text-muted">Remove one from the entry's own page.</span></div>{% endif %}
       </div>
+      </details>
       {% endif %}
-      <div class="mt-4">
+      {% if preview_url %}
+      <div class="border rounded px-3 py-2 mt-3">
+        <div class="small text-muted">Narration - written for you as you fill the form in</div>
+        <div id="narration-preview" class="fw-semibold">...</div>
+      </div>
+      {% endif %}
+      <div class="layer-actions">
         {% if amending %}
         <button class="btn btn-warning" type="submit"><i class="fas fa-rotate"></i> Save correction</button>
         {% else %}
@@ -77,11 +93,45 @@
     </form>
   </div>
 </div>
+<script>
+(function () {
+  var form = document.getElementById("layer-form");
+  if (!form) { return; }
+
+  // A file pasted or dragged in while Attachments is folded away: unfold it first, so the box can take it.
+  var more = document.getElementById("layer-attach-more");
+  if (more) {
+    document.addEventListener("paste", function (e) {
+      if (e.clipboardData && e.clipboardData.files && e.clipboardData.files.length) { more.open = true; }
+    }, true);
+    form.addEventListener("dragenter", function (e) {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf("Files") >= 0) { more.open = true; }
+    });
+  }
+
+  // Leaving with unsaved work asks first. What the form held when the person first touched it is the
+  // yardstick, so lists filled in by the page itself do not count as their work.
+  // A refused save is shown again with everything typed, none of it saved.
+  var before = {% if form.errors %}""{% else %}null{% endif %}, leaving = false;
+  function held() {
+    return Array.from(new FormData(form)).filter(function (pair) { return pair[0] !== "csrfmiddlewaretoken"; })
+      .map(function (pair) { return pair[0] + "=" + (pair[1] instanceof File ? pair[1].name + pair[1].size : pair[1]); })
+      .join("&");
+  }
+  function mark() { if (before === null) { before = held(); } }
+  ["pointerdown", "keydown", "dragenter"].forEach(function (name) { form.addEventListener(name, mark, true); });
+  // With nothing selected a paste lands on the page, not the form; it is heard here before the file is taken in.
+  document.addEventListener("paste", mark, true);
+  // Heard on the window, after the form's own checks: a save they stopped has not left the page.
+  window.addEventListener("submit", function (e) { if (e.target === form && !e.defaultPrevented) { leaving = true; } });
+  window.addEventListener("beforeunload", function (e) {
+    if (leaving || before === null || held() === before) { return; }
+    e.preventDefault();
+    e.returnValue = "";
+  });
+})();
+</script>
 {% if preview_url %}
-<div class="card mt-3"><div class="card-body py-2">
-  <div class="small text-muted">Narration - written for you as you fill the form in</div>
-  <div id="narration-preview" class="fw-semibold">...</div>
-</div></div>
 <script>
 (function () {
   var form = document.getElementById("layer-form"), box = document.getElementById("narration-preview"), timer = null;
