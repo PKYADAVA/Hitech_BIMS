@@ -2,7 +2,7 @@ import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import React, { useEffect, useLayoutEffect, useState } from "react";
 import { Alert, Pressable, ScrollView, Text, View } from "react-native";
 
-import { farmBatches } from "@/api/lookups";
+import { farmBatchLabel, farmBatches } from "@/api/lookups";
 import { http } from "@/api/client";
 import { Envelope } from "@/api/types";
 import { CapturePermissionError, capturePhoto, pickDocument, pickPhoto } from "@/capture";
@@ -264,9 +264,14 @@ export function GeneralPurchaseFormScreen({ navigation, route }: Props) {
           };
         });
         setItems(rows.length ? rows : [emptyItem()]);
+        // One request per farm, keeping every batch its saved lines name.
+        const savedByFarm = new Map<string, string[]>();
         for (const row of rows) {
-          if (row.destinationType === "farm" && row.destinationId) void loadBatches(row.destinationId);
+          if (row.destinationType !== "farm" || !row.destinationId) continue;
+          const kept = savedByFarm.get(row.destinationId) ?? [];
+          savedByFarm.set(row.destinationId, row.batch ? [...kept, String(row.batch)] : kept);
         }
+        for (const [farm, kept] of savedByFarm) void loadBatches(farm, kept.join(","));
       } catch {
         setError("Could not load this purchase.");
       } finally {
@@ -279,15 +284,13 @@ export function GeneralPurchaseFormScreen({ navigation, route }: Props) {
   const onItem = (index: number, key: keyof ItemRow) => (value: string) =>
     setItems((cur) => cur.map((row, i) => (i === index ? { ...row, [key]: value } : row)));
 
-  const loadBatches = async (farmId: string) => {
+  const loadBatches = async (farmId: string, keep = "") => {
     if (!farmId || batchOptionsByFarm[farmId]) return;
     try {
-      const rows = await farmBatches(farmId);
+      const rows = await farmBatches(farmId, keep);
       setBatchOptionsByFarm((cur) => ({
         ...cur,
-        [farmId]: rows.map((b) => ({
-          value: String(b.id), label: b.is_active ? `${b.batch_name} (Active)` : b.batch_name,
-        })),
+        [farmId]: rows.map((b) => ({ value: String(b.id), label: farmBatchLabel(b) })),
       }));
     } catch { /* advisory — the picker just stays empty */ }
   };

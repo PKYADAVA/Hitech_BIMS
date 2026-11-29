@@ -53,6 +53,8 @@ from .models import (
 )
 from inventory.services import transfer_charges as tc_service
 from hatchery_master.models import Hatchery
+from broiler.services.open_batches import (batch_choices, entry_farms,
+                                           farm_ids_with_open_batch)
 from broiler.models import Branch, BroilerFarm, BroilerBatch
 from account.models import BankCashMaster, ChartOfAccount, OrganizationCentre
 import json
@@ -1399,6 +1401,19 @@ def _recompute_stock_transfer_chain(location_type, location_id, item_id):
             r.save(update_fields=["stock"])
 
 
+def _edited_id(request):
+    """The record an add form was opened to edit (``?id=``), or None."""
+    value = (request.GET.get("id") or "").strip()
+    return int(value) if value.isdigit() else None
+
+
+def _farm_batches(request):
+    """A farm's batches for an entry form's Batch box: the open ones, plus
+    ``keep``, the batch a record being edited was saved with."""
+    return JsonResponse(batch_choices(request.GET.get("farm"), request.GET.get("keep")),
+                        safe=False)
+
+
 @method_decorator(login_required, name="dispatch")
 class StockTransferListTemplateView(View):
     def get(self, request):
@@ -1407,6 +1422,9 @@ class StockTransferListTemplateView(View):
             "items": Item.objects.order_by("item_code"),
             "warehouses": warehouses_for(request.user, Warehouse.objects.order_by("name")),
             "farms": farms_for(request.user, BroilerFarm.objects.order_by("farm_name")),
+            # The filters list every farm, to find old transfers. The edit
+            # dialog drops the ones with no batch running.
+            "open_farm_ids": set(farm_ids_with_open_batch()),
         })
 
 
@@ -1417,7 +1435,7 @@ class StockTransferFormTemplateView(View):
             "items": Item.objects.active().select_related("category", "storage_uom").order_by("item_code"),
             "categories": ItemCategory.objects.order_by("name"),
             "warehouses": warehouses_for(request.user, Warehouse.objects.order_by("name")),
-            "farms": farms_for(request.user, BroilerFarm.objects.order_by("farm_name")),
+            "farms": entry_farms(request.user),
             "today": timezone.localdate().isoformat(),
         })
 
@@ -1803,16 +1821,9 @@ def stock_transfer_stock_lookup(request):
 
 @login_required
 def stock_transfer_farm_batches(request):
-    """Batches for a Farm, for the Add/Edit form's Batch box that appears
-    when From Location is a Farm."""
-    farm_id = request.GET.get("farm")
-    if not farm_id:
-        return JsonResponse([], safe=False)
-    batches = BroilerBatch.objects.filter(broiler_farm_id=farm_id).order_by("-start_date", "-id")
-    return JsonResponse([
-        {"id": b.id, "batch_name": b.batch_name, "is_active": b.end_date is None}
-        for b in batches
-    ], safe=False)
+    """The Batch box on Stock Transfer and Chicks Placement, and the phone's
+    farm batch list."""
+    return _farm_batches(request)
 
 
 # ---------------------------------------------------------------------------
@@ -1961,10 +1972,13 @@ class MedicineTransferListTemplateView(View):
 @method_decorator(login_required, name="dispatch")
 class MedicineTransferFormTemplateView(View):
     def get(self, request):
+        saved = (MedicineTransfer.objects.filter(id=_edited_id(request))
+                 .values_list("from_farm_id", "to_farm_id"))
+        keep = [farm_id for pair in saved for farm_id in pair]
         return render(request, "medicine_transfer_form.html", {
             "items": Item.objects.active().order_by("item_code"),
             "warehouses": warehouses_for(request.user, Warehouse.objects.order_by("name")),
-            "farms": farms_for(request.user, BroilerFarm.objects.order_by("farm_name")),
+            "farms": entry_farms(request.user, keep),
             "accounts": ChartOfAccount.objects.order_by("code"),
             "today": timezone.localdate().isoformat(),
         })
@@ -2292,16 +2306,9 @@ def medicine_transfer_stock_lookup(request):
 
 @login_required
 def medicine_transfer_farm_batches(request):
-    """Batches for a Farm, for the Add/Edit form's Batch box that appears
-    beside From Location / To Location when that side is a Farm."""
-    farm_id = request.GET.get("farm")
-    if not farm_id:
-        return JsonResponse([], safe=False)
-    batches = BroilerBatch.objects.filter(broiler_farm_id=farm_id).order_by("-start_date", "-id")
-    return JsonResponse([
-        {"id": b.id, "batch_name": b.batch_name, "is_active": b.end_date is None}
-        for b in batches
-    ], safe=False)
+    """The Batch box beside From Location / To Location when that side is a
+    Farm."""
+    return _farm_batches(request)
 
 
 # ---------------------------------------------------------------------------
@@ -2435,10 +2442,12 @@ class InventoryAdjustmentListTemplateView(View):
 @method_decorator(login_required, name="dispatch")
 class InventoryAdjustmentFormTemplateView(View):
     def get(self, request):
+        keep = list(InventoryAdjustment.objects.filter(id=_edited_id(request))
+                    .values_list("farm_id", flat=True))
         return render(request, "inventory_adjustment_form.html", {
             "items": Item.objects.active().order_by("item_code"),
             "warehouses": warehouses_for(request.user, Warehouse.objects.order_by("name")),
-            "farms": farms_for(request.user, BroilerFarm.objects.order_by("farm_name")),
+            "farms": entry_farms(request.user, keep),
             "accounts": ChartOfAccount.objects.order_by("code"),
             "today": timezone.localdate().isoformat(),
         })
@@ -2647,16 +2656,8 @@ def inventory_adjustment_stock_lookup(request):
 
 @login_required
 def inventory_adjustment_farm_batches(request):
-    """Batches for a Farm, for the Add/Edit form's Batch box that appears
-    beside Location when it's a Farm."""
-    farm_id = request.GET.get("farm")
-    if not farm_id:
-        return JsonResponse([], safe=False)
-    batches = BroilerBatch.objects.filter(broiler_farm_id=farm_id).order_by("-start_date", "-id")
-    return JsonResponse([
-        {"id": b.id, "batch_name": b.batch_name, "is_active": b.end_date is None}
-        for b in batches
-    ], safe=False)
+    """The Batch box beside Location when it is a Farm."""
+    return _farm_batches(request)
 
 
 # ---------------------------------------------------------------------------
@@ -2788,10 +2789,12 @@ class StockIssueListTemplateView(View):
 @method_decorator(login_required, name="dispatch")
 class StockIssueFormTemplateView(View):
     def get(self, request):
+        keep = list(StockIssueItem.objects.filter(issue_id=_edited_id(request))
+                    .values_list("farm_id", flat=True))
         return render(request, "stock_issued_form.html", {
             "items": Item.objects.active().order_by("item_code"),
             "warehouses": warehouses_for(request.user, Warehouse.objects.order_by("name")),
-            "farms": farms_for(request.user, BroilerFarm.objects.order_by("farm_name")),
+            "farms": entry_farms(request.user, keep),
             "accounts": ChartOfAccount.objects.order_by("code"),
             "today": timezone.localdate().isoformat(),
         })
@@ -2981,16 +2984,8 @@ def stock_issue_item_lookup(request):
 
 @login_required
 def stock_issue_farm_batches(request):
-    """Batches for a Farm, for the Add/Edit form's Batch box that appears
-    when a line's Location is a Farm."""
-    farm_id = request.GET.get("farm")
-    if not farm_id:
-        return JsonResponse([], safe=False)
-    batches = BroilerBatch.objects.filter(broiler_farm_id=farm_id).order_by("-start_date", "-id")
-    return JsonResponse([
-        {"id": b.id, "batch_name": b.batch_name, "is_active": b.end_date is None}
-        for b in batches
-    ], safe=False)
+    """The Batch box on a line whose Location is a Farm."""
+    return _farm_batches(request)
 
 
 # ---------------------------------------------------------------------------
@@ -3089,10 +3084,12 @@ class StockReceiveListTemplateView(View):
 @method_decorator(login_required, name="dispatch")
 class StockReceiveFormTemplateView(View):
     def get(self, request):
+        keep = list(StockReceiveItem.objects.filter(receive_id=_edited_id(request))
+                    .values_list("farm_id", flat=True))
         return render(request, "stock_received_form.html", {
             "items": Item.objects.active().order_by("item_code"),
             "warehouses": warehouses_for(request.user, Warehouse.objects.order_by("name")),
-            "farms": farms_for(request.user, BroilerFarm.objects.order_by("farm_name")),
+            "farms": entry_farms(request.user, keep),
             "accounts": ChartOfAccount.objects.order_by("code"),
             "today": timezone.localdate().isoformat(),
         })
@@ -3260,16 +3257,8 @@ def stock_receive_item_lookup(request):
 
 @login_required
 def stock_receive_farm_batches(request):
-    """Batches for a Farm, for the Add/Edit form's Batch box that appears
-    when a line's Location is a Farm."""
-    farm_id = request.GET.get("farm")
-    if not farm_id:
-        return JsonResponse([], safe=False)
-    batches = BroilerBatch.objects.filter(broiler_farm_id=farm_id).order_by("-start_date", "-id")
-    return JsonResponse([
-        {"id": b.id, "batch_name": b.batch_name, "is_active": b.end_date is None}
-        for b in batches
-    ], safe=False)
+    """The Batch box on a line whose Location is a Farm."""
+    return _farm_batches(request)
 
 
 def _location_label(location):

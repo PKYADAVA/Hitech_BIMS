@@ -44,13 +44,16 @@ export interface FarmBatch {
 }
 
 /**
- * A farm's batches, for a transfer's Batch box.
+ * A farm's open batches, for a Batch box, as the web lookup reports them.
  *
- * Every batch with the current one flagged, as the web lookup reports them —
- * chicks go onto a fresh flock, but a correction filed a week later belongs to
- * the batch it was about.
+ * `keep` is the batch (or batches, comma separated) a record being edited was
+ * saved with. It stays on the list even if it has since closed; without it the
+ * picker would show blank over a batch that is still set.
  */
-export const farmBatches = async (farmId: string): Promise<FarmBatch[]> =>
+export const farmBatches = async (farmId: string, keep = ""): Promise<FarmBatch[]> =>
   (await http.get<Envelope<FarmBatch[]>>("/inventory/farm-batches", {
-    params: { farm: farmId },
+    params: keep ? { farm: farmId, keep } : { farm: farmId },
   })).data.data;
+
+export const farmBatchLabel = (b: FarmBatch): string =>
+  `${b.batch_name} (${b.is_active ? "Active" : "Closed"})`;

@@ -117,7 +117,7 @@
               <label class="form-label">To Farm</label>
               <select class="form-select" id="edit-farm" required>
                 <option value="">select</option>
-                {% for f in farms %}<option value="{{ f.id }}">{{ f.farm_name }}</option>{% endfor %}
+                {% for f in farms %}<option value="{{ f.id }}"{% if f.id not in open_farm_ids %} data-closed="1"{% endif %}>{{ f.farm_name }}</option>{% endfor %}
               </select>
             </div>
             <div class="col-md-3">
@@ -393,11 +393,24 @@ $(function () {
     });
   });
 
+  // The edit dialog offers what a new placement would: farms with a batch
+  // running, and open batches. What the saved row names stays, closed or not.
+  const editFarmOptions = $("#edit-farm").html();
+  let editSaved = {};
+
+  function fillEditFarm(saved) {
+    const select = $("#edit-farm");
+    select.html(editFarmOptions);
+    select.find("option[data-closed]").filter((i, o) => o.value !== String(saved)).remove();
+    select.val(saved);
+  }
+
   function refreshEditBatches(farmId, selected) {
     if (!farmId) { $("#edit-batch").html('<option value="">select</option>'); return; }
-    $.getJSON(`{% url 'stock_transfer_farm_batches' %}?farm=${farmId}`, function (batches) {
+    const keep = String(editSaved.farm) === String(farmId) ? editSaved.batch || "" : "";
+    $.getJSON(`{% url 'stock_transfer_farm_batches' %}?farm=${farmId}&keep=${keep}`, function (batches) {
       $("#edit-batch").html('<option value="">select</option>' + batches.map(b =>
-        `<option value="${b.id}" ${String(b.id) === String(selected) ? "selected" : ""}>${escapeHtml(b.batch_name)}${b.is_active ? " (Active)" : ""}</option>`).join(""));
+        `<option value="${b.id}" ${String(b.id) === String(selected) ? "selected" : ""}>${escapeHtml(b.batch_name)}${b.is_active ? " (Active)" : " (Closed)"}</option>`).join(""));
     });
   }
 
@@ -465,7 +478,8 @@ $(function () {
       $("#edit-remarks").val(row.remarks);
       $("#edit-source").val(row.source);
       $("#edit-warehouse").val(row.from_location_id);
-      $("#edit-farm").val(row.to_location_id);
+      editSaved = { farm: row.to_location_id, batch: row.to_batch };
+      fillEditFarm(row.to_location_id);
       $("#edit-item").val(row.item);
       refreshEditBatches(row.to_location_id, row.to_batch);
       $("#editModal").modal("show");

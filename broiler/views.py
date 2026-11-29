@@ -35,6 +35,7 @@ from .models import (
 )
 from account.models import ChartOfAccount
 from .services import gc_posting
+from .services.open_batches import entry_farms, farm_ids_with_open_batch
 from inventory.models import Item, Warehouse
 from sales.models import Customer
 from hatchery_master.models import Hatchery
@@ -10630,6 +10631,9 @@ class ChicksPlacementListTemplateView(View):
             **_place_filter_options(request.user, warehouses=True),
             "warehouses": warehouses_for(request.user, Warehouse.objects.order_by("name")),
             "farms": farms_for(request.user, BroilerFarm.objects.order_by("farm_name")),
+            # The filter lists every farm, to find old placements. The edit
+            # dialog drops the ones with no batch running.
+            "open_farm_ids": set(farm_ids_with_open_batch()),
             "chick_items": chick_items(),
             "sources": _chicks_sources(request.user),
         })
@@ -10640,7 +10644,7 @@ class ChicksPlacementFormTemplateView(View):
     def get(self, request):
         return render(request, "chicks_placement_form.html", {
             "warehouses": warehouses_for(request.user, Warehouse.objects.order_by("name")),
-            "farms": farms_for(request.user, BroilerFarm.objects.order_by("farm_name")),
+            "farms": entry_farms(request.user),
             "chick_items": chick_items().filter(is_active=True),
             "sources": _chicks_sources(request.user),
             "today": timezone.localdate().isoformat(),

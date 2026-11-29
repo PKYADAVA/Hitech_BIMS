@@ -162,7 +162,7 @@
               <select class="form-select" id="edit-from-location">
                 <option value="">select</option>
                 <optgroup label="Warehouse">{% for w in warehouses %}<option value="warehouse:{{ w.id }}">{{ w.name }}</option>{% endfor %}</optgroup>
-                <optgroup label="Farm">{% for f in farms %}<option value="farm:{{ f.id }}">{{ f.farm_name }}</option>{% endfor %}</optgroup>
+                <optgroup label="Farm">{% for f in farms %}<option value="farm:{{ f.id }}"{% if f.id not in open_farm_ids %} data-closed="1"{% endif %}>{{ f.farm_name }}</option>{% endfor %}</optgroup>
               </select>
             </div>
             <div class="col-md-6">
@@ -176,7 +176,7 @@
               <select class="form-select" id="edit-to-location">
                 <option value="">select</option>
                 <optgroup label="Warehouse">{% for w in warehouses %}<option value="warehouse:{{ w.id }}">{{ w.name }}</option>{% endfor %}</optgroup>
-                <optgroup label="Farm">{% for f in farms %}<option value="farm:{{ f.id }}">{{ f.farm_name }}</option>{% endfor %}</optgroup>
+                <optgroup label="Farm">{% for f in farms %}<option value="farm:{{ f.id }}"{% if f.id not in open_farm_ids %} data-closed="1"{% endif %}>{{ f.farm_name }}</option>{% endfor %}</optgroup>
               </select>
             </div>
             <div class="col-md-6">
@@ -411,6 +411,22 @@ $(function () {
     loadRows();
   });
 
+  // The edit dialog offers what a new transfer would: farms with a batch
+  // running, and open batches. What the saved row already names stays, closed
+  // or not, so that editing it does not drop it.
+  const editLocationOptions = {
+    from: $("#edit-from-location").html(),
+    to: $("#edit-to-location").html(),
+  };
+  let editSaved = { from: {}, to: {} };
+
+  function fillEditLocation(side, saved) {
+    const select = $(`#edit-${side}-location`);
+    select.html(editLocationOptions[side]);
+    select.find("option[data-closed]").filter((i, o) => o.value !== saved).remove();
+    select.val(saved);
+  }
+
   async function refreshEditBatchBox(side, farmId, selected) {
     const batchSelect = $(`#edit-${side}-batch`);
     if (!farmId) {
@@ -418,8 +434,10 @@ $(function () {
       return;
     }
     batchSelect.prop("disabled", false).html('<option value="">loading…</option>');
-    const batches = await $.getJSON("{% url 'stock_transfer_farm_batches' %}", { farm: farmId });
-    const options = batches.map(b => `<option value="${b.id}">${escapeHtml(b.batch_name)}${b.is_active ? " (Active)" : ""}</option>`).join("");
+    const saved = editSaved[side];
+    const keep = String(saved.farm) === String(farmId) ? saved.batch || "" : "";
+    const batches = await $.getJSON("{% url 'stock_transfer_farm_batches' %}", { farm: farmId, keep: keep });
+    const options = batches.map(b => `<option value="${b.id}">${escapeHtml(b.batch_name)}${b.is_active ? " (Active)" : " (Closed)"}</option>`).join("");
     batchSelect.html('<option value="">select</option>' + options).val(selected || "");
   }
 
@@ -448,8 +466,12 @@ $(function () {
       $("#edit-item").val(r.item || "");
       $("#edit-quantity").val(r.quantity);
       $("#edit-rate").val(r.rate);
-      $("#edit-from-location").val(r.from_location_type ? `${r.from_location_type}:${r.from_location_id}` : "");
-      $("#edit-to-location").val(r.to_location_type ? `${r.to_location_type}:${r.to_location_id}` : "");
+      editSaved = {
+        from: { farm: r.from_location_type === "farm" ? r.from_location_id : "", batch: r.from_batch },
+        to: { farm: r.to_location_type === "farm" ? r.to_location_id : "", batch: r.to_batch },
+      };
+      fillEditLocation("from", r.from_location_type ? `${r.from_location_type}:${r.from_location_id}` : "");
+      fillEditLocation("to", r.to_location_type ? `${r.to_location_type}:${r.to_location_id}` : "");
       $("#edit-vehicle-no").val(r.vehicle_no);
       $("#edit-driver-name").val(r.driver_name);
       $("#edit-remarks").val(r.remarks);
