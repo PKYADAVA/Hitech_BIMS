@@ -13,6 +13,7 @@ from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
 from django.contrib import messages
 from django.contrib.auth.models import Group, Permission
+from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.views.decorators.clickjacking import xframe_options_sameorigin
@@ -923,6 +924,45 @@ def _user_page_context(viewer):
     }
 
 
+OWN_ACCESS_REFUSAL = "Only an administrator can change your own access."
+
+
+def _holds_right(user, tab_code, action):
+    """Whether *user* has been given *action* on a screen that decides what people may do.
+
+    Stricter than ``user_can``: a role nothing has been saved for opens every
+    other screen, but that must not hand out access. Administrators always may.
+    """
+    from .access import _tab_permission_qs, _user_is_unrestricted, action_q
+
+    if _user_is_unrestricted(user):
+        return True
+    return _tab_permission_qs(user, tab_code=tab_code).filter(action_q(action)).exists()
+
+
+def _is_administrator(user):
+    from .access import _user_is_unrestricted
+
+    return _user_is_unrestricted(user)
+
+
+def _changes_own_groups(request, subject, wanted_ids):
+    """True when someone who is not an administrator would change which groups
+    they themselves belong to."""
+    if subject.pk != request.user.pk or _is_administrator(request.user):
+        return False
+    wanted = {str(pk) for pk in wanted_ids if pk}
+    return wanted != {str(pk) for pk in subject.groups.values_list("pk", flat=True)}
+
+
+def _is_own_group(request, group_id):
+    """True when someone who is not an administrator is acting on a group they
+    belong to: its rights are their own."""
+    if not str(group_id or "").isdigit() or _is_administrator(request.user):
+        return False
+    return request.user.groups.filter(pk=group_id).exists()
+
+
 def _superuser_refusal(request, target=None, granting=False, roles=()):
     """A 403 when someone who is not a superuser reaches past what they may.
 
@@ -992,6 +1032,9 @@ def create_user(request):
 
 @login_required
 def update_user(request, user_id):
+    if not _holds_right(request.user, "create_user", "edit"):
+        return JsonResponse(
+            {"error": "Changing a user needs the right to edit users."}, status=403)
     user = get_object_or_404(User, id=user_id)
 
     if request.method == "POST":
@@ -1006,6 +1049,8 @@ def update_user(request, user_id):
             roles=[group_id])
         if refusal:
             return refusal
+        if _changes_own_groups(request, user, [group_id]):
+            return JsonResponse({"error": OWN_ACCESS_REFUSAL}, status=403)
 
         if User.objects.filter(username=username).exclude(id=user.id).exists():
             return JsonResponse({"error": "Username already exists."}, status=400)
@@ -1147,6 +1192,8 @@ def assign_groups(request):
         refusal = _superuser_refusal(request, target=user, roles=selected_groups)
         if refusal:
             return refusal
+        if _changes_own_groups(request, user, selected_groups):
+            return JsonResponse({"error": OWN_ACCESS_REFUSAL}, status=403)
 
         user.groups.clear()
         for group_id in selected_groups:
@@ -1173,10 +1220,17 @@ def manage_groups(request):
     if request.method == "POST":
         group_id = request.POST.get("group")
         group_name = (request.POST.get("name") or "").strip()
+        # A name alone edits the group already called that, so it is checked too.
+        target_id = group_id or (Group.objects.filter(name=group_name)
+                                 .values_list("pk", flat=True).first())
+
+        if _is_own_group(request, target_id):
+            messages.error(request, OWN_ACCESS_REFUSAL + " You belong to this group.")
+            return redirect(reverse("user_groups"))
 
         if not request.user.is_superuser:
             refused = None
-            if is_admin_role(group_id):
+            if is_admin_role(target_id):
                 refused = "Only a superuser can change an Admin role."
             elif request.POST.get("access_type") == "admin":
                 refused = "Only a superuser can make a role an Admin role."
@@ -1228,6 +1282,12 @@ def manage_groups(request):
 
 @login_required
 def get_assigned_groups(request):
+    from .access import user_can
+
+    if not (user_can(request.user, "assign_groups", "view")
+            or user_can(request.user, "create_user", "view")):
+        return JsonResponse(
+            {"error": "You do not have access to users' groups."}, status=403)
     user_id = request.GET.get("user_id")
     user = get_object_or_404(User, id=user_id)
     assigned_groups = list(user.groups.values_list("id", flat=True))
@@ -1241,6 +1301,15 @@ def get_assigned_groups(request):
 def delete_group(request):
     if request.method == "POST":
         group_id = request.POST.get("group_id")
+
+        if not _holds_right(request.user, "user_groups", "delete"):
+            return JsonResponse(
+                {"error": "Deleting a group needs the right to delete User Access Groups."},
+                status=403)
+        # Losing a role can open everything, where it was the only one with anything saved.
+        if _is_own_group(request, group_id):
+            return JsonResponse(
+                {"error": OWN_ACCESS_REFUSAL + " You belong to this group."}, status=403)
 
         if not request.user.is_superuser and is_admin_role(group_id):
             return JsonResponse(
@@ -1347,7 +1416,16 @@ def user_permissions(request, user_id):
     """
     from .models import UserProfile, UserTabPermission
 
+    # The address belongs to no screen in the matrix, so the check is made here.
+    if not _holds_right(request.user, "user_groups", "edit"):
+        raise PermissionDenied(
+            "Setting a person's permissions needs the right to edit User Access Groups.")
     subject = get_object_or_404(User, id=user_id)
+    if request.method == "POST":
+        if subject.pk == request.user.pk and not _is_administrator(request.user):
+            raise PermissionDenied(OWN_ACCESS_REFUSAL)
+        if _superuser_refusal(request, target=subject):
+            raise PermissionDenied("Only a superuser can change a superuser or Admin account.")
     profile, _ = UserProfile.objects.get_or_create(user=subject)
 
     if request.method == "POST":
