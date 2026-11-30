@@ -84,7 +84,13 @@ def farm_label(flock):
 
 def flocks_on_farm(flocks, farm_id):
     """``flocks`` narrowed to those on that farm now (a flock being moved is on both)."""
-    return flocks.filter(pk__in=[f.pk for f in flocks if farm_id in farm_ids_on(f)])
+    return flocks_on_farms(flocks, [farm_id])
+
+
+def flocks_on_farms(flocks, farm_ids):
+    """``flocks`` narrowed to those on any of these farms now."""
+    wanted = set(farm_ids)
+    return flocks.filter(pk__in=[f.pk for f in flocks if wanted & set(farm_ids_on(f))])
 
 
 def occupied_shed_ids():

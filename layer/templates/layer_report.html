@@ -45,8 +45,12 @@
 {% endif %}
 
 <form method="get" class="row g-2 align-items-end mb-3 d-print-none layer-filterbar">
+  {% if 'unit' in show %}<div class="col-6 col-md-2"><label class="form-label small mb-1" for="rf-unit">Unit</label><select class="form-select" id="rf-unit" name="unit"><option value="">All units</option>
+    {% for x in units %}<option value="{{ x.pk }}" {% if f.unit == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>{% endif %}
   {% if 'farm' in show %}<div class="col-6 col-md-3 col-xl-2"><label class="form-label small mb-1" for="rf-farm">Farm</label><select class="form-select" id="rf-farm" name="farm"><option value="">All farms</option>
     {% for x in farms %}<option value="{{ x.pk }}" {% if f.farm == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>{% endif %}
+  {% if 'shed' in show %}<div class="col-6 col-md-3 col-xl-2"><label class="form-label small mb-1" for="rf-shed">Shed</label><select class="form-select" id="rf-shed" name="shed"><option value="">All sheds</option>
+    {% for x in sheds %}<option value="{{ x.pk }}" {% if f.shed == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }} ({{ x.farm.name }})</option>{% endfor %}</select></div>{% endif %}
   {% if 'customer' in show %}<div class="col-6 col-md-3 col-xl-2"><label class="form-label small mb-1" for="rf-customer">Customer</label><select class="form-select" id="rf-customer" name="customer"><option value="">All customers</option>
     {% for x in customers %}<option value="{{ x.pk }}" {% if f.customer == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>{% endif %}
   {% if 'flock' in show %}<div class="col-6 col-md-3 col-xl-2"><label class="form-label small mb-1" for="rf-flock">Flock</label><select class="form-select" id="rf-flock" name="flock"><option value="">{% if flock_required %}Choose a flock{% else %}All flocks{% endif %}</option>

@@ -25,7 +25,7 @@ docs/<key>/<id>/action          POST  workflow step: submit, verify, approve, po
 docs/<key>/options/<field>      GET   choices for a select (``q``, ``ids``, ``limit``)
 masters/<key>/                  GET   a master's list (read-only here)
 reports/<tab>/                  GET   a report as data, same filters as the web report
-lookups/<name>/                 GET   farms, flocks, customers, breeds, statuses (report filters)
+lookups/<name>/                 GET   units, farms, sheds, flocks, customers, breeds, statuses (report filters)
 <kind>/<key>/batch           POST  several records at once, all or none ({"rows": [...], "then": "post"})
 <kind>/<key>/<id>/attachments   GET   a record's files; POST (multipart ``files``, ``caption``, ``kind``) uploads
                                 DELETE ?attachment=<id> removes one (documents, and the farm master)
@@ -1164,6 +1164,8 @@ class ReportView(V1ViewMixin, APIView):
 
 
 FILTER_DEFS = {
+    "unit": {"name": "unit", "label": "Unit", "type": "select", "options_url": "layer/lookups/units"},
+    "shed": {"name": "shed", "label": "Shed", "type": "select", "options_url": "layer/lookups/sheds"},
     "farm": {"name": "farm", "label": "Farm", "type": "select", "options_url": "layer/lookups/farms"},
     "flock": {"name": "flock", "label": "Flock", "type": "select", "options_url": "layer/lookups/flocks"},
     "customer": {"name": "customer", "label": "Customer", "type": "select", "options_url": "layer/lookups/customers"},
@@ -1190,7 +1192,8 @@ class LookupView(V1ViewMixin, APIView):
 
     def get(self, request, name):
         from layer.forms import scoped_farms, scoped_flocks
-        from layer.models import LayerBreed
+        from layer.models import LayerBranch, LayerBreed, LayerShed
+        from layer.scoping import scope
 
         user = request.user
         needed = ("layer_sales_report",) if name == "customers" else tuple(tab for tab, *_ in _report_items())
@@ -1198,6 +1201,11 @@ class LookupView(V1ViewMixin, APIView):
             raise PermissionDenied("You do not have permission to do that.")
         if name == "farms":
             rows = [{"value": o.pk, "label": str(o), "refs": _fk_refs(o)} for o in scoped_farms(user)]
+        elif name == "units":
+            rows = [{"value": o.pk, "label": str(o), "refs": {}} for o in scope(user, LayerBranch.objects.order_by("name"))]
+        elif name == "sheds":
+            rows = [{"value": o.pk, "label": f"{o.name} ({o.farm.name})", "refs": _fk_refs(o)}
+                    for o in scope(user, LayerShed.objects.select_related("farm").order_by("farm__name", "name"))]
         elif name == "flocks":
             rows = [{"value": o.pk, "label": str(o), "refs": _fk_refs(o)} for o in scoped_flocks(user)]
         elif name == "breeds":

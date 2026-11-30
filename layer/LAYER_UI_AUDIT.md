@@ -411,6 +411,12 @@ touched; any change to shared files would be asked about first.
   saw the other farm's part of a flock split between farms: in hen-day, the daily reconciliation, the flock
   page's shed-by-shed rows and the phone's Live Birds. A Farm filter also left hen-day counting the whole
   flock beside one farm's eggs. Shed-by-shed figures now cover the sheds in view.
+- Unit and Shed filters done (web and phone, the phone drawing them from the server): Unit on 15 reports,
+  Shed on 8 shed-wise ones. On profitability and budget, Unit (and Farm) only choose which flocks are listed;
+  a flock's figures stay whole. No place filter on Customer Outstanding (a receipt need not be taken at the
+  farm that sold) or on the one-flock cost reports. Egg stock by unit counts a store shared with another unit
+  whole, and says so. Still to do on reports: grouping by flock, the percentages on mortality, wastage and
+  hen-day, colour on Vaccinations Due and Budget, and the feed tolerance once agreed.
 
 ## 9. Decisions needed
 

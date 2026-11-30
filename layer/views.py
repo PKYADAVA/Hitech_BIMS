@@ -1284,6 +1284,7 @@ def flock_register_report(request):
     qs = scoped_flocks(request.user)
     farm, breed, status = (parse_int(request.GET.get("farm")), parse_int(request.GET.get("breed")),
                            request.GET.get("status", ""))
+    qs = _on_unit(qs, parse_int(request.GET.get("unit")))
     if farm:
         qs = flock_svc.flocks_on_farm(qs, farm)
     if breed:
@@ -1296,10 +1297,10 @@ def flock_register_report(request):
              f.live_birds(), f.get_status_display()] for f in qs]
     return _report(request, "layer_flock_register_report", "Flock Register",
                    ["Code", "Flock", "Farm", "Breed", "Hatch date", "Age (wks)", "Housed", "Live", "Status"],
-                   rows, {"farms": scoped_farms(request.user), "breeds": LayerBreed.objects.all(),
-                          "statuses": LayerFlock.STATUSES, "show": ("farm", "breed", "status"),
+                   rows, {**_place_options(request.user), "breeds": LayerBreed.objects.all(),
+                          "statuses": LayerFlock.STATUSES, "show": ("unit", "farm", "breed", "status"),
                           "f": request.GET},
-                   _heading_line(f"Farm: {_picked(scoped_farms(request.user), farm)}",
+                   _heading_line(_unit_words(request), f"Farm: {_picked(scoped_farms(request.user), farm)}",
                                  f"Breed: {_picked(LayerBreed.objects.all(), breed)}",
                                  f"Status: {dict(LayerFlock.STATUSES).get(status, 'All')}"))
 
@@ -1314,8 +1315,13 @@ def placement_report(request):
         qs = qs.filter(date__gte=d_from)
     if d_to:
         qs = qs.filter(date__lte=d_to)
+    unit, _farm, one_shed = _asked_places(request)
+    if unit:
+        qs = qs.filter(shed__farm__branch_id=unit)
     if farm:
         qs = qs.filter(shed__farm_id=farm)
+    if one_shed:
+        qs = qs.filter(shed_id=one_shed)
     rows = [[p.date.strftime("%d-%b-%Y"), p.placement_no, p.flock.name, p.shed.farm.name, p.shed.name,
              p.get_kind_display(), p.receipt.receipt_no if p.receipt_id else "-", p.quantity]
             for p in qs.order_by("date", "id")]
@@ -1323,8 +1329,10 @@ def placement_report(request):
     rows.append(["", "", "", "", "", "", "Total", total]) if rows else None
     return _report(request, "layer_placement_report", "Placement Report",
                    ["Date", "Placement", "Flock", "Farm", "Shed", "Kind", "Receipt", "Birds"],
-                   rows, {"farms": scoped_farms(request.user), "show": ("farm", "dates"), "f": request.GET},
-                   _heading_line(_period(d_from, d_to), f"Farm: {_picked(scoped_farms(request.user), farm)}"))
+                   rows, {**_place_options(request.user), "show": ("unit", "farm", "shed", "dates"),
+                          "f": request.GET},
+                   _heading_line(_period(d_from, d_to), _unit_words(request),
+                                 f"Farm: {_picked(scoped_farms(request.user), farm)}", _shed_words(request)))
 
 
 @login_required
@@ -1333,8 +1341,13 @@ def population_report(request):
     farm = parse_int(request.GET.get("farm"))
     qs = LayerBirdLedger.objects.filter(date__lte=as_of).filter(
         shed__in=_scoped_sheds(request.user))
+    unit, _farm, one_shed = _asked_places(request)
+    if unit:
+        qs = qs.filter(shed__farm__branch_id=unit)
     if farm:
         qs = qs.filter(shed__farm_id=farm)
+    if one_shed:
+        qs = qs.filter(shed_id=one_shed)
     agg = (qs.values("shed__farm__name", "shed__name", "shed__capacity", "flock__name",
                      "flock__breed__name").annotate(birds=Sum("quantity"))
            .order_by("shed__farm__name", "shed__name", "flock__name"))
@@ -1351,26 +1364,79 @@ def population_report(request):
         rows.append(["", "", "", "Total", sum(r[4] for r in rows), ""])
     return _report(request, "layer_population_report", "Bird Population",
                    ["Farm", "Shed", "Flock", "Breed", "Live birds", "Shed capacity"], rows,
-                   {"farms": scoped_farms(request.user), "show": ("farm", "as_of"), "f": request.GET,
+                   {**_place_options(request.user), "show": ("unit", "farm", "shed", "as_of"), "f": request.GET,
                     "as_of": as_of.isoformat()},
-                   _heading_line(f"As of: {as_of:%d-%b-%Y}", f"Farm: {_picked(scoped_farms(request.user), farm)}"),
+                   _heading_line(f"As of: {as_of:%d-%b-%Y}", _unit_words(request),
+                                 f"Farm: {_picked(scoped_farms(request.user), farm)}", _shed_words(request)),
                    cards=cards)
 
 
+def _asked_places(request):
+    """``(unit, farm, shed)`` ids from the filters; ``None`` where there is none."""
+    return tuple(parse_int(request.GET.get(name)) for name in ("unit", "farm", "shed"))
+
+
+def _unit_options(user):
+    return scope(user, LayerBranch.objects.all()).order_by("name")
+
+
+def _shed_options(user):
+    return _scoped_sheds(user).order_by("farm__name", "name")
+
+
+def _place_options(user):
+    """What the Unit, Farm and Shed filters offer: the user's own."""
+    return {"units": _unit_options(user), "farms": scoped_farms(user), "sheds": _shed_options(user)}
+
+
+def _unit_words(request):
+    """The Unit part of a report heading: said only when one is chosen."""
+    unit = parse_int(request.GET.get("unit"))
+    return f"Unit: {_picked(_unit_options(request.user), unit)}" if unit else ""
+
+
+def _shed_words(request):
+    shed = parse_int(request.GET.get("shed"))
+    if not shed:
+        return ""
+    found = _shed_options(request.user).filter(pk=shed).first()
+    return f"Shed: {found.name} ({found.farm.name})" if found else "Shed: not available"
+
+
+def _on_unit(flocks, unit):
+    """``flocks`` narrowed to those on one of the unit's farms now. It chooses which flocks are listed; it never
+    divides a flock's own figures."""
+    if not unit:
+        return flocks
+    return flock_svc.flocks_on_farms(flocks, LayerFarm.objects.filter(branch_id=unit).values_list("pk", flat=True))
+
+
 def _sheds_in_view(request):
-    """Ids of the sheds a report's shed-by-shed figures cover: those the user may see, narrowed by the Farm
-    filter. ``None``: all of them."""
-    farm = parse_int(request.GET.get("farm"))
-    mine = allowed_shed_ids(request.user)
-    if not farm:
-        return mine
-    return set(_scoped_sheds(request.user).filter(farm_id=farm).values_list("pk", flat=True))
+    """Ids of the sheds a report's shed-by-shed figures cover: those the user may see, narrowed by the Unit,
+    Farm and Shed filters. ``None``: all of them."""
+    unit, farm, shed = _asked_places(request)
+    if not (unit or farm or shed):
+        return allowed_shed_ids(request.user)
+    sheds = _scoped_sheds(request.user)
+    if unit:
+        sheds = sheds.filter(farm__branch_id=unit)
+    if farm:
+        sheds = sheds.filter(farm_id=farm)
+    if shed:
+        sheds = sheds.filter(pk=shed)
+    return set(sheds.values_list("pk", flat=True))
 
 
 def _doc_report_filters(request, qs, shed="shed"):
-    """Farm / flock / date filters shared by the rearing reports. ``shed`` names the field the farm is read from."""
-    farm, flock = parse_int(request.GET.get("farm")), parse_int(request.GET.get("flock"))
+    """Unit / farm / shed / flock / date filters shared by the rearing reports. ``shed`` names the field the
+    place is read from."""
+    unit, farm, one_shed = _asked_places(request)
+    flock = parse_int(request.GET.get("flock"))
     d_from, d_to = _asked_period(request)
+    if unit:
+        qs = qs.filter(**{f"{shed}__farm__branch_id": unit})
+    if one_shed:
+        qs = qs.filter(**{f"{shed}_id": one_shed})
     if farm:
         qs = qs.filter(**{f"{shed}__farm_id": farm})
     if flock:
@@ -1379,14 +1445,14 @@ def _doc_report_filters(request, qs, shed="shed"):
         qs = qs.filter(date__gte=d_from)
     if d_to:
         qs = qs.filter(date__lte=d_to)
-    crit = _heading_line(_period(d_from, d_to), f"Farm: {_picked(scoped_farms(request.user), farm)}",
+    crit = _heading_line(_period(d_from, d_to), _unit_words(request),
+                         f"Farm: {_picked(scoped_farms(request.user), farm)}", _shed_words(request),
                          f"Flock: {_picked(scoped_flocks(request.user), flock)}")
     return qs, crit
 
 
-def _rearing_ctx(request, show=("farm", "flock", "dates")):
-    return {"farms": scoped_farms(request.user), "flocks": scoped_flocks(request.user),
-            "show": show, "f": request.GET}
+def _rearing_ctx(request, show=("unit", "farm", "shed", "flock", "dates")):
+    return {**_place_options(request.user), "flocks": scoped_flocks(request.user), "show": show, "f": request.GET}
 
 
 @login_required
@@ -1470,6 +1536,7 @@ def vaccination_due_report(request):
     flocks = scoped_flocks(request.user).filter(status=LayerFlock.ACTIVE)
     farm = parse_int(request.GET.get("farm"))
     flock = parse_int(request.GET.get("flock"))
+    flocks = _on_unit(flocks, parse_int(request.GET.get("unit")))
     if farm:
         flocks = flock_svc.flocks_on_farm(flocks, farm)
     if flock:
@@ -1484,8 +1551,8 @@ def vaccination_due_report(request):
     rows.sort(key=lambda r: (order.get(r[6], 3), r[5]))
     return _report(request, "layer_vaccination_due_report", "Vaccinations Due",
                    ["Flock", "Farm", "Age (wks)", "Vaccination", "Route", "Due date", "Status", "Days late"],
-                   rows, _rearing_ctx(request, show=("farm", "flock")),
-                   _heading_line(f"Farm: {_picked(scoped_farms(request.user), farm)}",
+                   rows, _rearing_ctx(request, show=("unit", "farm", "flock")),
+                   _heading_line(_unit_words(request), f"Farm: {_picked(scoped_farms(request.user), farm)}",
                                  f"Flock: {_picked(scoped_flocks(request.user), flock)}"))
 
 
@@ -1551,6 +1618,9 @@ def egg_grading_report(request):
         qs = qs.filter(date__gte=d_from)
     if d_to:
         qs = qs.filter(date__lte=d_to)
+    unit = parse_int(request.GET.get("unit"))
+    if unit:
+        qs = qs.filter(farm__branch_id=unit)
     if farm:
         qs = qs.filter(farm_id=farm)
     grades = list(LayerEggGrade.objects.filter(is_active=True))
@@ -1568,8 +1638,9 @@ def egg_grading_report(request):
         rows.append(["Total", "", "", used] + [tot[x.pk] for x in grades] + [wasted])
     return _report(request, "layer_egg_grading_report", "Egg Grading",
                    ["Date", "Grading", "Farm", "Ungraded used"] + [f"Grade {x.code}" for x in grades] + ["Wasted"],
-                   rows, {"farms": scoped_farms(request.user), "show": ("farm", "dates"), "f": request.GET},
-                   _heading_line(_period(d_from, d_to), f"Farm: {_picked(scoped_farms(request.user), farm)}"))
+                   rows, {**_place_options(request.user), "show": ("unit", "farm", "dates"), "f": request.GET},
+                   _heading_line(_period(d_from, d_to), _unit_words(request),
+                                 f"Farm: {_picked(scoped_farms(request.user), farm)}"))
 
 
 @login_required
@@ -1577,6 +1648,9 @@ def egg_stock_report(request):
     """Egg stock by grade and store: read from the inventory, not kept by Layer."""
     farm = parse_int(request.GET.get("farm"))
     stocked = scoped_farms(request.user).filter(egg_store__isnull=False)
+    unit = parse_int(request.GET.get("unit"))
+    if unit:
+        stocked = stocked.filter(branch_id=unit)
     # An inactive farm stays while it still has eggs.
     farms = stocked.filter(pk__in=farm_status.usable_farm_ids(farm_status.EGGS))
     chosen = stocked.filter(pk=farm).first() if farm else None
@@ -1600,8 +1674,10 @@ def egg_stock_report(request):
         rows.append(["Total"] + [formats.plain_count(data["totals"].get(l, 0)) for l in data["labels"]])
     return _report(request, "layer_egg_stock_report", "Egg Stock",
                    ["Egg store"] + data["labels"], rows,
-                   {"farms": scoped_farms(request.user), "show": ("farm",), "f": request.GET},
-                   _heading_line(f"Farm: {_picked(scoped_farms(request.user), farm)}", "Read from Inventory"))
+                   {**_place_options(request.user), "show": ("unit", "farm"), "f": request.GET},
+                   _heading_line(_unit_words(request), f"Farm: {_picked(scoped_farms(request.user), farm)}",
+                                 "Read from Inventory",
+                                 "A store another unit also uses is counted whole" if unit else ""))
 
 
 @login_required
@@ -1615,7 +1691,7 @@ def reconciliation_report(request):
     d_from, d_to = _asked_period(request)
     d_from, d_to = d_from or today - timedelta(days=13), d_to or today
     rows = []
-    my_sheds = allowed_shed_ids(request.user)
+    my_sheds = _sheds_in_view(request)
     if flock:
         for r in egg_svc.daily_reconciliation(flock, d_from, d_to):
             if my_sheds is not None and r["shed"].pk not in my_sheds:
@@ -1627,10 +1703,13 @@ def reconciliation_report(request):
     return _report(request, "layer_reconciliation_report", "Daily Flock Reconciliation",
                    ["Date", "Shed", "Opening", "Other changes", "Dead", "Culled", "Closing", "Eggs", "Hen-day",
                     "Daily record", "Check"], rows,
-                   {"flock_required": True, "flocks": scoped_flocks(request.user), "show": ("flock", "dates"),
+                   {"flock_required": True, "flocks": scoped_flocks(request.user),
+                    **_place_options(request.user), "show": ("flock", "unit", "shed", "dates"),
                     "f": {"flock": str(flock.pk) if flock else "", "from": d_from.isoformat(),
-                          "to": d_to.isoformat()}},
-                   _heading_line(f"Flock: {flock.name if flock else 'none'}", _period(d_from, d_to)))
+                          "to": d_to.isoformat(), "unit": request.GET.get("unit", ""),
+                          "shed": request.GET.get("shed", "")}},
+                   _heading_line(f"Flock: {flock.name if flock else 'none'}", _period(d_from, d_to),
+                                 _unit_words(request), _shed_words(request)))
 
 
 # ==========================================================================
@@ -1770,6 +1849,10 @@ def sales_report(request):
         eggs, returns, birds = (q.filter(date__gte=d_from) for q in (eggs, returns, birds))
     if d_to:
         eggs, returns, birds = (q.filter(date__lte=d_to) for q in (eggs, returns, birds))
+    unit = parse_int(request.GET.get("unit"))
+    if unit:
+        eggs, returns, birds = (eggs.filter(farm__branch_id=unit), returns.filter(sale__farm__branch_id=unit),
+                                birds.filter(shed__farm__branch_id=unit))
     if farm:
         eggs, returns, birds = (eggs.filter(farm_id=farm), returns.filter(sale__farm_id=farm),
                                 birds.filter(shed__farm_id=farm))
@@ -1793,9 +1876,10 @@ def sales_report(request):
     from sales.models import Customer
     return _report(request, "layer_sales_report", "Layer Sales Register",
                    ["Date", "Document", "Type", "Farm", "Customer", "Quantity", "Amount"], rows,
-                   {"farms": scoped_farms(request.user), "customers": Customer.objects.order_by("name"),
-                    "show": ("farm", "customer", "dates"), "f": request.GET},
-                   _heading_line(_period(d_from, d_to), f"Farm: {_picked(scoped_farms(request.user), farm)}",
+                   {**_place_options(request.user), "customers": Customer.objects.order_by("name"),
+                    "show": ("unit", "farm", "customer", "dates"), "f": request.GET},
+                   _heading_line(_period(d_from, d_to), _unit_words(request),
+                                 f"Farm: {_picked(scoped_farms(request.user), farm)}",
                                  f"Customer: {_picked(Customer.objects.all(), customer)}"),
                    cards=cards)
 
@@ -1898,6 +1982,7 @@ def flock_profit_report(request):
     qs = scoped_flocks(request.user)
     farm, status = parse_int(request.GET.get("farm")), request.GET.get("status", "")
     d_to = parse_day(request.GET.get("as_of"))
+    qs = _on_unit(qs, parse_int(request.GET.get("unit")))
     if farm:
         qs = flock_svc.flocks_on_farm(qs, farm)
     if status in dict(LayerFlock.STATUSES):
@@ -1924,16 +2009,17 @@ def flock_profit_report(request):
                    ["Flock", "Farm", "Birds housed", "Chicks", "Feed", "Medicine", "Other", "Total cost",
                     "Eggs laid", "Cost / egg", "Cost / dozen", "Revenue", "Profit", "Profit / bird",
                     "Unsold egg stock", "Profit incl. stock"], rows,
-                   {"farms": scoped_farms(request.user), "statuses": LayerFlock.STATUSES,
-                    "show": ("farm", "status", "as_of"), "as_of": d_to.isoformat() if d_to else "",
+                   {**_place_options(request.user), "statuses": LayerFlock.STATUSES,
+                    "show": ("unit", "farm", "status", "as_of"), "as_of": d_to.isoformat() if d_to else "",
                     "f": request.GET},
-                   _heading_line(f"As of: {d_to or timezone.localdate():%d-%b-%Y}",
+                   _heading_line(f"As of: {d_to or timezone.localdate():%d-%b-%Y}", _unit_words(request),
                                  f"Farm: {_picked(scoped_farms(request.user), farm)}",
                                  f"Status: {dict(LayerFlock.STATUSES).get(status, 'All')}"),
                    method="Egg revenue is each farm's sale (net of returns) shared between the flocks by the eggs "
                           "they had collected on that farm - an allocation, not a measurement. Profit is realised "
                           "profit; the last two columns add those farms' unsold eggs at book value, shared the same "
-                          "way. Live birds are not valued and packing material is not charged to a flock.")
+                          "way. Live birds are not valued and packing material is not charged to a flock. The Unit "
+                          "and Farm filters only choose which flocks are listed: each flock's figures stay whole.")
 
 
 @login_required
@@ -2148,7 +2234,8 @@ def budget_report(request):
         note = f"Flock: {flock.name}" + ("" if data else " - no active budget set for this flock.")
     else:
         rows = []
-        for b in LayerFlockBudget.objects.filter(is_active=True, flock__in=flocks).select_related("flock"):
+        listed_flocks = _on_unit(flocks, parse_int(request.GET.get("unit")))
+        for b in LayerFlockBudget.objects.filter(is_active=True, flock__in=listed_flocks).select_related("flock"):
             r = costing.summary(b.flock)
             rows.append([b.flock.name, _money(b.cost), _money(r["cost"]), _money(r["cost"] - b.cost),
                          grouped(b.eggs), grouped(r['laid']), _money(b.revenue), _money(r["revenue"])])
@@ -2156,7 +2243,9 @@ def budget_report(request):
                    "Revenue expected", "Actual revenue"]
         note = "Choose a flock for every line of its budget."
     return _report(request, "layer_budget_report", "Budget vs Actual", headers, rows,
-                   {"flocks": flocks, "show": ("flock",), "f": {"flock": str(flock.pk) if flock else ""}}, note)
+                   {"flocks": flocks, "units": _unit_options(request.user), "show": ("unit", "flock"),
+                    "f": {"flock": str(flock.pk) if flock else "", "unit": request.GET.get("unit", "")}},
+                   _heading_line("" if flock else _unit_words(request), note))
 
 
 

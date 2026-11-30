@@ -524,8 +524,8 @@ class MasterAndReportTests(ApiBase):
         d = self.data(self.client.get(f"{BASE}/reports/layer_mortality_report/"))
         self.assertEqual(d["title"], "Mortality and Culling")
         self.assertTrue(d["headers"])
-        self.assertEqual([f["name"] for f in d["filters"]], ["farm", "flock", "from", "to"])
-        self.assertEqual(d["filters"][0]["options_url"], "layer/lookups/farms")
+        self.assertEqual([f["name"] for f in d["filters"]], ["unit", "farm", "shed", "flock", "from", "to"])
+        self.assertEqual({f["name"]: f.get("options_url") for f in d["filters"]}["farm"], "layer/lookups/farms")
 
     def test_a_report_takes_the_same_filters_as_the_web(self):
         rec = post(self.make_record(), self.admin)
