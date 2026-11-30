@@ -386,6 +386,14 @@ touched; any change to shared files would be asked about first.
   queries whatever the length. For every entry register on a narrow table, the Attachments heading becomes a
   clip and the row buttons stand at least two to a line. At 1024 wide with the side menu, this register still
   scrolls sideways. The phone's list is unchanged.
+- Reports, first part done (web): filters have names and a Clear button; headings read as sentences with
+  dates as 28-Nov-2026 and no empty blanks (the same line goes to Excel, PDF and the phone); totals stand as
+  cards, with eggs sold, returned, spent hens and net on the Sales Register and birds by farm on Bird
+  Population; the method behind the weight flag, weekly cost and profitability is folded away on screen;
+  the reconciliation's "In" column is now "Other changes". Fault fixed: a wrong date in the address made
+  reports and entry lists fail; it is now left out of the filter. Still to do: search and sorting, Unit and
+  Shed filters (never splitting a flock's cost), grouping by flock, the percentages on mortality, wastage and
+  hen-day, colour on Vaccinations Due and Budget, and the feed tolerance once agreed.
 
 ## 9. Decisions needed
 

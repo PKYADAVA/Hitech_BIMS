@@ -9,6 +9,12 @@
   .layer-report th { vertical-align: bottom; }
   .layer-report th:first-child, .layer-report td:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; }
   .layer-report tr.report-total td { font-weight: 700; border-top: 2px solid var(--text-muted); }
+  .report-totals > div { min-width: 8.5rem; }
+  @media (max-width: 575.98px) {
+    .report-totals > div { flex: 1 1 auto; min-width: 6rem; }
+    .report-totals .card-body { padding: .3rem .6rem !important; }
+    .report-totals .card-body .fs-5 { font-size: 1rem !important; }
+  }
   @media print {
     @page { size: A4 landscape; margin: 10mm; }
     /* The shared styles leave the menus on paper, where they take a third of the sheet. */
@@ -33,28 +39,35 @@
   </div>
 </div>
 
-<form method="get" class="row g-2 mb-3 d-print-none">
-  {% if 'farm' in show %}<div class="col-md-3"><select class="form-select" name="farm"><option value="">All farms</option>
+{% if method %}
+<details class="mb-2 small d-print-none layer-method"><summary>How this is worked out</summary><div class="text-muted mt-1">{{ method }}</div></details>
+<div class="d-none d-print-block small mb-2">{{ method }}</div>
+{% endif %}
+
+<form method="get" class="row g-2 align-items-end mb-3 d-print-none layer-filterbar">
+  {% if 'farm' in show %}<div class="col-6 col-md-3 col-xl-2"><label class="form-label small mb-1" for="rf-farm">Farm</label><select class="form-select" id="rf-farm" name="farm"><option value="">All farms</option>
     {% for x in farms %}<option value="{{ x.pk }}" {% if f.farm == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>{% endif %}
-  {% if 'customer' in show %}<div class="col-md-3"><select class="form-select" name="customer"><option value="">All customers</option>
+  {% if 'customer' in show %}<div class="col-6 col-md-3 col-xl-2"><label class="form-label small mb-1" for="rf-customer">Customer</label><select class="form-select" id="rf-customer" name="customer"><option value="">All customers</option>
     {% for x in customers %}<option value="{{ x.pk }}" {% if f.customer == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>{% endif %}
-  {% if 'flock' in show %}<div class="col-md-3"><select class="form-select" name="flock"><option value="">{% if flock_required %}Choose a flock{% else %}All flocks{% endif %}</option>
+  {% if 'flock' in show %}<div class="col-6 col-md-3 col-xl-2"><label class="form-label small mb-1" for="rf-flock">Flock</label><select class="form-select" id="rf-flock" name="flock"><option value="">{% if flock_required %}Choose a flock{% else %}All flocks{% endif %}</option>
     {% for x in flocks %}<option value="{{ x.pk }}" {% if f.flock == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>{% endif %}
-  {% if 'breed' in show %}<div class="col-md-2"><select class="form-select" name="breed"><option value="">All breeds</option>
+  {% if 'breed' in show %}<div class="col-6 col-md-2"><label class="form-label small mb-1" for="rf-breed">Breed</label><select class="form-select" id="rf-breed" name="breed"><option value="">All breeds</option>
     {% for x in breeds %}<option value="{{ x.pk }}" {% if f.breed == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>{% endif %}
-  {% if 'status' in show %}<div class="col-md-2"><select class="form-select" name="status"><option value="">All status</option>
+  {% if 'status' in show %}<div class="col-6 col-md-2"><label class="form-label small mb-1" for="rf-status">Status</label><select class="form-select" id="rf-status" name="status"><option value="">All status</option>
     {% for v, l in statuses %}<option value="{{ v }}" {% if f.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>{% endif %}
-  {% if 'dates' in show %}<div class="col-md-2"><input type="date" class="form-control" name="from" value="{{ f.from }}" title="From"></div>
-    <div class="col-md-2"><input type="date" class="form-control" name="to" value="{{ f.to }}" title="To"></div>{% endif %}
-  {% if 'as_of' in show %}<div class="col-md-2"><input type="date" class="form-control" name="as_of" value="{{ as_of }}" title="As of"></div>{% endif %}
-  <div class="col-auto"><button class="btn btn-outline-secondary">Run</button></div>
+  {% if 'dates' in show %}<div class="col-6 col-md-auto"><label class="form-label small mb-1" for="rf-from">From Date</label><input type="date" class="form-control" id="rf-from" name="from" value="{{ f.from }}"></div>
+    <div class="col-6 col-md-auto"><label class="form-label small mb-1" for="rf-to">To Date</label><input type="date" class="form-control" id="rf-to" name="to" value="{{ f.to }}"></div>{% endif %}
+  {% if 'as_of' in show %}<div class="col-6 col-md-auto"><label class="form-label small mb-1" for="rf-asof">As of Date</label><input type="date" class="form-control" id="rf-asof" name="as_of" value="{{ as_of }}"></div>{% endif %}
+  <div class="col-auto d-flex gap-2"><button class="btn btn-primary">Run</button><a class="btn btn-outline-secondary" href="?">Clear</a></div>
 </form>
 
 {% if totals %}
-<div class="d-flex flex-wrap gap-2 align-items-center mb-2 report-totals">
-  <span class="text-muted small">Totals for all {{ line_count }} row{{ line_count|pluralize }}:</span>
-  {% for head, value in totals %}<span class="badge text-bg-light border fs-6 fw-normal">{{ head }} <strong>{{ value|layer_num }}</strong></span>{% endfor %}
+<div class="d-flex flex-wrap gap-2 mb-1 report-totals">
+  {% for head, value in totals %}<div class="card"><div class="card-body py-2">
+    <div class="text-muted small">{{ head }}</div>
+    <div class="fs-5 fw-semibold text-break">{{ value|layer_num }}</div></div></div>{% endfor %}
 </div>
+<div class="small text-muted mb-2">Totals for all {{ line_count }} row{{ line_count|pluralize }}, on every page.</div>
 {% endif %}
 {% if not printing and page_obj.paginator.num_pages > 1 %}
 <div class="alert alert-warning d-none d-print-block">Only page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }} is shown. Use the report's Print button to print every row.</div>

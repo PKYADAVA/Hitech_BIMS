@@ -1,4 +1,6 @@
 """Small helpers shared by the Layer views."""
+from datetime import date
+
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.shortcuts import render
@@ -57,6 +59,15 @@ def flash_validation(request, error):
             messages.error(request, msg)
     else:
         messages.error(request, str(error))
+
+
+def parse_day(value):
+    """A date typed into a filter or an address, as YYYY-MM-DD, or ``None``. A wrong one is left out of the
+    filter; it must never become an error page."""
+    try:
+        return date.fromisoformat((value or "").strip())
+    except ValueError:
+        return None
 
 
 def parse_int(value, default=None):

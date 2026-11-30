@@ -85,7 +85,7 @@ from layer.services.standards import line_for, standard_for, variance_pct
 from layer.registry import MULTI
 from layer.services import standards as std_svc
 from layer.models import PERMISSION_TYPES, STANDARD_DOC
-from layer.ui import flash_validation, listed, page, parse_int
+from layer.ui import flash_validation, listed, page, parse_day, parse_int
 
 PAGE_SIZE = 25
 logger = logging.getLogger(__name__)
@@ -710,6 +710,9 @@ def may_change(cfg, user, obj):
 def doc_filter(cfg, qs, params):
     """The register's filters (status, flock, dates, number search); ``params`` is any mapping."""
     f = {k: params.get(k, "") or "" for k in ("status", "flock", "from", "to", "q")}
+    for name in ("from", "to"):
+        day = parse_day(f[name])
+        f[name] = day.isoformat() if day else ""
     if f["status"] in dict(WorkflowDocument.STATUSES):
         qs = qs.filter(status=f["status"])
     elif f["status"] == register_totals.AWAITING:
@@ -1218,6 +1221,26 @@ def _picked(options, pk, attr="name"):
 TOTAL_LABELS = ("Total", "Net")
 
 
+def _heading_line(*parts):
+    """A report heading: its parts set apart, so that it reads on screen, on paper and on the phone."""
+    return "  |  ".join(part for part in parts if part)
+
+
+def _period(first, last):
+    if first and last:
+        return f"Dates: {first:%d-%b-%Y} to {last:%d-%b-%Y}"
+    if first:
+        return f"Dates: from {first:%d-%b-%Y}"
+    if last:
+        return f"Dates: up to {last:%d-%b-%Y}"
+    return "Dates: all"
+
+
+def _asked_period(request):
+    """``(first day, last day)`` from the From and To filters; ``None`` where there is none."""
+    return parse_day(request.GET.get("from")), parse_day(request.GET.get("to"))
+
+
 def _split_total(rows):
     """``(lines, closing totals row or None)``. The screen shows the totals on every page, not only the last."""
     if rows and any(isinstance(c, str) and c in TOTAL_LABELS for c in rows[-1]):
@@ -1225,27 +1248,30 @@ def _split_total(rows):
     return rows, None
 
 
-def _report(request, tab, title, headers, rows, filters_ctx, criteria):
+def _report(request, tab, title, headers, rows, filters_ctx, criteria, cards=None, method=""):
+    """``cards``: the totals shown above the table on screen, where the closing row alone does not say enough.
+    ``method``: how the figures are worked out - folded away on screen, printed under the heading elsewhere."""
     kind = (request.GET.get("export") or "").lower()
+    told = _heading_line(criteria, method)
     if kind == "excel":
-        return excel_response(title, headers, rows, criteria)
+        return excel_response(title, headers, rows, told)
     if kind == "pdf":
-        return pdf_response(title, headers, rows, criteria)
+        return pdf_response(title, headers, rows, told)
     if kind == "json":
         # What the phone app reads: the same rows, plus which filters this report understands
         # (so the app draws them from the report itself rather than from a copy of this list).
-        return JsonResponse(report_payload(title, headers, rows, filters_ctx, criteria))
+        return JsonResponse(report_payload(title, headers, rows, filters_ctx, told))
     lines, total = _split_total(rows)
     printing = request.GET.get("print") == "all"        # every line on one page, for the printer
     pg = None if printing else _paginate(request, lines)
     shown = list(lines if printing else pg.object_list)
-    totals = [] if total is None else [
+    totals = cards if cards is not None else [] if total is None else [
         (head, cell) for head, cell in zip(headers, total) if str(cell) not in ("", "-", *TOTAL_LABELS)]
     return page(request, "layer_report.html", tab, {
         "title": title, "headers": headers, "page_obj": pg, "printing": printing,
         "rows": shown + ([total] if total is not None else []), "has_total": total is not None,
         "totals": totals, "line_count": len(lines), "total_rows": len(rows), "criteria": criteria,
-        **filters_ctx})
+        "method": method, **filters_ctx})
 
 
 @login_required
@@ -1268,16 +1294,16 @@ def flock_register_report(request):
                    rows, {"farms": scoped_farms(request.user), "breeds": LayerBreed.objects.all(),
                           "statuses": LayerFlock.STATUSES, "show": ("farm", "breed", "status"),
                           "f": request.GET},
-                   f"Farm: {_picked(scoped_farms(request.user), farm)}  "
-                   f"Breed: {_picked(LayerBreed.objects.all(), breed)}  "
-                   f"Status: {dict(LayerFlock.STATUSES).get(status, 'All')}")
+                   _heading_line(f"Farm: {_picked(scoped_farms(request.user), farm)}",
+                                 f"Breed: {_picked(LayerBreed.objects.all(), breed)}",
+                                 f"Status: {dict(LayerFlock.STATUSES).get(status, 'All')}"))
 
 
 @login_required
 def placement_report(request):
     qs = scope(request.user, LayerPlacement.objects.select_related(
         "flock", "shed", "receipt", "shed__farm")).filter(status=WorkflowDocument.POSTED)
-    d_from, d_to = request.GET.get("from", ""), request.GET.get("to", "")
+    d_from, d_to = _asked_period(request)
     farm = parse_int(request.GET.get("farm"))
     if d_from:
         qs = qs.filter(date__gte=d_from)
@@ -1293,12 +1319,12 @@ def placement_report(request):
     return _report(request, "layer_placement_report", "Placement Report",
                    ["Date", "Placement", "Flock", "Farm", "Shed", "Kind", "Receipt", "Birds"],
                    rows, {"farms": scoped_farms(request.user), "show": ("farm", "dates"), "f": request.GET},
-                   f"From: {d_from or '-'}  To: {d_to or '-'}  Farm: {_picked(scoped_farms(request.user), farm)}")
+                   _heading_line(_period(d_from, d_to), f"Farm: {_picked(scoped_farms(request.user), farm)}"))
 
 
 @login_required
 def population_report(request):
-    as_of = request.GET.get("as_of") or timezone.localdate().isoformat()
+    as_of = parse_day(request.GET.get("as_of")) or timezone.localdate()
     farm = parse_int(request.GET.get("farm"))
     qs = LayerBirdLedger.objects.filter(date__lte=as_of).filter(
         shed__in=_scoped_sheds(request.user))
@@ -1309,18 +1335,27 @@ def population_report(request):
            .order_by("shed__farm__name", "shed__name", "flock__name"))
     rows = [[a["shed__farm__name"], a["shed__name"], a["flock__name"], a["flock__breed__name"],
              a["birds"], a["shed__capacity"] or "No limit"] for a in agg if a["birds"]]
+    cards = []
     if rows:
+        by_farm = {}
+        for r in rows:
+            by_farm[r[0]] = by_farm.get(r[0], 0) + r[4]
+        cards = [("Live birds", sum(by_farm.values()))]
+        if len(by_farm) > 1:
+            cards += [(f"Birds at {name}", birds) for name, birds in by_farm.items()]
         rows.append(["", "", "", "Total", sum(r[4] for r in rows), ""])
     return _report(request, "layer_population_report", "Bird Population",
                    ["Farm", "Shed", "Flock", "Breed", "Live birds", "Shed capacity"], rows,
                    {"farms": scoped_farms(request.user), "show": ("farm", "as_of"), "f": request.GET,
-                    "as_of": as_of}, f"As of: {as_of}  Farm: {_picked(scoped_farms(request.user), farm)}")
+                    "as_of": as_of.isoformat()},
+                   _heading_line(f"As of: {as_of:%d-%b-%Y}", f"Farm: {_picked(scoped_farms(request.user), farm)}"),
+                   cards=cards)
 
 
 def _doc_report_filters(request, qs, shed="shed"):
     """Farm / flock / date filters shared by the rearing reports. ``shed`` names the field the farm is read from."""
     farm, flock = parse_int(request.GET.get("farm")), parse_int(request.GET.get("flock"))
-    d_from, d_to = request.GET.get("from", ""), request.GET.get("to", "")
+    d_from, d_to = _asked_period(request)
     if farm:
         qs = qs.filter(**{f"{shed}__farm_id": farm})
     if flock:
@@ -1329,8 +1364,8 @@ def _doc_report_filters(request, qs, shed="shed"):
         qs = qs.filter(date__gte=d_from)
     if d_to:
         qs = qs.filter(date__lte=d_to)
-    crit = (f"From: {d_from or '-'}  To: {d_to or '-'}  Farm: {_picked(scoped_farms(request.user), farm)}  "
-            f"Flock: {_picked(scoped_flocks(request.user), flock)}")
+    crit = _heading_line(_period(d_from, d_to), f"Farm: {_picked(scoped_farms(request.user), farm)}",
+                         f"Flock: {_picked(scoped_flocks(request.user), flock)}")
     return qs, crit
 
 
@@ -1410,7 +1445,9 @@ def weight_report(request):
                      r.uniformity_pct if r.uniformity_pct is not None else "-", flag])
     return _report(request, "layer_weight_report", "Weight against Standard",
                    ["Date", "Flock", "Shed", "Age (wks)", "Sample", "Avg (g)", "Standard (g)",
-                    "Against standard", "Uniformity %", "Flag"], rows, _rearing_ctx(request), crit)
+                    "Against standard", "Uniformity %", "Flag"], rows, _rearing_ctx(request), crit,
+                   method="Flag: 'Below tolerance' means the average weight is under the breed's standard weight "
+                          "for that age by more than the weight tolerance set in the standard.")
 
 
 @login_required
@@ -1433,8 +1470,8 @@ def vaccination_due_report(request):
     return _report(request, "layer_vaccination_due_report", "Vaccinations Due",
                    ["Flock", "Farm", "Age (wks)", "Vaccination", "Route", "Due date", "Status", "Days late"],
                    rows, _rearing_ctx(request, show=("farm", "flock")),
-                   f"Farm: {_picked(scoped_farms(request.user), farm)}  "
-                   f"Flock: {_picked(scoped_flocks(request.user), flock)}")
+                   _heading_line(f"Farm: {_picked(scoped_farms(request.user), farm)}",
+                                 f"Flock: {_picked(scoped_flocks(request.user), flock)}"))
 
 
 def _collections_in_scope(request):
@@ -1494,7 +1531,7 @@ def egg_wastage_report(request):
 def egg_grading_report(request):
     qs = scope(request.user, LayerEggGrading.objects.select_related("farm").prefetch_related("lines__grade")
                .filter(status=WorkflowDocument.POSTED))
-    d_from, d_to, farm = request.GET.get("from", ""), request.GET.get("to", ""), parse_int(request.GET.get("farm"))
+    (d_from, d_to), farm = _asked_period(request), parse_int(request.GET.get("farm"))
     if d_from:
         qs = qs.filter(date__gte=d_from)
     if d_to:
@@ -1517,7 +1554,7 @@ def egg_grading_report(request):
     return _report(request, "layer_egg_grading_report", "Egg Grading",
                    ["Date", "Grading", "Farm", "Ungraded used"] + [f"Grade {x.code}" for x in grades] + ["Wasted"],
                    rows, {"farms": scoped_farms(request.user), "show": ("farm", "dates"), "f": request.GET},
-                   f"From: {d_from or '-'}  To: {d_to or '-'}  Farm: {_picked(scoped_farms(request.user), farm)}")
+                   _heading_line(_period(d_from, d_to), f"Farm: {_picked(scoped_farms(request.user), farm)}"))
 
 
 @login_required
@@ -1549,7 +1586,7 @@ def egg_stock_report(request):
     return _report(request, "layer_egg_stock_report", "Egg Stock",
                    ["Egg store"] + data["labels"], rows,
                    {"farms": scoped_farms(request.user), "show": ("farm",), "f": request.GET},
-                   f"Farm: {_picked(scoped_farms(request.user), farm)}  (read from Inventory)")
+                   _heading_line(f"Farm: {_picked(scoped_farms(request.user), farm)}", "Read from Inventory"))
 
 
 @login_required
@@ -1560,8 +1597,8 @@ def reconciliation_report(request):
     flock = flocks.filter(pk=parse_int(request.GET.get("flock"))).first() or flocks.filter(
         status=LayerFlock.ACTIVE).order_by("id").first()
     today = timezone.localdate()
-    d_from = request.GET.get("from") or (today - timedelta(days=13)).isoformat()
-    d_to = request.GET.get("to") or today.isoformat()
+    d_from, d_to = _asked_period(request)
+    d_from, d_to = d_from or today - timedelta(days=13), d_to or today
     rows = []
     my_sheds = allowed_shed_ids(request.user)
     if flock:
@@ -1573,11 +1610,12 @@ def reconciliation_report(request):
                          r["culled"], r["closing"], r["eggs"]["total"], hd,
                          "Yes" if r["has_record"] else "No", r["check"]])
     return _report(request, "layer_reconciliation_report", "Daily Flock Reconciliation",
-                   ["Date", "Shed", "Opening", "In", "Dead", "Culled", "Closing", "Eggs", "Hen-day",
+                   ["Date", "Shed", "Opening", "Other changes", "Dead", "Culled", "Closing", "Eggs", "Hen-day",
                     "Daily record", "Check"], rows,
                    {"flock_required": True, "flocks": scoped_flocks(request.user), "show": ("flock", "dates"),
-                    "f": {"flock": str(flock.pk) if flock else "", "from": d_from, "to": d_to}},
-                   f"Flock: {flock.name if flock else '-'}  From: {d_from}  To: {d_to}")
+                    "f": {"flock": str(flock.pk) if flock else "", "from": d_from.isoformat(),
+                          "to": d_to.isoformat()}},
+                   _heading_line(f"Flock: {flock.name if flock else 'none'}", _period(d_from, d_to)))
 
 
 # ==========================================================================
@@ -1708,7 +1746,7 @@ def _posted(model, user):
 @login_required
 def sales_report(request):
     """Every posted sale and return, one line each, with the net."""
-    d_from, d_to = request.GET.get("from", ""), request.GET.get("to", "")
+    d_from, d_to = _asked_period(request)
     farm, customer = parse_int(request.GET.get("farm")), parse_int(request.GET.get("customer"))
     eggs = _posted(LayerEggSale, request.user).select_related("farm", "customer")
     returns = _posted(LayerEggSaleReturn, request.user).select_related("sale__farm", "sale__customer")
@@ -1730,15 +1768,21 @@ def sales_report(request):
     lines.sort(key=lambda r: (r[0], r[1]))
     rows = [[d.strftime("%d-%b-%Y"), no, kind, farm_name, cust, grouped(qty), _money(amt)]
             for d, no, kind, farm_name, cust, qty, amt in lines]
+    cards = []
     if lines:
-        rows.append(["Net", "", "", "", "", "", _money(sum(r[6] for r in lines))])
+        net = _money(sum(r[6] for r in lines))
+        sold = lambda kind: sum(r[5] for r in lines if r[2] == kind)
+        cards = [("Eggs sold", grouped(sold("Eggs"))), ("Eggs returned", grouped(-sold("Egg return"))),
+                 ("Spent hens sold", grouped(sold("Spent hens"))), ("Net amount", net)]
+        rows.append(["Net", "", "", "", "", "", net])
     from sales.models import Customer
     return _report(request, "layer_sales_report", "Layer Sales Register",
                    ["Date", "Document", "Type", "Farm", "Customer", "Quantity", "Amount"], rows,
                    {"farms": scoped_farms(request.user), "customers": Customer.objects.order_by("name"),
                     "show": ("farm", "customer", "dates"), "f": request.GET},
-                   f"From: {d_from or '-'}  To: {d_to or '-'}  Farm: {_picked(scoped_farms(request.user), farm)}  "
-                   f"Customer: {_picked(Customer.objects.all(), customer)}")
+                   _heading_line(_period(d_from, d_to), f"Farm: {_picked(scoped_farms(request.user), farm)}",
+                                 f"Customer: {_picked(Customer.objects.all(), customer)}"),
+                   cards=cards)
 
 
 def customer_balances(user, upto=None):
@@ -1769,7 +1813,7 @@ def customer_balances(user, upto=None):
 
 @login_required
 def customer_outstanding_report(request):
-    upto = request.GET.get("as_of", "") or None
+    upto = parse_day(request.GET.get("as_of"))
     balances = customer_balances(request.user, upto=upto)
     rows = [[b["customer"].name, _money(b["eggs"]), _money(b["birds"]), _money(b["returns"]),
              _money(b["receipts"]), _money(b["balance"])] for b in balances]
@@ -1779,8 +1823,9 @@ def customer_outstanding_report(request):
                      _money(tot("receipts")), _money(tot("balance"))])
     return _report(request, "layer_customer_outstanding_report", "Layer Customer Outstanding",
                    ["Customer", "Egg sales", "Spent hen sales", "Egg returns", "Receipts", "Outstanding"], rows,
-                   {"show": ("as_of",), "as_of": upto or "", "f": request.GET},
-                   f"As of: {upto or 'today'}. Layer sales only - the shared Customer screens do not include them.")
+                   {"show": ("as_of",), "as_of": upto.isoformat() if upto else "", "f": request.GET},
+                   _heading_line(f"As of: {upto or timezone.localdate():%d-%b-%Y}",
+                                 "Layer sales only - the shared Customer screens do not include them."))
 
 
 
@@ -1815,11 +1860,11 @@ def _pct_or_dash(value, places="0.01"):
 def flock_cost_ledger_report(request):
     flocks = scoped_flocks(request.user)
     flock = flocks.filter(pk=parse_int(request.GET.get("flock"))).first() if parse_int(request.GET.get("flock")) else None
-    d_from, d_to = request.GET.get("from", ""), request.GET.get("to", "")
+    d_from, d_to = _asked_period(request)
     rows = []
     if flock:
         running = Decimal("0")
-        for e in costing.cost_entries(flock, start=d_from or None, end=d_to or None):
+        for e in costing.cost_entries(flock, start=d_from, end=d_to):
             running += e["amount"]
             rows.append([e["date"].strftime("%d-%b-%Y"), e["kind"], e["doc"], e["label"],
                          _money(e["amount"]), _money(running)])
@@ -1828,16 +1873,16 @@ def flock_cost_ledger_report(request):
     return _report(request, "layer_flock_cost_ledger_report", "Flock Cost Ledger",
                    ["Date", "Cost", "Document", "Detail", "Amount", "Running total"], rows,
                    {"flock_required": True, "flocks": flocks, "show": ("flock", "dates"),
-                    "f": {"flock": str(flock.pk) if flock else "", "from": d_from, "to": d_to}},
-                   f"Flock: {flock.name if flock else '-'}  From: {d_from or '-'}  To: {d_to or '-'}"
-                   + ("" if flock else "  (choose a flock)"))
+                    "f": {"flock": str(flock.pk) if flock else "",
+                          "from": d_from.isoformat() if d_from else "", "to": d_to.isoformat() if d_to else ""}},
+                   _heading_line(f"Flock: {flock.name}" if flock else "Choose a flock", _period(d_from, d_to)))
 
 
 @login_required
 def flock_profit_report(request):
     qs = scoped_flocks(request.user)
     farm, status = parse_int(request.GET.get("farm")), request.GET.get("status", "")
-    d_to = request.GET.get("as_of", "") or None
+    d_to = parse_day(request.GET.get("as_of"))
     if farm:
         qs = flock_svc.flocks_on_farm(qs, farm)
     if status in dict(LayerFlock.STATUSES):
@@ -1865,11 +1910,15 @@ def flock_profit_report(request):
                     "Eggs laid", "Cost / egg", "Cost / dozen", "Revenue", "Profit", "Profit / bird",
                     "Unsold egg stock", "Profit incl. stock"], rows,
                    {"farms": scoped_farms(request.user), "statuses": LayerFlock.STATUSES,
-                    "show": ("farm", "status", "as_of"), "as_of": d_to or "", "f": request.GET},
-                   "Egg revenue is each farm's sale (net of returns) shared between the flocks by the eggs "
-                   "they had collected on that farm - an allocation, not a measurement. Profit is realised profit; "
-                   "the last two columns add those farms' unsold eggs at book value, shared the same way. Live birds are not "
-                   "valued and packing material is not charged to a flock.")
+                    "show": ("farm", "status", "as_of"), "as_of": d_to.isoformat() if d_to else "",
+                    "f": request.GET},
+                   _heading_line(f"As of: {d_to or timezone.localdate():%d-%b-%Y}",
+                                 f"Farm: {_picked(scoped_farms(request.user), farm)}",
+                                 f"Status: {dict(LayerFlock.STATUSES).get(status, 'All')}"),
+                   method="Egg revenue is each farm's sale (net of returns) shared between the flocks by the eggs "
+                          "they had collected on that farm - an allocation, not a measurement. Profit is realised "
+                          "profit; the last two columns add those farms' unsold eggs at book value, shared the same "
+                          "way. Live birds are not valued and packing material is not charged to a flock.")
 
 
 @login_required
@@ -1885,8 +1934,9 @@ def weekly_cost_report(request):
                    ["Week from (Mon)", "Eggs laid", "Feed (kg)", "Operating cost", "Cost / egg", "Feed g / egg"],
                    rows, {"flock_required": True, "flocks": flocks, "show": ("flock",),
                           "f": {"flock": str(flock.pk) if flock else ""}},
-                   f"Flock: {flock.name if flock else '-'}. Operating cost = feed + medicine + other "
-                   "expenses; the chicks are a one-off and are left out." + ("" if flock else "  (choose a flock)"))
+                   f"Flock: {flock.name}" if flock else "Choose a flock",
+                   method="Operating cost is feed, medicine and other expenses. The chicks are a one-off cost "
+                          "and are left out.")
 
 
 
@@ -2138,4 +2188,4 @@ def feed_plan_report(request):
                    ["Age (weeks)", "Planned feed", "Planned g/bird/day", "Fed", "Actual g/bird/day", "Kg fed",
                     "Against plan"], rows,
                    {"flock_required": True, "flocks": flocks, "show": ("flock",), "f": {"flock": str(flock.pk) if flock else ""}},
-                   f"Flock: {flock.name if flock else '-'}" + ("" if flock else "  (choose a flock)"))
+                   f"Flock: {flock.name}" if flock else "Choose a flock")
