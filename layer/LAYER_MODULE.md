@@ -593,7 +593,9 @@ All of it is in `layer/scoping.py`. A group may have a **unit list** (`LayerBran
   flock is on now, or was last on (`scope(..., change=True)`); others can still read it.
 - **Whole-flock and whole-farm figures are not split by shed**: the flock's totals, costing, laying summary, the
   flock cost and budget reports, egg stock and sales. The flock page says so. Farm pages, the dashboard, bird
-  population, hen-day and the shed-wise reports count only the permitted sheds.
+  population, hen-day and the shed-wise reports count only the permitted sheds. "Permitted" covers farm and unit
+  limits as well as shed lists (`allowed_shed_ids`): a flock can have birds on two farms. A Farm filter narrows
+  hen-day to the same sheds as the eggs it counts.
 - Adding a place: a person held to a farm or shed list cannot add a farm, and one held to a shed list cannot add
   a shed (it would be outside their own list). The buttons are hidden and the form says why. A person with a unit
   list adds farms in those units; with a farm list, sheds on those farms. A farm or shed moves only between places

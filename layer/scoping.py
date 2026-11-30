@@ -164,10 +164,11 @@ def allowed_farm_ids(user):
 
 
 def allowed_shed_ids(user):
-    """Ids of the sheds ``user`` is held to, or ``None`` when no shed list applies to them. (Farm and unit
-    limits narrow sheds through ``scope``; this is for figures added up shed by shed.)"""
+    """Ids of the sheds ``user`` may see, or ``None`` if they are not limited. Records are narrowed by
+    ``scope``; this is for figures added up shed by shed, which must be narrowed by a farm or unit limit as
+    much as by a shed list: a flock can have birds on two farms."""
     access = access_for(user)
-    return access.sheds if access is not None and access.shed_limited else None
+    return None if access is None else access.sheds
 
 
 def open_unit_ids(user):

@@ -1357,6 +1357,16 @@ def population_report(request):
                    cards=cards)
 
 
+def _sheds_in_view(request):
+    """Ids of the sheds a report's shed-by-shed figures cover: those the user may see, narrowed by the Farm
+    filter. ``None``: all of them."""
+    farm = parse_int(request.GET.get("farm"))
+    mine = allowed_shed_ids(request.user)
+    if not farm:
+        return mine
+    return set(_scoped_sheds(request.user).filter(farm_id=farm).values_list("pk", flat=True))
+
+
 def _doc_report_filters(request, qs, shed="shed"):
     """Farm / flock / date filters shared by the rearing reports. ``shed`` names the field the farm is read from."""
     farm, flock = parse_int(request.GET.get("farm")), parse_int(request.GET.get("flock"))
@@ -1493,7 +1503,7 @@ def egg_production_report(request):
     keys = sorted({(c.flock_id, c.date) for c in qs}, key=lambda k: (k[1], k[0]))
     flocks = LayerFlock.objects.select_related("breed").in_bulk({k[0] for k in keys})
     rows, tot_eggs = [], 0
-    my_sheds = allowed_shed_ids(request.user)         # hen-day over the same sheds as the eggs counted
+    my_sheds = _sheds_in_view(request)               # hen-day over the same sheds as the eggs counted
     for flock_id, day in keys:
         flock = flocks[flock_id]
         counts = egg_svc.egg_counts(qs.filter(flock=flock, date=day))

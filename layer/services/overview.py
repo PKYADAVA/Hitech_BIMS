@@ -111,7 +111,9 @@ def flock_overview(user, flock):
     ledger = ledger[:25]
     return {
         "flock": flock, "live": flock.live_birds(), "housed": flock.birds_housed(),
-        "allocations": allocations, "shed_limited": my_sheds is not None,
+        # said only where it holds something back: some of this flock's sheds are not theirs
+        "allocations": allocations,
+        "shed_limited": my_sheds is not None and flock.ledger.exclude(shed_id__in=my_sheds).exists(),
         "receipts": flock.receipts.all(), "placements": placements,
         "ledger": ledger, "standard": standard, "age_days": flock.age_days(),
         "age_weeks": flock.age_weeks(), "rearing": rearing.summary(flock) if flock.age_days() is not None else None,

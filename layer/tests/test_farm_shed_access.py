@@ -170,7 +170,7 @@ class RuleTests(PlacesBase):
         user = self.limited(farms=[self.farm])
         self.assertEqual(allowed_farm_ids(user), {self.farm.pk})
         self.assertEqual(allowed_branch_ids(user), {self.unit.pk})
-        self.assertIsNone(allowed_shed_ids(user))
+        self.assertEqual(allowed_shed_ids(user), {self.mine.pk, self.quartz.pk})    # for shed-by-shed figures
         self.assertEqual(set(scope(user, LayerShed.objects.all())), {self.mine, self.quartz})
 
     def test_a_shed_list_narrows_the_farms_too(self):

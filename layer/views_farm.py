@@ -23,7 +23,7 @@ from hr.models import Employee
 from layer.attachments import FarmStore
 from layer.forms import LayerFarmDocumentForm, LayerFarmForm, LayerFarmPhotoForm, scoped_branches, scoped_farms
 from layer.models import (LayerBirdLedger, LayerFarm, LayerFarmDocument, LayerFarmPhoto, LayerFlock, LayerShed)
-from layer.scoping import allowed_shed_ids, open_unit_ids, scope
+from layer.scoping import access_for, allowed_shed_ids, open_unit_ids, scope
 from layer.services import flock as flock_svc
 from layer.ui import listed, page, parse_int
 
@@ -170,7 +170,8 @@ def farm_detail(request, pk):
     utilisation = round(farm.live_birds * 100 / farm.total_capacity) if farm.total_capacity else None
     return page(request, "layer_farm_detail.html", "layer_farm_list", {
         "farm": farm, "sheds": sheds, "flocks": flocks, "utilisation": utilisation,
-        "shed_limited": my_sheds is not None,
+        # a farm or unit limit shows all of a farm's sheds; only a shed list leaves some of them out
+        "shed_limited": bool(getattr(access_for(request.user), "shed_limited", False)),
         "photos": farm.photos.select_related("uploaded_by"), "documents": farm.documents.select_related("uploaded_by"),
         "doc_form": LayerFarmDocumentForm(), "breadcrumb": _crumbs(("Farms", reverse("layer_farm_list")), (farm.name, None))})
 
