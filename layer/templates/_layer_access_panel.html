@@ -44,6 +44,9 @@
     <div class="card">
       <div class="card-header">Permissions for: <b>{{ selected.group.name }}</b></div>
       <div class="card-body pb-2">
+        {% if own_group %}
+        <div class="alert alert-info py-2 small mb-2">You belong to this group, so its rights are yours. Only an administrator can change them.</div>
+        {% endif %}
         {% if selected.admin %}
         <div class="alert alert-info py-2 small mb-2">This is an administrator group: its members can always do everything, so nothing here applies to them.</div>
         {% elif selected.open %}

@@ -633,6 +633,10 @@ A Save bar stays in view on both permission tabs and says whether anything is un
 Tick all / Clear all act on the screens the section and search list, never on approval rights.
 
 Safeguards:
+- Only an administrator changes a group they belong to; for anyone else the page says why and offers no Save.
+- Where the ERP judges a save by the last word of its address, every Layer address that Edit governs is declared
+  a change (`PAGE_OPERATIONS` in `layer/registry.py`, handed over in `layer/apps.py`), because Layer's Settings
+  screens offer View and Edit alone.
 - A group with nothing saved in Web Access may open every screen of the ERP. Its screen ticks stay locked until
   "Limit this group to the screens I tick" is confirmed, with a count of the users who would lose access, and the
   browser asks again on Save. Approval rights and farm lists can be saved without it.

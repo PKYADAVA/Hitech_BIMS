@@ -266,9 +266,10 @@ class WorkflowAndListTests(Base):
         editor = self.settings_editor()
         held = editor.groups.get()
         LayerFarmAccess.objects.create(group=held).farms.add(self.w["farm"])
+        LayerFarmAccess.objects.create(group=self.group).farms.add(self.w["farm"])
         self.client.force_login(editor)
-        response = self.save(held, follow=True, org="1", units_mode="all", farms_mode="all", sheds_mode="all")
-        self.assertTrue(LayerFarmAccess.objects.filter(group=held).exists())
+        response = self.save(follow=True, org="1", units_mode="all", farms_mode="all", sheds_mode="all")
+        self.assertTrue(LayerFarmAccess.objects.filter(group=self.group).exists())
         self.assertIn("your own Layer access is limited", self.said(response))
         self.assertFalse(self.page().context["org_editable"])
 

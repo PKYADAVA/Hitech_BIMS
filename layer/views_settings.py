@@ -129,6 +129,13 @@ def _is_configured(group):
             or GroupAccessProfile.objects.filter(group=group).exists())
 
 
+def _is_own_group(request, group):
+    """Whether this group's rights are the signed-in person's own, and they are not an administrator."""
+    from user.access import _user_is_unrestricted
+
+    return not _user_is_unrestricted(request.user) and request.user.groups.filter(pk=group.pk).exists()
+
+
 def _would_lose_access(group):
     """Active members who can open everything today only because nothing is saved for any of their groups."""
     from user.access import user_has_any_matrix_config
@@ -247,10 +254,11 @@ def _access_context(request, groups, tp):
         return ctx
     group = entry["group"]
     may_screens = user_can(request.user, GROUPS_TAB, "edit")
-    editable = bool(tp["edit"] and not entry["admin"])
+    own_group = _is_own_group(request, group)
+    editable = bool(tp["edit"] and not entry["admin"] and not own_group)
     templates = _all_templates()
     ctx.update(
-        sections=_matrix(group), organisation=_organisation(group), editable=editable,
+        sections=_matrix(group), organisation=_organisation(group), editable=editable, own_group=own_group,
         screens_editable=editable and may_screens, may_screens=may_screens,
         org_editable=editable and access_for(request.user) is None, own_access_limited=access_for(request.user) is not None,
         would_lose=_would_lose_access(group) if entry["open"] else 0,
@@ -357,6 +365,10 @@ def _save_access(request, group):
     if _is_admin_group(group):
         messages.info(request, f"{group.name} is an administrator group and can always do everything. "
                                "Nothing was changed.")
+        return
+    if _is_own_group(request, group):
+        messages.error(request, f"Nothing was changed. You belong to {group.name}, and only an administrator can "
+                                "change your own access.")
         return
     _write_workflow(group, post)
     saved = ["approval rights"]

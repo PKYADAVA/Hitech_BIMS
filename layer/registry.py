@@ -198,6 +198,9 @@ URL_OVERRIDES = {
     "layer_receipt_options": ("layer_placement_list", "view"),
 }
 
+#: Saves the ERP must judge as changes, whatever their last word says: every address above that Edit governs.
+PAGE_OPERATIONS = {name: "change" for name, (_tab, action) in URL_OVERRIDES.items() if action == "edit"}
+
 
 #: Documents that take attachments (every Layer document). The address is guarded by the document's own tab:
 #: reaching it takes the tab's view right; the view itself then asks Add to upload and Edit to remove.
