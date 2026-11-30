@@ -377,6 +377,10 @@ touched; any change to shared files would be asked about first.
   the closing it will leave. All figures come from the server (`layer/services/day_context.py`). The fuller
   Daily Record register is still to do. Also fixed: previews now follow changes made by page scripts (a shed
   list refilled for another flock). The phone app is unchanged.
+- Fault fixed (found while building the Daily Record register): a flock with no hatch date went on counting its
+  age from a placement that had since been cancelled, deleted or moved to a later date, because the bird ledger
+  keeps the old line beside its reversal. Age, and which vaccinations are asked for, now follow the placements
+  that still stand. Owner's decision: age does not take the hatch date typed on a Chick Receipt.
 
 ## 9. Decisions needed
 

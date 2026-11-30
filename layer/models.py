@@ -693,9 +693,22 @@ class LayerFlock(NumberedModel, AuditModel):
     def age_base_date(self):
         if self.hatch_date:
             return self.hatch_date
-        first = (self.ledger.filter(movement_type__in=[LayerBirdLedger.PLACEMENT, LayerBirdLedger.OPENING],
-                                    is_reversal=False).order_by("date").values_list("date", flat=True).first())
-        return first
+        placed = [LayerBirdLedger.PLACEMENT, LayerBirdLedger.OPENING]
+        return self.first_arrivals([self.pk], placed).get(self.pk)
+
+    @staticmethod
+    def first_arrivals(flock_ids, movements=None):
+        """``{flock id: the first day birds came in and are still on the books}``. The bird ledger is append-only:
+        a cancelled or corrected entry keeps its line and gains its opposite, so a day counts only while it
+        still adds up to birds coming in."""
+        rows = LayerBirdLedger.objects.filter(flock_id__in=flock_ids)
+        if movements:
+            rows = rows.filter(movement_type__in=movements)
+        found = {}
+        for row in (rows.values("flock_id", "date", "movement_type").annotate(birds=Sum("quantity"))
+                    .filter(birds__gt=0).order_by("date")):
+            found.setdefault(row["flock_id"], row["date"])
+        return found
 
     def age_days(self, as_of=None):
         base = self.age_base_date()

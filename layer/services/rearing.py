@@ -117,7 +117,7 @@ def vaccinations_due(flock, as_of=None):
     age = flock.age_days(as_of)
     if base is None or age is None:
         return []
-    first = flock.ledger.order_by("date").values_list("date", flat=True).first()
+    first = flock.first_arrivals([flock.pk]).get(flock.pk)
     housed_age = (first - base).days if first else 0
     done = set(LayerHealthEvent.objects.filter(
         flock=flock, status=WorkflowDocument.POSTED, schedule__isnull=False, date__lte=as_of
