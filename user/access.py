@@ -1164,6 +1164,35 @@ def _tab_permission_qs(user, **filters):
     return GroupTabPermission.objects.filter(group__in=user.groups.all(), **filters)
 
 
+#: Screens a module rules person by person, as ``(tab codes, rights_for)``. A module registers itself; with
+#: nothing registered, nothing here changes.
+_MODULE_SCREEN_RIGHTS = []
+
+
+def register_module_screen_rights(tab_codes, rights_for):
+    """*rights_for(user)* returns ``None`` when the person has no settings of their own for these screens, else
+    ``{tab code: the actions they hold}``. Their settings replace the groups' for these screens only."""
+    entry = (frozenset(tab_codes), rights_for)
+    if entry not in _MODULE_SCREEN_RIGHTS:
+        _MODULE_SCREEN_RIGHTS.append(entry)
+
+
+def module_screen_rights(user, tab_code=None):
+    """``(screens ruled by the person's own module settings, {screen: actions held})``. Empty for someone on
+    personal permissions for the whole ERP: that one list answers for every screen."""
+    wanted = [(tabs, rights_for) for tabs, rights_for in _MODULE_SCREEN_RIGHTS
+              if tab_code is None or tab_code in tabs]
+    ruled, held = set(), {}
+    if not wanted or uses_individual_permissions(user):
+        return ruled, held
+    for tabs, rights_for in wanted:
+        own = rights_for(user)
+        if own is not None:
+            ruled |= tabs
+            held.update(own)
+    return ruled, held
+
+
 def user_can(user, tab_code, action="view"):
     """Return True if *user* may perform *action* on the tab *tab_code*.
 
@@ -1175,6 +1204,10 @@ def user_can(user, tab_code, action="view"):
         return True
     if not user or not user.is_authenticated:
         return False
+    ruled, held = module_screen_rights(user, tab_code)
+    if tab_code in ruled:
+        rights = held.get(tab_code, ())
+        return action in rights if action in ACTIONS and action != "view" else bool(rights)
     if not user_has_any_matrix_config(user):
         return True
     if action not in ACTIONS:
@@ -1272,6 +1305,16 @@ def first_landing_url(user):
 
 def allowed_view_tabs(user):
     """Set of tab codes the user may *view* — used for nav-hiding."""
+    tabs = _allowed_view_tabs_by_matrix(user)
+    if user and user.is_authenticated and not _user_is_unrestricted(user):
+        ruled, held = module_screen_rights(user)
+        if ruled:
+            tabs = (tabs - ruled) | {code for code, rights in held.items() if rights}
+    return tabs
+
+
+def _allowed_view_tabs_by_matrix(user):
+    """What the ERP-wide matrix lets the user view."""
     if _user_is_unrestricted(user) or (
         user and user.is_authenticated and not user_has_any_matrix_config(user)
     ):

@@ -171,6 +171,7 @@ URL_OVERRIDES = {
     "layer_placement_action": ("layer_placement_list", "view"),
     "layer_workflow_settings_save": ("layer_workflow_settings", "edit"),
     "layer_summary_send": ("layer_workflow_settings", "edit"),
+    "layer_user_access_update": ("layer_workflow_settings", "edit"),
     "layer_permission_template_save": ("layer_workflow_settings", "edit"),
     "layer_permission_template_delete": ("layer_workflow_settings", "edit"),
     "layer_farm_photo_add": ("layer_farm_list", "edit"),

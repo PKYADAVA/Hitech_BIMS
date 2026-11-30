@@ -9,6 +9,8 @@ Layer has its own unit, farm and shed masters, so it cannot reuse the broiler-br
   No list means that level is not limited; a list with nothing in it permits nothing;
 * a user none of whose groups has any list is not limited (so adding this cannot lock an existing
   account out);
+* a person given their own lists on Layer's Access page (``LayerUserAccess.own_places``) is limited by
+  those alone, narrowing one another in the same way; their groups' lists then count for nothing;
 * otherwise the user sees everything that any one of their limited groups allows. A group with no
   list adds nothing to that, and does not lift the limit.
 
@@ -30,7 +32,7 @@ instead of being shown to everybody.
 from django.db.models import Exists, F, OuterRef, Q
 
 from layer.models import (LayerBirdLedger, LayerBranchAccess, LayerFarm, LayerFarmAccess, LayerFlock, LayerShed,
-                          LayerShedAccess)
+                          LayerShedAccess, LayerUserAccess)
 
 #: How each model is limited. ``unit`` / ``farm`` / ``flock`` name the lookup that reaches the unit, farm or
 #: flock id; every lookup in ``sheds`` must reach a permitted shed; ``optional_shed`` may also be empty.
@@ -100,14 +102,29 @@ def access_for(user):
         return Access()
     if _user_is_unrestricted(user):
         return None
+    own = LayerUserAccess.objects.filter(user=user, own_places=True).first()
+    if own is not None:
+        return access_of_own(own)
     return access_of_groups(list(user.groups.values_list("pk", flat=True)))
+
+
+def access_of_own(own):
+    """What a person's own lists add up to, or ``None`` if they limit nothing."""
+    levels = []
+    for limited, listed in ((own.limit_units, own.units), (own.limit_farms, own.farms),
+                            (own.limit_sheds, own.sheds)):
+        levels.append({"own": set(listed.values_list("pk", flat=True))} if limited else {})
+    return _combine(*levels)
 
 
 def access_of_groups(group_ids):
     """What the lists of these groups add up to, or ``None`` if none of them has a list."""
-    units = _lists(LayerBranchAccess, "branches", group_ids)
-    farms = _lists(LayerFarmAccess, "farms", group_ids)
-    sheds = _lists(LayerShedAccess, "sheds", group_ids)
+    return _combine(_lists(LayerBranchAccess, "branches", group_ids), _lists(LayerFarmAccess, "farms", group_ids),
+                    _lists(LayerShedAccess, "sheds", group_ids))
+
+
+def _combine(units, farms, sheds):
+    """``units`` / ``farms`` / ``sheds``: ``{holder: ids}`` for each holder that has a list at that level."""
     limited = set(units) | set(farms) | set(sheds)
     if not limited:
         return None

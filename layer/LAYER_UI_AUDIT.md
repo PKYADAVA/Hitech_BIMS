@@ -398,6 +398,9 @@ touched; any change to shared files would be asked about first.
   put back is no change); leaving with unsaved ticks asks first; on a wide screen the permissions scroll in
   their own panel with the column names held; Tick all and Clear all act on the screens the section and search
   list, never on approval rights.
+- User Permissions tab done (web), at the owner's request: per-person screen ticks, approval rights and farm
+  limits, each switched on separately and applying to Layer only (see LAYER_MODULE.md 5c). Database update 0029.
+  Two small additions to the shared User and phone permission code let Layer answer for its own screens.
 
 ## 9. Decisions needed
 

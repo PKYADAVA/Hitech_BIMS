@@ -1,0 +1,115 @@
+{# One person's own Layer settings (the User Permissions tab). Built by layer/views_user_access.py. #}
+{% include "_layer_access_css.html" %}
+
+<div class="lm-kpis">
+  <div class="lm-kpi kpi-blue"><div><div class="kpi-num">{{ people|length }}</div><div class="kpi-label">Users</div></div><div class="kpi-icon"><i class="fa-solid fa-users"></i></div></div>
+  <div class="lm-kpi kpi-green"><div><div class="kpi-num">{{ own_total }}</div><div class="kpi-label">With own Layer settings</div></div><div class="kpi-icon"><i class="fa-solid fa-user-gear"></i></div></div>
+  <div class="lm-kpi kpi-teal"><div><div class="kpi-num">{{ item_count }}</div><div class="kpi-label">Permission items</div></div><div class="kpi-icon"><i class="fa-solid fa-key"></i></div></div>
+  <div class="lm-kpi kpi-violet" style="min-width:0"><div class="ac-kpi-name"><div class="kpi-num text-truncate"{% if person %} title="{{ person.name }}"{% endif %}>{% if person %}{{ person.user.username }}{% else %}-{% endif %}</div><div class="kpi-label">Selected user</div></div><div class="kpi-icon"><i class="fa-solid fa-user-check"></i></div></div>
+</div>
+
+{% if not person %}
+<div class="card"><div class="card-body text-center text-muted py-4">There are no active users.</div></div>
+{% else %}
+<div class="ac-grid">
+  <div class="card">
+    <div class="card-header">Users ({{ people|length }})</div>
+    <div class="p-2"><input type="search" class="form-control form-control-sm" id="acGroupSearch" placeholder="Search users" aria-label="Search users"></div>
+    <div class="ac-groups">
+      {% for p in people %}
+      <div class="ac-group{% if p.user.pk == person.user.pk %} active{% endif %}" data-name="{{ p.user.username|lower }} {{ p.name|lower }} {{ p.groups|lower }}">
+        <a class="ac-group-link" href="{% url 'layer_workflow_settings' %}?tab=users&user={{ p.user.pk }}">
+          <div class="name" title="{{ p.name }}">{{ p.user.username }}</div>
+          <div class="meta">{{ p.groups }}
+            {% if p.admin %}<span class="ac-tag admin">Administrator</span>{% elif p.own %}<span class="ac-tag limited">Own settings</span>{% endif %}
+            {% if p.personal and not p.admin %}<span class="ac-tag open">Personal ERP list</span>{% endif %}</div>
+        </a>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <form method="post" action="{% url 'layer_user_access_update' %}" id="acForm" class="ac-form"
+        data-group="{{ person.user.username }}" data-groups-limit="{% if groups_limit %}1{% endif %}"
+        data-can-screens="{% if can.screens %}1{% endif %}" data-can-approvals="{% if can.approvals %}1{% endif %}"
+        data-can-places="{% if can.places %}1{% endif %}">
+    {% csrf_token %}<input type="hidden" name="user" value="{{ person.user.pk }}">
+
+    <div class="card">
+      <div class="card-header">Permissions for: <b>{{ person.name }}</b> <span class="text-muted small">({{ person.groups }})</span></div>
+      <div class="card-body pb-2">
+        {% if person.admin %}
+        <div class="alert alert-info py-2 small mb-2">This is an administrator: they can always do everything, so nothing can be limited here.</div>
+        {% elif own_self %}
+        <div class="alert alert-info py-2 small mb-2">This is your own account. Someone else with the right has to change it.</div>
+        {% else %}
+        <p class="small text-muted mb-2">Each part follows the person's groups until you give them their own. Their own settings replace the groups' <b>for that part, in Layer only</b>.</p>
+        {% if groups_open and modes.screens == "groups" %}
+        <div class="alert alert-warning py-2 small mb-2">Nothing has been saved for this person's groups, so they can open every screen. Their own screen permissions limit <b>Layer only</b>; other modules stay as they are.</div>
+        {% endif %}
+        {% if modes.screens == "personal" %}
+        <div class="alert alert-secondary py-2 small mb-2">This person has personal permissions for the whole ERP. The screen ticks here are the Layer part of that list; saving changes only Layer screens in it.</div>
+        {% endif %}
+        {% if editable and not may_screens %}
+        <div class="alert alert-secondary py-2 small mb-2">{% if screens_offered %}Screen permissions are read-only for you: changing them also needs the right to edit <b>User Access Groups</b>.{% else %}Screen permissions cannot be set per user on this server yet.{% endif %}</div>
+        {% endif %}
+        {% endif %}
+
+        <div class="ac-source-row mb-1">
+          <span class="what">Screen permissions</span>
+          {% if modes.screens == "personal" %}
+          <span class="text-muted">From their personal ERP list</span>
+          {% if can.screens %}<input type="hidden" name="screens_mode" value="personal">{% endif %}
+          {% else %}
+          <label class="form-check m-0"><input class="form-check-input ac-source" type="radio" name="screens_mode" value="groups" data-area="screens"{% if modes.screens == "groups" %} checked{% endif %}{% if not can.screens %} disabled{% endif %}> <span class="form-check-label">From their groups</span></label>
+          <label class="form-check m-0"><input class="form-check-input ac-source" type="radio" name="screens_mode" value="own" data-area="screens"{% if modes.screens == "own" %} checked{% endif %}{% if not can.screens %} disabled{% endif %}> <span class="form-check-label">Their own</span></label>
+          {% endif %}
+        </div>
+        <div class="ac-source-row mb-2">
+          <span class="what">Approval rights</span>
+          <label class="form-check m-0"><input class="form-check-input ac-source" type="radio" name="approvals_mode" value="groups" data-area="approvals"{% if modes.approvals == "groups" %} checked{% endif %}{% if not can.approvals %} disabled{% endif %}> <span class="form-check-label">From their groups</span></label>
+          <label class="form-check m-0"><input class="form-check-input ac-source" type="radio" name="approvals_mode" value="own" data-area="approvals"{% if modes.approvals == "own" %} checked{% endif %}{% if not can.approvals %} disabled{% endif %}> <span class="form-check-label">Their own</span></label>
+        </div>
+        <input type="hidden" name="screens_ticks" value="1" class="ac-marker" data-area="screens"{% if screens_off %} disabled{% endif %}>
+        <input type="hidden" name="approvals_ticks" value="1" class="ac-marker" data-area="approvals"{% if wf_off %} disabled{% endif %}>
+        <div class="alert alert-primary py-2 small mb-2 ac-hidden" id="acNotice" role="status"></div>
+        {% include "_layer_access_matrix.html" %}
+    </div>
+
+    <div class="card">
+      <div class="card-header"><i class="fas fa-sitemap me-1"></i> Organizational access</div>
+      <div class="card-body">
+        <div class="ac-source-row mb-2">
+          <label class="form-check m-0"><input class="form-check-input ac-source" type="radio" name="places_mode" value="groups" data-area="places"{% if modes.places == "groups" %} checked{% endif %}{% if not can.places %} disabled{% endif %}> <span class="form-check-label">From their groups</span></label>
+          <label class="form-check m-0"><input class="form-check-input ac-source" type="radio" name="places_mode" value="own" data-area="places"{% if modes.places == "own" %} checked{% endif %}{% if not can.places %} disabled{% endif %}> <span class="form-check-label">Their own</span></label>
+        </div>
+        <input type="hidden" name="places_ticks" value="1" class="ac-marker" data-area="places"{% if org_off %} disabled{% endif %}>
+        <p class="small text-muted">Each list narrows the one above it. Their own lists start from what their groups reach, so switching takes nothing away until you change a list.</p>
+        {% if editable and own_access_limited %}<div class="alert alert-secondary py-2 small">Read-only for you: your own Layer access is limited, so an unrestricted user has to change these.</div>{% endif %}
+        {% include "_layer_access_levels.html" %}
+
+        <div class="small mt-2">
+          {% if organisation.reach %}
+            {% if organisation.reach.farms %}<div class="text-muted">As saved, this person reaches <b>{{ organisation.reach.farms }}</b> of {{ organisation.reach.all_farms }} farms and <b>{{ organisation.reach.sheds }}</b> of {{ organisation.reach.all_sheds }} sheds.</div>
+            {% else %}<div class="text-danger">As saved, this person reaches <b>no farm</b> and sees no Layer records.</div>{% endif %}
+          {% else %}<div class="text-muted">As saved, this person is not limited to any farm.</div>{% endif %}
+        </div>
+
+        <hr>
+        <div class="fw-semibold small mb-1">Posted transactions</div>
+        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="acAllEdit" data-posted-all="edit"{% if wf_off %} disabled{% endif %}><label class="form-check-label small" for="acAllEdit">Allow edit of posted transactions</label></div>
+        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="acAllDelete" data-posted-all="delete"{% if wf_off %} disabled{% endif %}><label class="form-check-label small" for="acAllDelete">Allow delete of posted transactions</label></div>
+        <div class="text-muted" style="font-size:.72rem">These set <i>Edit posted</i> and <i>Delete posted</i> for every document, and need their own approval rights switched on. The screen's own Edit or Delete right is needed too. A reason is always required.</div>
+      </div>
+    </div>
+
+    {% if editable %}
+    <div class="ac-bar">
+      <span class="ac-state" id="acState" role="status">No unsaved changes</span>
+      <button type="button" class="btn btn-outline-secondary" id="acReset">Reset</button>
+      <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> Save permissions</button>
+    </div>
+    {% endif %}
+  </form>
+</div>
+{% endif %}

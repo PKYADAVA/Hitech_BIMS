@@ -22,7 +22,10 @@
   {% endfor %}
 </ul>
 
-{% if current == "access" %}
+{% if current == "users" %}
+  {% include "_layer_user_panel.html" %}
+
+{% elif current == "access" %}
   {% include "_layer_access_panel.html" %}
 
 {% elif current == "steps" %}
@@ -173,4 +176,4 @@
 {% endif %}
 {% endblock %}
 
-{% block layer_js %}{% if current == "access" and selected %}{% include "_layer_access_js.html" %}{% endif %}{% endblock %}
+{% block layer_js %}{% if current == "access" and selected or current == "users" and person %}{% include "_layer_access_js.html" %}{% endif %}{% endblock %}

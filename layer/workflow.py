@@ -14,7 +14,8 @@ from django.db import transaction
 from django.db.models import ProtectedError
 from django.utils import timezone
 
-from layer.models import LayerDocumentLog, LayerWorkflowConfig, LayerWorkflowPermission
+from layer.models import (LayerDocumentLog, LayerUserAccess, LayerUserWorkflowPermission, LayerWorkflowConfig,
+                          LayerWorkflowPermission)
 from layer.models import WorkflowDocument as W
 
 ACTIONS = ("submit", "verify", "approve", "post", "cancel", "export", "edit", "delete")
@@ -28,7 +29,8 @@ def _unrestricted(user):
 def can(user, doc_type, action):
     """Whether ``user`` may perform workflow ``action`` on a document type.
 
-    Admins and superusers always may. Everyone else needs a grant from at least
+    Admins and superusers always may. Someone given their own approval rights on
+    Layer's Access page has exactly those. Everyone else needs a grant from at least
     one of their groups. Unlike the tab matrix this is closed by default,
     because a new approval right has no existing accounts to keep working.
     """
@@ -38,8 +40,10 @@ def can(user, doc_type, action):
         return False
     if _unrestricted(user):
         return True
-    return LayerWorkflowPermission.objects.filter(
-        group__in=user.groups.all(), doc_type=doc_type, **{f"can_{action}": True}).exists()
+    wanted = {"doc_type": doc_type, f"can_{action}": True}
+    if LayerUserAccess.objects.filter(user=user, own_approvals=True).exists():
+        return LayerUserWorkflowPermission.objects.filter(user=user, **wanted).exists()
+    return LayerWorkflowPermission.objects.filter(group__in=user.groups.all(), **wanted).exists()
 
 
 def _postable_from(cfg):

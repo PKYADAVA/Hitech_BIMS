@@ -43,7 +43,7 @@ class Base(TestCase):
     def said(self, response):
         return " | ".join(str(m) for m in get_messages(response.wsgi_request))
 
-    def page(self, query=""):
+    def page(self, query="?tab=access"):
         return self.client.get(reverse(PAGE) + query)
 
     def configured(self, name="Supervisors", **rights):
@@ -130,7 +130,7 @@ class PageTests(Base):
     def test_every_tab_opens(self):
         for key, _label, _icon in vs.PAGES:
             self.assertEqual(self.page(f"?tab={key}").status_code, 200, key)
-        self.assertEqual(self.page("?tab=nonsense").context["current"], "access")
+        self.assertEqual(self.page("?tab=nonsense").context["current"], "users")
 
     def test_the_page_opens_with_no_groups_at_all(self):
         Group.objects.all().delete()

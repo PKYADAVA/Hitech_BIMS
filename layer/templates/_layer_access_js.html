@@ -3,7 +3,8 @@
   var form = document.getElementById("acForm");
   if (!form) return;
   function all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
-  var templates = JSON.parse(document.getElementById("acTemplates").textContent);
+  var given = document.getElementById("acTemplates");           /* the user view has no templates */
+  var templates = given ? JSON.parse(given.textContent) : {};
   var sectionSelect = document.getElementById("acSection"), search = document.getElementById("acSearch");
   var confirmBox = document.getElementById("acConfirm"), notice = document.getElementById("acNotice");
   var state = document.getElementById("acState"), saved = null, leaving = false;
@@ -119,6 +120,35 @@
     });
   }
 
+  /* The user view: each part comes from the person's groups until it is switched to their own. A box shows
+     what the groups give while it is theirs, and keeps what was typed if the switch is put back. */
+  var AREAS = {
+    screens: {ticks: ".ac-web", with: ".ac-col, .ac-every"},
+    approvals: {ticks: ".ac-wf", with: "[data-posted-all]"},
+    places: {ticks: ".ac-level input[type=checkbox], .ac-level input[type=radio]", with: ""}
+  };
+  var typed = {}, using = {};
+  function mode(area) {
+    var chosen = form.querySelector('.ac-source[data-area="' + area + '"]:checked');
+    if (chosen) return chosen.value;
+    var fixed = form.querySelector('input[type=hidden][name="' + area + '_mode"]');
+    return fixed ? fixed.value : "";
+  }
+  function source(area) {
+    var now = mode(area);
+    if (!now) return;                                           /* the group view, or a part not offered */
+    var may = form.getAttribute("data-can-" + area) === "1", own = now !== "groups";
+    var boxes = all(AREAS[area].ticks, form);
+    if (using[area] === true && !own) typed[area] = boxes.map(function (b) { return b.checked; });
+    if (using[area] === false && own && typed[area]) boxes.forEach(function (b, i) { b.checked = typed[area][i]; });
+    if (using[area] !== own && !own) boxes.forEach(function (b) { b.checked = b.dataset.base === "1"; });
+    using[area] = own;
+    boxes.concat(AREAS[area].with ? all(AREAS[area].with, form) : []).forEach(function (b) { b.disabled = !(may && own); });
+    var marker = form.querySelector('.ac-marker[data-area="' + area + '"]');
+    if (marker) marker.disabled = !(may && own);
+  }
+  function sources() { Object.keys(AREAS).forEach(source); }
+
   function unlock() {
     if (!confirmBox) return;
     all(".ac-web, .ac-col, .ac-web-marker", form).forEach(function (el) {
@@ -143,8 +173,9 @@
       });
     }
     if (box === confirmBox) unlock();
+    if (box.classList.contains("ac-source")) source(box.dataset.area);
     sync();
-    if (box.closest(".ac-level")) organisation();
+    if (box.closest(".ac-level") || box.dataset.area === "places") organisation();
     mark();
   });
 
@@ -203,6 +234,9 @@
     form.reset();
     sectionSelect.value = section;
     search.value = text;
+    typed = {};
+    using = {};
+    sources();
     unlock();
     sync();
     organisation();
@@ -254,6 +288,17 @@
         + "\n\nSave?";
       if (!window.confirm(text)) { e.preventDefault(); return; }
     }
+    var warnings = [];
+    if (mode("screens") && mode("screens") !== "groups" && form.getAttribute("data-can-screens") === "1"
+        && !form.querySelector(".ac-web:checked")) {
+      warnings.push(form.dataset.group + " will not be able to open any Layer screen.");
+    }
+    if (mode("places") === "own" && form.getAttribute("data-groups-limit") === "1"
+        && !form.querySelector('.ac-mode[value="some"]:checked')) {
+      warnings.push("This lifts the farm limits their groups set: " + form.dataset.group
+        + " will reach every unit, farm and shed.");
+    }
+    if (warnings.length && !window.confirm(warnings.join("\n\n") + "\n\nSave?")) e.preventDefault();
   });
   /* Heard on the window, after the form's own question: a save that was stopped has not left the page. */
   window.addEventListener("submit", function (e) { if (e.target === form && !e.defaultPrevented) leaving = true; });
@@ -272,7 +317,7 @@
     e.returnValue = "";
   });
 
-  var groupSearch = document.getElementById("acGroupSearch");
+  var groupSearch = document.getElementById("acGroupSearch");   /* the list of groups, or of people */
   groupSearch.addEventListener("input", function () {
     var q = groupSearch.value.trim().toLowerCase();
     all(".ac-group").forEach(function (item) {
@@ -280,6 +325,7 @@
     });
   });
 
+  sources();
   unlock();
   sync();
   organisation();

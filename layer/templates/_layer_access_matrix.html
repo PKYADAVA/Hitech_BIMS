@@ -1,0 +1,42 @@
+{# The screen and approval ticks, for a group or a person. screens_off / wf_off say which may be changed. #}
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+          <div class="ac-section-pick"><select class="form-select form-select-sm" id="acSection" aria-label="Show section">
+            <option value="">All sections</option>
+            {% for s in sections %}<option value="{{ s.key }}">{{ s.label }}</option>{% endfor %}
+          </select></div>
+          <input type="search" class="form-control form-control-sm w-auto flex-grow-1" id="acSearch" placeholder="Search screens" aria-label="Search screens">
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="acExpand">Expand all</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="acCollapse">Collapse all</button>
+          {% if every_shown %}<button type="button" class="btn btn-sm btn-outline-primary ac-every" data-on="1" title="Every right on the screens listed by the section and search above"{% if screens_off %} disabled{% endif %}>Tick all</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary ac-every" data-on="" title="Removes every right from the screens listed by the section and search above"{% if screens_off %} disabled{% endif %}>Clear all</button>{% endif %}
+        </div>
+      </div>
+      <div class="table-responsive ac-scroll">
+        <table class="table table-sm table-bordered mb-0 ac-matrix">
+          <thead><tr><th>Module / Feature</th>{% for code, title in columns %}<th class="ac-tick">{{ title }}</th>{% endfor %}</tr></thead>
+          {% for s in sections %}
+          <tbody data-section="{{ s.key }}">
+            <tr class="ac-section">
+              <th><button type="button" class="ac-section-toggle" aria-expanded="true"><i class="fas fa-chevron-down me-1"></i>{{ s.label }}</button></th>
+              {% for code, title in columns %}<th class="ac-tick"><input type="checkbox" class="form-check-input ac-col" data-action="{{ code }}" aria-label="{{ title }}: all of {{ s.label }}"{% if screens_off %} disabled{% endif %}></th>{% endfor %}
+            </tr>
+            {% for r in s.rows %}
+            <tr class="ac-row" data-code="{{ r.code }}" data-label="{{ r.label|lower }}">
+              <td>{{ r.label }}{% if r.workflow %}<button type="button" class="ac-flow-toggle" aria-expanded="false"><i class="fas fa-diagram-project"></i> Approvals <span class="badge text-bg-{% if r.workflow.count %}primary{% else %}light{% endif %}">{{ r.workflow.count }}</span></button>{% endif %}</td>
+              {% for c in r.cells %}<td class="ac-tick">{% if c.applies %}<input type="checkbox" class="form-check-input ac-web" name="tab_{{ r.code }}_{{ c.action }}" data-code="{{ r.code }}" data-action="{{ c.action }}" aria-label="{{ r.label }}: {{ c.action }}"{% if c.on %} checked{% endif %}{% if c.base %} data-base="1"{% endif %}{% if screens_off %} disabled{% endif %}>{% else %}<span class="text-muted">-</span>{% endif %}</td>{% endfor %}
+            </tr>
+            {% if r.workflow %}
+            <tr class="ac-flow ac-hidden"><td colspan="6">
+              <div class="d-flex flex-wrap gap-3">
+                {% for i in r.workflow.items %}
+                <div class="form-check"><input class="form-check-input ac-wf" type="checkbox" name="wf_{{ r.workflow.doc }}_{{ i.action }}" id="wf_{{ r.workflow.doc }}_{{ i.action }}" data-doc="{{ r.workflow.doc }}" data-action="{{ i.action }}"{% if r.workflow.posted %} data-posted="1"{% endif %}{% if i.on %} checked{% endif %}{% if i.base %} data-base="1"{% endif %}{% if wf_off %} disabled{% endif %}>
+                  <label class="form-check-label" for="wf_{{ r.workflow.doc }}_{{ i.action }}">{{ i.label }}</label></div>
+                {% endfor %}
+              </div>
+            </td></tr>
+            {% endif %}
+            {% endfor %}
+          </tbody>
+          {% endfor %}
+        </table>
+      </div>

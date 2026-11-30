@@ -10,6 +10,7 @@ from layer.multi import multi_view
 from layer.registry import ATTACHMENT_DOCS, MULTI
 
 from layer import views as v
+from layer.views_user_access import user_access_update
 
 urlpatterns = [
     path("layer/", v.dashboard, name="layer_dashboard"),
@@ -188,6 +189,7 @@ urlpatterns = [
 
     # settings
     path("layer/workflow-settings/", v.workflow_settings, name="layer_workflow_settings"),
+    path("layer/workflow-settings/user-access/update/", user_access_update, name="layer_user_access_update"),
     path("layer/workflow-settings/save/", v.workflow_settings_save, name="layer_workflow_settings_save"),
     path("layer/workflow-settings/templates/save/", v.permission_template_save, name="layer_permission_template_save"),
     path("layer/workflow-settings/templates/<int:pk>/delete/", v.permission_template_delete,

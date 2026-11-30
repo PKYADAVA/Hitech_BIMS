@@ -1,0 +1,55 @@
+{# Styles shared by the group view and the user view of Layer's Access page. #}
+<style>
+  .ac-grid { display:grid; gap:.75rem; grid-template-columns:minmax(0,1fr); align-items:start; }
+  .ac-grid > * { min-width:0; }
+  .ac-form { display:grid; gap:.75rem; grid-template-columns:minmax(0,1fr); align-items:start; }
+  .ac-form > * { min-width:0; }
+  @media (min-width:992px)  { .ac-grid { grid-template-columns:220px minmax(0,1fr); } }
+  @media (min-width:1280px) { .ac-form { grid-template-columns:minmax(0,1fr) 290px; } }
+  .ac-groups { max-height:560px; overflow-y:auto; }
+  .ac-group { display:flex; align-items:center; gap:.25rem; border-bottom:1px solid #eef1f5; padding:.45rem .6rem; }
+  .ac-group.active { background:#eaf2ff; box-shadow:inset 3px 0 0 #3b6fd4; }
+  .ac-group a.ac-group-link { flex:1; min-width:0; text-decoration:none; color:inherit; }
+  .ac-group .name { font-weight:600; font-size:.86rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ac-group .meta { font-size:.72rem; color:#6b7a90; }
+  .ac-tag { display:inline-block; font-size:.66rem; font-weight:600; border-radius:1rem; padding:0 .45em; }
+  .ac-tag.admin { background:#f0e7ff; color:#7d3ec9; } .ac-tag.open { background:#fff4dc; color:#9a6a00; }
+  .ac-tag.limited { background:#e7f0ff; color:#2b62c9; }
+  .ac-matrix th, .ac-matrix td { vertical-align:middle; }
+  .ac-matrix .ac-tick { width:62px; text-align:center; }
+  .ac-matrix { min-width:560px; }
+  .ac-section th { background:#f3f6fa; font-size:.8rem; text-transform:uppercase; letter-spacing:.03em; color:#53627a; }
+  .ac-section button, .ac-flow-toggle { background:none; border:0; padding:0; color:inherit; }
+  .ac-section button { font-weight:700; text-transform:inherit; letter-spacing:inherit; }
+  .ac-row td:first-child { padding-left:1.4rem; font-size:.87rem; }
+  .ac-flow-toggle { font-size:.72rem; color:#2b62c9; white-space:nowrap; margin-left:.4rem; }
+  .ac-flow td { background:#fbfcfe; padding-left:2rem; }
+  .ac-flow .form-check { font-size:.82rem; margin:0; }
+  .ac-hidden { display:none !important; }
+  .ac-pick { max-height:170px; overflow-y:auto; border:1px solid #e3e8ef; border-radius:.4rem; padding:.35rem .55rem; }
+  .ac-pick .under { font-size:.68rem; text-transform:uppercase; color:#8a97ab; margin-top:.3rem; }
+  .ac-pick .form-check { font-size:.83rem; }
+  .ac-pick .outside label { text-decoration:line-through; color:#8a97ab; }
+  .ac-chips { display:flex; flex-wrap:wrap; gap:.25rem; margin-top:.35rem; }
+  .ac-chip { background:#e7f0ff; color:#2b62c9; border:0; border-radius:1rem; font-size:.72rem; padding:.1rem .55rem; }
+  .ac-level + .ac-level { margin-top:.9rem; }
+  .ac-section-pick { width:190px; max-width:100%; }
+  /* a long group name is cut short instead of widening its card */
+  .ac-kpi-name { min-width:0; overflow:hidden; }
+  .ac-kpi-name + .kpi-icon { flex:none; }
+  /* Save stays in reach however long the page is, and says whether there is anything to save. */
+  .ac-bar { grid-column:1 / -1; position:sticky; bottom:0; z-index:20; display:flex; flex-wrap:wrap; gap:.5rem;
+            align-items:center; justify-content:flex-end; background:var(--surface); border:1px solid var(--border);
+            border-radius:.5rem; padding:.55rem .75rem; box-shadow:0 -6px 12px -10px rgba(15, 23, 42, .35); }
+  .ac-state { margin-right:auto; font-size:.85rem; color:var(--text-muted); }
+  .ac-state.ac-unsaved { color:#9a6a00; font-weight:600; }
+  .ac-state.ac-unsaved::before { content:""; display:inline-block; width:.55rem; height:.55rem; border-radius:50%;
+            background:currentColor; margin-right:.4rem; }
+  /* On a wide screen the ticks scroll inside their own panel, so the column names stay over them. */
+  @media (min-width:992px) {
+    .ac-scroll { max-height:calc(100vh - 17rem); min-height:18rem; overflow:auto; }
+    .ac-scroll .ac-matrix thead th { position:sticky; top:0; z-index:2; background:var(--surface); box-shadow:0 1px 0 var(--border); }
+  }
+  .ac-source-row { display:flex; flex-wrap:wrap; gap:.25rem 1rem; align-items:center; font-size:.85rem; }
+  .ac-source-row .what { font-weight:600; min-width:9.5rem; }
+</style>

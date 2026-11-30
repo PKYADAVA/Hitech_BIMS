@@ -602,8 +602,25 @@ All of it is in `layer/scoping.py`. A group may have a **unit list** (`LayerBran
 
 ## 5c. The Access & Workflow page
 
-`layer/views_settings.py`. Five tabs, each saved on its own: **Group Permissions**, Approval Steps (see 3n), Stock &
-Egg Accounts, Ledger Posting, WhatsApp Summary. A save names its tab; one that does not changes nothing.
+`layer/views_settings.py` (and `layer/views_user_access.py`). Six tabs, each saved on its own: **User
+Permissions** (opens first), **Group Permissions**, Approval Steps (see 3n), Stock & Egg Accounts, Ledger Posting,
+WhatsApp Summary. A save names its tab; one that does not changes nothing. An address that names a group opens
+Group Permissions.
+
+User Permissions works on one person, in three parts that are switched on separately: screen ticks, approval and
+posted-entry rights, and unit / farm / shed lists. Each part comes from the person's groups until switched to
+**their own**, and then replaces the groups for that part, in Layer only. Settings saved with nothing ticked give
+nothing. Stored in `LayerUserAccess`, `LayerUserScreenPermission`, `LayerUserWorkflowPermission`; read by
+`workflow.can`, `scoping.access_for` and, for screens, by the ERP's own permission check, which Layer joins through
+`user.access.register_module_screen_rights` (`layer/apps.py`; the User module does not import Layer). So the
+website, the menus and the phone API follow them.
+- Someone on personal permissions for the whole ERP keeps that one list as the answer; the page shows and saves
+  only its Layer rows.
+- Their own lists start from what their groups reach, so switching takes nothing away until a list is changed.
+- Nobody changes their own; administrators cannot be limited. Needs the page's Edit right; screen ticks also the
+  User Access Groups edit right; lists also an editor whose own Layer access is unlimited.
+- Ticks are saved only with the marker the page adds when its boxes can be changed, so a page whose script did
+  not run cannot save a person as having nothing. Saving no screens, or lifting a group's farm limit, asks first.
 
 Group Permissions works on one group: group list (user counts, Administrator / Full access / Farm limits tags),
 a matrix of every Layer screen (View, Create, Edit, Delete, Export) with each document's approval rights under
@@ -611,6 +628,9 @@ it, and the unit / farm / shed lists. "Allow edit / delete of posted transaction
 Edit posted / Delete posted for every document. Reason required and Automatic reversal are shown as always on
 and cannot be changed. It stores nothing of its own: screen rights are the Web-Access rows
 (`GroupTabPermission`) for Layer's tabs, approval rights `LayerWorkflowPermission`, the lists as in 5b.
+
+A Save bar stays in view on both permission tabs and says whether anything is unsaved; leaving then asks first.
+Tick all / Clear all act on the screens the section and search list, never on approval rights.
 
 Safeguards:
 - A group with nothing saved in Web Access may open every screen of the ERP. Its screen ticks stay locked until

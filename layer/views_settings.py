@@ -22,7 +22,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -30,7 +30,9 @@ from django.views.decorators.http import require_POST
 
 from layer.models import (DOC_TYPES, PERMISSION_TYPES, STANDARD_DOC, LayerBranch, LayerBranchAccess, LayerFarm,
                           LayerFarmAccess, LayerPermissionTemplate, LayerPostingSettings, LayerShed, LayerShedAccess,
-                          LayerStockSettings, LayerSummarySettings, LayerWorkflowConfig, LayerWorkflowPermission)
+                          LayerStockSettings, LayerSummarySettings, LayerUserAccess, LayerWorkflowConfig,
+                          LayerWorkflowPermission)
+from layer import views_user_access
 from layer.registry import MODULE
 from layer.scoping import access_for, access_of_groups
 from layer.services import summary as summary_svc
@@ -38,7 +40,8 @@ from layer.ui import page, parse_int
 
 TAB = "layer_workflow_settings"
 GROUPS_TAB = "user_groups"                      # the ERP's User Access Groups screen
-PAGES = [("access", "Group Permissions", "fa-user-shield"), ("steps", "Approval Steps", "fa-diagram-project"),
+PAGES = [("users", "User Permissions", "fa-user-gear"),
+         ("access", "Group Permissions", "fa-user-shield"), ("steps", "Approval Steps", "fa-diagram-project"),
          ("accounts", "Stock & Egg Accounts", "fa-boxes-stacked"), ("posting", "Ledger Posting", "fa-book"),
          ("summary", "WhatsApp Summary", "fa-paper-plane")]
 
@@ -152,25 +155,33 @@ def _matrix(group):
     from user.access import ACTIONS
     from user.models import GroupTabPermission
 
-    rows = {r.tab_code: r for r in GroupTabPermission.objects.filter(group=group)}
-    flows = {p.doc_type: p for p in LayerWorkflowPermission.objects.filter(group=group)}
+    ticks = {}
+    for row in GroupTabPermission.objects.filter(group=group):
+        held = {a for a, _title in COLUMNS if getattr(row, f"can_{a}")}
+        if held or any(getattr(row, f"can_{a}") for a in ACTIONS):
+            ticks[row.tab_code] = held | {"view"}
+    flows = {p.doc_type: {a for a in LayerWorkflowPermission.ACTIONS if getattr(p, f"can_{a}")}
+             for p in LayerWorkflowPermission.objects.filter(group=group)}
+    return sections_for(ticks, flows, ticks, flows)
+
+
+def sections_for(ticks, flows, base_ticks, base_flows):
+    """The permission table. ``ticks`` ``{screen: rights}`` and ``flows`` ``{document: rights}`` are what is
+    shown; the ``base`` pair is what the person's groups give, which a box returns to when a part is switched
+    back to them."""
     docs = doc_type_tabs()
     sections = []
     for section, code, label, applicable in layer_tabs():
         if not sections or sections[-1]["label"] != section:
             sections.append({"label": section, "key": f"s{len(sections)}", "rows": []})
-        row = rows.get(code)
-        reached = bool(row and any(getattr(row, f"can_{a}") for a in ACTIONS))
-        cells = [{"action": a, "applies": a in applicable,
-                  "on": reached if a == "view" else bool(row and getattr(row, f"can_{a}"))}
-                 for a, _title in COLUMNS]
+        cells = [{"action": a, "applies": a in applicable, "on": a in ticks.get(code, ()),
+                  "base": a in base_ticks.get(code, ())} for a, _title in COLUMNS]
         flow = None
         if code in docs:
             doc_type = docs[code]
-            held = flows.get(doc_type)
             labels = STANDARD_LABELS if doc_type == STANDARD_DOC else WORKFLOW_LABELS
-            items = [{"action": a, "label": labels[a], "on": bool(held and getattr(held, f"can_{a}"))}
-                     for a in workflow_actions(doc_type)]
+            items = [{"action": a, "label": labels[a], "on": a in flows.get(doc_type, ()),
+                      "base": a in base_flows.get(doc_type, ())} for a in workflow_actions(doc_type)]
             flow = {"doc": doc_type, "items": items, "count": sum(1 for i in items if i["on"]),
                     "posted": doc_type != STANDARD_DOC}
         sections[-1]["rows"].append({"code": code, "label": label, "cells": cells, "workflow": flow})
@@ -184,19 +195,26 @@ def _listed(model, field, group):
 
 def _organisation(group):
     """The unit, farm and shed pickers, and what the group's saved lists reach on their own."""
-    units = list(LayerBranch.objects.order_by("name"))
-    farms = list(LayerFarm.objects.select_related("branch").order_by("branch__name", "name"))
-    sheds = list(LayerShed.objects.select_related("farm").order_by("farm__name", "name"))
     chosen = {"units": _listed(LayerBranchAccess, "branches", group),
               "farms": _listed(LayerFarmAccess, "farms", group),
               "sheds": _listed(LayerShedAccess, "sheds", group)}
+    return {"levels": organisation_levels(chosen, chosen), "reach": reach_summary(access_of_groups([group.pk]))}
+
+
+def organisation_levels(chosen, base):
+    """The three pickers. ``chosen`` / ``base``: ``{level: ids, or None where not limited}``."""
+    units = list(LayerBranch.objects.order_by("name"))
+    farms = list(LayerFarm.objects.select_related("branch").order_by("branch__name", "name"))
+    sheds = list(LayerShed.objects.select_related("farm").order_by("farm__name", "name"))
 
     def level(key, title, every, some, items):
-        held = chosen[key]
+        held, given = chosen[key], base[key]
         return {"key": key, "title": title, "every": every, "some": some, "limited": held is not None,
-                "items": [dict(i, on=held is not None and i["pk"] in held) for i in items]}
+                "base_limited": given is not None,
+                "items": [dict(i, on=held is not None and i["pk"] in held,
+                               base=given is not None and i["pk"] in given) for i in items]}
 
-    levels = [
+    return [
         level("units", "Unit access", "All units", "Selected units",
               [{"pk": u.pk, "name": u.name, "parent": "", "under": ""} for u in units]),
         level("farms", "Farm access", "All farms", "Assigned farms",
@@ -204,13 +222,16 @@ def _organisation(group):
         level("sheds", "Shed access", "All sheds", "Selected sheds",
               [{"pk": s.pk, "name": s.name, "parent": s.farm_id, "under": s.farm.name} for s in sheds]),
     ]
-    reach = access_of_groups([group.pk])
-    summary = None
-    if reach is not None:
-        open_sheds = reach.sheds if reach.shed_limited else {s.pk for s in sheds if s.farm_id in reach.farms}
-        summary = {"farms": len(reach.farms), "sheds": len(open_sheds), "all_farms": len(farms),
-                   "all_sheds": len(sheds)}
-    return {"levels": levels, "reach": summary}
+
+
+def reach_summary(reach):
+    """How many farms and sheds an ``Access`` reaches, or ``None`` for no limit."""
+    if reach is None:
+        return None
+    sheds = list(LayerShed.objects.values_list("pk", "farm_id"))
+    open_sheds = reach.sheds if reach.shed_limited else {pk for pk, farm in sheds if farm in reach.farms}
+    return {"farms": len(reach.farms), "sheds": len(open_sheds), "all_farms": LayerFarm.objects.count(),
+            "all_sheds": len(sheds)}
 
 
 def _access_context(request, groups, tp):
@@ -234,6 +255,10 @@ def _access_context(request, groups, tp):
         org_editable=editable and access_for(request.user) is None, own_access_limited=access_for(request.user) is not None,
         would_lose=_would_lose_access(group) if entry["open"] else 0,
         individual=UserProfile.objects.filter(user__groups=group, individual_permissions=True).count(),
+        with_own=LayerUserAccess.objects.filter(user__groups=group).filter(
+            Q(own_screens=True) | Q(own_approvals=True) | Q(own_places=True)).count(),
+        every_shown=editable and may_screens, screens_off=not (editable and may_screens) or entry["open"],
+        wf_off=not editable, org_off=not (editable and access_for(request.user) is None),
         templates=templates,
         template_data={t["key"]: {"name": t["name"], "tabs": t["tabs"], "workflow": t["workflow"]}
                        for t in templates})
@@ -249,10 +274,13 @@ def workflow_settings(request):
 
     current = request.GET.get("tab")
     if current not in {p[0] for p in PAGES}:
-        current = "access"
+        # an address that names a group is asking for the group view
+        current = "access" if request.GET.get("group") else "users"
     groups = _group_list()
     ctx = {"pages": PAGES, "current": current, "group_total": len(groups)}
-    if current == "access":
+    if current == "users":
+        ctx.update(views_user_access.context(request, tab_action_perms(request.user, TAB)))
+    elif current == "access":
         ctx["groups"] = groups
         ctx.update(_access_context(request, groups, tab_action_perms(request.user, TAB)))
     elif current == "steps":

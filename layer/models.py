@@ -512,6 +512,82 @@ class LayerWorkflowPermission(models.Model):
         return f"{self.group} / {self.get_doc_type_display()}"
 
 
+class LayerUserAccess(models.Model):
+    """One person's own Layer settings, set on Layer's Access page. Each part is switched on by itself, and
+    where it is on it replaces what the person's groups give for that part; where it is off the groups answer.
+    A switch, not the presence of ticks: settings saved with nothing ticked must give nothing, and never fall
+    back to the groups.
+
+    The unit, farm and shed lists narrow one another as a group's do (see ``layer.scoping``). A level that is
+    not limited is open; a limited level with nothing listed permits nothing.
+    """
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="layer_access")
+    own_screens = models.BooleanField(default=False)
+    own_approvals = models.BooleanField(default=False)
+    own_places = models.BooleanField(default=False)
+    limit_units = models.BooleanField(default=False)
+    limit_farms = models.BooleanField(default=False)
+    limit_sheds = models.BooleanField(default=False)
+    units = models.ManyToManyField("layer.LayerBranch", blank=True, related_name="+")
+    farms = models.ManyToManyField("layer.LayerFarm", blank=True, related_name="+")
+    sheds = models.ManyToManyField("layer.LayerShed", blank=True, related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+    def __str__(self):
+        return f"Layer access of {self.user}"
+
+
+class LayerUserScreenPermission(models.Model):
+    """A person's own ticks for one Layer screen. Read only while ``LayerUserAccess.own_screens`` is on, and
+    never for someone with personal permissions for the whole ERP: their list in the User module answers."""
+
+    COLUMNS = ["view", "add", "edit", "delete", "print"]
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="layer_screen_perms")
+    tab_code = models.CharField(max_length=100)
+    can_view = models.BooleanField(default=False)
+    can_add = models.BooleanField(default=False)
+    can_edit = models.BooleanField(default=False)
+    can_delete = models.BooleanField(default=False)
+    can_print = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user", "tab_code"], name="layer_user_screen_unique"),
+        ]
+
+    def __str__(self):
+        return f"{self.user} / {self.tab_code}"
+
+
+class LayerUserWorkflowPermission(models.Model):
+    """A person's own approval and posted-entry rights for one document type. Read only while
+    ``LayerUserAccess.own_approvals`` is on."""
+
+    ACTIONS = LayerWorkflowPermission.ACTIONS
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="layer_workflow_perms")
+    doc_type = models.CharField(max_length=20, choices=PERMISSION_TYPES)
+    can_submit = models.BooleanField(default=False)
+    can_verify = models.BooleanField(default=False)
+    can_approve = models.BooleanField(default=False)
+    can_post = models.BooleanField(default=False)
+    can_cancel = models.BooleanField(default=False)
+    can_export = models.BooleanField(default=False)
+    can_edit = models.BooleanField(default=False)
+    can_delete = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user", "doc_type"], name="layer_user_workflow_unique"),
+        ]
+
+    def __str__(self):
+        return f"{self.user} / {self.get_doc_type_display()}"
+
+
 class LayerPermissionTemplate(AuditModel):
     """A named set of Layer ticks that can be filled into any group on the Access page. It grants
     nothing by itself, and holds no unit, farm or shed lists: those differ from group to group."""

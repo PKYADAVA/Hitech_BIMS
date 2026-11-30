@@ -1,0 +1,17 @@
+{# The unit, farm and shed pickers, for a group or a person. org_off: read-only. #}
+        {% for level in organisation.levels %}
+        <div class="ac-level" data-level="{{ level.key }}">
+          <div class="fw-semibold small mb-1">{{ level.title }}</div>
+          <div class="d-flex flex-wrap gap-3">
+            <div class="form-check"><input class="form-check-input ac-mode" type="radio" name="{{ level.key }}_mode" value="all" id="m_{{ level.key }}_all"{% if not level.limited %} checked{% endif %}{% if not level.base_limited %} data-base="1"{% endif %}{% if org_off %} disabled{% endif %}><label class="form-check-label small" for="m_{{ level.key }}_all">{{ level.every }}</label></div>
+            <div class="form-check"><input class="form-check-input ac-mode" type="radio" name="{{ level.key }}_mode" value="some" id="m_{{ level.key }}_some"{% if level.limited %} checked{% endif %}{% if level.base_limited %} data-base="1"{% endif %}{% if org_off %} disabled{% endif %}><label class="form-check-label small" for="m_{{ level.key }}_some">{{ level.some }}</label></div>
+          </div>
+          <div class="ac-chips"></div>
+          <div class="ac-pick mt-1{% if not level.limited %} ac-hidden{% endif %}">
+            {% for i in level.items %}
+            {% ifchanged i.under %}{% if i.under %}<div class="under">{{ i.under }}</div>{% endif %}{% endifchanged %}
+            <div class="form-check ac-item" data-parent="{{ i.parent }}"><input class="form-check-input" type="checkbox" name="{{ level.key }}" value="{{ i.pk }}" id="o_{{ level.key }}_{{ i.pk }}" data-name="{{ i.name }}"{% if i.on %} checked{% endif %}{% if i.base %} data-base="1"{% endif %}{% if org_off %} disabled{% endif %}><label class="form-check-label" for="o_{{ level.key }}_{{ i.pk }}">{{ i.name }}</label></div>
+            {% empty %}<div class="small text-muted">Nothing to choose yet.</div>{% endfor %}
+          </div>
+        </div>
+        {% endfor %}

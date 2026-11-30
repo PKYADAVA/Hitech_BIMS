@@ -267,6 +267,22 @@ class PermissionsView(APIView):
                 for nav, codes in NAV_GROUPS.items()
             }
 
+        # Screens a module rules person by person answer for themselves here too.
+        if not unrestricted:
+            from user.access import module_screen_rights
+
+            ruled, held = module_screen_rights(u)
+            for nav, codes in NAV_GROUPS.items():
+                if not codes & ruled:
+                    continue
+                rest = codes - ruled
+                module_actions[nav] = {
+                    name: (any(name in held.get(code, ()) for code in codes & ruled)
+                           or bool(rest and (open_access or rest & {"add": add_tabs, "edit": edit_tabs,
+                                                                     "delete": del_tabs}[name])))
+                    for name in ("add", "edit", "delete")
+                }
+
         # Mobile Access is the second, phone-only gate. It can only narrow what
         # the matrix already allows, so it is applied last and never widens the
         # sets below. A user whose groups are unconfigured is unaffected.
