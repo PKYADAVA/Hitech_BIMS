@@ -6,29 +6,48 @@
 <div class="page-header">
   <div class="page-header-main">
     <div class="page-header-title"><i class="fa-solid {{ cfg.icon }}"></i>{{ cfg.title }}</div>
-    <div class="page-header-subtitle">Draft, submit and post. A posted entry can be corrected (edited or deleted) by users who hold that right; the earlier entries are reversed and logged.</div>
   </div>
   <div class="page-header-right">
     {% if tp.add %}<a class="btn btn-primary" href="{% if multi_url %}{{ multi_url }}{% else %}{% url 'layer_'|add:key|add:'_add' %}{% endif %}"><i class="fas fa-plus"></i> Add</a>{% endif %}
   </div>
 </div>
 
-<div class="card mb-3"><div class="card-body">
-<form method="get" class="row g-2 align-items-end">
-  <div class="col-6 col-md-2"><label class="form-label small mb-1">From Date</label><input type="date" class="form-control" name="from" value="{{ f.from }}"></div>
-  <div class="col-6 col-md-2"><label class="form-label small mb-1">To Date</label><input type="date" class="form-control" name="to" value="{{ f.to }}"></div>
-  {% if cfg.has_flock is not False %}<div class="col-6 col-md-2"><label class="form-label small mb-1">Flock</label><select class="form-select" name="flock"><option value="">All flocks</option>
+<style>
+  /* On a phone the cards take only the width their figures need, so the table starts sooner. */
+  @media (max-width: 575.98px) {
+    .layer-totals > div { flex: 1 1 auto; width: auto; max-width: 100%; min-width: 6rem; }
+    .layer-totals .card-body { padding: .3rem .6rem !important; }
+    .layer-totals .card-body .small { font-size: .72rem; }
+    .layer-totals .card-body .fs-5 { font-size: 1rem !important; }
+  }
+</style>
+<div class="row g-2 layer-totals">
+  {% for label, value in totals.cards %}
+  <div class="col-6 col-md"><div class="card h-100"><div class="card-body py-2">
+    <div class="text-muted small">{{ label }}</div><div class="fs-5 fw-semibold text-break">{{ value }}</div></div></div></div>
+  {% endfor %}
+</div>
+<div class="small text-muted mt-1 mb-2 layer-totals-note">{{ totals.status }} entries only, within the filters.<span class="d-none d-sm-inline"> The table's search box does not change these totals.</span></div>
+
+{# one row of filters; on a narrow screen it waits behind a button, open while any filter is set #}
+<button type="button" class="btn btn-outline-secondary btn-sm d-md-none mb-2" data-bs-toggle="collapse" data-bs-target="#layer-filters" aria-controls="layer-filters" aria-expanded="{% if active_filters %}true{% else %}false{% endif %}"><i class="fas fa-filter"></i> Filters{% if active_filters %} ({{ active_filters }}){% endif %}</button>
+<div class="collapse d-md-block{% if active_filters %} show{% endif %}" id="layer-filters">
+<form method="get" class="row g-2 align-items-end mb-3 layer-filterbar">
+  <div class="col-6 col-md-auto"><label class="form-label small mb-1">From Date</label><input type="date" class="form-control" name="from" value="{{ f.from }}"></div>
+  <div class="col-6 col-md-auto"><label class="form-label small mb-1">To Date</label><input type="date" class="form-control" name="to" value="{{ f.to }}"></div>
+  {% if cfg.has_flock is not False %}<div class="col-6 col-md-3 col-xl-2"><label class="form-label small mb-1">Flock</label><select class="form-select" name="flock"><option value="">All flocks</option>
     {% for x in flocks %}<option value="{{ x.pk }}" {% if f.flock == x.pk|stringformat:"s" %}selected{% endif %}>{{ x.name }}</option>{% endfor %}</select></div>{% endif %}
   <div class="col-6 col-md-2"><label class="form-label small mb-1">Status</label><select class="form-select" name="status"><option value="">All status</option>
     {% for v, l in statuses %}<option value="{{ v }}" {% if f.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-  <div class="col-6 col-md-2"><label class="form-label small mb-1">Number</label><input class="form-control" name="q" value="{{ f.q }}" placeholder="Number"></div>
+  {# the table's own search covers what it was sent; a number search is needed only to reach beyond that #}
+  {% if more or f.q %}<div class="col-6 col-md-2"><label class="form-label small mb-1">Number (all entries)</label><input class="form-control" name="q" value="{{ f.q }}" placeholder="Number"></div>{% endif %}
   <div class="col-auto d-flex gap-2"><button class="btn btn-primary">Submit</button><a class="btn btn-outline-secondary" href="?">Clear</a></div>
 </form>
-</div></div>
+</div>
 
 {% include "_layer_list_more.html" with shown=rows|length %}
 <div class="card"><div class="card-header"><i class="fas fa-list"></i> {{ cfg.title }} Register</div><div class="card-body p-0"><div class="layer-register-box">
-  <table class="table table-hover table-bordered mb-0 ds-grid layer-register" data-export="{% if tp.print %}1{% endif %}" data-empty="No records found.">
+  <table class="table table-hover table-bordered mb-0 ds-grid layer-register" data-export="{% if tp.print %}1{% endif %}" data-empty="{% if active_filters %}Nothing matches these filters. Press Clear to see every entry.{% else %}No entries here yet.{% if tp.add %} Use Add to enter the first one.{% endif %}{% endif %}">
     <thead><tr>{% for h in cfg.headers %}<th>{{ h }}</th>{% endfor %}<th>Status</th><th class="text-center no-sort">Attachments</th><th class="text-center no-sort">Action</th></tr></thead>
     <tbody>
     {% for r in rows %}

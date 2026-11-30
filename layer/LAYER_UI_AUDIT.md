@@ -350,6 +350,27 @@ touched; any change to shared files would be asked about first.
   not checked.
   Unchanged: stored values, narrations, error messages, the numbers in the phone's report rows, and dates
   the phone gets as 2026-11-24.
+- Step 2, record page done (web): key figures as cards, grade and counted-item lines as a table, related
+  entries before the stock effects, files after. The next step, Cancel entry, Return to draft and Delete
+  are in the header; the last three open a question that asks for the reason (same rights, same required
+  reason). Arrangement is in `layer/record_page.py`; the PDF and the phone take the same rows as before.
+  Seen at 1024 and 1366 wide: the ERP's shared top bar is wider than the window there (sidebar 1024 by
+  166 px, top menu 1366 by 9 px) on every page; it is not Layer's and was not changed.
+- Step 2, entry registers done (the lists of the 21 record types): totals cards, one compact row of
+  filters (behind a Filters button on a narrow screen), an empty message that says what to do, and the
+  long sentence under the title removed. Totals (`layer/register_totals.py`) are database sums over every
+  entry the filters match, of one status: the one chosen, otherwise Posted. The table's own search does
+  not change them, and the page says so. The Number box shows only when the list is longer than the rows
+  sent, or a number search is already set; otherwise the table's search is the only search.
+  The Attachments column stays (C10 not applied): the owner earlier asked for it as other modules have it.
+  Still open in step 2: the same for master lists (Flock, Farm, Shed and others), and the compact page
+  switcher.
+- Dashboard done (web): three groups (Needs action, the day, flocks and stock); a card links to the page
+  that shows the same thing, only for a user who may open it, and for a past day only where that page can
+  show that day. New status filter "Awaiting action" (Submitted, Verified, Approved) so the waiting
+  lists match their cards. Waiting counts still cover chick receipts and placements only. Flocks on egg
+  withdrawal has no page to link to. Tables take the full width; on a phone they keep name and birds on
+  screen. The phone app's dashboard is unchanged. Arrangement: `layer/dashboard_page.py`.
 
 ## 9. Decisions needed
 

@@ -25,8 +25,9 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from layer import formats, workflow
+from layer import dashboard_page, formats, record_page, register_totals, workflow
 from layer.formats import number as grouped
+from layer.record_page import line_row
 from layer.exports import excel_response
 from layer import attachments as attach_svc
 from layer.forms import (LayerBranchForm, LayerBreedForm, LayerChickReceiptForm,
@@ -709,6 +710,8 @@ def doc_filter(cfg, qs, params):
     f = {k: params.get(k, "") or "" for k in ("status", "flock", "from", "to", "q")}
     if f["status"] in dict(WorkflowDocument.STATUSES):
         qs = qs.filter(status=f["status"])
+    elif f["status"] == register_totals.AWAITING:
+        qs = qs.filter(status__in=register_totals.AWAITING_STATUSES)
     if parse_int(f["flock"]) and cfg.get("has_flock", True):
         qs = qs.filter(flock_id=int(f["flock"]))
     if f["from"]:
@@ -765,7 +768,10 @@ def _doc_views(key, cfg):
         return page(request, "layer_doc_list.html", tab, {
             "multi_url": reverse(f"layer_{key}_multi") if key in MULTI else "",
             "cfg": cfg, "key": key, "rows": rows, "page_obj": pg, "more": more, "f": f,
-            "flocks": scoped_flocks(request.user), "statuses": WorkflowDocument.STATUSES})
+            "totals": register_totals.totals(key, model, qs, f["status"]),
+            "active_filters": sum(1 for value in f.values() if value.strip()),
+            "flocks": scoped_flocks(request.user),
+            "statuses": [*WorkflowDocument.STATUSES, (register_totals.AWAITING, "Awaiting action")]})
 
     @login_required
     def form_view(request, pk=None):
@@ -875,6 +881,8 @@ def _doc_views(key, cfg):
                                          f"{who} - {obj.date:%d-%b-%Y}".strip(" -"), detail,
                                          narration=getattr(obj, "narration", ""), stamps=stamps, links=links)
         extra = {}
+        detail_rows = cfg["detail_rows"](obj) if cfg.get("detail_rows") else []
+        cards, shown_rows, lines_table = record_page.arrange(key, obj, detail_rows)
         changeable = may_change(cfg, request.user, obj)
         if not changeable:
             # seen from the other end of a move, or a flock that has since left: look, do not touch
@@ -884,7 +892,8 @@ def _doc_views(key, cfg):
             "cfg": cfg, "key": key, "obj": obj, "att_list": attach_svc.DocumentStore(obj).items(),
             "view_only": not changeable,
             "entry_location": location_svc.describe(obj),
-            "detail_rows": cfg["detail_rows"](obj) if cfg.get("detail_rows") else [],
+            "detail_rows": detail_rows,
+            "figure_cards": cards, "shown_rows": shown_rows, "lines_table": lines_table,
             "stock_links": obj.stock_links() if hasattr(obj, "stock_links") else [],
             "actions": workflow.available_actions(obj, request.user) if changeable else [],
             "checker_note": workflow.checker_note(obj, request.user) if changeable else "",
@@ -1045,7 +1054,7 @@ def _egg_collection_rows(o):
 def _grading_rows(o):
     rows = [("Farm", o.farm.name), ("Egg store", o.farm.egg_store or "-"),
             ("Ungraded eggs used", o.ungraded_used)]
-    rows += [(f"Grade {l.grade.code} - {l.grade.name}", l.quantity) for l in o.lines.select_related("grade")]
+    rows += [line_row(f"Grade {l.grade.code} - {l.grade.name}", l.quantity) for l in o.lines.select_related("grade")]
     rows += [("Graded in total", o.graded_total), ("Wasted in grading", o.wastage),
              ("Unaccounted", o.unaccounted)]
     return rows
@@ -1168,7 +1177,9 @@ def receipt_options(request):
 @login_required
 def dashboard(request):
     day = overview.chosen_day(request.GET.get("date"))
-    return page(request, "layer_dashboard.html", "layer_dashboard", overview.dashboard(request.user, day))
+    data = overview.dashboard(request.user, day)
+    return page(request, "layer_dashboard.html", "layer_dashboard",
+                {**data, "sections": dashboard_page.sections(request.user, data)})
 
 
 # ==========================================================================
@@ -1590,12 +1601,12 @@ def _sale_rows(o):
             ("Vehicle", o.vehicle or "-"), ("Driver", o.driver or "-")]
     if o.dispatch_id:
         rows.append(("Bills dispatch", f"{o.dispatch.dispatch_no} ({o.dispatch.date:%d-%b-%Y})"))
-        rows += [(f"Grade {s.grade.code} - not billed",
-                  f"{grouped(s.returned)} returned to store, {grouped(s.lost)} broken or lost")
+        rows += [line_row(f"Grade {s.grade.code} - not billed",
+                          f"{grouped(s.returned)} returned to store, {grouped(s.lost)} broken or lost")
                  for s in o.shortfalls.select_related("grade")]
-    rows += [(f"Grade {l.grade.code} - {l.grade.name}",
-              f"{grouped(l.quantity)} eggs @ {grouped(l.rate)} = {_money(l.amount)}"
-              + (f" + tax {l.tax_percent}% {_money(l.tax_amount)}" if l.tax_percent else ""))
+    rows += [line_row(f"Grade {l.grade.code} - {l.grade.name}",
+                      f"{grouped(l.quantity)} eggs @ {grouped(l.rate)} = {_money(l.amount)}"
+                      + (f" + tax {l.tax_percent}% {_money(l.tax_amount)}" if l.tax_percent else ""))
              for l in o.lines.select_related("grade")]
     rows += [("Total eggs", grouped(o.total_eggs)), ("Eggs before tax", _money(o.taxable_amount))]
     if o.tax_amount:
@@ -1614,7 +1625,8 @@ def _sale_rows(o):
 def _return_rows(o):
     rows = [("Against sale", f"{o.sale.sale_no} ({o.sale.date:%d-%b-%Y})"), ("Customer", o.sale.customer.name),
             ("Farm", o.sale.farm.name), ("Reason", o.reason or "-")]
-    rows += [(f"Grade {l.grade.code}", f"{grouped(l.quantity)} eggs @ {grouped(l.rate)} = {_money(l.amount)}")
+    rows += [line_row(f"Grade {l.grade.code}",
+                      f"{grouped(l.quantity)} eggs @ {grouped(l.rate)} = {_money(l.amount)}")
              for l in o.lines.select_related("grade")]
     if o.tax_amount:
         rows.append(("Tax credited", _money(o.tax_amount)))
@@ -1921,9 +1933,10 @@ DOCS["egg_transfer"] = dict(
     detail_rows=lambda o: ([("From", f"{o.from_farm.name} ({o.from_farm.egg_store or 'no egg store'})"),
                             ("To", f"{o.to_farm.name} ({o.to_farm.egg_store or 'no egg store'})"),
                             ("Vehicle", o.vehicle or "-")]
-                           + [(f"Grade {l.grade.code} - {l.grade.name}", f"{grouped(l.quantity)} eggs")
+                           + [line_row(f"Grade {l.grade.code} - {l.grade.name}", f"{grouped(l.quantity)} eggs")
                               for l in o.lines.select_related("grade")]
-                           + [("Ungraded", f"{grouped(o.ungraded_qty)} eggs"), ("Total eggs", grouped(o.total_eggs))]))
+                           + [line_row("Ungraded", f"{grouped(o.ungraded_qty)} eggs"),
+                              ("Total eggs", grouped(o.total_eggs))]))
 DOCS["stock_verification"] = dict(
     model=LayerStockVerification, form=LayerStockVerificationForm, tab="layer_stock_verification_list",
     doc_type=STOCK_VERIFICATION, title="Stock Verification", icon="fa-clipboard-check", quick_post=True,
@@ -1933,8 +1946,9 @@ DOCS["stock_verification"] = dict(
     number="verification_no", select=("farm",),
     detail_rows=lambda o: ([("Farm", o.farm.name), ("Egg store", o.farm.egg_store or "-"),
                             ("Feed store", o.farm.feed_store or "-")]
-                           + [(l.item.description or l.item.item_code,
-                               f"counted {grouped(l.counted_qty)} - books {grouped(l.book_qty)} = {formats.signed(l.difference)}")
+                           + [line_row(l.item.description or l.item.item_code,
+                                       f"counted {grouped(l.counted_qty)} - books {grouped(l.book_qty)} = "
+                                       f"{formats.signed(l.difference)}")
                               for l in o.lines.select_related("item")]))
 
 (bird_transfer_list, bird_transfer_form, bird_transfer_detail, bird_transfer_action, bird_transfer_delete
@@ -1976,7 +1990,8 @@ def _dispatch_rows(o):
     rows = [("Farm", o.farm.name), ("Customer", o.customer.name),
             ("Sales order", o.order.order_no if o.order_id else "-"),
             ("Vehicle", o.vehicle or "-"), ("Driver", o.driver or "-")]
-    rows += [(f"Grade {l.grade.code} - {l.grade.name}", f"{grouped(l.quantity)} eggs") for l in o.lines.select_related("grade")]
+    rows += [line_row(f"Grade {l.grade.code} - {l.grade.name}", f"{grouped(l.quantity)} eggs")
+             for l in o.lines.select_related("grade")]
     rows += [("Total eggs", grouped(o.total_eggs)), ("Bill", _dispatch_bill(o))]
     if o.hold_override_reason:
         rows.append(("Withdrawal override", o.hold_override_reason))

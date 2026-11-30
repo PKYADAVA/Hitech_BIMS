@@ -276,7 +276,9 @@ class Screens(Base):
         self.assertEqual(saved.status_code, 302, getattr(saved, "context", None) and saved.context["form"].errors)
         sale = LayerEggSale.objects.get()
         self.assertEqual((sale.status, sale.total_eggs, self.held(self.m)), ("posted", 480, Decimal("1015")))
-        self.assertContains(self.client.get(reverse("layer_egg_sale_detail", args=[sale.pk])), "15 returned to store")
+        table = self.client.get(reverse("layer_egg_sale_detail", args=[sale.pk])).context["lines_table"]
+        self.assertEqual(table["head"][1:4], ["Eggs", "Returned to store", "Broken or lost"])
+        self.assertEqual([row[1:4] for row in table["rows"]], [[480, 15, 5]])
         challan = self.client.get(reverse("layer_egg_sale_challan", args=[sale.pk]))
         self.assertRedirects(challan, reverse("layer_egg_dispatch_challan", args=[doc.pk]),
                              fetch_redirect_response=False)

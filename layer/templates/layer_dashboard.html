@@ -17,36 +17,48 @@
   </form>
 </div>
 
-<div class="row g-3 mb-3">
-  <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="text-muted small">{% if past %}Flocks with birds{% else %}Active flocks{% endif %}</div><div class="fs-2 fw-semibold">{{ active_flocks|layer_num }}</div></div></div></div>
-  <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="text-muted small">Live birds</div><div class="fs-2 fw-semibold">{{ live_birds|layer_num }}</div></div></div></div>
-  {% for label, n in pending.items %}
-  <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="text-muted small">{{ label }}</div><div class="fs-2 fw-semibold {% if n %}text-warning{% endif %}">{{ n|layer_num }}</div></div></div></div>
+<style>
+  .layer-dash-card { height: 100%; }
+  a.layer-dash-card { display: block; text-decoration: none; color: inherit; }
+  a.layer-dash-card:hover, a.layer-dash-card:focus-visible { border-color: var(--bs-primary, #2563eb);
+    box-shadow: 0 2px 10px rgba(15, 23, 42, .12); }
+  .layer-dash-card .layer-go { float: right; opacity: .45; font-size: .75rem; margin-top: .2rem; }
+  .layer-dash-card .card-body { padding: .75rem .9rem; }
+  @media (min-width: 576px) { .layer-dash-table th, .layer-dash-table td { white-space: nowrap; } }
+  @media (max-width: 575.98px) { .layer-dash-table .progress { display: none; } }
+  @media (max-width: 575.98px) { .layer-dash-card .card-body { padding: .45rem .6rem; }
+    .layer-dash-card .fs-3 { font-size: 1.25rem !important; } }
+</style>
+{% for section in sections %}
+<section class="layer-dash-section mb-3" aria-label="{{ section.title }}">
+  <h2 class="h6 text-muted text-uppercase mb-2">{{ section.title }}</h2>
+  <div class="row g-2">
+  {% for c in section.cards %}
+    <div class="col-6 col-md-4 col-xl">
+      {% if c.url %}<a class="card layer-dash-card" href="{{ c.url }}">{% else %}<div class="card layer-dash-card">{% endif %}
+        <div class="card-body">
+          {% if c.url %}<i class="fas fa-chevron-right layer-go" aria-hidden="true"></i>{% endif %}
+          <div class="text-muted small">{{ c.label }}</div>
+          <div class="fs-3 fw-semibold text-break {% if c.tone == 'bad' %}text-danger{% elif c.tone == 'warn' %}text-warning{% endif %}">{{ c.value|layer_num }}</div>
+          {% if c.note %}<div class="small text-muted">{{ c.note }}</div>{% endif %}
+        </div>
+      {% if c.url %}</a>{% else %}</div>{% endif %}
+    </div>
   {% endfor %}
-</div>
-
-<div class="row g-3 mb-3">
-  {% for label, n in rearing_cards.items %}
-  <div class="col-6 col-md"><div class="card"><div class="card-body"><div class="text-muted small">{{ label }}</div><div class="fs-4 fw-semibold {% if n and label == 'Vaccinations overdue' %}text-danger{% elif n and label == 'Flocks on egg withdrawal' %}text-warning{% endif %}">{{ n|layer_num }}</div></div></div></div>
-  {% endfor %}
-</div>
-
-<div class="row g-3 mb-3">
-  {% for label, n in laying_cards.items %}
-  <div class="col-6 col-md"><div class="card"><div class="card-body"><div class="text-muted small">{{ label }}</div><div class="fs-4 fw-semibold">{{ n|layer_num }}</div></div></div></div>
-  {% endfor %}
-</div>
+  </div>
+</section>
+{% endfor %}
 
 <div class="row g-3">
-  <div class="col-lg-5"><div class="card"><div class="card-header">Farm-wise bird population</div><div class="card-body p-0">
-    <div class="table-responsive"><table class="table table-sm mb-0 text-nowrap"><thead><tr><th>Unit</th><th>Farm</th><th class="text-end">Sheds</th><th class="text-end">Birds</th></tr></thead><tbody>
-    {% for r in farm_rows %}<tr><td>{{ r.farm.branch.name }}</td><td>{{ r.farm.name }}{% if not r.farm.is_active %} <span class="badge bg-warning text-dark">Inactive</span>{% endif %}</td><td class="text-end">{{ r.sheds|layer_num }}</td><td class="text-end">{{ r.birds|layer_num }}</td></tr>
+  <div class="col-12"><div class="card"><div class="card-header">Farm-wise bird population</div><div class="card-body p-0">
+    <div class="table-responsive"><table class="table table-sm mb-0 layer-dash-table"><thead><tr><th class="d-none d-sm-table-cell">Unit</th><th>Farm</th><th class="text-end d-none d-sm-table-cell">Sheds</th><th class="text-end">Birds</th></tr></thead><tbody>
+    {% for r in farm_rows %}<tr><td class="d-none d-sm-table-cell">{{ r.farm.branch.name }}</td><td>{{ r.farm.name }}{% if not r.farm.is_active %} <span class="badge bg-warning text-dark">Inactive</span>{% endif %}<div class="small text-muted d-sm-none">{{ r.farm.branch.name }} &middot; sheds: {{ r.sheds|layer_num }}</div></td><td class="text-end d-none d-sm-table-cell">{{ r.sheds|layer_num }}</td><td class="text-end">{{ r.birds|layer_num }}</td></tr>
     {% empty %}<tr><td colspan="4" class="text-center text-muted py-3">No layer farms yet.</td></tr>{% endfor %}</tbody></table></div></div></div></div>
-  <div class="col-lg-7"><div class="card"><div class="card-header">Shed-wise bird population</div><div class="card-body p-0">
-    <div class="table-responsive"><table class="table table-sm mb-0 text-nowrap"><thead><tr><th>Farm / shed</th><th>Flock</th><th class="text-end">Birds</th><th class="text-end">Capacity</th><th style="width:22%">Used</th></tr></thead><tbody>
-    {% for r in shed_rows %}<tr><td>{{ r.shed.farm.name }} / {{ r.shed.name }}</td><td>{{ r.flocks|default:"-" }}</td>
-      <td class="text-end">{{ r.birds|layer_num }}</td><td class="text-end">{{ r.shed.capacity|layer_num|default:"-" }}</td>
-      <td>{% if r.util is not None %}<div class="progress" style="height:14px"><div class="progress-bar {% if r.util > 100 %}bg-danger{% endif %}" style="width:{% if r.util > 100 %}100{% else %}{{ r.util }}{% endif %}%">{{ r.util }}%</div></div>{% else %}-{% endif %}</td></tr>
+  <div class="col-12"><div class="card"><div class="card-header">Shed-wise bird population</div><div class="card-body p-0">
+    <div class="table-responsive"><table class="table table-sm mb-0 layer-dash-table"><thead><tr><th>Farm / shed</th><th class="d-none d-sm-table-cell">Flock</th><th class="text-end">Birds</th><th class="text-end d-none d-sm-table-cell">Capacity</th><th style="width:22%">Used</th></tr></thead><tbody>
+    {% for r in shed_rows %}<tr><td>{{ r.shed.farm.name }} / {{ r.shed.name }}<div class="small text-muted d-sm-none">{{ r.flocks|default:"No flock" }}{% if r.shed.capacity %} &middot; capacity {{ r.shed.capacity|layer_num }}{% endif %}</div></td><td class="d-none d-sm-table-cell">{{ r.flocks|default:"-" }}</td>
+      <td class="text-end">{{ r.birds|layer_num }}</td><td class="text-end d-none d-sm-table-cell">{{ r.shed.capacity|layer_num|default:"-" }}</td>
+      <td>{% if r.util is not None %}<div class="d-flex align-items-center gap-2"><div class="progress flex-grow-1" style="height:10px;min-width:60px" aria-hidden="true"><div class="progress-bar {% if r.util > 100 %}bg-danger{% endif %}" style="width:{% if r.util > 100 %}100{% else %}{{ r.util }}{% endif %}%"></div></div><span class="small {% if r.util > 100 %}text-danger fw-semibold{% endif %}">{{ r.util }}%{% if r.util > 100 %} over{% endif %}</span></div>{% else %}-{% endif %}</td></tr>
     {% empty %}<tr><td colspan="5" class="text-center text-muted py-3">No sheds yet.</td></tr>{% endfor %}</tbody></table></div></div></div></div>
 </div>
 {% endblock %}

@@ -44,7 +44,7 @@ class EveryListTests(RegisterBase):
     def test_an_empty_register_has_no_rows_and_carries_its_message(self):
         tag, body = self.table(self.html("layer_egg_transfer_list"))
         self.assertNotIn("<tr", body)
-        self.assertIn('data-empty="No records found."', tag)
+        self.assertIn('data-empty="No entries here yet. Use Add to enter the first one."', tag)
 
 
 class ExportRightTests(RegisterBase):

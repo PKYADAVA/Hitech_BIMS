@@ -1,0 +1,43 @@
+{% comment %}
+  What a record page asks before it cancels, returns to draft or deletes: each opens from its button in the
+  page header and asks for the reason the server requires. Only what this user may do is on the page.
+{% endcomment %}
+{% for a in actions %}{% if a == 'reject' or a == 'cancel' %}
+<div class="modal fade layer-reason-modal d-print-none" id="layer-ask-{{ a }}" tabindex="-1" aria-labelledby="layer-ask-{{ a }}-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered"><form class="modal-content" method="post" action="{% url 'layer_'|add:key|add:'_action' obj.pk %}">
+    {% csrf_token %}<input type="hidden" name="action" value="{{ a }}">
+    <div class="modal-header"><h5 class="modal-title" id="layer-ask-{{ a }}-title">{% if a == 'cancel' %}Cancel{% else %}Return to draft{% endif %}: {{ obj }}</h5>
+      <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+    <div class="modal-body">
+      <p class="small text-muted">{% if a == 'reject' %}It goes back to Draft to be corrected.{% elif obj.status == 'posted' %}Anything it posted is reversed. It stays in the register as Cancelled.{% else %}It stays in the register as Cancelled.{% endif %}</p>
+      <label class="form-label" for="layer-reason-{{ a }}">Reason (required)</label>
+      <input class="form-control" id="layer-reason-{{ a }}" name="reason" required maxlength="255" autocomplete="off">
+    </div>
+    <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+      <button class="btn {% if a == 'cancel' %}btn-danger{% else %}btn-warning{% endif %}">{% if a == 'cancel' %}Cancel this entry{% else %}Return to draft{% endif %}</button></div>
+  </form></div>
+</div>
+{% endif %}{% endfor %}
+{% if can_remove and tp.delete %}
+<div class="modal fade layer-reason-modal d-print-none" id="layer-ask-delete" tabindex="-1" aria-labelledby="layer-ask-delete-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered"><form class="modal-content border-danger" method="post" action="{% url 'layer_'|add:key|add:'_delete' obj.pk %}">
+    {% csrf_token %}
+    <div class="modal-header"><h5 class="modal-title text-danger" id="layer-ask-delete-title">Delete this {{ obj.get_status_display|lower }} entry</h5>
+      <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+    <div class="modal-body">
+      <p class="mb-2"><strong>{{ obj }}</strong></p>
+      <p class="small text-muted">{{ delete_note }} This cannot be undone.</p>
+      <label class="form-label" for="layer-reason-delete">Reason (required)</label>
+      <input class="form-control" id="layer-reason-delete" name="reason" required maxlength="255" autocomplete="off">
+    </div>
+    <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+      <button class="btn btn-danger"><i class="fas fa-trash"></i> Delete</button></div>
+  </form></div>
+</div>
+{% endif %}
+<script>
+  // the reason box is ready to type in as soon as the question is up
+  document.querySelectorAll(".layer-reason-modal").forEach(function (box) {
+    box.addEventListener("shown.bs.modal", function () { box.querySelector('input[name="reason"]').focus(); });
+  });
+</script>

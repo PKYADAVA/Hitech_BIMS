@@ -9,6 +9,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from inventory.models import warehouse_item_stock
+from layer import formats
 from layer import workflow
 from layer.models import (LayerBirdLedger, LayerBirdSale, LayerCustomerReceipt, LayerEggRate, LayerEggSale,
                           LayerEggSaleLine, LayerEggSaleReturn, LayerEggSaleReturnLine, LayerFlock,
@@ -498,9 +499,10 @@ class ReportAndPageTests(TestCase):
             self.assertEqual(self.client.get(reverse(name, args=[model.objects.get().pk])).status_code, 200, name)
 
     def test_the_sale_detail_lists_its_lines_and_returns(self):
-        html = self.client.get(reverse("layer_egg_sale_detail", args=[LayerEggSale.objects.get().pk])).content.decode()
-        self.assertIn("500 eggs @ 5 ", html)
-        self.assertIn("Returns", html)
+        page = self.client.get(reverse("layer_egg_sale_detail", args=[LayerEggSale.objects.get().pk]))
+        self.assertIn([500, "5", "2,500.00"],                                  # eggs, rate, amount
+                      [[row[1], formats.number(row[2]), row[3]] for row in page.context["lines_table"]["rows"]])
+        self.assertContains(page, "Returns")
 
     def test_other_branches_do_not_see_these_documents_or_balances(self):
         from layer.models import LayerBranchAccess

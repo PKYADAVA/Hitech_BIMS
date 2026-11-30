@@ -3,40 +3,78 @@
 {% block layer_title %}{{ obj }}{% endblock %}
 
 {% block layer_content %}
+<style>
+  /* On a phone the shared header stacks its buttons one to a line, which here would push the figures off the
+     first screen: a record's buttons stand two to a line. */
+  @media (max-width: 575.98px) {
+    .page-header-right.layer-record-actions { flex-direction: row; flex-wrap: wrap; gap: .5rem; }
+    .page-header-right.layer-record-actions > * { flex: 1 1 calc(50% - .5rem); margin: 0; }
+    .page-header-right.layer-record-actions .btn { width: 100%; }
+  }
+</style>
 <div class="page-header">
   <div class="page-header-main">
     <div class="page-header-title"><i class="fa-solid {{ cfg.icon }}"></i>{{ cfg.title }} {{ obj }}
       <span class="badge {% if obj.status == 'posted' %}bg-success{% elif obj.status == 'cancelled' %}bg-secondary{% elif obj.status == 'draft' %}bg-warning text-dark{% else %}bg-info text-dark{% endif %} ms-2">{{ obj.get_status_display }}</span></div>
     <div class="page-header-subtitle">{% if obj.flock %}{{ obj.flock.name }}{% else %}{{ obj.farm.name }}{% endif %} &middot; {{ obj.date|date:"d-M-Y" }}</div>
   </div>
-  <div class="page-header-right">
+  <div class="page-header-right d-print-none layer-record-actions">
     <a class="btn btn-outline-secondary" href="{% url 'layer_'|add:key|add:'_list' %}"><i class="fas fa-arrow-left"></i> Back</a>
+    {% for a in actions %}{% if a != 'reject' and a != 'cancel' %}
+    <form method="post" action="{% url 'layer_'|add:key|add:'_action' obj.pk %}" class="d-inline"
+          {% if a == 'post' %}onsubmit="return confirm('Are you sure you want to post this document?');"{% endif %}>
+      {% csrf_token %}<input type="hidden" name="action" value="{{ a }}">
+      <button class="btn {% if a == 'post' %}btn-success{% else %}btn-primary{% endif %}">{{ a|capfirst }}</button></form>
+    {% endif %}{% endfor %}
     {% if obj.is_draft %}
       {% if tp.edit %}<a class="btn btn-outline-primary" href="{% url 'layer_'|add:key|add:'_edit' obj.pk %}">Edit</a>{% endif %}
-      {% if tp.delete %}
-      <form method="post" action="{% url 'layer_'|add:key|add:'_delete' obj.pk %}" class="d-inline" onsubmit="return confirm('Delete this draft?');">{% csrf_token %}
-        <button class="btn btn-outline-danger">Delete</button></form>
-      {% endif %}
     {% elif can_amend and tp.edit %}
       <a class="btn btn-outline-primary" href="{% url 'layer_'|add:key|add:'_edit' obj.pk %}"><i class="fas fa-pen"></i> Edit</a>
     {% endif %}
-    {% if tp.print %}<a class="btn btn-outline-danger" href="?export=pdf"><i class="fas fa-file-pdf"></i> PDF</a>{% endif %}
+    {% if tp.print %}<a class="btn btn-outline-secondary" href="?export=pdf"><i class="fas fa-file-pdf"></i> PDF</a>{% endif %}
     <button class="btn btn-outline-secondary" onclick="window.print()"><i class="fas fa-print"></i> Print</button>
+    {# what undoes or removes stands last, and asks for its reason before it does anything #}
+    {% if 'reject' in actions %}<button type="button" class="btn btn-outline-warning" data-bs-toggle="modal" data-bs-target="#layer-ask-reject">Return to draft</button>{% endif %}
+    {% if 'cancel' in actions %}<button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#layer-ask-cancel">Cancel entry</button>{% endif %}
+    {% if obj.is_draft and tp.delete %}
+      <form method="post" action="{% url 'layer_'|add:key|add:'_delete' obj.pk %}" class="d-inline" onsubmit="return confirm('Delete this draft?');">{% csrf_token %}
+        <button class="btn btn-outline-danger">Delete</button></form>
+    {% endif %}
+    {% if can_remove and tp.delete %}<button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#layer-ask-delete"><i class="fas fa-trash"></i> Delete</button>{% endif %}
   </div>
 </div>
 
 {% if obj.reject_reason and obj.is_draft %}<div class="alert alert-warning">Returned for correction: {{ obj.reject_reason }}</div>{% endif %}
 {% if obj.status == 'cancelled' %}<div class="alert alert-secondary">Cancelled{% if obj.cancelled_by %} by {{ obj.cancelled_by.get_username }}{% endif %}: {{ obj.cancel_reason }}</div>{% endif %}
+{% if checker_note %}<div class="alert alert-info py-2 d-print-none"><i class="fas fa-user-check me-1"></i>{{ checker_note }}</div>{% endif %}
+
+{% if figure_cards %}
+<div class="row g-2 mb-3 layer-figure-cards">
+  {% for label, value in figure_cards %}
+  <div class="col-6 col-md-3"><div class="card h-100"><div class="card-body py-2">
+    <div class="text-muted small">{{ label }}</div><div class="fs-4 fw-semibold text-break">{{ value|layer_num }}</div></div></div></div>
+  {% endfor %}
+</div>
+{% endif %}
 
 <div class="row g-3">
   <div class="col-lg-8">
+    {% if lines_table %}
+    <div class="card mb-3"><div class="card-header">{{ lines_table.title }}</div><div class="card-body p-0">
+      <div class="table-responsive"><table class="table table-sm mb-0 text-nowrap layer-lines">
+        <thead><tr>{% for h in lines_table.head %}<th{% if not forloop.first %} class="text-end"{% endif %}>{{ h }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for row in lines_table.rows %}<tr>{% for c in row %}<td{% if not forloop.first %} class="text-end"{% endif %}>{{ c|layer_num }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+        {% if lines_table.foot %}<tfoot class="fw-semibold"><tr>{% for c in lines_table.foot %}<td{% if not forloop.first %} class="text-end"{% endif %}>{{ c|layer_num }}</td>{% endfor %}</tr></tfoot>{% endif %}
+      </table></div></div></div>
+    {% endif %}
     <div class="card mb-3"><div class="card-header">Details</div><div class="card-body p-0">
       <div class="table-responsive"><table class="table table-sm mb-0"><tbody>
-        {% block doc_rows %}{% for label, value in detail_rows %}
+        {% block doc_rows %}{% for label, value in shown_rows %}
         <tr><th style="width:30%">{{ label }}</th><td>{{ value|layer_num }}</td></tr>{% endfor %}{% endblock %}
         <tr><th style="width:30%">Narration</th><td>{{ obj.narration|default:"-" }}</td></tr>
         {% if obj.remarks %}<tr><th>Remarks</th><td>{{ obj.remarks }}</td></tr>{% endif %}
       </tbody></table></div></div></div>
+    {% block doc_extra %}{% endblock %}
     {% if stock_links %}
     <div class="card mb-3"><div class="card-header">Inventory documents generated</div><div class="card-body p-0">
       <div class="table-responsive"><table class="table table-sm mb-0 text-nowrap"><thead><tr><th>Kind</th><th>Document</th><th>Item</th><th class="text-end">Qty</th><th class="text-end">Rate</th><th class="text-end">Amount</th></tr></thead><tbody>
@@ -65,7 +103,6 @@
         {% empty %}<div class="col-12 text-muted small">No attachments yet.</div>{% endfor %}
         </div>
       </div></div>
-    {% block doc_extra %}{% endblock %}
   </div>
 
   <div class="col-lg-4">
@@ -78,30 +115,9 @@
         {% if obj.approved_at %}<li>Approved {{ obj.approved_at|date:"d-M-Y H:i" }} by {{ obj.approved_by.get_username }}</li>{% endif %}
         {% if obj.posted_at %}<li>Posted {{ obj.posted_at|date:"d-M-Y H:i" }} by {{ obj.posted_by.get_username }}</li>{% endif %}
       </ul>
-      {% if checker_note %}<div class="alert alert-info small py-2 mb-2"><i class="fas fa-user-check me-1"></i>{{ checker_note }}</div>{% endif %}
-      {% for a in actions %}
-      <form method="post" action="{% url 'layer_'|add:key|add:'_action' obj.pk %}" class="mb-2"
-            {% if a == 'post' or a == 'cancel' %}onsubmit="return confirm('Are you sure you want to {{ a }} this document?');"{% endif %}>
-        {% csrf_token %}<input type="hidden" name="action" value="{{ a }}">
-        {% if a == 'reject' or a == 'cancel' %}<input class="form-control form-control-sm mb-1" name="reason" placeholder="Reason (required)" required maxlength="255">{% endif %}
-        <button class="btn btn-sm w-100 {% if a == 'post' %}btn-success{% elif a == 'cancel' %}btn-outline-danger{% elif a == 'reject' %}btn-outline-warning{% else %}btn-primary{% endif %}">
-          {% if a == 'reject' %}Return to draft{% else %}{{ a|capfirst }}{% endif %}</button>
-      </form>
-      {% empty %}
-      {% if not checker_note %}<div class="text-muted small">No action available to you on a {{ obj.get_status_display|lower }} document.</div>{% endif %}
-      {% endfor %}
+      {% if not actions and not checker_note %}<div class="text-muted small">No action available to you on a {{ obj.get_status_display|lower }} document.</div>
+      {% elif actions %}<div class="text-muted small d-print-none">Your buttons for this entry are at the top of the page.</div>{% endif %}
     </div></div>
-
-    {% if can_remove and tp.delete %}
-    <div class="card mb-3 border-danger"><div class="card-header text-danger">Delete this {{ obj.get_status_display|lower }} entry</div><div class="card-body">
-      <p class="small text-muted mb-2">{{ delete_note }}</p>
-      <form method="post" action="{% url 'layer_'|add:key|add:'_delete' obj.pk %}"
-            onsubmit="return confirm('Delete {{ obj }}? This cannot be undone.');">{% csrf_token %}
-        <input class="form-control form-control-sm mb-2" name="reason" placeholder="Reason (required)" required maxlength="255">
-        <button class="btn btn-sm btn-danger w-100"><i class="fas fa-trash"></i> Delete</button>
-      </form>
-    </div></div>
-    {% endif %}
 
     {% if history %}
     <div class="card mb-3"><div class="card-header">Change history</div><div class="card-body p-0">
@@ -114,5 +130,6 @@
     {% endif %}
   </div>
 </div>
+{% include "_layer_reason_modals.html" %}
 {% include "_layer_attach_modals.html" with can_remove=tp.edit %}
 {% endblock %}

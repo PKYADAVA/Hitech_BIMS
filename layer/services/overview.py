@@ -8,6 +8,7 @@ from layer.forms import scoped_farms, scoped_flocks
 from layer.models import (LayerBirdLedger, LayerChickReceipt, LayerDailyRecord, LayerEggCollection,
                           LayerFeedConsumption, LayerFlock, LayerPlacement, LayerProductionStandard, LayerShed,
                           WorkflowDocument)
+from layer.register_totals import AWAITING_STATUSES
 from layer.scoping import allowed_shed_ids, scope
 from layer.services import costing, rearing
 from layer.services import eggs as egg_svc
@@ -58,11 +59,9 @@ def dashboard(user, day=None):
         active = scoped_flocks(user).filter(status=LayerFlock.ACTIVE)
     pending = {
         "Chick receipts awaiting action": scope(user, LayerChickReceipt.objects.filter(
-            status__in=[WorkflowDocument.SUBMITTED, WorkflowDocument.VERIFIED, WorkflowDocument.APPROVED]
-        )).count(),
+            status__in=AWAITING_STATUSES)).count(),
         "Placements awaiting action": scope(user, LayerPlacement.objects.filter(
-            status__in=[WorkflowDocument.SUBMITTED, WorkflowDocument.VERIFIED, WorkflowDocument.APPROVED]
-        )).count(),
+            status__in=AWAITING_STATUSES)).count(),
     }
     scoped_records = scope(user, LayerDailyRecord.objects.filter(status=WorkflowDocument.POSTED, date=day))
     overdue = held = 0
@@ -70,10 +69,10 @@ def dashboard(user, day=None):
         overdue += sum(1 for r in rearing.vaccinations_due(fl, day) if r["status"] == "overdue")
         held += 1 if rearing.egg_sale_blocked_until(fl, day, given_by_then=past) else 0
     on_the_way = scope(user, rearing.transit_moves().filter(date=day))
+    dead_on_the_way = on_the_way.aggregate(t=Sum("dead_in_transit"))["t"] or 0
     suffix = "" if past else " today"
     rearing_cards = {
-        f"Dead{suffix}": ((scoped_records.aggregate(t=Sum("mortality"))["t"] or 0)
-                          + (on_the_way.aggregate(t=Sum("dead_in_transit"))["t"] or 0)),
+        f"Dead{suffix}": (scoped_records.aggregate(t=Sum("mortality"))["t"] or 0) + dead_on_the_way,
         f"Culled{suffix}": scoped_records.aggregate(t=Sum("culls"))["t"] or 0,
         f"Feed{suffix} (kg)": scope(user, LayerFeedConsumption.objects.filter(
             status=WorkflowDocument.POSTED, date=day)).aggregate(t=Sum("quantity_kg"))["t"] or 0,
@@ -93,7 +92,7 @@ def dashboard(user, day=None):
         "active_flocks": active.count(), "live_birds": sum(farm_totals.values()),
         "farm_rows": [{"farm": f, "birds": farm_totals[f.pk],
                        "sheds": sum(1 for s in sheds if s.farm_id == f.pk)} for f in farms],
-        "shed_rows": shed_rows, "pending": pending}
+        "shed_rows": shed_rows, "pending": pending, "dead_on_the_way": dead_on_the_way}
 
 
 def flock_overview(user, flock):
