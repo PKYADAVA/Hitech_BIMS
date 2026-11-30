@@ -371,6 +371,12 @@ touched; any change to shared files would be asked about first.
   lists match their cards. Waiting counts still cover chick receipts and placements only. Flocks on egg
   withdrawal has no page to link to. Tables take the full width; on a phone they keep name and birds on
   screen. The phone app's dashboard is unchanged. Arrangement: `layer/dashboard_page.py`.
+- Daily Record context done (web): the entry form shows age, opening birds, the day's other bird changes,
+  closing birds after the entry and the day's feed entries (links, for users who may see feed), and warns about
+  too many birds or a second entry for the day. The record page shows age, changes, feed and, before posting,
+  the closing it will leave. All figures come from the server (`layer/services/day_context.py`). The fuller
+  Daily Record register is still to do. Also fixed: previews now follow changes made by page scripts (a shed
+  list refilled for another flock). The phone app is unchanged.
 
 ## 9. Decisions needed
 

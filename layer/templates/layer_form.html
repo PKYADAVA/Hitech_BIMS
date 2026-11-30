@@ -43,6 +43,9 @@
       <div class="row g-3">
         {% with grid=form.grid %}
         {% for field in form %}
+        {% if field.name == form.context_before %}
+        <div class="col-12 d-none" id="layer-context-box"><div class="border rounded px-3 py-2" id="layer-context" aria-live="polite"></div></div>
+        {% endif %}
         {% if grid and field.name == grid.first %}
         <div class="col-12">{% include "_layer_grade_grid.html" %}</div>
         {% elif grid and field.name in grid.names %}
@@ -187,6 +190,36 @@
     summary.classList.toggle("d-none", !(figures.summary || []).length);
     summary.classList.toggle("d-flex", !!(figures.summary || []).length);
   }
+  // The day's figures (age, birds before and after, feed already recorded), also worked out by the server.
+  function placeContext(day) {
+    var wrap = document.getElementById("layer-context-box"), box = document.getElementById("layer-context");
+    if (!wrap) { return; }
+    wrap.classList.toggle("d-none", !day);
+    box.textContent = "";
+    if (!day) { return; }
+    function add(parent, tag, cls, text) {
+      var el = document.createElement(tag);
+      el.className = cls;
+      if (text !== undefined) { el.textContent = text; }
+      parent.appendChild(el);
+      return el;
+    }
+    add(box, "div", "fw-semibold mb-1", day.title);
+    var row = add(box, "div", "row g-2");
+    (day.items || []).forEach(function (item) {
+      var cell = add(row, "div", "col-6 col-md-auto me-md-4");
+      add(cell, "div", "small text-muted", item[0]);
+      add(cell, "div", "fw-semibold" + (item[2] ? " text-danger" : ""), item[1]);
+    });
+    (day.notes || []).forEach(function (note) {
+      var line = add(box, "div", "small mt-1" + (note.problem ? " text-danger fw-semibold" : ""));
+      if (!note.url) { line.textContent = note.text; return; }
+      var link = add(line, "a", note.problem ? "link-danger" : "", note.text);
+      link.href = note.url;                       // a new tab: what is being typed here stays
+      link.target = "_blank";
+      link.rel = "noopener";
+    });
+  }
   var asked = 0;
   function refresh() {
     var mine = ++asked;
@@ -199,11 +232,15 @@
         if (mine !== asked) { return; }               // an older answer, arriving late
         box.textContent = d.narration || "(fill in the details above)";
         place(d.figures);
+        placeContext(d.context);
       })
       .catch(function () {});
   }
   function later() { clearTimeout(timer); timer = setTimeout(refresh, 400); }
-  form.addEventListener("input", later); form.addEventListener("change", later);
+  form.addEventListener("input", later);
+  // jQuery hears both what the person changes and what a page script changes with trigger(), such as a shed
+  // list refilled for another flock. A plain listener misses the second, leaving old figures on screen.
+  if (window.jQuery) { window.jQuery(form).on("change", later); } else { form.addEventListener("change", later); }
   refresh();
 })();
 </script>

@@ -59,6 +59,14 @@
 
 <div class="row g-3">
   <div class="col-lg-8">
+    {% if day %}
+    <div class="card mb-3 layer-day"><div class="card-header">{{ day.title }}</div><div class="card-body py-2">
+      <div class="row g-2">{% for label, value, problem in day.items %}
+        <div class="col-6 col-md-auto me-md-4"><div class="small text-muted">{{ label }}</div><div class="fw-semibold{% if problem %} text-danger{% endif %}">{{ value }}</div></div>{% endfor %}
+      </div>
+      {% for note in day.notes %}<div class="small mt-1"><a href="{{ note.url }}">{{ note.text }}</a></div>{% endfor %}
+    </div></div>
+    {% endif %}
     {% if lines_table %}
     <div class="card mb-3"><div class="card-header">{{ lines_table.title }}</div><div class="card-body p-0">
       <div class="table-responsive"><table class="table table-sm mb-0 text-nowrap layer-lines">

@@ -461,6 +461,9 @@ class RearingForm(StyledForm):
 
 
 class LayerDailyRecordForm(RearingForm):
+    #: The page shows the day's figures (age, birds, feed) just above this box.
+    context_before = "mortality"
+
     class Meta:
         model = LayerDailyRecord
         fields = ["date", "flock", "shed", "mortality", "culls", "water_litres", "temp_min_c",

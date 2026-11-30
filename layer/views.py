@@ -54,7 +54,7 @@ from layer.models import (BIRD_TRANSFER, EGG_TRANSFER, STOCK_VERIFICATION, Layer
 from layer.models import FLOCK_EXPENSE, LayerExpenseCategory, LayerFlockExpense
 from layer.services import costing
 from layer.services import farm_status
-from layer.services import overview
+from layer.services import day_context, overview
 from layer.services import location as location_svc
 from layer.forms import (LayerBirdSaleForm, LayerCustomerReceiptForm, LayerEggRateForm, LayerEggSaleForm,
                          LayerEggSaleReturnForm, LayerFlockClosureForm)
@@ -690,6 +690,8 @@ def narration_preview(request, key):
     if user_can(request.user, cfg["tab"], "add") or user_can(request.user, cfg["tab"], "edit"):
         try:
             answer["figures"] = figures.grid_figures(form)
+            if key == "daily_record":
+                answer["context"] = day_context.of_form(request.user, form)
         except Exception:                                 # a half-typed form must never break the page
             logger.exception("Layer figures could not be worked out for %s", key)
     return JsonResponse(answer)
@@ -894,6 +896,7 @@ def _doc_views(key, cfg):
             "entry_location": location_svc.describe(obj),
             "detail_rows": detail_rows,
             "figure_cards": cards, "shown_rows": shown_rows, "lines_table": lines_table,
+            "day": day_context.of_record(request.user, obj) if key == "daily_record" else None,
             "stock_links": obj.stock_links() if hasattr(obj, "stock_links") else [],
             "actions": workflow.available_actions(obj, request.user) if changeable else [],
             "checker_note": workflow.checker_note(obj, request.user) if changeable else "",
