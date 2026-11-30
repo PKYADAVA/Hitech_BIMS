@@ -26,6 +26,11 @@ def subnav(active_code, allowed_tabs):
 LIST_LIMIT = 500
 
 
+#: The most rows a report sends together for its search box and sortable headings. Beyond it the report keeps to
+#: pages, and says that narrowing the filters brings both back.
+REPORT_LIMIT = 1000
+
+
 def listed(queryset):
     """``(rows, total)`` for a register: the matching rows in their order, up to ``LIST_LIMIT``, and the full
     count when there are more than that (0 when everything is shown)."""

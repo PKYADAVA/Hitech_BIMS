@@ -85,6 +85,7 @@ from layer.services.standards import line_for, standard_for, variance_pct
 from layer.registry import MULTI
 from layer.services import standards as std_svc
 from layer.models import PERMISSION_TYPES, STANDARD_DOC
+from layer import ui
 from layer.ui import flash_validation, listed, page, parse_day, parse_int
 
 PAGE_SIZE = 25
@@ -1263,13 +1264,17 @@ def _report(request, tab, title, headers, rows, filters_ctx, criteria, cards=Non
         return JsonResponse(report_payload(title, headers, rows, filters_ctx, told))
     lines, total = _split_total(rows)
     printing = request.GET.get("print") == "all"        # every line on one page, for the printer
-    pg = None if printing else _paginate(request, lines)
-    shown = list(lines if printing else pg.object_list)
+    # Search and sorting work on what the page was sent, so they are offered only when that is every row.
+    searchable = not printing and 0 < len(lines) <= ui.REPORT_LIMIT
+    pg = None if printing or searchable else _paginate(request, lines)
+    shown = list(lines if pg is None else pg.object_list)
     totals = cards if cards is not None else [] if total is None else [
         (head, cell) for head, cell in zip(headers, total) if str(cell) not in ("", "-", *TOTAL_LABELS)]
     return page(request, "layer_report.html", tab, {
         "title": title, "headers": headers, "page_obj": pg, "printing": printing,
         "rows": shown + ([total] if total is not None else []), "has_total": total is not None,
+        "body_rows": shown, "total_row": total, "searchable": searchable,
+        "too_long": not printing and len(lines) > ui.REPORT_LIMIT, "report_limit": ui.REPORT_LIMIT,
         "totals": totals, "line_count": len(lines), "total_rows": len(rows), "criteria": criteria,
         "method": method, **filters_ctx})
 

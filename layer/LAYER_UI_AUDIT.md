@@ -401,6 +401,12 @@ touched; any change to shared files would be asked about first.
 - User Permissions tab done (web), at the owner's request: per-person screen ticks, approval rights and farm
   limits, each switched on separately and applying to Layer only (see LAYER_MODULE.md 5c). Database update 0029.
   Two small additions to the shared User and phone permission code let Layer answer for its own screens.
+- Report search and sorting done (web): up to 1,000 rows are sent together, with a search box and sortable
+  headings (dates and Indian-grouped figures sort as such); the totals row stands in the table's foot so sorting
+  never moves it. Search changes only the screen: totals, Excel, PDF and Print cover every row the filters
+  match, and the page says so. Longer reports keep to pages and say why. Phone unchanged.
+- Checked against the newer shared button-hiding script on main: Layer's Verify, Approve and Post stay for an
+  approver with View alone, and Settings saves stay for View and Edit.
 
 ## 9. Decisions needed
 

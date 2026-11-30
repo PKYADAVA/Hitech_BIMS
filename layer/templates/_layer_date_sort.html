@@ -1,0 +1,19 @@
+{# Layer prints dates as 24-Nov-2026: a table sorts them as dates. Included by the registers and reports. #}
+<script>
+(function ($) {
+  if (!$ || !$.fn || !$.fn.dataTable || $.fn.dataTable.ext.type.order["layer-date-pre"]) return;
+
+  // Dates are printed as 24-Nov-2026: sorted as dates, not as text.
+  var DATE = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/;
+  var MONTHS = {jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12};
+  function plain(d) { return String(d === null || d === undefined ? "" : d).replace(/<[^>]*>/g, "").trim(); }
+  $.fn.dataTable.ext.type.detect.unshift(function (d) {
+    var text = plain(d);
+    return DATE.test(text) || text === "" || text === "-" ? "layer-date" : null;
+  });
+  $.fn.dataTable.ext.type.order["layer-date-pre"] = function (d) {
+    var m = DATE.exec(plain(d));
+    return m ? +m[3] * 10000 + (MONTHS[m[2].toLowerCase()] || 0) * 100 + +m[1] : 0;
+  };
+})(window.jQuery);
+</script>

@@ -1,5 +1,6 @@
 """The faults found by the screen audit (LAYER_UI_AUDIT.md, section 2)."""
 from datetime import date, timedelta
+from unittest import mock
 
 from django.test import TestCase
 from django.urls import reverse
@@ -64,6 +65,7 @@ class WholeReportTests(ReportBase):
         super().setUp()
         self.days(30)
 
+    @mock.patch("layer.ui.REPORT_LIMIT", 20)             # too long to send together: pages, as before
     def test_every_page_shows_the_totals_for_all_rows(self):
         for page in (1, 2):
             resp = self.report(page=page)
@@ -73,6 +75,7 @@ class WholeReportTests(ReportBase):
         self.assertEqual(len(self.report(page=1).context["rows"]), 26)        # 25 lines and the totals
         self.assertEqual(len(self.report(page=2).context["rows"]), 6)
 
+    @mock.patch("layer.ui.REPORT_LIMIT", 20)
     def test_print_opens_every_row_on_one_page(self):
         screen = self.report()
         self.assertContains(screen, "print=all")

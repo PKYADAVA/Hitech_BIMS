@@ -73,15 +73,43 @@
 <div class="alert alert-warning d-none d-print-block">Only page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }} is shown. Use the report's Print button to print every row.</div>
 {% endif %}
 
+{% if too_long %}<div class="alert alert-secondary py-2 small d-print-none">This report has {{ line_count }} rows, shown a page at a time. Search and sorting work up to {{ report_limit }} rows: narrow the dates or filters to use them.</div>{% endif %}
+{% if searchable %}<div class="small text-muted mb-1 d-print-none layer-search-note">The search box and the headings change only what you see here. Totals, Excel, PDF and Print cover every row the filters match.</div>{% endif %}
+
 <div class="card"><div class="card-body p-0"><div class="table-responsive">
-  <table class="table table-sm table-bordered mb-0 ds-grid layer-report">
+  <table class="table table-sm table-bordered mb-0 ds-grid layer-report"{% if searchable %} id="layer-report-table"{% endif %}>
     <thead><tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
     <tbody>
-    {% for r in rows %}<tr{% if has_total and forloop.last %} class="report-total"{% endif %}>{% for c in r %}<td>{{ c|layer_num }}</td>{% endfor %}</tr>
-    {% empty %}<tr><td colspan="{{ headers|length }}" class="text-center text-muted py-4">{% if flock_required and not f.flock %}Choose a flock above, then press Run.{% else %}Nothing matches these filters.{% endif %}</td></tr>{% endfor %}
+    {% for r in body_rows %}<tr>{% for c in r %}<td>{{ c|layer_num }}</td>{% endfor %}</tr>
+    {% empty %}{% if not total_row %}<tr><td colspan="{{ headers|length }}" class="text-center text-muted py-4">{% if flock_required and not f.flock %}Choose a flock above, then press Run.{% else %}Nothing matches these filters.{% endif %}</td></tr>{% endif %}{% endfor %}
     </tbody>
+    {# below the body and outside it, so sorting never moves the totals #}
+    {% if total_row %}<tfoot><tr class="report-total">{% for c in total_row %}<td>{{ c|layer_num }}</td>{% endfor %}</tr></tfoot>{% endif %}
   </table>
 </div></div></div>
-{% if not printing %}{% include '_layer_pager.html' %}{% endif %}
+{% if not printing and page_obj %}{% include '_layer_pager.html' %}{% endif %}
+{% if searchable %}
+<style>
+  #layer-report-table_wrapper { padding: .5rem .75rem .75rem; }
+</style>
+{% endif %}
 {% if printing %}<script>window.addEventListener("load", function () { setTimeout(function () { window.print(); }, 300); });</script>{% endif %}
+{% endblock %}
+
+{% block layer_js %}
+{# after the table library, which the page loads below its content; dates are already taught to it #}
+{% if searchable %}
+<script>
+(function ($) {
+  if (!$ || !$.fn || !$.fn.dataTable) return;
+  // Search and sorting only: the report has its own Excel, PDF and Print, which cover every row.
+  $("#layer-report-table").DataTable({
+    dom: "<'d-flex flex-wrap justify-content-between align-items-center gap-2'lf>rt<'d-flex flex-wrap justify-content-between align-items-center gap-2'ip>",
+    order: [], responsive: false, autoWidth: false,
+    pageLength: 25, lengthMenu: [[25, 50, 100, -1], [25, 50, 100, "All"]],
+    language: { zeroRecords: "No row here has those words." }
+  });
+})(window.jQuery);
+</script>
+{% endif %}
 {% endblock %}
