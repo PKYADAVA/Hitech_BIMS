@@ -6,6 +6,7 @@
     scroll sideways under it, so the buttons are never off screen;
   - the export buttons follow the tab's Print right (data-export="1"); without it only Column visibility shows.
   Header cells marked "no-sort" are not sortable. An empty table has no rows: its message is data-empty.
+  A column marked "layer-extra" starts hidden: Column visibility shows it, search and the exports include it.
 {% endcomment %}
 <style>
   .layer-register-box .dataTables_wrapper { padding: .5rem .75rem .75rem; }
@@ -37,10 +38,15 @@
   table.layer-register.layer-tight > tbody > tr > td.layer-keep { white-space: nowrap; }
   table.layer-register.layer-tighter { font-size: .8rem; }
   table.layer-register.layer-tighter .btn-sm { padding: .2rem .35rem; }
+  /* The Attachments cell holds a thumbnail at most: when room is short its long heading gives way to a clip.
+     The word stays in the page, for the exports, Column visibility and screen readers. */
+  table.layer-register.layer-tighter > thead > tr > th.layer-attach-head { font-size: 0 !important; }
+  table.layer-register.layer-tighter > thead > tr > th.layer-attach-head::before {
+    content: "\f0c6"; font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: .75rem; }
   table.layer-register.layer-tightest > thead > tr > th { font-size: .68rem; letter-spacing: 0;
     padding-left: 4px !important; padding-right: 4px !important; }
   /* Last resort before anything is covered: the row's buttons stand two to a line. */
-  table.layer-register.layer-tightest > tbody > tr > td:last-child { white-space: normal !important; min-width: 74px; }
+  table.layer-register.layer-tightest > tbody > tr > td:last-child { white-space: normal !important; min-width: 88px; }
   table.layer-register.layer-tightest > tbody > tr > td:last-child .btn { margin: 1px; }
   table.layer-register.layer-tightest { font-size: .76rem; }
   /* On a phone there is no room to hold a column in place: it would hide most of the row. */
@@ -104,7 +110,7 @@
     var options = {
       responsive: false, autoWidth: false, order: [],          // as sent: newest first for entries
       pageLength: 25, lengthMenu: [[10, 25, 50, 100, -1], [10, 25, 50, 100, "All"]],
-      columnDefs: [{ targets: "no-sort", orderable: false }],
+      columnDefs: [{ targets: "no-sort", orderable: false }, { targets: "layer-extra", visible: false }],
       language: { emptyTable: $table.data("empty") || "No records found." }
     };
     options.buttons = String($table.data("export")) === "1" ? exportButtons() : ["colvis"];

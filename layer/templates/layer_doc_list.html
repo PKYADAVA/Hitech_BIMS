@@ -48,7 +48,7 @@
 {% include "_layer_list_more.html" with shown=rows|length %}
 <div class="card"><div class="card-header"><i class="fas fa-list"></i> {{ cfg.title }} Register</div><div class="card-body p-0"><div class="layer-register-box">
   <table class="table table-hover table-bordered mb-0 ds-grid layer-register" data-export="{% if tp.print %}1{% endif %}" data-empty="{% if active_filters %}Nothing matches these filters. Press Clear to see every entry.{% else %}No entries here yet.{% if tp.add %} Use Add to enter the first one.{% endif %}{% endif %}">
-    <thead><tr>{% for h in cfg.headers %}<th>{{ h }}</th>{% endfor %}<th>Status</th><th class="text-center no-sort">Attachments</th><th class="text-center no-sort">Action</th></tr></thead>
+    <thead><tr>{% for h, extra in columns %}<th{% if extra %} class="layer-extra"{% endif %}>{{ h }}</th>{% endfor %}<th>Status</th><th class="text-center no-sort layer-attach-head" title="Attachments">Attachments</th><th class="text-center no-sort">Action</th></tr></thead>
     <tbody>
     {% for r in rows %}
       <tr>

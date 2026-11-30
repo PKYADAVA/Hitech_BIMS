@@ -764,10 +764,16 @@ def _doc_views(key, cfg):
         may_remove = workflow.can(request.user, doc_type, "delete")
         files = attach_svc.by_object(pg)
         mine = set(scoped(request.user, change=True).filter(pk__in=[o.pk for o in pg]).values_list("pk", flat=True))
-        rows = [{"obj": o, "cells": cfg["cells"](o), "files": files.get(o.pk, []), "locked": o.pk not in mine,
+        # a record type may give the website a fuller register than the phone's, built for all its rows at once
+        if "register" in cfg:
+            columns, cells = cfg["register"](request.user, pg)
+        else:
+            columns, cells = [(h, False) for h in cfg["headers"]], [cfg["cells"](o) for o in pg]
+        rows = [{"obj": o, "cells": shown, "files": files.get(o.pk, []), "locked": o.pk not in mine,
                  "amend": may_amend and o.status == WorkflowDocument.POSTED,
-                 "remove": may_remove and o.status != WorkflowDocument.DRAFT} for o in pg]
+                 "remove": may_remove and o.status != WorkflowDocument.DRAFT} for o, shown in zip(pg, cells)]
         return page(request, "layer_doc_list.html", tab, {
+            "columns": columns,
             "multi_url": reverse(f"layer_{key}_multi") if key in MULTI else "",
             "cfg": cfg, "key": key, "rows": rows, "page_obj": pg, "more": more, "f": f,
             "totals": register_totals.totals(key, model, qs, f["status"]),
@@ -974,6 +980,7 @@ DOCS["daily_record"] = dict(
     headers=["Record No", "Date", "Flock", "Shed", "Dead", "Culled", "Closing birds"],
     cells=lambda o: [o.record_no, _date(o), o.flock.name, o.shed.name, o.mortality, o.culls,
                      o.closing_birds],
+    register=day_context.register,
     number="record_no", select=("flock", "shed"),
     detail_rows=lambda o: [
         ("Flock", f"{o.flock.name} ({o.flock.breed.name})"), ("Shed", f"{o.shed.farm.name} / {o.shed.name}"),

@@ -374,13 +374,18 @@ touched; any change to shared files would be asked about first.
 - Daily Record context done (web): the entry form shows age, opening birds, the day's other bird changes,
   closing birds after the entry and the day's feed entries (links, for users who may see feed), and warns about
   too many birds or a second entry for the day. The record page shows age, changes, feed and, before posting,
-  the closing it will leave. All figures come from the server (`layer/services/day_context.py`). The fuller
-  Daily Record register is still to do. Also fixed: previews now follow changes made by page scripts (a shed
+  the closing it will leave. All figures come from the server (`layer/services/day_context.py`). Also fixed: previews now follow changes made by page scripts (a shed
   list refilled for another flock). The phone app is unchanged.
 - Fault fixed (found while building the Daily Record register): a flock with no hatch date went on counting its
   age from a placement that had since been cancelled, deleted or moved to a later date, because the bird ledger
   keeps the old line beside its reversal. Age, and which vaccinations are asked for, now follow the placements
   that still stand. Owner's decision: age does not take the hatch date typed on a Chick Receipt.
+- Daily Record register done (web): age, opening birds, the day's other bird changes, closing birds (posted
+  entries only, else a dash) and posted feed (users who may see feed); a posted row adds up across. Water,
+  temperature and humidity start hidden under Column visibility, and are in the exports. Worked out in a few
+  queries whatever the length. For every entry register on a narrow table, the Attachments heading becomes a
+  clip and the row buttons stand at least two to a line. At 1024 wide with the side menu, this register still
+  scrolls sideways. The phone's list is unchanged.
 
 ## 9. Decisions needed
 
