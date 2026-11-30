@@ -59,9 +59,9 @@ class UserLifecycleTests(TestCase):
     def test_the_last_active_superuser_is_refused(self):
         """Otherwise the page can reach a state it cannot undo.
 
-        Only a non-superuser can trigger this: an admin doing the switching
-        would themselves be the second active superuser the rule looks for.
-        A clerk with user-management rights is exactly who would hit it.
+        An admin doing the switching would themselves be the second active
+        superuser, so only someone who is not one could get here -- and they
+        may not change a superuser account at all.
         """
         self.toggle(self.spare_admin)                 # admin1 switches admin2 off
         self.spare_admin.refresh_from_db()
@@ -69,8 +69,8 @@ class UserLifecycleTests(TestCase):
 
         self.client.force_login(self.staff)
         resp = self.toggle(self.admin)
-        self.assertEqual(resp.status_code, 400)
-        self.assertIn("only active superuser", resp.json()["error"])
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn("Only a superuser", resp.json()["error"])
         self.admin.refresh_from_db()
         self.assertTrue(self.admin.is_active)
 
@@ -78,7 +78,7 @@ class UserLifecycleTests(TestCase):
         self.toggle(self.spare_admin)
         self.client.force_login(self.staff)
         resp = self.delete(self.admin)
-        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.status_code, 403)
         self.assertTrue(User.objects.filter(id=self.admin.id).exists())
 
     def test_a_get_does_not_change_anything(self):

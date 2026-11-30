@@ -1,15 +1,18 @@
 # user/middleware.py
+import json
 import logging
 
 from django.conf import settings
 from django.contrib import messages
 from django.core.cache import cache
 from django.http import JsonResponse
+from django.http.request import RawPostDataException
 from django.shortcuts import redirect
 
-from .access import (MASTER_REFERENCE_URLS, METHOD_ACTIONS, PUBLIC_URL_NAMES, SHARED_TAB_URLS,
-                     URLNAME_TO_TAB, derive_tab,
-                     picker_read_allowed, resolve_action, user_can)
+from .access import (LIMITED_ACCESS, MASTER_REFERENCE_URLS, METHOD_ACTIONS, PRINT_URLS, PUBLIC_URL_NAMES,
+                     SHARED_TAB_URLS, UNSAFE_METHODS, URLNAME_TO_TAB, derive_tab,
+                     missing_write_right, picker_read_allowed, resolve_action,
+                     upload_tabs_for, user_can, write_operation)
 
 logger = logging.getLogger(__name__)
 
@@ -78,8 +81,22 @@ class WebAccessMiddleware:
             return None
 
         url_name = match.url_name
+        # Sending a file needs Upload, on top of whatever else the request
+        # needs. Asked first, because the checks below let a request through.
+        if request.method in UNSAFE_METHODS and self._carries_files(request):
+            refusal = self._check_upload(request, view_func, url_name, user)
+            if refusal is not None:
+                return refusal
+
         if url_name in SHARED_TAB_URLS:
             return self._check_shared(request, view_func, url_name, user)
+
+        if url_name in PRINT_URLS:
+            tab = PRINT_URLS[url_name]
+            if user_can(user, tab, "print"):
+                return None
+            self._record(request, view_func, url_name, user, "denied", tab, "print")
+            return self._deny(request, "print")
 
         tab = URLNAME_TO_TAB.get(url_name)
         if tab is not None:
@@ -93,6 +110,24 @@ class WebAccessMiddleware:
                 return self._unmapped(request, view_func, url_name, user)
             tab, action = resolved
 
+        # A request that changes something is judged by what it does, not by
+        # which address it arrived on: an address listed under a screen used to
+        # ask for View, so looking at a page was enough to change it.
+        if request.method in UNSAFE_METHODS:
+            operation = write_operation(
+                url_name, request.method,
+                self._names_a_record(request, view_kwargs))
+            if operation is None:
+                action = "view"
+            else:
+                missing = missing_write_right(user, tab, operation)
+                if missing is None:
+                    return None
+                if self._limited(request, url_name, user, operation):
+                    return None
+                self._record(request, view_func, url_name, user, "denied", tab, missing)
+                return self._deny(request, missing)
+
         # Exporting is the "print" column, which nothing had ever checked.
         # Every report asks for it the same way (?export=excel|pdf|csv), so it
         # is enforced here rather than in each of the eighteen views.
@@ -100,6 +135,10 @@ class WebAccessMiddleware:
             action = "print"
 
         if user_can(user, tab, action):
+            return None
+
+        if (action == "view" and request.method in ("GET", "HEAD")
+                and self._limited(request, url_name, user, None)):
             return None
 
         # Reading a master to fill a picker is part of using the transaction
@@ -124,6 +163,42 @@ class WebAccessMiddleware:
         self._record(request, view_func, url_name, user, "denied", tab, action)
         return self._deny(request, action)
 
+    # ---- a second screen, for its own records only ---------------------------
+
+    @staticmethod
+    def _limited(request, url_name, user, operation):
+        """Let a second screen's rights open an address, marking the request so
+        the view keeps to that screen's records. *operation* is None to read."""
+        tab = LIMITED_ACCESS.get(url_name)
+        if tab is None:
+            return False
+        if operation is None:
+            allowed = user_can(user, tab, "view")
+        else:
+            allowed = missing_write_right(user, tab, operation) is None
+        if allowed:
+            request.limited_to = tab
+        return allowed
+
+    # ---- files ---------------------------------------------------------------
+
+    @staticmethod
+    def _carries_files(request):
+        if not (request.content_type or "").startswith("multipart/"):
+            return False
+        return bool(request.FILES)
+
+    def _check_upload(self, request, view_func, url_name, user):
+        resolved = URLNAME_TO_TAB.get(url_name)
+        if resolved is None:
+            found = resolve_action(url_name) or derive_tab(url_name)
+            resolved = found[0] if found else None
+        tabs = upload_tabs_for(url_name, resolved)
+        if not tabs or any(user_can(user, tab, "upload") for tab in tabs):
+            return None
+        self._record(request, view_func, url_name, user, "denied", tabs[0], "upload")
+        return self._deny(request, "upload")
+
     # ---- endpoints two tabs share ------------------------------------------
 
     def _check_shared(self, request, view_func, url_name, user):
@@ -132,10 +207,35 @@ class WebAccessMiddleware:
         action = METHOD_ACTIONS.get(request.method, "view")
         if action == "view" and self._is_export(request):
             action = "print"
-        if any(user_can(user, tab, action) for tab in tabs):
+        if request.method in UNSAFE_METHODS:
+            operation = {"add": "create", "edit": "change"}.get(action, action)
+            missing = [missing_write_right(user, tab, operation) for tab in tabs]
+            if None in missing:
+                return None
+            action = missing[0]
+        elif any(user_can(user, tab, action) for tab in tabs):
             return None
         self._record(request, view_func, url_name, user, "denied", tabs[0], action)
         return self._deny(request, action)
+
+    @staticmethod
+    def _names_a_record(request, view_kwargs):
+        """Whether a POST says which saved record it is about."""
+        keys = ("id", "pk")
+        if any(k in keys or k.endswith(("_id", "_pk")) for k in view_kwargs or {}):
+            return True
+        if request.GET.get("id"):
+            return True
+        if (request.content_type or "").startswith("application/json"):
+            try:
+                body = json.loads(request.body or b"{}")
+            except (ValueError, RawPostDataException):
+                return False
+            return isinstance(body, dict) and bool(body.get("id"))
+        # The user and group forms say which one in these fields.
+        match = request.resolver_match
+        field = {"user_groups": "group"}.get(match.url_name, "id")
+        return bool(request.POST.get(field))
 
     # ---- read-only impersonation ------------------------------------------
 
@@ -252,10 +352,13 @@ class WebAccessMiddleware:
         # AJAX / non-GET (e.g. delete) gets a clean 403; page loads redirect home.
         is_ajax = request.headers.get("x-requested-with") == "XMLHttpRequest"
         if is_ajax or request.method != "GET":
-            return JsonResponse(
-                {"error": f"You do not have permission to {action} this record."},
-                status=403,
-            )
+            message = f"You do not have permission to {action} this record."
+            # Save and Update are tick boxes with those names; saying which one
+            # is missing is what lets an administrator put it right.
+            if action in ("save", "update", "upload"):
+                message = (f"You do not have {action.capitalize()} permission on "
+                           "this screen.")
+            return JsonResponse({"error": message}, status=403)
         messages.error(
             request, "You do not have permission to access that page."
         )

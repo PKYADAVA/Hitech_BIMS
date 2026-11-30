@@ -822,7 +822,7 @@ class DeliveryChallanListTemplateView(View):
         from user.access import user_can
 
         return render(request, "delivery_challan_list.html", {
-            "can_whatsapp_send": user_can(request.user, "whatsapp_transaction", "add"),
+            "can_whatsapp_send": user_can(request.user, "delivery_challan_list", "whatsapp"),
         })
 
 
@@ -1772,7 +1772,7 @@ class ChickSaleListTemplateView(View):
         return render(request, "chick_sale_list.html", {
             # Whether the row's WhatsApp button is shown: sending is the
             # Messaging screen's permission, not the register's.
-            "can_whatsapp_send": user_can(request.user, "whatsapp_transaction", "add"),
+            "can_whatsapp_send": user_can(request.user, "chick_sale_list", "whatsapp"),
         })
 
 
@@ -2340,7 +2340,7 @@ class ChickSaleReceiptListTemplateView(View):
         from user.access import user_can
 
         return render(request, "chick_sale_receipt_list.html", {
-            "can_whatsapp_send": user_can(request.user, "whatsapp_transaction", "add"),
+            "can_whatsapp_send": user_can(request.user, "chick_sale_receipt_list", "whatsapp"),
         })
 
 

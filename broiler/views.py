@@ -4216,7 +4216,7 @@ class BirdSaleListTemplateView(View):
             "photo_kinds": BirdSalePhoto.KIND_CHOICES,
             # Whether the row's WhatsApp button is shown: sending is the
             # Messaging matrix's right, not the Bird Sale page's.
-            "can_whatsapp_send": user_can(request.user, "whatsapp_transaction", "add"),
+            "can_whatsapp_send": user_can(request.user, "bird_sale_list", "whatsapp"),
         })
 
 
@@ -4289,9 +4289,9 @@ def _stamp_whatsapp_sent(user, module, rows, dicts, number):
     it beside the Send button. One query for the page, and only for someone who
     may send -- the history of what was messaged is Messaging's to show.
     ``number`` says which document number the messages were logged under."""
-    from user.access import user_can
+    from user.access import may_send_document
 
-    if not user_can(user, "whatsapp_transaction", "add"):
+    if not may_send_document(user, module):
         return
     from notification.models import WhatsappMessage
 
@@ -4540,7 +4540,7 @@ class BirdSaleReceiptListTemplateView(View):
         return render(request, "bird_sale_receipt_list.html", {
             **_place_filter_options(request.user, branches=False, warehouses=True),
             # Sending is the Messaging matrix's right, not this page's.
-            "can_whatsapp_send": user_can(request.user, "whatsapp_transaction", "add"),
+            "can_whatsapp_send": user_can(request.user, "bird_sale_receipt_list", "whatsapp"),
         })
 
 

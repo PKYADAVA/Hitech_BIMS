@@ -259,6 +259,12 @@ class MatrixPermission(BasePermission):
             self._record(request, view, user, "denied", tab, action)
             return False
 
+        # A write from the phone is held to Save and Update as the web is.
+        partner = {"add": "save", "edit": "update"}.get(action)
+        if partner and not user_can(user, tab, partner):
+            self._record(request, view, user, "denied", tab, partner)
+            return False
+
         # Second gate, phone only: Mobile Access narrows what the matrix allows
         # — a whole module, or one action on one screen. Subtractive, so it is
         # only ever consulted after the matrix has already said yes.

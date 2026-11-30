@@ -50,11 +50,11 @@
                  font-weight:600; font-size:1.02rem; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
     .wa-scroll { max-height:540px; overflow:auto; border:1px solid var(--wa-border); border-top:0; border-radius:0 0 10px 10px; }
     /* min-width keeps the 9 columns tappable; the container scrolls horizontally on small screens. */
-    .wa-matrix { width:100%; min-width:720px; border-collapse:collapse; table-layout:fixed; }
+    .wa-matrix { width:100%; min-width:900px; border-collapse:collapse; table-layout:fixed; }
     .wa-matrix th, .wa-matrix td { padding:8px 4px; border-bottom:1px solid #f1eef7; }
     .wa-matrix thead th { background:var(--wa-purple-soft); color:var(--wa-purple); position:sticky; top:0; z-index:1; font-size:.82rem; }
     .wa-matrix th.link-cell, .wa-matrix td.link-cell { text-align:left; width:auto; }
-    .wa-matrix th.act-col, .wa-matrix td.act-col { text-align:center; width:8%; }
+    .wa-matrix th.act-col, .wa-matrix td.act-col { text-align:center; width:7%; }
     .wa-inert { color:#b45309; font-weight:700; cursor:help; }
     .wa-inert-note { font-size:.75rem; color:#8494ab; margin:8px 2px 0; }
     .wa-cat-row td { background:#f7f1ff; font-weight:700; font-size:.92rem; }
@@ -166,12 +166,12 @@
         </span>
     </div>
     <div class="wa-scroll">
-        <table class="wa-matrix" data-access-tree>
+        <table class="wa-matrix" data-access-tree data-at-pairs="add:save,edit:update" data-at-follows="upload:add|edit">
             <thead>
                 <tr>
                     <th class="link-cell">Link<br><input type="checkbox" class="form-check-input at-all" title="Select every permission"></th>
                     {% for action in actions %}
-                    <th class="ds-num act-col">{{ action|capfirst }}{% if action in unenforced_actions %}<sup class="wa-inert" title="Stored, but nothing checks this yet">*</sup>{% endif %}<br><input type="checkbox" class="form-check-input at-all" data-action="{{ action }}" title="Select all {{ action }}"></th>
+                    <th class="ds-num act-col">{% if action == "whatsapp" %}WhatsApp{% elif action == "sms" %}SMS{% else %}{{ action|capfirst }}{% endif %}{% if action in unenforced_actions %}<sup class="wa-inert" title="Stored, but nothing checks this yet">*</sup>{% endif %}<br><input type="checkbox" class="form-check-input at-all" data-action="{{ action }}" title="Select all {{ action }}"></th>
                     {% endfor %}
                 </tr>
             </thead>
@@ -215,7 +215,7 @@
                         </span>
                     </td>
                     {% for cell in tab.cells %}
-                    <td class="act-col"><input type="checkbox" class="form-check-input wa-cell at-cell" name="perm_{{ tab.code }}_{{ cell.action }}" data-action="{{ cell.action }}" data-scope-cat="{{ section.cid }}" data-scope-mod="{{ module.mid }}" data-scope-tab="{{ tab.code }}" {% if cell.checked %}checked{% endif %}></td>
+                    <td class="act-col">{% if cell.applies %}<input type="checkbox" class="form-check-input wa-cell at-cell" name="perm_{{ tab.code }}_{{ cell.action }}" data-action="{{ cell.action }}" data-scope-cat="{{ section.cid }}" data-scope-mod="{{ module.mid }}" data-scope-tab="{{ tab.code }}" {% if cell.checked %}checked{% endif %}>{% endif %}</td>
                     {% endfor %}
                 </tr>
                 {% endfor %}
@@ -228,11 +228,15 @@
     {% if unenforced_actions %}
     <p class="wa-inert-note">
       <span class="wa-inert">*</span>
-      {{ unenforced_actions|join:", "|capfirst }} are saved against the group but
-      nothing reads them yet — ticking or clearing them changes no behaviour.
-      View, Add, Edit, Delete and Print are enforced.
+      {{ unenforced_actions|join:", "|capfirst }} is saved against the group but
+      nothing reads it yet — ticking or clearing it changes no behaviour.
     </p>
     {% endif %}
+    <p class="wa-inert-note">
+      A new entry needs <b>Add</b> and <b>Save</b>; changing a saved one needs
+      <b>Edit</b> and <b>Update</b>. Ticking Add or Edit ticks its partner, which
+      you can clear. <b>Print</b> covers printing and exporting. Attaching a file also needs <b>Upload</b>. A register's <b>WhatsApp</b> tick sends its own documents; Add on WhatsApp Transaction Send sends any.
+    </p>
 
     <!-- Data scoping -->
     <div class="wa-section-title"><i class="fas fa-sitemap"></i>Data Scope</div>
@@ -288,8 +292,8 @@
         <div class="wa-flag">
             <span class="wa-flag-label">Access Type</span>
             <span class="wa-seg">
-                <label><input type="radio" name="access_type" value="admin" {% if profile.access_type == 'admin' %}checked{% endif %}><span>Admin</span></label>
-                <label><input type="radio" name="access_type" value="sub_admin" {% if not profile or profile.access_type == 'sub_admin' %}checked{% endif %}><span>Sub-Admin</span></label>
+                {% if request.user.is_superuser %}<label><input type="radio" name="access_type" value="admin" {% if profile.access_type == 'admin' %}checked{% endif %}><span>Admin</span></label>{% endif %}
+                <label><input type="radio" name="access_type" value="sub_admin" {% if not profile or profile.access_type == 'sub_admin' or not request.user.is_superuser %}checked{% endif %}><span>Sub-Admin</span></label>
             </span>
         </div>
         <div class="wa-flag">
@@ -326,7 +330,8 @@
 
     <div class="wa-actions">
         <a href="{% url 'user_groups' %}" class="btn btn-outline-secondary"><i class="fas fa-xmark me-1"></i>Cancel</a>
-        <button type="submit" class="btn btn-primary"><i class="fas fa-save me-1"></i>{% if wa_selected_group %}Update{% else %}Save{% endif %} Group</button>
+        {% if role_locked %}<span class="text-muted align-self-center"><i class="fas fa-lock me-1"></i>Only a superuser can change an Admin role.</span>
+        {% else %}<button type="submit" class="btn btn-primary"><i class="fas fa-save me-1"></i>{% if wa_selected_group %}Update{% else %}Save{% endif %} Group</button>{% endif %}
     </div>
 </form>
 </div><!-- /wa-editor -->
@@ -359,8 +364,9 @@
                         {% endif %}
                     </td>
                     <td class="text-center align-middle">
+                        {% if group.locked %}<span class="badge bg-secondary" title="Only a superuser can change an Admin role"><i class="fas fa-lock me-1"></i>Admin</span>{% else %}
                         <a href="?group={{ group.id }}#webaccess" class="btn btn-outline-warning btn-sm" title="Edit permissions"><i class="fas fa-pen"></i></a>
-                        <button class="btn btn-outline-danger btn-sm delete-group" data-group="{{ group.name }}" data-group-id="{{ group.id }}" title="Delete group"><i class="fas fa-trash"></i></button>
+                        <button class="btn btn-outline-danger btn-sm delete-group" data-group="{{ group.name }}" data-group-id="{{ group.id }}" title="Delete group"><i class="fas fa-trash"></i></button>{% endif %}
                     </td>
                 </tr>
                 {% empty %}

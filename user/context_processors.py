@@ -7,7 +7,11 @@ from .access import (
     section_landing_urls,
     tab_action_perms,
     resolve_action,
+    derive_tab,
     URLNAME_TO_TAB,
+    PRINT_PAGE_TABS,
+    UPLOAD_TABS,
+    user_can,
 )
 
 
@@ -24,15 +28,22 @@ def web_access(request):
 
     # Resolve the current page to its owning tab so templates can hide buttons.
     page_perms = {}
+    upload_refused = False
     match = getattr(request, "resolver_match", None)
     if match is not None:
         url_name = getattr(match, "url_name", None)
         tab = URLNAME_TO_TAB.get(url_name)
         if tab is None:
-            resolved = resolve_action(url_name)
+            # The same two rules the middleware reads, so a page is never held
+            # to a right its buttons know nothing about.
+            resolved = resolve_action(url_name) or derive_tab(url_name)
             tab = resolved[0] if resolved else None
         if tab is not None:
             page_perms = tab_action_perms(user, tab)
+            upload_refused = tab in UPLOAD_TABS and not page_perms.get("upload")
+
+    print_tab = PRINT_PAGE_TABS.get(getattr(match, "url_name", None))
+    print_refused = bool(print_tab) and not user_can(user, print_tab, "print")
 
     allowed_tabs = allowed_view_tabs(user)
 
@@ -72,6 +83,8 @@ def web_access(request):
         "allowed_sections": allowed_section_groups(user),
         "section_url": section_landing_urls(user),
         "page_perms": page_perms,
+        "print_refused": print_refused,
+        "upload_refused": upload_refused,
         "breadcrumb": breadcrumb,
         "sidebar": sidebar,
         "ds_shell": ds_shell,

@@ -61,8 +61,14 @@ class GroupTabPermission(models.Model):
     can_edit = models.BooleanField(default=False)
     can_delete = models.BooleanField(default=False)
     can_print = models.BooleanField(default=False)
-    can_save = models.BooleanField(default=False)
-    can_update = models.BooleanField(default=False)
+    # Unset follows Add / Edit. See user.access.FOLLOWS.
+    can_save = models.BooleanField(null=True, blank=True, default=None)
+    can_update = models.BooleanField(null=True, blank=True, default=None)
+    # Unset Upload follows Add or Edit; an unset Send tick follows Transaction
+    # Send. See user.access.FOLLOWS and SEND_COLUMNS.
+    can_upload = models.BooleanField(null=True, blank=True, default=None)
+    can_whatsapp = models.BooleanField(null=True, blank=True, default=None)
+    can_sms = models.BooleanField(null=True, blank=True, default=None)
     can_favorite = models.BooleanField(default=False)
 
     class Meta:
@@ -107,8 +113,14 @@ class UserTabPermission(models.Model):
     can_edit = models.BooleanField(default=False)
     can_delete = models.BooleanField(default=False)
     can_print = models.BooleanField(default=False)
-    can_save = models.BooleanField(default=False)
-    can_update = models.BooleanField(default=False)
+    # Unset follows Add / Edit. See user.access.FOLLOWS.
+    can_save = models.BooleanField(null=True, blank=True, default=None)
+    can_update = models.BooleanField(null=True, blank=True, default=None)
+    # Unset Upload follows Add or Edit; an unset Send tick follows Transaction
+    # Send. See user.access.FOLLOWS and SEND_COLUMNS.
+    can_upload = models.BooleanField(null=True, blank=True, default=None)
+    can_whatsapp = models.BooleanField(null=True, blank=True, default=None)
+    can_sms = models.BooleanField(null=True, blank=True, default=None)
     can_favorite = models.BooleanField(default=False)
 
     class Meta:

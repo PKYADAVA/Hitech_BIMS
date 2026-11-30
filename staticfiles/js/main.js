@@ -273,29 +273,27 @@ $(function () {
 })(jQuery);
 
 // ---------------------------------------------------------------------------
-// Registers on a phone: the columns stay and the table scrolls sideways.
+// Every column stays on screen, and a table wider than the screen scrolls
+// sideways.
 //
 // DataTables Responsive folds the spare columns into a row you open instead.
-// On a thirteen-column register that leaves four columns and nine numbers
-// behind a chevron -- Farm, Batch, Birds, Net Wt., Avg Wt., Rate, Amount --
-// which is most of what a register is read for. Swiping a wide table is the
-// gesture the module bar and the page tabs already use on that screen.
+// On a thirteen-column register that leaves numbers, attachments and the
+// Action buttons behind a chevron -- most of what a register is read for.
 //
-// `responsive: true` is written into sixty-seven registers one by one, so it
+// `responsive: true` is written into some eighty screens one by one, so it
 // cannot be turned off from the defaults: this takes it out of the options as
-// each table is built, and only where the screen is narrow. Wider screens are
-// untouched, and so is every other option the page passed.
+// each table is built, whatever the width of the screen. Every other option
+// the page passed is left alone.
 // ---------------------------------------------------------------------------
 (function ($) {
-  if (!$ || !$.fn || !$.fn.dataTable || !window.matchMedia) return;
-  var narrow = window.matchMedia("(max-width: 991.98px)");
+  if (!$ || !$.fn || !$.fn.dataTable) return;
 
   ["DataTable", "dataTable"].forEach(function (name) {
     var original = $.fn[name];
     if (typeof original !== "function") return;
     function patched(options) {
-      if (narrow.matches && options && options.responsive) {
-        options = $.extend({}, options, { responsive: false });
+      if (options && options.responsive) {
+        options = $.extend({}, options, { responsive: false, autoWidth: false });
       }
       return original.apply(this, [options].concat(
         Array.prototype.slice.call(arguments, 1)));
@@ -305,6 +303,22 @@ $(function () {
     $.extend(patched, original);
     patched.prototype = original.prototype;
     $.fn[name] = patched;
+  });
+
+  // Only the table scrolls. Show, Search, the export buttons and the Column
+  // visibility menu stay where they are, and the menu is never cut off by the
+  // scroller. A table already given a scroller of its own is left as it is.
+  if (typeof $(document).on !== "function") return;
+  $(document).on("init.dt", function (e, settings) {
+    if (e.namespace !== "dt" || !settings || !settings.nTable) return;
+    var table = $(settings.nTable);
+    var parent = table.parent()[0];
+    if (!parent || table.closest(".dataTables_scroll").length) return;
+    if (!/(^|\s)bims-dt-scroll(\s|$)/.test(parent.className) &&
+        !/auto|scroll/.test(parent.style.overflowX)) {
+      table.wrap('<div class="bims-dt-scroll"></div>');
+    }
+    table.closest(".table-responsive").addClass("bims-dt-host");
   });
 })(jQuery);
 
@@ -3746,4 +3760,192 @@ window.loadOptions = function (select, url, data, options) {
   $.extend(wrapped, original);
   wrapped.__bimsLength = true;
   $.fn.dataTable = wrapped;
+})();
+
+// ---------------------------------------------------------------------------
+// The permission matrix, applied to the buttons on a screen.
+//
+// base.html marks <body> with data-no-add, -edit, -delete, -save, -update and
+// -print when the signed-in role lacks that right on this screen. The buttons
+// that would be refused are taken off the page; the server refuses the request
+// whether or not a button was ever drawn.
+//
+// A button is read by its label. "Update ..." needs Update. "Save ..." -- and a
+// Submit marked data-right="commit" -- needs Save on a new entry and Update on
+// a saved one. Where the page does not say which it is, the button stays unless
+// both are missing: hiding it on a guess would stop someone who may.
+//
+// A register's row buttons are mostly icons, so they are read by icon, tooltip
+// or label: Edit, Delete, Print, Duplicate, and the ones that change a saved
+// record (Lock, Pause, Approve and the like). "Request modification" and
+// "Request deletion" stay: they are what someone without the right uses.
+// ---------------------------------------------------------------------------
+(function () {
+  var body = document.body;
+  if (!body || !body.dataset || !window.MutationObserver) return;
+  var noSave = body.dataset.noSave === '1';
+  var noUpdate = body.dataset.noUpdate === '1';
+  var noPrint = body.dataset.noPrint === '1';
+  var noAdd = body.dataset.noAdd === '1';
+  var noEdit = body.dataset.noEdit === '1';
+  var noDelete = body.dataset.noDelete === '1';
+  var noUpload = body.dataset.noUpload === '1';
+  if (!noSave && !noUpdate && !noPrint && !noAdd && !noEdit && !noDelete && !noUpload) return;
+
+  var HIDDEN = 'bims-no-right';
+  var CONTROLS = 'button, input[type="submit"], input[type="button"], a.btn, a.dropdown-item';
+  var CHROME = 'nav, .navbar, .ds-sidebar, .ds-topbar';
+  var EXPORTS = '.buttons-copy, .buttons-csv, .buttons-excel, .buttons-pdf, .buttons-print';
+
+  var style = document.createElement('style');
+  var css = '.' + HIDDEN + '{display:none !important}';
+  if (noPrint) {
+    css += EXPORTS.split(', ').join(',') + '{display:none !important}' +
+      '@media print{body>*{display:none !important}' +
+      'body::after{content:"You do not have Print permission for this screen.";' +
+      'display:block;padding:2rem;font:16px sans-serif}}';
+    window.print = function () {
+      var text = 'You do not have Print permission for this screen.';
+      if (window.showToast) window.showToast('danger', text); else window.alert(text);
+    };
+  }
+  if (noUpload) css += 'input[type="file"]{display:none !important}';
+  style.textContent = css;
+  document.head.appendChild(style);
+
+  // Whole words only, with camelCase split first: "addRegionModal" is an Add
+  // dialog, "shippingAddressModal" is not, and "addEditModal" is both.
+  function readsAs(text) {
+    var words = String(text || '').replace(/([a-z])([A-Z])/g, '$1 $2')
+      .toLowerCase().split(/[^a-z]+/);
+    function has(list) {
+      return list.some(function (w) { return words.indexOf(w) !== -1; });
+    }
+    var isEdit = has(['edit', 'update']);
+    var isNew = has(['add', 'new', 'create']);
+    if (isEdit === isNew) return '';
+    return isEdit ? 'edit' : 'new';
+  }
+
+  // "new", "edit" or "" when the page does not say. A dialog's title is asked
+  // before its id, because one dialog often serves both.
+  function contextOf(node) {
+    var box = node.closest('.modal, form');
+    while (box) {
+      var title = box.querySelector('.modal-title');
+      var found = (title && readsAs(title.textContent)) || readsAs(box.id);
+      if (found) return found;
+      box = box.parentElement && box.parentElement.closest('.modal, form');
+    }
+    if (/[?&]id=\d/.test(window.location.search)) return 'edit';
+    return readsAs(window.location.pathname);
+  }
+
+  var ROW_RULES = [
+    { kind: 'delete', icon: /^fa-(trash|trash-can|trash-alt)$/, words: /^delete\b/ },
+    { kind: 'edit', icon: /^fa-(pen|pen-to-square|edit|pencil|pencil-alt|user-pen)$/, words: /^edit\b/ },
+    { kind: 'print', icon: /^fa-(print|file-pdf|file-excel|file-csv)$/, words: /^(print|export|pdf|excel)\b/ },
+    { kind: 'copy', icon: /^$/, words: /^(duplicate|clone|copy this round)\b/ },
+    { kind: 'change', icon: /^fa-(lock|lock-open|unlock|pause|toggle-on|toggle-off|ban|user-check)$/,
+      words: /^(lock|unlock|pause|resume|activate|deactivate|approve|reject|relieve|retry|(save & )?post)\b/ }
+  ];
+
+  // What a button in a saved row does, or "" for anything else. A row being
+  // typed into is not a saved row: its bin only takes the line off the form.
+  function rowAction(node) {
+    var cell = node.closest('td');
+    if (!cell || !cell.closest('tbody') || node.closest('.modal')) return '';
+    // A small form inside the cell is how many rows post their own button. A
+    // form around the whole table is an entry form, and its lines are not
+    // saved rows.
+    var form = node.closest('form');
+    if (form && !cell.contains(form)) return '';
+    if (cell.parentElement.querySelector(
+        'input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea')) {
+      return '';
+    }
+    var words = [node.getAttribute('title'), node.getAttribute('data-bs-original-title'),
+      node.getAttribute('aria-label'), node.textContent]
+      .map(function (w) { return String(w || '').replace(/\s+/g, ' ').trim().toLowerCase(); })
+      .filter(Boolean);
+    if (words.some(function (w) { return /^(request|view|show|remove (row|line))\b/.test(w); })) {
+      return '';
+    }
+    var glyph = node.querySelector('i');
+    var icons = glyph ? String(glyph.className).split(/\s+/) : [];
+    for (var i = 0; i < ROW_RULES.length; i++) {
+      var rule = ROW_RULES[i];
+      if (icons.some(function (c) { return rule.icon.test(c) && c !== ''; }) ||
+          words.some(function (w) { return rule.words.test(w); })) {
+        return rule.kind;
+      }
+    }
+    return '';
+  }
+
+  function refusedInRow(node) {
+    var kind = rowAction(node);
+    if (kind === 'delete') return noDelete;
+    if (kind === 'edit') return noEdit;
+    if (kind === 'print') return noPrint;
+    if (kind === 'copy') return noAdd || noSave;
+    if (kind === 'change') return noEdit || noUpdate;
+    return false;
+  }
+
+  // "Upload", "Attach", "Import", "Add attachment", "Add file(s)", "Add a photo"
+  // and the like -- but not "Attachments", which opens what is already there.
+  var UPLOADS = /^((bulk )?(upload|attach|import)|add (a |an )?(evidence |payment )?(photo|file|document|attachment|proof))(?![a-z])/;
+
+  function isUpload(node) {
+    return [node.getAttribute('title'), node.getAttribute('aria-label'), node.textContent]
+      .some(function (w) {
+        return UPLOADS.test(String(w || '').replace(/\s+/g, ' ').trim().toLowerCase());
+      });
+  }
+
+  function refused(node) {
+    if (noUpload && isUpload(node)) return true;
+    if (refusedInRow(node)) return true;
+    var label = (node.tagName === 'INPUT' ? node.value : node.textContent) || '';
+    label = label.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (noPrint) {
+      if (/^(print|export|excel|pdf|csv)\b/.test(label) ||
+          /^download (excel|pdf|csv)\b/.test(label)) return true;
+      var href = node.getAttribute('href') || '';
+      if (/[?&]export=(?!display(&|$))[^&]+/.test(href)) return true;
+    }
+    if (!noSave && !noUpdate) return false;
+    if (/^update\b/.test(label)) return noUpdate;
+    if (/^save\b/.test(label) || node.getAttribute('data-right') === 'commit') {
+      var context = contextOf(node);
+      if (context === 'new') return noSave;
+      if (context === 'edit') return noUpdate;
+      return noSave && noUpdate;
+    }
+    return false;
+  }
+
+  function apply() {
+    var nodes = document.querySelectorAll(CONTROLS);
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i].closest(CHROME)) continue;
+      nodes[i].classList.toggle(HIDDEN, refused(nodes[i]));
+    }
+  }
+
+  // A dialog that turns from Add into Edit relabels its button, so labels are
+  // read again whenever the page changes.
+  var waiting = false;
+  function later() {
+    if (waiting) return;
+    waiting = true;
+    window.setTimeout(function () { waiting = false; apply(); }, 30);
+  }
+  new MutationObserver(later).observe(body, {
+    childList: true, subtree: true, characterData: true,
+    attributes: true, attributeFilter: ['value', 'title']
+  });
+  document.addEventListener('shown.bs.modal', apply);
+  apply();
 })();

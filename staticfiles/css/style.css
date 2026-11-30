@@ -2787,3 +2787,9 @@ i.fa-sign-out-alt    { --nav-icon: #dc2626; }
 .bims-mega-search i { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: #94a3b8; font-size: .75rem; }
 .bims-mega-none { grid-column: 1 / -1; padding: 20px 8px; color: #64748b; font-size: .82rem; }
 .bims-mega .is-hidden { display: none !important; }
+
+/* Registers show every column; a table too wide for the screen scrolls
+   sideways on its own, leaving the toolbar and paging in place. See main.js. */
+.bims-dt-scroll { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table-responsive.bims-dt-host { overflow: visible; }
+@media print { .bims-dt-scroll { overflow: visible; } }

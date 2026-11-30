@@ -64,6 +64,7 @@ class SmsTemplateManageView(View):
             "module_transactions_json": json.dumps(SMS_MODULE_TRANSACTIONS),
             "transaction_variables_json": json.dumps(TRANSACTION_VARIABLES),
             "generic_variables_json": json.dumps(GENERIC_VARIABLE_KEYS),
+            "can_send": user_can(request.user, "sms_transaction", "add"),
         }
         return render(request, "sms_templates.html", context)
 
@@ -186,6 +187,10 @@ def send_sms_template(request, template_id: int) -> JsonResponse:
     with the ``phone`` field. Sending honours SMS_ENABLED/SMS_MOCK, so on a
     disabled/mock setup nothing leaves the server.
     """
+    # Sending asks for the same right from every screen with a Send button.
+    if not user_can(request.user, "sms_transaction", "add"):
+        return JsonResponse(
+            {"error": "You do not have permission to send SMS messages."}, status=403)
     if request.method != "POST":
         return JsonResponse({"error": "Invalid request method."}, status=400)
     template = SmsTemplate.objects.filter(id=template_id).first()
@@ -233,7 +238,7 @@ from datetime import timedelta
 
 from django.utils import timezone
 
-from user.access import user_can
+from user.access import may_send_document, user_can
 from .comm_sources import DOC_SOURCES, SMS_VARIABLES, common_context, sms_metrics
 
 _MOBILE_RE = _re.compile(r"^\+?\d{10,15}$")
@@ -377,12 +382,14 @@ def sms_send(request):
     """
     if request.method != "POST":
         return JsonResponse({"error": "Invalid request method."}, status=400)
-    if not user_can(request.user, "sms_transaction", "add"):
-        return JsonResponse({"error": "You do not have permission to send SMS."}, status=403)
     try:
         data = json.loads(request.body or "{}")
     except json.JSONDecodeError:
         return JsonResponse({"error": "Invalid request payload."}, status=400)
+    # Add on SMS Transaction Send, or the SMS tick of the register this
+    # document comes from, once one is listed in user.access.SEND_COLUMNS.
+    if not may_send_document(request.user, data.get("module") or "", "sms"):
+        return JsonResponse({"error": "You do not have permission to send SMS."}, status=403)
 
     source = DOC_SOURCES.get(data.get("module") or "")
     if not source:
@@ -716,6 +723,7 @@ class WhatsappTemplateManageView(View):
             "module_transactions_json": json.dumps(SMS_MODULE_TRANSACTIONS),
             "transaction_variables_json": json.dumps(TRANSACTION_VARIABLES),
             "generic_variables_json": json.dumps(GENERIC_VARIABLE_KEYS),
+            "can_send": user_can(request.user, "whatsapp_transaction", "add"),
         }
         return render(request, "whatsapp_templates.html", context)
 
@@ -868,6 +876,10 @@ def send_whatsapp_template(request, template_id: int) -> JsonResponse:
     Parameter values arrive as ``var_<name>`` fields, one per entry in the
     template's ``parameter_map``, mirroring ``send_sms_template``.
     """
+    # Sending asks for the same right from every screen with a Send button.
+    if not user_can(request.user, "whatsapp_transaction", "add"):
+        return JsonResponse(
+            {"error": "You do not have permission to send WhatsApp messages."}, status=403)
     if request.method != "POST":
         return JsonResponse({"error": "Invalid request method."}, status=400)
     template = WhatsappTemplate.objects.filter(id=template_id).first()
@@ -1095,7 +1107,7 @@ def whatsapp_transaction_document(request):
     source = DOC_SOURCES.get(module)
     if not source or not source.get("by_id"):
         return JsonResponse({"error": "Select a valid module."}, status=400)
-    if not user_can(request.user, "whatsapp_transaction", "add"):
+    if not may_send_document(request.user, module):
         return JsonResponse({"error": "You do not have permission to send WhatsApp messages."},
                             status=403)
     row = document_row(module, request.GET.get("doc_id"))
@@ -1153,7 +1165,7 @@ def whatsapp_transaction_documents(request):
     source = DOC_SOURCES.get(module)
     if not source or not source.get("by_id"):
         return JsonResponse({"error": "Select a valid module."}, status=400)
-    if not user_can(request.user, "whatsapp_transaction", "add"):
+    if not may_send_document(request.user, module):
         return JsonResponse({"error": "You do not have permission to send WhatsApp messages."},
                             status=403)
     try:
@@ -1223,13 +1235,14 @@ def whatsapp_transaction_send(request):
     """
     if request.method != "POST":
         return JsonResponse({"error": "Invalid request method."}, status=400)
-    if not user_can(request.user, "whatsapp_transaction", "add"):
-        return JsonResponse({"error": "You do not have permission to send WhatsApp messages."},
-                            status=403)
     try:
         data = json.loads(request.body or "{}")
     except json.JSONDecodeError:
         return JsonResponse({"error": "Invalid request payload."}, status=400)
+
+    if not may_send_document(request.user, data.get("module") or ""):
+        return JsonResponse({"error": "You do not have permission to send WhatsApp messages."},
+                            status=403)
 
     source = DOC_SOURCES.get(data.get("module") or "")
     if not source:
@@ -1743,6 +1756,8 @@ class NotificationTransactionPageView(View):
 
         can_sms = user_can(request.user, "sms_transaction", "view")
         can_whatsapp = user_can(request.user, "whatsapp_transaction", "view")
+        may_send_sms = user_can(request.user, "sms_transaction", "add")
+        may_send_whatsapp = user_can(request.user, "whatsapp_transaction", "add")
 
         sms_templates = (SmsTemplate.objects.filter(is_active=True).order_by("name")
                           if can_sms else SmsTemplate.objects.none())
@@ -1753,6 +1768,8 @@ class NotificationTransactionPageView(View):
         return render(request, "notification_transaction.html", {
             "can_sms": can_sms,
             "can_whatsapp": can_whatsapp,
+            "may_send_sms": may_send_sms,
+            "may_send_whatsapp": may_send_whatsapp,
             "doc_sources": [(k, v["label"], v["party_type"], v.get("transaction", ""),
                              v.get("module", ""))
                             for k, v in DOC_SOURCES.items()],

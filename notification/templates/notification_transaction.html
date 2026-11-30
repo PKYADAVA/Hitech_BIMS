@@ -268,6 +268,8 @@ $(function () {
   const USER_NAME = "{{ request.user.username|escapejs }}";
   const CAN_SMS = {{ can_sms|yesno:"true,false" }};
   const CAN_WHATSAPP = {{ can_whatsapp|yesno:"true,false" }};
+  const MAY_SEND = { sms: {{ may_send_sms|yesno:"true,false" }},
+                     whatsapp: {{ may_send_whatsapp|yesno:"true,false" }} };
   const SMS_TEMPLATES = {{ sms_templates_json|safe }};
   const WHATSAPP_TEMPLATES = {{ whatsapp_templates_json|safe }};
   const MODULE_LABELS = {
@@ -314,6 +316,7 @@ $(function () {
       `${selectedTemplate().module}/${selectedTemplate().transaction}`;
     channel = next;
     $(".ntx-channel-btn").removeClass("active").filter(`[data-channel="${channel}"]`).addClass("active");
+    $("#send-btn, #preview-send-btn").toggle(MAY_SEND[channel]);
     $("#send-btn").html(channel === "sms"
       ? '<i class="fas fa-paper-plane"></i> Send SMS'
       : '<i class="fab fa-whatsapp"></i> Send WhatsApp');

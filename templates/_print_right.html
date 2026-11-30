@@ -1,0 +1,7 @@
+{% if print_refused %}<style>
+.btn-print { display: none !important; }
+@media print {
+  body > * { display: none !important; }
+  body::after { content: "You do not have Print permission for this page."; display: block; padding: 2rem; font: 16px sans-serif; }
+}
+</style>{% endif %}

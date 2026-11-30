@@ -44,7 +44,7 @@ from django.contrib.auth.models import Group as AuthGroup  # noqa: E402
 from django.contrib.auth.models import User as AuthUser  # noqa: E402
 from django.contrib.auth.password_validation import validate_password  # noqa: E402
 from django.core.exceptions import ValidationError as DjangoValidationError  # noqa: E402
-from rest_framework.exceptions import NotFound, ValidationError  # noqa: E402
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError  # noqa: E402
 from rest_framework.permissions import AllowAny, IsAuthenticated  # noqa: E402
 from rest_framework.response import Response  # noqa: E402
 from rest_framework.views import APIView  # noqa: E402
@@ -62,6 +62,7 @@ _MANAGED_NAVS = [
 _ALL_ON = {
     "can_view": True, "can_add": True, "can_edit": True, "can_delete": True,
     "can_print": True, "can_save": True, "can_update": True, "can_favorite": True,
+    "can_upload": True, "can_whatsapp": True, "can_sms": True,
 }
 
 
@@ -110,6 +111,19 @@ def _materialise_mobile(group) -> None:
     ])
 
 
+def _superuser_only(request, role_ids=(), account=None):
+    """These routes open to any staff account; Admin stays a superuser's, as on
+    the web. *role_ids* are roles being given or changed."""
+    from .access import is_admin_role, is_protected_account
+
+    if request.user.is_superuser:
+        return
+    if account is not None and is_protected_account(account):
+        raise PermissionDenied("Only a superuser can change a superuser or Admin account.")
+    if any(is_admin_role(role) for role in role_ids):
+        raise PermissionDenied("Only a superuser can give or change an Admin role.")
+
+
 class UserCreateView(V1ViewMixin, APIView):
     """POST /user/users/create — admin creates a new login user.
 
@@ -139,6 +153,7 @@ class UserCreateView(V1ViewMixin, APIView):
         ids = data.get("group_ids") or []
         if not isinstance(ids, list):
             raise ValidationError({"group_ids": ["Must be a list of role ids."]})
+        _superuser_only(request, role_ids=ids)
 
         user = AuthUser.objects.create_user(
             username=username,
@@ -209,6 +224,7 @@ class RoleModuleView(V1ViewMixin, APIView):
         group = AuthGroup.objects.filter(pk=pk).first()
         if not group:
             raise NotFound("Role not found.")
+        _superuser_only(request, role_ids=[group.id])
         nav = str(request.data.get("module") or "")
         if nav not in _MANAGED_NAVS:
             raise ValidationError({"module": ["Unknown module."]})
@@ -244,6 +260,7 @@ class RoleMobileModuleView(V1ViewMixin, APIView):
         group = AuthGroup.objects.filter(pk=pk).first()
         if not group:
             raise NotFound("Role not found.")
+        _superuser_only(request, role_ids=[group.id])
         key = str(request.data.get("module") or "")
         if key not in ALL_KEYS:
             raise ValidationError({"module": ["Unknown mobile module."]})
@@ -277,6 +294,7 @@ class UserRolesView(V1ViewMixin, APIView):
         ids = request.data.get("group_ids")
         if not isinstance(ids, list):
             raise ValidationError({"group_ids": ["Must be a list of role ids."]})
+        _superuser_only(request, role_ids=ids, account=user)
 
         user.groups.set(AuthGroup.objects.filter(id__in=ids))
         return Response({"id": user.id,
@@ -292,6 +310,7 @@ class RoleView(V1ViewMixin, APIView):
         group = AuthGroup.objects.filter(pk=pk).first()
         if not group:
             raise NotFound("Role not found.")
+        _superuser_only(request, role_ids=[group.id])
         name = str(request.data.get("name") or "").strip()
         if not name:
             raise ValidationError({"name": ["Role name is required."]})
@@ -303,6 +322,7 @@ class RoleView(V1ViewMixin, APIView):
         group = AuthGroup.objects.filter(pk=pk).first()
         if not group:
             raise NotFound("Role not found.")
+        _superuser_only(request, role_ids=[group.id])
         GroupTabPermission.objects.filter(group=group).delete()
         group.delete()
         return Response({"deleted": True})

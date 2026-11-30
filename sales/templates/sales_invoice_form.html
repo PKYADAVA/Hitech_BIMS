@@ -234,7 +234,7 @@
   {% endif %}
   <div class="d-flex gap-2 justify-content-center my-4 no-print">
     <button type="button" class="btn btn-outline-primary si-action-btn" id="preview-btn"><i class="fas fa-eye me-1"></i>Preview</button>
-    <button type="submit" class="btn btn-primary si-action-primary si-action-btn px-4"><i class="fas fa-save me-1"></i>{% if request_mode %}Submit for Approval{% else %}Save{% endif %}</button>
+    <button{% if not request_mode %} data-right="commit"{% endif %} type="submit" class="btn btn-primary si-action-primary si-action-btn px-4"><i class="fas fa-save me-1"></i>{% if request_mode %}Submit for Approval{% else %}Save{% endif %}</button>
     <a class="btn btn-outline-danger si-action-btn" href="{% url 'sales_invoice_list' %}"><i class="fas fa-times me-1"></i>Cancel</a>
   </div>
 </form>
