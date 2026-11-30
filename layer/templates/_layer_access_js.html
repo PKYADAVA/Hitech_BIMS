@@ -6,7 +6,20 @@
   var templates = JSON.parse(document.getElementById("acTemplates").textContent);
   var sectionSelect = document.getElementById("acSection"), search = document.getElementById("acSearch");
   var confirmBox = document.getElementById("acConfirm"), notice = document.getElementById("acNotice");
-  var dirty = false;
+  var state = document.getElementById("acState"), saved = null, leaving = false;
+
+  /* Unsaved work is what differs from the page as it opened: a tick put back is no change. */
+  function held() {
+    return Array.from(new FormData(form)).filter(function (pair) { return pair[0] !== "csrfmiddlewaretoken"; })
+      .map(function (pair) { return pair[0] + "=" + pair[1]; }).sort().join("&");
+  }
+  function changed() { return saved !== null && held() !== saved; }
+  function mark() {
+    if (!state) return;
+    var unsaved = changed();
+    state.textContent = unsaved ? "Unsaved changes for " + form.dataset.group : "No unsaved changes";
+    state.classList.toggle("ac-unsaved", unsaved);
+  }
 
   function say(text) { notice.textContent = text; notice.classList.remove("ac-hidden"); }
 
@@ -100,7 +113,7 @@
         chip.className = "ac-chip";
         chip.textContent = box.dataset.name + (box.disabled ? "" : " ×");
         chip.disabled = box.disabled;
-        chip.addEventListener("click", function () { box.checked = false; dirty = true; organisation(); });
+        chip.addEventListener("click", function () { box.checked = false; organisation(); sync(); mark(); });
         chips.appendChild(chip);
       });
     });
@@ -117,7 +130,6 @@
   form.addEventListener("change", function (e) {
     var box = e.target;
     if (box === sectionSelect) return;
-    dirty = true;
     if (box.classList.contains("ac-web")) follow(box);
     if (box.classList.contains("ac-col")) {
       all('.ac-web[data-action="' + box.dataset.action + '"]', box.closest("tbody")).forEach(function (b) {
@@ -133,6 +145,7 @@
     if (box === confirmBox) unlock();
     sync();
     if (box.closest(".ac-level")) organisation();
+    mark();
   });
 
   form.addEventListener("click", function (e) {
@@ -158,6 +171,27 @@
     all("tbody[data-section]", form).forEach(function (b) { b.dataset.collapsed = "1"; });
     show();
   });
+  /* every right on the screens the section and search list, folded away or not */
+  all(".ac-every", form).forEach(function (button) {
+    button.addEventListener("click", function () {
+      var on = button.dataset.on === "1", only = sectionSelect.value, q = search.value.trim().toLowerCase();
+      var screens = 0;
+      all("tbody[data-section]", form).forEach(function (body) {
+        if (only !== "" && body.dataset.section !== only) return;
+        all(".ac-row", body).forEach(function (row) {
+          if (q && row.dataset.label.indexOf(q) === -1) return;
+          var boxes = all(".ac-web", row).filter(function (b) { return !b.disabled; });
+          boxes.forEach(function (b) { b.checked = on; });
+          if (boxes.length) screens++;
+        });
+      });
+      sync();
+      mark();
+      say((on ? "Ticked every right on " : "Cleared every right from ") + screens + " screen" + (screens === 1 ? "" : "s")
+        + ". Approval rights were left as they were. Nothing is saved until you press Save permissions.");
+    });
+  });
+
   /* neither is a setting: typing or filtering must not count as a change */
   search.addEventListener("input", show);
   search.addEventListener("keydown", function (e) { if (e.key === "Enter") e.preventDefault(); });
@@ -174,7 +208,7 @@
     organisation();
     show();
     notice.classList.add("ac-hidden");
-    dirty = false;
+    mark();
   });
 
   all(".ac-apply").forEach(function (button) {
@@ -188,8 +222,8 @@
       all(".ac-wf", form).forEach(function (b) {
         if (!b.disabled) b.checked = (t.workflow[b.dataset.doc] || []).indexOf(b.dataset.action) !== -1;
       });
-      dirty = true;
       sync();
+      mark();
       say("Template “" + t.name + "” filled in. Nothing is saved until you press Save permissions."
         + (screens ? "" : (confirmBox ? " Screen ticks were left alone: tick “Limit this group” first to fill them."
                                       : " Screen ticks are read-only here, so only approval rights were filled.")));
@@ -220,13 +254,22 @@
         + "\n\nSave?";
       if (!window.confirm(text)) { e.preventDefault(); return; }
     }
-    dirty = false;
   });
+  /* Heard on the window, after the form's own question: a save that was stopped has not left the page. */
+  window.addEventListener("submit", function (e) { if (e.target === form && !e.defaultPrevented) leaving = true; });
 
+  /* Another group, another tab, the menu, saving a template or closing the page: each would drop the ticks. */
   all(".ac-group-link").forEach(function (link) {
     link.addEventListener("click", function (e) {
-      if (dirty && !window.confirm("Leave without saving the changes to " + form.dataset.group + "?")) e.preventDefault();
+      if (!changed() || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (window.confirm("Leave without saving the changes to " + form.dataset.group + "?")) leaving = true;
+      else e.preventDefault();
     });
+  });
+  window.addEventListener("beforeunload", function (e) {
+    if (leaving || !changed()) return;
+    e.preventDefault();
+    e.returnValue = "";
   });
 
   var groupSearch = document.getElementById("acGroupSearch");
@@ -241,6 +284,7 @@
   sync();
   organisation();
   show();
-  dirty = false;
+  saved = held();
+  mark();
 })();
 </script>

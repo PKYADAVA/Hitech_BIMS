@@ -394,6 +394,10 @@ touched; any change to shared files would be asked about first.
   reports and entry lists fail; it is now left out of the filter. Still to do: search and sorting, Unit and
   Shed filters (never splitting a flock's cost), grouping by flock, the percentages on mortality, wastage and
   hen-day, colour on Vaccinations Due and Budget, and the feed tolerance once agreed.
+- Group Permissions, first part done (web): a Save bar stays in view and says whether anything is unsaved (a tick
+  put back is no change); leaving with unsaved ticks asks first; on a wide screen the permissions scroll in
+  their own panel with the column names held; Tick all and Clear all act on the screens the section and search
+  list, never on approval rights.
 
 ## 9. Decisions needed
 

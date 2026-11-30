@@ -37,6 +37,19 @@
   /* a long group name is cut short instead of widening its card */
   .ac-kpi-name { min-width:0; overflow:hidden; }
   .ac-kpi-name + .kpi-icon { flex:none; }
+  /* Save stays in reach however long the page is, and says whether there is anything to save. */
+  .ac-bar { grid-column:1 / -1; position:sticky; bottom:0; z-index:20; display:flex; flex-wrap:wrap; gap:.5rem;
+            align-items:center; justify-content:flex-end; background:var(--surface); border:1px solid var(--border);
+            border-radius:.5rem; padding:.55rem .75rem; box-shadow:0 -6px 12px -10px rgba(15, 23, 42, .35); }
+  .ac-state { margin-right:auto; font-size:.85rem; color:var(--text-muted); }
+  .ac-state.ac-unsaved { color:#9a6a00; font-weight:600; }
+  .ac-state.ac-unsaved::before { content:""; display:inline-block; width:.55rem; height:.55rem; border-radius:50%;
+            background:currentColor; margin-right:.4rem; }
+  /* On a wide screen the ticks scroll inside their own panel, so the column names stay over them. */
+  @media (min-width:992px) {
+    .ac-scroll { max-height:calc(100vh - 17rem); min-height:18rem; overflow:auto; }
+    .ac-scroll .ac-matrix thead th { position:sticky; top:0; z-index:2; background:var(--surface); box-shadow:0 1px 0 var(--border); }
+  }
 </style>
 
 <div class="lm-kpis">
@@ -111,9 +124,11 @@
           <input type="search" class="form-control form-control-sm w-auto flex-grow-1" id="acSearch" placeholder="Search screens" aria-label="Search screens">
           <button type="button" class="btn btn-sm btn-outline-secondary" id="acExpand">Expand all</button>
           <button type="button" class="btn btn-sm btn-outline-secondary" id="acCollapse">Collapse all</button>
+          {% if screens_editable %}<button type="button" class="btn btn-sm btn-outline-primary ac-every" data-on="1" title="Every right on the screens listed by the section and search above"{% if selected.open %} disabled{% endif %}>Tick all</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary ac-every" data-on="" title="Removes every right from the screens listed by the section and search above"{% if selected.open %} disabled{% endif %}>Clear all</button>{% endif %}
         </div>
       </div>
-      <div class="table-responsive">
+      <div class="table-responsive ac-scroll">
         <table class="table table-sm table-bordered mb-0 ac-matrix">
           <thead><tr><th>Module / Feature</th>{% for code, title in columns %}<th class="ac-tick">{{ title }}</th>{% endfor %}</tr></thead>
           {% for s in sections %}
@@ -182,15 +197,16 @@
         <div class="text-muted" style="font-size:.72rem">These set <i>Edit posted</i> and <i>Delete posted</i> for every document; each can also be set under a screen's Approvals. The screen's own Edit or Delete right is needed too.</div>
         <div class="form-check form-switch mt-2"><input class="form-check-input" type="checkbox" id="acReason" checked disabled><label class="form-check-label small" for="acReason">Reason required <span class="text-muted">(always on)</span></label></div>
         <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="acReversal" checked disabled><label class="form-check-label small" for="acReversal">Automatic reversal <span class="text-muted">(always on)</span></label></div>
-
-        {% if editable %}
-        <div class="d-flex gap-2 mt-3">
-          <button type="button" class="btn btn-outline-secondary flex-fill" id="acReset">Reset</button>
-          <button type="submit" class="btn btn-primary flex-fill"><i class="fas fa-save"></i> Save permissions</button>
-        </div>
-        {% endif %}
       </div>
     </div>
+
+    {% if editable %}
+    <div class="ac-bar">
+      <span class="ac-state" id="acState" role="status">No unsaved changes</span>
+      <button type="button" class="btn btn-outline-secondary" id="acReset">Reset</button>
+      <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> Save permissions</button>
+    </div>
+    {% endif %}
   </form>
 </div>
 
