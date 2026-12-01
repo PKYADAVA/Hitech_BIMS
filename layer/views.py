@@ -54,7 +54,7 @@ from layer.models import (BIRD_TRANSFER, EGG_TRANSFER, STOCK_VERIFICATION, Layer
 from layer.models import FLOCK_EXPENSE, LayerExpenseCategory, LayerFlockExpense
 from layer.services import costing
 from layer.services import farm_status
-from layer.services import day_context, overview
+from layer.services import day_context, overview, rearing_context
 from layer.services import location as location_svc
 from layer.forms import (LayerBirdSaleForm, LayerCustomerReceiptForm, LayerEggRateForm, LayerEggSaleForm,
                          LayerEggSaleReturnForm, LayerFlockClosureForm)
@@ -695,6 +695,10 @@ def narration_preview(request, key):
                 answer["context"] = day_context.of_form(request.user, form)
             elif key == "feed_consumption":
                 answer["context"] = day_context.of_feed_form(request.user, form)
+            elif key == "weight_record":
+                answer["context"] = rearing_context.of_weight_form(request.user, form)
+            elif key == "flock_closure":
+                answer["context"] = rearing_context.of_closure_form(request.user, form, DOCS)
         except Exception:                                 # a half-typed form must never break the page
             logger.exception("Layer figures could not be worked out for %s", key)
     return JsonResponse(answer)
@@ -1014,7 +1018,7 @@ DOCS["feed_consumption"] = dict(
         ("Issued from", o.farm.feed_store or "-")])
 DOCS["weight_record"] = dict(
     model=LayerWeightRecord, form=LayerWeightRecordForm, tab="layer_weight_record_list",
-    doc_type=WEIGHT_RECORD, title="Weight Record", icon="fa-weight-scale", quick_post=True,
+    doc_type=WEIGHT_RECORD, title="Weight Monitoring", icon="fa-weight-scale", quick_post=True,
     headers=["Record No", "Date", "Flock", "Shed", "Sample", "Avg (g)", "Uniformity %"],
     cells=lambda o: [o.record_no, _date(o), o.flock.name, o.shed.name, o.sample_size, o.avg_weight_g,
                      o.uniformity_pct if o.uniformity_pct is not None else "-"],

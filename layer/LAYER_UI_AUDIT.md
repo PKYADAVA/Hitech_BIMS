@@ -429,6 +429,14 @@ touched; any change to shared files would be asked about first.
   from it (no warning colour until a tolerance is agreed), the feeding schedule (a different feed is pointed
   out, without alarm) and what the farm's feed store can issue, in red with the reason exactly when posting
   would refuse. All from the server (`layer/services/day_context.py`). The phone is unchanged.
+- Weight Monitoring done (web): the page has the menu's name; while typing it shows age, birds, the standard
+  weight for the age, how far the sample is from it (red by the Weight vs Standard report's own tolerance),
+  the uniformity needed to move, the last weighing and the gain since, and warns of a second entry for the day.
+  The approval-steps setting still says "Weight Record".
+- Flock Closure done (web): before saving it shows age, birds housed, dead, culled, birds still on the books
+  by shed (sheds outside a user's access as a number only), entries not posted with links, which of them
+  closing would leave unable to be posted (all but flock expenses), and whether it can be closed with this
+  date, by the same two rules posting applies. Phone unchanged.
 
 ## 9. Decisions needed
 

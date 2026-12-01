@@ -493,6 +493,9 @@ class LayerFeedConsumptionForm(RearingForm):
 
 
 class LayerWeightRecordForm(RearingForm):
+    #: The form shows the standard for the age above this box (layer/services/rearing_context.py).
+    context_before = "sample_size"
+
     class Meta:
         model = LayerWeightRecord
         fields = ["date", "flock", "shed", "sample_size", "avg_weight_g", "min_weight_g",
@@ -1008,6 +1011,9 @@ class LayerBirdSaleForm(RearingForm):
 
 
 class LayerFlockClosureForm(StyledForm):
+    #: The form shows what stands in the way of closing, above this box (layer/services/rearing_context.py).
+    context_before = "reason"
+
     class Meta:
         model = LayerFlockClosure
         fields = ["date", "flock", "reason", "remarks"]
