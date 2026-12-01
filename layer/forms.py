@@ -488,6 +488,9 @@ class LayerFeedConsumptionForm(RearingForm):
         self.fields["item"].queryset = Item.objects.active().order_by("item_code")
         self.fields["quantity_kg"].help_text = "Kilograms, as feed stock is held in the ERP."
 
+    #: The form shows the day's figures above this box (layer/services/day_context.py).
+    context_before = "quantity_kg"
+
 
 class LayerWeightRecordForm(RearingForm):
     class Meta:

@@ -1,19 +1,25 @@
 """What a Daily Record needs to show about one flock's day in one shed: the flock's age, the birds before and
 after, anything else that changed the count that day, and the feed already recorded (so that it is not entered
-a second time).
+a second time). And what a Feed Consumption entry needs while it is typed, so that wrong kilograms show up: the
+grams per bird they come to, beside the breed standard and the feeding schedule, and what the store holds.
 
 Read-only: nothing here saves. The bird figures are sums of the bird ledger, with the entry's own rows left out:
 a posted entry being corrected is then counted as posting will count it, after its old rows are reversed.
 """
 from collections import defaultdict
 
+from decimal import Decimal
+
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Sum
 from django.urls import reverse
 
 from layer import formats
-from layer.models import LayerBirdLedger, LayerDailyRecord, LayerFeedConsumption, LayerFlock, WorkflowDocument
+from layer.models import (LayerBirdLedger, LayerDailyRecord, LayerFeedConsumption, LayerFeedSchedule, LayerFlock,
+                          WorkflowDocument)
 from layer.scoping import scope
+from layer.services import stock
+from layer.services.standards import line_for, standard_for, variance_pct
 
 DAILY_TAB, FEED_TAB = "layer_daily_record_list", "layer_feed_consumption_list"
 
@@ -176,6 +182,81 @@ def of_record(user, record):
     if feed:
         items.append(feed)
     return {"title": _heading(record), "items": items, "notes": notes}
+
+
+def _grams(kg, birds):
+    """Grams per bird, as ``LayerFeedConsumption.grams_per_bird`` works it out."""
+    return (kg * 1000 / birds).quantize(Decimal("0.1")) if birds else None
+
+
+def _per_bird(value):
+    return "-" if value is None else f"{formats.number(value)} g / bird"
+
+
+def of_feed_form(user, form):
+    """For the Feed Consumption form, after ``is_valid()``: ``None`` until the date, flock and shed are all
+    sound. The kilograms and the feed add what depends on them."""
+    data = form.cleaned_data
+    if not all(data.get(name) for name in ("date", "flock", "shed")):
+        return None
+    record = form.instance
+    day, flock, shed = data["date"], data["flock"], data["shed"]
+    kg, item = data.get("quantity_kg"), data.get("item")
+    birds = _total(LayerBirdLedger.objects.filter(flock=flock, shed=shed, date__lte=day))
+
+    entries = list(scope(user, LayerFeedConsumption.objects.filter(flock=flock, shed=shed, date=day)
+                         .exclude(status=WorkflowDocument.CANCELLED).exclude(pk=record.pk)).order_by("id"))
+    posted = sum((e.quantity_kg for e in entries if e.status == WorkflowDocument.POSTED), Decimal("0"))
+    waiting = sum(1 for e in entries if e.status != WorkflowDocument.POSTED)
+
+    weeks = flock.age_weeks(day)
+    line = line_for(standard_for(flock.breed, day), weeks)
+    standard = line.feed_g_per_bird_day if line else None
+    planned = LayerFeedSchedule.for_age(flock.breed, weeks) if weeks is not None else None
+
+    items = [["Age", "not known" if weeks is None else f"{weeks} week{'' if weeks == 1 else 's'}", False],
+             ["Birds in shed", formats.whole(birds), False],
+             ["This entry", _per_bird(_grams(kg, birds)) if kg else "-", False]]
+    notes = []
+    if entries:
+        shown = f"{formats.number(posted)} kg posted"
+        if waiting:
+            shown += f", {waiting} not posted"
+        items.append(["Other feed this day", shown, False])
+        notes = [{"text": f"Feed {e}: {formats.number(e.quantity_kg)} kg ({e.get_status_display()})",
+                  "url": reverse("layer_feed_consumption_detail", args=[e.pk]), "problem": False} for e in entries]
+    # the day against the standard: what is already posted plus what is being typed
+    day_kg = posted + (kg or Decimal("0"))
+    day_grams = _grams(day_kg, birds) if day_kg else None
+    if posted:
+        items.append(["Day with this entry", _per_bird(day_grams), False])
+    items.append(["Breed standard", _per_bird(standard) if standard is not None else "not set", False])
+    difference = variance_pct(day_grams, standard)
+    if difference is not None:
+        items.append(["Day against standard", f"{difference:+}%", False])
+    if planned is not None:
+        name = planned.item.description or planned.item.item_code
+        items.append(["Feeding schedule", f"{name}: {_per_bird(planned.grams_per_bird_day)}", False])
+        if item is not None and item.pk != planned.item_id:
+            notes.insert(0, {"text": f"The feeding schedule for this age is {name}, not the feed chosen.",
+                             "url": "", "problem": False})
+
+    if kg and not birds:
+        notes.insert(0, {"text": "The flock has no birds in this shed on this date.", "url": "", "problem": True})
+    if item is not None:
+        store = shed.farm.feed_store
+        if store is None:
+            notes.insert(0, {"text": f"{shed.farm.name} has no feed store, so this entry cannot be posted.",
+                             "url": "", "problem": True})
+        else:
+            held = stock.available_to(record, item.pk, store.pk, day)      # what posting will find
+            short = bool(kg and kg > held)
+            items.append(["In store", f"{formats.number(held)} kg at {store.name}", short])
+            if short:
+                notes.insert(0, {"text": f"Only {formats.number(held)} kg can be issued from {store.name} for this "
+                                         f"date, so {formats.number(kg)} kg cannot be posted.",
+                                 "url": "", "problem": True})
+    return {"title": f"{flock.name} in {shed.name}, {shed.farm.name}", "items": items, "notes": notes}
 
 
 def of_form(user, form):

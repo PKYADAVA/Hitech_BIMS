@@ -199,7 +199,7 @@ class AccessTests(Base):
         self.assertNotIn("context", self.ask())
 
     def test_other_entry_types_get_no_day_figures(self):
-        self.assertNotIn("context", self.ask(key="feed_consumption", item=self.w["feed"].pk, quantity_kg="5"))
+        self.assertNotIn("context", self.ask(key="weight_record", sample_size="10", avg_weight_g="500"))
 
 
 class PageTests(Base):
@@ -208,7 +208,7 @@ class PageTests(Base):
         self.assertEqual(html.count('id="layer-context-box"'), 1)
         self.assertLess(html.index('id="id_shed"'), html.index('id="layer-context-box"'))
         self.assertLess(html.index('id="layer-context-box"'), html.index('id="id_mortality"'))
-        other = self.client.get(reverse("layer_feed_consumption_add")).content.decode()
+        other = self.client.get(reverse("layer_weight_record_add")).content.decode()
         self.assertNotIn('id="layer-context-box"', other)
 
     def test_the_record_page_shows_the_age_the_days_changes_and_the_feed(self):

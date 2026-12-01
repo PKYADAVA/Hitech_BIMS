@@ -424,6 +424,11 @@ touched; any change to shared files would be asked about first.
   Fault fixed: the report's "Dead %" and the record's "Mortality % of opening" count culled birds too, and
   now say so (the figure is unchanged). Waiting for the owner: the base for a period's mortality %, and the
   feed warning tolerance.
+- Feed Consumption context done (web): while typing, the form shows age, birds in the shed, grams per bird for
+  the entry and for the day, other feed recorded that day (links), the breed standard and how far the day is
+  from it (no warning colour until a tolerance is agreed), the feeding schedule (a different feed is pointed
+  out, without alarm) and what the farm's feed store can issue, in red with the reason exactly when posting
+  would refuse. All from the server (`layer/services/day_context.py`). The phone is unchanged.
 
 ## 9. Decisions needed
 

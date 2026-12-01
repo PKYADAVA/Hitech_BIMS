@@ -693,6 +693,8 @@ def narration_preview(request, key):
             answer["figures"] = figures.grid_figures(form)
             if key == "daily_record":
                 answer["context"] = day_context.of_form(request.user, form)
+            elif key == "feed_consumption":
+                answer["context"] = day_context.of_feed_form(request.user, form)
         except Exception:                                 # a half-typed form must never break the page
             logger.exception("Layer figures could not be worked out for %s", key)
     return JsonResponse(answer)
