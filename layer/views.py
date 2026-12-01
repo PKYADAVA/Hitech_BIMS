@@ -990,7 +990,7 @@ DOCS["daily_record"] = dict(
         ("Flock", f"{o.flock.name} ({o.flock.breed.name})"), ("Shed", f"{o.shed.farm.name} / {o.shed.name}"),
         ("Opening birds", o.opening_birds), ("Mortality", o.mortality), ("Culling", o.culls),
         ("Closing birds", o.closing_birds),
-        ("Mortality % of opening", f"{o.mortality_pct}%" if o.mortality_pct is not None else "-"),
+        ("Dead and culled % of opening", f"{o.mortality_pct}%" if o.mortality_pct is not None else "-"),
         ("Water (litres)", o.water_litres if o.water_litres is not None else "-"),
         ("Temperature (C)", f"{o.temp_min_c} - {o.temp_max_c}" if o.temp_min_c is not None else "-"),
         ("Humidity", f"{o.humidity_pct}%" if o.humidity_pct is not None else "-"),
@@ -1249,8 +1249,10 @@ def _split_total(rows):
     return rows, None
 
 
-def _report(request, tab, title, headers, rows, filters_ctx, criteria, cards=None, method=""):
+def _report(request, tab, title, headers, rows, filters_ctx, criteria, cards=None, method="", mark=None):
     """``cards``: the totals shown above the table on screen, where the closing row alone does not say enough.
+    ``mark(row)``: ``{column: how to show that cell}`` on screen - ``{"badge": classes}``, or words under a
+    figure ``{"note": words, "tone": class, "order": number it sorts as}``. Exports and the phone are not marked.
     ``method``: how the figures are worked out - folded away on screen, printed under the heading elsewhere."""
     kind = (request.GET.get("export") or "").lower()
     told = _heading_line(criteria, method)
@@ -1274,6 +1276,8 @@ def _report(request, tab, title, headers, rows, filters_ctx, criteria, cards=Non
         "title": title, "headers": headers, "page_obj": pg, "printing": printing,
         "rows": shown + ([total] if total is not None else []), "has_total": total is not None,
         "body_rows": shown, "total_row": total, "searchable": searchable,
+        "styled_rows": [[(cell, marks.get(i)) for i, cell in enumerate(row)]
+                        for row, marks in ((row, mark(row) if mark else {}) for row in shown)],
         "too_long": not printing and len(lines) > ui.REPORT_LIMIT, "report_limit": ui.REPORT_LIMIT,
         "totals": totals, "line_count": len(lines), "total_rows": len(rows), "criteria": criteria,
         "method": method, **filters_ctx})
@@ -1463,8 +1467,15 @@ def mortality_report(request):
     moves = scope(request.user, rearing.transit_moves().select_related(
         "flock", "from_shed__farm", "to_shed__farm"))
     moves, _ = _doc_report_filters(request, moves, shed="to_shed")
-    dated, dead, culled = [], 0, 0
+    dated, dead, culled, by_flock = [], 0, 0, {}
+
+    def counted(name, died, cut):
+        held = by_flock.setdefault(name, [0, 0])
+        held[0] += died
+        held[1] += cut
+
     for r in qs.order_by("date", "id"):
+        counted(r.flock.name, r.mortality, r.culls)
         pct = r.mortality_pct
         dated.append(((r.date, 0, r.id), [r.date.strftime("%d-%b-%Y"), r.flock.name, r.shed.farm.name, r.shed.name,
                                           r.opening_birds, r.mortality, r.culls, r.closing_birds,
@@ -1472,16 +1483,22 @@ def mortality_report(request):
         dead += r.mortality
         culled += r.culls
     for m in moves:                       # no shed's morning count applies to a bird that died on the road
+        counted(m.flock.name, m.dead_in_transit, 0)
         shed = f"{m.to_shed.name} (died on the way from {m.from_shed.farm.name} / {m.from_shed.name})"
         dated.append(((m.date, 1, m.id), [m.date.strftime("%d-%b-%Y"), m.flock.name, m.to_shed.farm.name, shed,
                                           "-", m.dead_in_transit, 0, "-", "-"]))
         dead += m.dead_in_transit
     rows = [row for _, row in sorted(dated, key=lambda pair: pair[0])]
+    cards = []
     if rows:
         rows.append(["Total", "", "", "", "", dead, culled, "", ""])
+        cards = [("Dead", dead), ("Culled", culled)]
+        if len(by_flock) > 1:
+            cards += [(name, f"{formats.whole(d)} dead, {formats.whole(c)} culled")
+                      for name, (d, c) in sorted(by_flock.items())]
     return _report(request, "layer_mortality_report", "Mortality and Culling",
-                   ["Date", "Flock", "Farm", "Shed", "Opening", "Dead", "Culled", "Closing", "Dead %"],
-                   rows, _rearing_ctx(request), crit)
+                   ["Date", "Flock", "Farm", "Shed", "Opening", "Dead", "Culled", "Closing", "Dead + culled %"],
+                   rows, _rearing_ctx(request), crit, cards=cards)
 
 
 @login_required
@@ -1549,11 +1566,14 @@ def vaccination_due_report(request):
                          r["status"].capitalize(), r["days_late"] or "-"])
     order = {"Overdue": 0, "Due": 1, "Upcoming": 2}
     rows.sort(key=lambda r: (order.get(r[6], 3), r[5]))
+    colours = {"Overdue": "bg-danger", "Due": "bg-warning text-dark", "Upcoming": "bg-secondary"}
+    cards = [(name, sum(1 for r in rows if r[6] == name)) for name in order] if rows else []
     return _report(request, "layer_vaccination_due_report", "Vaccinations Due",
                    ["Flock", "Farm", "Age (wks)", "Vaccination", "Route", "Due date", "Status", "Days late"],
                    rows, _rearing_ctx(request, show=("unit", "farm", "flock")),
                    _heading_line(_unit_words(request), f"Farm: {_picked(scoped_farms(request.user), farm)}",
-                                 f"Flock: {_picked(scoped_flocks(request.user), flock)}"))
+                                 f"Flock: {_picked(scoped_flocks(request.user), flock)}"),
+                   cards=cards, mark=lambda r: {6: {"badge": colours[r[6]]}} if r[6] in colours else {})
 
 
 def _collections_in_scope(request):
@@ -1570,11 +1590,16 @@ def egg_production_report(request):
     keys = sorted({(c.flock_id, c.date) for c in qs}, key=lambda k: (k[1], k[0]))
     flocks = LayerFlock.objects.select_related("breed").in_bulk({k[0] for k in keys})
     rows, tot_eggs = [], 0
+    laid_in_all, birds_in_all = Decimal("0"), Decimal("0")
     my_sheds = _sheds_in_view(request)               # hen-day over the same sheds as the eggs counted
     for flock_id, day in keys:
         flock = flocks[flock_id]
         counts = egg_svc.egg_counts(qs.filter(flock=flock, date=day))
-        hd = egg_svc.hen_day_pct(flock, day, shed_ids=my_sheds)
+        laid, birds = egg_svc.hen_day_parts(flock, day, shed_ids=my_sheds)
+        hd = egg_svc.percent(laid, birds)
+        if birds:
+            laid_in_all += laid
+            birds_in_all += birds
         line = line_for(standard_for(flock.breed, day), flock.age_weeks(day))
         std = line.hen_day_pct if line else None
         var = variance_pct(hd, std)
@@ -1583,11 +1608,17 @@ def egg_production_report(request):
                      f"{hd}%" if hd is not None else "-", f"{std}%" if std is not None else "-",
                      f"{var:+}%" if var is not None else "-"])
         tot_eggs += counts["total"]
+    cards = []
     if rows:
         rows.append(["Total", "", "", "", tot_eggs, "", "", "", "", ""])
+        average = egg_svc.percent(laid_in_all, birds_in_all)
+        cards = [("Eggs laid", formats.number(tot_eggs)),
+                 ("Average hen-day", f"{average}%" if average is not None else "-")]
     return _report(request, "layer_egg_production_report", "Egg Production and Hen-Day",
                    ["Date", "Flock", "Age (wks)", "Rounds", "Eggs laid", "For grading", "Wasted",
-                    "Hen-day", "Standard", "Against standard"], rows, _rearing_ctx(request), crit)
+                    "Hen-day", "Standard", "Against standard"], rows, _rearing_ctx(request), crit,
+                   cards=cards, method="Average hen-day is all the eggs on these rows divided by the birds on "
+                                       "those flock-days added together. A day with no collection is not counted.")
 
 
 @login_required
@@ -1595,18 +1626,28 @@ def egg_wastage_report(request):
     qs, crit = _collections_in_scope(request)
     classes = LayerEggCollection.WASTAGE
     rows, tot = [], {c: 0 for c in classes}
+    laid = 0                                             # every collection, those without waste included
     for c in qs.order_by("date", "id"):
+        laid += c.total
         if not c.wastage:
             continue
         rows.append([c.date.strftime("%d-%b-%Y"), c.flock.name, c.shed.name, c.round.name]
                     + [getattr(c, f) for f in classes] + [c.wastage, f"{c.wastage_pct}%"])
         for f in classes:
             tot[f] += getattr(c, f)
+    names = [f.replace("_", " ").capitalize() for f in classes]
+    cards = []
     if rows:
-        rows.append(["Total", "", "", ""] + [tot[f] for f in classes] + [sum(tot.values()), ""])
+        wasted = sum(tot.values())
+        rows.append(["Total", "", "", ""] + [tot[f] for f in classes] + [wasted, ""])
+        cards = [(name, tot[f]) for name, f in zip(names, classes)] + [("Total", wasted)]
+        if laid:
+            cards.append(("Of all eggs laid", f"{egg_svc.percent(wasted, laid, '0.01')}%"))
     return _report(request, "layer_egg_wastage_report", "Egg Breakage and Wastage",
-                   ["Date", "Flock", "Shed", "Round"] + [f.replace("_", " ").capitalize() for f in classes]
-                   + ["Total", "% of laid"], rows, _rearing_ctx(request), crit)
+                   ["Date", "Flock", "Shed", "Round"] + names + ["Total", "% of laid"],
+                   rows, _rearing_ctx(request), crit, cards=cards,
+                   method="Of all eggs laid: the eggs wasted as a share of every egg collected within these "
+                          "filters, collections with no waste included.")
 
 
 @login_required
@@ -1634,13 +1675,23 @@ def egg_grading_report(request):
             tot[x.pk] += by.get(x.pk, 0)
         used += g.ungraded_used
         wasted += g.wastage
+    cards = []
     if rows:
         rows.append(["Total", "", "", used] + [tot[x.pk] for x in grades] + [wasted])
+        graded = sum(tot.values())
+
+        def share(count, of, words):
+            part = egg_svc.percent(count, of)
+            return formats.number(count) + (f" ({part}% of {words})" if part is not None else "")
+
+        cards = ([("Ungraded used", used)]
+                 + [(f"Grade {x.code}", share(tot[x.pk], graded, "graded")) for x in grades]
+                 + [("Wasted", share(wasted, used, "eggs used"))])
     return _report(request, "layer_egg_grading_report", "Egg Grading",
                    ["Date", "Grading", "Farm", "Ungraded used"] + [f"Grade {x.code}" for x in grades] + ["Wasted"],
                    rows, {**_place_options(request.user), "show": ("unit", "farm", "dates"), "f": request.GET},
                    _heading_line(_period(d_from, d_to), _unit_words(request),
-                                 f"Farm: {_picked(scoped_farms(request.user), farm)}"))
+                                 f"Farm: {_picked(scoped_farms(request.user), farm)}"), cards=cards)
 
 
 @login_required
@@ -2222,6 +2273,19 @@ def budget_report(request):
     of its budget with the variance (actual less budget; for costs, positive is an overspend)."""
     flocks = scoped_flocks(request.user)
     flock = flocks.filter(pk=parse_int(request.GET.get("flock"))).first() if parse_int(request.GET.get("flock")) else None
+    marks = {}                                           # id(row) -> the words beside its over / under figure
+
+    def beside(difference, is_cost):
+        """Said as it stands. Only spending past the budget is a warning: eggs and money still to come are
+        not, while the flock is running."""
+        if difference == 0:
+            return {"note": "on budget", "tone": "text-muted", "order": difference}
+        if is_cost:
+            note, tone = ("over budget", "text-danger") if difference > 0 else ("under budget", "text-muted")
+        else:
+            note, tone = ("above budget", "text-success") if difference > 0 else ("below budget", "text-muted")
+        return {"note": note, "tone": tone, "order": difference}
+
     if flock is not None:
         data = costing.budget_rows(flock)
         rows = []
@@ -2230,6 +2294,7 @@ def budget_report(request):
             fmt = _money if money else (lambda x: grouped(int(x)))
             rows.append([r["label"], fmt(r["budget"]), fmt(r["actual"]), fmt(r["variance"]),
                          "-" if r["used_pct"] is None else f"{r['used_pct']}%"])
+            marks[id(rows[-1])] = {3: beside(r["variance"], r["label"] not in ("Eggs laid", "Revenue", "Profit"))}
         headers = ["Line", "Budget", "Actual", "Variance (actual - budget)", "Budget used"]
         note = f"Flock: {flock.name}" + ("" if data else " - no active budget set for this flock.")
     else:
@@ -2239,13 +2304,15 @@ def budget_report(request):
             r = costing.summary(b.flock)
             rows.append([b.flock.name, _money(b.cost), _money(r["cost"]), _money(r["cost"] - b.cost),
                          grouped(b.eggs), grouped(r['laid']), _money(b.revenue), _money(r["revenue"])])
+            marks[id(rows[-1])] = {3: beside(r["cost"] - b.cost, True)}
         headers = ["Flock", "Budget cost", "Actual cost", "Over / (under)", "Eggs expected", "Eggs laid",
                    "Revenue expected", "Actual revenue"]
         note = "Choose a flock for every line of its budget."
     return _report(request, "layer_budget_report", "Budget vs Actual", headers, rows,
                    {"flocks": flocks, "units": _unit_options(request.user), "show": ("unit", "flock"),
                     "f": {"flock": str(flock.pk) if flock else "", "unit": request.GET.get("unit", "")}},
-                   _heading_line("" if flock else _unit_words(request), note))
+                   _heading_line("" if flock else _unit_words(request), note),
+                   mark=lambda r: marks.get(id(r), {}))
 
 
 

@@ -30,6 +30,11 @@ def _pct(numerator, denominator, places="0.1"):
     return (Decimal(numerator) * 100 / Decimal(denominator)).quantize(Decimal(places))
 
 
+def percent(numerator, denominator, places="0.1"):
+    """``numerator`` as a percentage of ``denominator``; ``None`` where there is nothing to divide by."""
+    return _pct(numerator, denominator, places)
+
+
 def opening_birds(flock, shed, day):
     return (LayerBirdLedger.objects.filter(flock=flock, shed=shed, date__lt=day)
             .aggregate(t=Sum("quantity"))["t"] or 0)
@@ -75,6 +80,11 @@ def hen_day_pct(flock, day, shed=None, shed_ids=None):
     The numerator is every egg laid (all rounds, all classes); the denominator is
     the average live birds, counted once however many rounds there were.
     """
+    return _pct(*hen_day_parts(flock, day, shed=shed, shed_ids=shed_ids))
+
+
+def hen_day_parts(flock, day, shed=None, shed_ids=None):
+    """``(eggs laid, average live birds)`` behind ``hen_day_pct``, for adding days together."""
     sheds = [shed] if shed is not None else list(
         LayerShed.objects.filter(pk__in=flock.ledger.values_list("shed_id", flat=True)))
     collections = _collections(flock, day=day, shed=shed)
@@ -83,7 +93,7 @@ def hen_day_pct(flock, day, shed=None, shed_ids=None):
         collections = collections.filter(shed_id__in=shed_ids)
     eggs = egg_counts(collections)["total"]
     birds = sum(average_birds(flock, s, day) for s in sheds)
-    return _pct(eggs, birds)
+    return eggs, birds
 
 
 def hen_housed(flock, as_of=None, days=7):

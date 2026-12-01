@@ -417,6 +417,13 @@ touched; any change to shared files would be asked about first.
   farm that sold) or on the one-flock cost reports. Egg stock by unit counts a store shared with another unit
   whole, and says so. Still to do on reports: grouping by flock, the percentages on mortality, wastage and
   hen-day, colour on Vaccinations Due and Budget, and the feed tolerance once agreed.
+- Report figures done: Vaccinations Due counted and coloured; Budget says over or under budget beside each
+  figure, only spending past the budget as a warning (screen only; exports unchanged); Egg Production shows
+  the average hen-day (all eggs over the bird-days of the rows), Breakage the share of every egg laid, Egg
+  Grading each grade's share of graded eggs and waste of eggs used; Mortality totals each flock when several.
+  Fault fixed: the report's "Dead %" and the record's "Mortality % of opening" count culled birds too, and
+  now say so (the figure is unchanged). Waiting for the owner: the base for a period's mortality %, and the
+  feed warning tolerance.
 
 ## 9. Decisions needed
 

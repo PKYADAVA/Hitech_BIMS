@@ -84,7 +84,7 @@
   <table class="table table-sm table-bordered mb-0 ds-grid layer-report"{% if searchable %} id="layer-report-table"{% endif %}>
     <thead><tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
     <tbody>
-    {% for r in body_rows %}<tr>{% for c in r %}<td>{{ c|layer_num }}</td>{% endfor %}</tr>
+    {% for r in styled_rows %}<tr>{% for c, mark in r %}{% if not mark %}<td>{{ c|layer_num }}</td>{% elif mark.badge %}<td><span class="badge {{ mark.badge }}">{{ c }}</span></td>{% else %}<td data-order="{{ mark.order|stringformat:'s' }}">{{ c|layer_num }}<span class="d-block small {{ mark.tone }}">{{ mark.note }}</span></td>{% endif %}{% endfor %}</tr>
     {% empty %}{% if not total_row %}<tr><td colspan="{{ headers|length }}" class="text-center text-muted py-4">{% if flock_required and not f.flock %}Choose a flock above, then press Run.{% else %}Nothing matches these filters.{% endif %}</td></tr>{% endif %}{% endfor %}
     </tbody>
     {# below the body and outside it, so sorting never moves the totals #}
