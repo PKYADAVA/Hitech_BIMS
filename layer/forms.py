@@ -504,14 +504,22 @@ class LayerWeightRecordForm(RearingForm):
 
 
 class LayerHealthEventForm(RearingForm):
+    #: The form shows birds, stock and the egg hold above this box (layer/services/rearing_context.py).
+    context_before = "quantity"
+    #: A heading above the first box of each part.
+    SECTIONS = {"kind": "What was given", "quantity": "How much", "reason": "Why, and by whom",
+                "withdrawal_days": "Egg withdrawal"}
+
     class Meta:
         model = LayerHealthEvent
-        fields = ["date", "flock", "shed", "kind", "schedule", "item", "quantity", "birds_treated",
-                  "route", "reason", "veterinarian", "batch_no", "withdrawal_days", "remarks"]
+        fields = ["date", "flock", "shed", "kind", "schedule", "item", "batch_no", "quantity", "birds_treated",
+                  "route", "reason", "veterinarian", "withdrawal_days", "remarks"]
         widgets = {"date": DateInput(), "remarks": forms.Textarea}
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, user=user, **kwargs)
+        for name, heading in self.SECTIONS.items():
+            self.fields[name].section = heading
         from inventory.models import Item
         self.fields["item"].queryset = Item.objects.active().order_by("item_code")
         self.fields["schedule"].queryset = LayerVaccinationSchedule.objects.filter(is_active=True)
@@ -1061,6 +1069,9 @@ class LayerFlockExpenseForm(StyledForm):
 # Phase 7: movements and counts
 # --------------------------------------------------------------------------
 class LayerBirdTransferForm(StyledForm):
+    #: The form shows both sheds, before and after, above this box (layer/services/rearing_context.py).
+    context_before = "quantity"
+
     class Meta:
         model = LayerBirdTransfer
         fields = ["date", "flock", "from_shed", "to_flock", "to_shed", "quantity", "vehicle", "dead_in_transit",
@@ -1086,9 +1097,10 @@ class LayerBirdTransferForm(StyledForm):
         self.fields["to_flock"].required = False
         self.fields["to_flock"].label = "Into flock"
         self.fields["to_flock"].empty_label = "Same flock"
-        self.fields["to_flock"].help_text = (
-            "Leave as it is to keep them in their own flock. Another flock mixes them: give a reason; their cost "
-            "and any medication hold go with them; its breed, age and production standard then apply.")
+        # what mixing means is said when another flock is chosen: on the web beside the sheds, on the phone
+        # in the question it asks before saving
+        self.fields["to_flock"].help_text = ("Leave as it is to keep them in their own flock. Another flock mixes "
+                                             "them and needs a reason.")
         self.fields["vehicle"].label = "Vehicle number"
         self.fields["dead_in_transit"].label = "Died on the way"
         self.fields["dead_in_transit"].required = False

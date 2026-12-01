@@ -95,6 +95,55 @@ def dashboard(user, day=None):
         "shed_rows": shed_rows, "pending": pending, "dead_on_the_way": dead_on_the_way}
 
 
+#: A flock's life, in order. Brooding, Growing and Laying are by age, as ``rearing.stage`` says.
+STAGES = ("Planned", "Brooding", "Growing", "Laying", "Closed")
+
+
+def stage_line(user, flock, summary):
+    """``{"steps": [(name, "done" | "now" | "to come")], "next": what to do now or None}``. ``summary`` is the
+    flock's rearing figures, or ``None`` before it has an age."""
+    from django.urls import reverse
+
+    from user.access import user_can
+
+    if flock.status == LayerFlock.CLOSED:
+        current = "Closed"
+    elif flock.status == LayerFlock.PLANNED:
+        current = "Planned"
+    else:
+        current = rearing.stage(flock)
+    at = STAGES.index(current) if current in STAGES else None
+    steps = [(name, "now" if i == at else "done" if at is not None and i < at else "to come")
+             for i, name in enumerate(STAGES)]
+
+    def step(text, tab="", url_name="", problem=False):
+        url = reverse(url_name) if url_name and user_can(user, tab, "add") else ""
+        return {"text": text, "url": url, "problem": problem}
+
+    todo = None
+    if current == "Planned":
+        posted = list(flock.receipts.filter(status=WorkflowDocument.POSTED))
+        if flock.is_opening_balance:
+            todo = step("Next: place the opening birds", "layer_placement_list", "layer_placement_add")
+        elif not posted:
+            todo = step("Next: record the chick receipt", "layer_chick_receipt_list", "layer_chick_receipt_add")
+        elif sum(r.unplaced_birds() for r in posted) > 0:
+            todo = step("Next: place the birds", "layer_placement_list", "layer_placement_add")
+    elif current == "Closed":
+        closure = flock.closures.filter(status=WorkflowDocument.POSTED).first()
+        if closure is not None:
+            todo = step(f"Closed on {closure.date:%d-%b-%Y} ({closure.get_reason_display().lower()})")
+    elif summary is not None:
+        due = summary["vaccinations"]
+        if due:
+            first = due[0]
+            todo = step(f"Next vaccination: {first['schedule'].name}, due {first['due_date']:%d-%b-%Y} "
+                        f"({first['status']})", problem=first["status"] == "overdue")
+        else:
+            todo = step("No vaccination due in the coming week")
+    return {"steps": steps, "next": todo}
+
+
 def flock_overview(user, flock):
     """Everything the flock page shows. The flock's own totals are whole; shed by shed, a user held to
     some sheds gets those only."""
@@ -109,12 +158,14 @@ def flock_overview(user, flock):
         placements = placements.filter(shed_id__in=my_sheds)
         allocations = [a for a in allocations if a["shed"].pk in my_sheds]
     ledger = ledger[:25]
+    figures = rearing.summary(flock) if flock.age_days() is not None else None
     return {
+        "stage_line": stage_line(user, flock, figures),
         "flock": flock, "live": flock.live_birds(), "housed": flock.birds_housed(),
         # said only where it holds something back: some of this flock's sheds are not theirs
         "allocations": allocations,
         "shed_limited": my_sheds is not None and flock.ledger.exclude(shed_id__in=my_sheds).exists(),
         "receipts": flock.receipts.all(), "placements": placements,
         "ledger": ledger, "standard": standard, "age_days": flock.age_days(),
-        "age_weeks": flock.age_weeks(), "rearing": rearing.summary(flock) if flock.age_days() is not None else None,
+        "age_weeks": flock.age_weeks(), "rearing": figures,
         "laying": egg_svc.summary(flock), "costing": costing.summary(flock)}

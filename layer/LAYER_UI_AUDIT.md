@@ -437,6 +437,15 @@ touched; any change to shared files would be asked about first.
   by shed (sheds outside a user's access as a number only), entries not posted with links, which of them
   closing would leave unable to be posted (all but flock expenses), and whether it can be closed with this
   date, by the same two rules posting applies. Phone unchanged.
+- Bird Transfer done (web): while typing, the sending and receiving sheds stand side by side, before and
+  after, with capacity, room and arrivals after deaths on the way; it warns exactly where posting would refuse
+  (birds, capacity). Mixing is explained only when another flock is chosen; the box's help is now one line (the
+  phone's question before saving still gives the full warning).
+- Vaccination and Medicine done (web and phone form order): four parts (what was given, how much, why and by
+  whom, egg withdrawal); the form shows birds, what the store can issue in the item's stock unit, until when
+  this entry holds the eggs and any longer hold already standing.
+- Flock page done (web): a stage line (Planned, Brooding, Growing, Laying, Closed, by the same rule as before)
+  and the next thing to do, with a link only for someone who may add it.
 
 ## 9. Decisions needed
 

@@ -46,6 +46,9 @@
         {% if field.name == form.context_before %}
         <div class="col-12 d-none" id="layer-context-box"><div class="border rounded px-3 py-2" id="layer-context" aria-live="polite"></div></div>
         {% endif %}
+        {% if field.field.section %}
+        <div class="col-12 layer-section"><div class="fw-semibold border-bottom pb-1 mt-1">{{ field.field.section }}</div></div>
+        {% endif %}
         {% if grid and field.name == grid.first %}
         <div class="col-12">{% include "_layer_grade_grid.html" %}</div>
         {% elif grid and field.name in grid.names %}
@@ -205,12 +208,24 @@
       return el;
     }
     add(box, "div", "fw-semibold mb-1", day.title);
-    var row = add(box, "div", "row g-2");
-    (day.items || []).forEach(function (item) {
-      var cell = add(row, "div", "col-6 col-md-auto me-md-4");
-      add(cell, "div", "small text-muted", item[0]);
-      add(cell, "div", "fw-semibold" + (item[2] ? " text-danger" : ""), item[1]);
-    });
+    function cells(parent, items) {
+      var row = add(parent, "div", "row g-2");
+      items.forEach(function (item) {
+        var cell = add(row, "div", "col-6 col-md-auto me-md-4");
+        add(cell, "div", "small text-muted", item[0]);
+        add(cell, "div", "fw-semibold" + (item[2] ? " text-danger" : ""), item[1]);
+      });
+    }
+    if ((day.items || []).length) { cells(box, day.items); }
+    // two sides, such as the shed birds leave beside the shed they join
+    if (day.groups) {
+      var sides = add(box, "div", "row g-3 layer-sides");
+      day.groups.forEach(function (group) {
+        var side = add(sides, "div", "col-12 col-lg-6");
+        add(side, "div", "small text-muted fw-semibold border-bottom pb-1 mb-1", group.title);
+        cells(side, group.items);
+      });
+    }
     (day.notes || []).forEach(function (note) {
       var line = add(box, "div", "small mt-1" + (note.problem ? " text-danger fw-semibold" : ""));
       if (!note.url) { line.textContent = note.text; return; }

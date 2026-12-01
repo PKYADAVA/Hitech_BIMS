@@ -19,6 +19,20 @@
   </div>
 </div>
 
+<style>
+  .layer-stages { display:flex; flex-wrap:wrap; gap:.25rem; padding:0; margin:0; list-style:none; }
+  .layer-stages li { border:1px solid var(--border); border-radius:1rem; padding:.15rem .75rem; font-size:.85rem; color:var(--text-muted); }
+  .layer-stages li.done { color:inherit; }
+  .layer-stages li.done::before { content:"\2713"; margin-right:.35rem; }
+  .layer-stages li.now { background:#157347; border-color:#157347; color:#fff; font-weight:600; }
+</style>
+<div class="card mb-3 layer-stage-line"><div class="card-body py-2 d-flex flex-wrap gap-3 align-items-center justify-content-between">
+  <ol class="layer-stages" aria-label="Stage of the flock">
+    {% for name, state in stage_line.steps %}<li class="{% if state == 'now' %}now{% elif state == 'done' %}done{% endif %}"{% if state == 'now' %} aria-current="step"{% endif %}>{{ name }}</li>{% endfor %}
+  </ol>
+  {% if stage_line.next %}<div class="small{% if stage_line.next.problem %} text-danger fw-semibold{% endif %}">{% if stage_line.next.url %}<a href="{{ stage_line.next.url }}">{{ stage_line.next.text }}</a>{% else %}{{ stage_line.next.text }}{% endif %}</div>{% endif %}
+</div></div>
+
 <div class="row g-3 mb-3">
   <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="text-muted small">Live birds</div><div class="fs-3 fw-semibold">{{ live|layer_count }}</div></div></div></div>
   <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="text-muted small">Birds housed</div><div class="fs-3 fw-semibold">{{ housed|layer_count }}</div></div></div></div>

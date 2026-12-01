@@ -573,8 +573,10 @@ def flock_detail(request, pk):
         from user.access import tab_action_perms
         extra["tp"] = {**tab_action_perms(request.user, "layer_flock_list"), "edit": False, "delete": False}
         extra["flock_gone"] = True
-    return page(request, "layer_flock_detail.html", "layer_flock_list",
-                {**overview.flock_overview(request.user, flock), **extra})
+    shown = overview.flock_overview(request.user, flock)
+    if extra and shown["stage_line"]["next"]:                       # no way in to a flock that is not theirs now
+        shown["stage_line"]["next"]["url"] = ""
+    return page(request, "layer_flock_detail.html", "layer_flock_list", {**shown, **extra})
 
 
 @login_required
@@ -699,6 +701,10 @@ def narration_preview(request, key):
                 answer["context"] = rearing_context.of_weight_form(request.user, form)
             elif key == "flock_closure":
                 answer["context"] = rearing_context.of_closure_form(request.user, form, DOCS)
+            elif key == "bird_transfer":
+                answer["context"] = rearing_context.of_transfer_form(request.user, form)
+            elif key == "health_event":
+                answer["context"] = rearing_context.of_health_form(request.user, form)
         except Exception:                                 # a half-typed form must never break the page
             logger.exception("Layer figures could not be worked out for %s", key)
     return JsonResponse(answer)

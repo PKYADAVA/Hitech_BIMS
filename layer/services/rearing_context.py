@@ -1,18 +1,26 @@
-"""What the Weight Monitoring and Flock Closure forms show while an entry is typed. Read-only: nothing here
-saves, and every rule quoted is the one the report or the posting already applies.
+"""What the Weight Monitoring, Flock Closure, Bird Transfer and Vaccination and Medicine forms show while an entry
+is typed. Read-only: nothing here saves, and every rule quoted is the one the report or the posting already
+applies.
 
 - A weighing: the standard weight for the age and how far the sample is from it, flagged by the same tolerance
   as the Weight vs Standard report.
 - A closure: what stands between the flock and closing it (birds still on the books, bird movements after the
   date), and the entries not yet posted, which closing would leave unable to be posted.
+- A transfer: the shed the birds leave beside the shed they join, before and after, with the two refusals
+  posting would make (not enough birds, not enough room).
+- A vaccination or medicine: birds in the shed, what the store can issue, and until when eggs will be held.
 """
+from datetime import timedelta
+
+from django.contrib.contenttypes.models import ContentType
 from django.db.models import Max, Q, Sum
 from django.urls import reverse
 
 from layer import formats
-from layer.models import LayerBirdLedger, LayerFlockExpense, LayerWeightRecord, WorkflowDocument
+from layer.models import LayerBirdLedger, LayerBirdTransfer, LayerFlockExpense, LayerWeightRecord, WorkflowDocument
 from layer.scoping import allowed_shed_ids, scope
-from layer.services.rearing import mortality_totals
+from layer.services import stock
+from layer.services.rearing import egg_sale_blocked_until, mortality_totals
 from layer.services.standards import line_for, standard_for, variance_pct
 
 WEIGHT_TAB = "layer_weight_record_list"
@@ -104,6 +112,118 @@ def _unposted(user, flock, docs):
     if hidden:
         notes.append(_note(f"{hidden} more not posted, on screens or farms outside your access."))
     return notes, total, blocked
+
+
+def _rows_without(record):
+    """The bird ledger without what this transfer itself wrote: a posted one being corrected is reversed before
+    it is posted again."""
+    rows = LayerBirdLedger.objects.all()
+    if record.pk:
+        rows = rows.exclude(source_content_type=ContentType.objects.get_for_model(LayerBirdTransfer),
+                            source_object_id=record.pk)
+    return rows
+
+
+def _sum(rows):
+    return rows.aggregate(t=Sum("quantity"))["t"] or 0
+
+
+def of_transfer_form(user, form):
+    """``None`` until the date, flock and the shed the birds leave are all sound."""
+    data = form.cleaned_data
+    if not all(data.get(name) for name in ("date", "flock", "from_shed")):
+        return None
+    record = form.instance
+    day, flock, source = data["date"], data["flock"], data["from_shed"]
+    target, into = data.get("to_shed"), data.get("to_flock")
+    quantity, died = data.get("quantity") or 0, data.get("dead_in_transit") or 0
+    arriving = max(quantity - died, 0)
+    mixing = bool(into and into.pk != flock.pk)
+    rows = _rows_without(record)
+    mine = rows.filter(flock=flock, shed=source)
+    # as posting counts them: no more than the shed held that day, nor than it holds now
+    held = min(_sum(mine.filter(date__lte=day)), _sum(mine))
+    short = quantity > held
+    leaving = {"title": f"From {source.name}, {source.farm.name}", "items": [
+        [f"{flock.name} birds there", formats.whole(held), False],
+        ["Left after the move", "not enough birds" if short else formats.whole(held - quantity), short]]}
+    notes = []
+    if short:
+        notes.append(_note(f"{source.name} holds {formats.whole(held)} birds of flock {flock.name} for this date; "
+                           f"{formats.whole(quantity)} cannot be moved.", problem=True))
+    groups = [leaving]
+    if target is not None:
+        now = _sum(rows.filter(shed=target))
+        if target.pk == source.pk:
+            now -= quantity                                   # mixed where they stand: they take no new room
+        capacity = target.capacity
+        full = bool(capacity and now + arriving > capacity)
+        items = [["Birds there, all flocks", formats.whole(_sum(rows.filter(shed=target))), False],
+                 ["After the move", formats.whole(now + arriving), full],
+                 ["Capacity", formats.whole(capacity) if capacity else "no limit", False]]
+        if capacity:
+            items.append(["Room left", "none" if full else formats.whole(capacity - now - arriving), full])
+        if died:
+            items.append(["Arriving", f"{formats.whole(arriving)} ({formats.whole(died)} died on the way)", False])
+        joins = into if mixing else flock
+        groups.append({"title": f"To {target.name}, {target.farm.name}" + (f" into {joins.name}" if mixing else ""),
+                       "items": items})
+        if full:
+            notes.append(_note(f"{target.name} holds {formats.whole(now)} of {formats.whole(capacity)} birds; "
+                               f"{formats.whole(arriving)} more would exceed its capacity.", problem=True))
+    if mixing:
+        record.date, record.flock, record.to_flock = day, flock, into
+        notes.append(_note("You are mixing two flocks. " + " ".join(record.mixing_warnings())))
+    return {"title": f"{flock.name}: where the birds move", "items": [], "groups": groups, "notes": notes}
+
+
+def _stock_unit(item):
+    """The unit the item's stock is held in, ready to follow a figure; nothing where none is set."""
+    uom = item.storage_uom or item.consumption_uom
+    return f" {uom.symbol or uom.name}" if uom else ""
+
+
+def of_health_form(user, form):
+    """``None`` until the date, flock and shed are all sound."""
+    data = form.cleaned_data
+    if not all(data.get(name) for name in ("date", "flock", "shed")):
+        return None
+    record = form.instance
+    day, flock, shed = data["date"], data["flock"], data["shed"]
+    treated, quantity, item = data.get("birds_treated"), data.get("quantity"), data.get("item")
+    withdrawal = data.get("withdrawal_days") or 0
+    birds = _sum(LayerBirdLedger.objects.filter(flock=flock, shed=shed, date__lte=day))      # as posting counts
+    _weeks, age = _age_item(flock, day)
+    items = [age, ["Birds in shed", formats.whole(birds), False]]
+    notes = []
+    if treated and treated > birds:
+        items[-1][2] = True
+        notes.append(_note(f"{shed.name} holds only {formats.whole(birds)} birds of flock {flock.name} on this date, "
+                           f"so {formats.whole(treated)} treated cannot be posted.", problem=True))
+
+    until = day + timedelta(days=withdrawal) if withdrawal else None
+    standing = egg_sale_blocked_until(flock, day, given_by_then=True, besides=record.pk)
+    items.append(["Eggs held by this entry",
+                  f"until {until:%d-%b-%Y}" if until else "not held (no withdrawal days)", False])
+    if standing is not None:
+        items.append(["Already held by earlier medicine", f"until {standing:%d-%b-%Y}", False])
+    if until:
+        last = max(until, standing) if standing else until
+        notes.append(_note(f"This flock's eggs must not be sold until {last:%d-%b-%Y} has passed."))
+
+    if item is not None:
+        store = shed.farm.feed_store
+        if store is None:
+            notes.append(_note(f"{shed.farm.name} has no feed store, so this entry cannot be posted.", problem=True))
+        else:
+            held = stock.available_to(record, item.pk, store.pk, day)
+            short = bool(quantity and quantity > held)
+            unit = _stock_unit(item)
+            items.append(["In store", f"{formats.number(held)}{unit} at {store.name}", short])
+            if short:
+                notes.append(_note(f"Only {formats.number(held)}{unit} can be issued from {store.name} for this "
+                                   f"date, so {formats.number(quantity)}{unit} cannot be posted.", problem=True))
+    return {"title": f"{flock.name} in {shed.name}, {shed.farm.name}", "items": items, "notes": notes}
 
 
 def of_closure_form(user, form, docs):

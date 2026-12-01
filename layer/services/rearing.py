@@ -154,15 +154,18 @@ def _withdrawal_events(flock_id, upto, by_then, seen=frozenset()):
             yield from _withdrawal_events(move.flock_id, before, by_then, seen | {move.pk})
 
 
-def egg_sale_blocked_until(flock, as_of=None, given_by_then=False):
+def egg_sale_blocked_until(flock, as_of=None, given_by_then=False, besides=None):
     """The last day of any medication withdrawal still running, else None.
     Eggs from a flock must not be sold until this date has passed.
 
     ``given_by_then`` is for looking back at a day: medicine given after it is left out. The sale hold does
-    not ask for that, so it stays as strict as before."""
+    not ask for that, so it stays as strict as before. ``besides``: a health event to leave out, the one being
+    typed or corrected."""
     as_of = as_of or _date.today()
     latest = None
     for ev in _withdrawal_events(flock.pk, as_of if given_by_then else None, given_by_then):
+        if besides is not None and ev.pk == besides:
+            continue
         end = ev.withdrawal_until
         if end and end >= as_of and (latest is None or end > latest):
             latest = end
