@@ -828,6 +828,9 @@ class LayerEggSaleForm(StyledForm):
         on_dispatch = set(LayerEggDispatchLine.objects.filter(dispatch__in=waiting, dispatch_id=int(chosen))
                           .values_list("grade_id", flat=True)) if chosen.isdigit() else set()
         order_fields = ["date", "farm", "customer", "dispatch", "order"]
+        #: For the phone, which draws a heading per grade and shows the return and loss boxes only once a dispatch
+        #: is chosen. The website's own page does the same with its script and ignores these.
+        self.phone_groups, self.phone_only_with = {}, {}
         for g in self.grades:
             line = existing.get(g.pk)
             qty, rate = (line.quantity, line.rate) if line else prefill.get(g.pk, (None, None))
@@ -852,6 +855,9 @@ class LayerEggSaleForm(StyledForm):
                     required=False, min_value=0, initial=value or None, label=f"Grade {g.code} - {words}",
                     help_text="Only when billing a dispatch", widget=forms.NumberInput(attrs=attrs))
             order_fields += [f"qty_{g.pk}", f"rate_{g.pk}", f"tax_{g.pk}", f"back_{g.pk}", f"lost_{g.pk}"]
+            for part in ("qty", "rate", "tax", "back", "lost"):
+                self.phone_groups[f"{part}_{g.pk}"] = f"Grade {g.code}"
+            self.phone_only_with.update({f"back_{g.pk}": "dispatch", f"lost_{g.pk}": "dispatch"})
         self.order_fields(order_fields + ["freight_type", "freight_amount", "vehicle", "driver",
                                           "hold_override_reason", "remarks"])
 

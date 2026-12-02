@@ -369,6 +369,12 @@ def describe_form(form, base):
             spec["max_length"] = field.max_length
         if name in ("latitude", "longitude") and {"latitude", "longitude"} <= set(form.fields):
             spec["gps"] = name
+        # Optional layout hints: a heading to sit under, and a box this one waits for. An app that does not
+        # know them draws every box in order, as it always did.
+        if name in getattr(form, "phone_groups", {}):
+            spec["group"] = form.phone_groups[name]
+        if name in getattr(form, "phone_only_with", {}):
+            spec["only_with"] = form.phone_only_with[name]
         out.append(spec)
     return out
 

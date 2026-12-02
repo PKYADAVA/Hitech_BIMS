@@ -86,3 +86,40 @@ class ReportTotalsTests(ApiBase):
     def test_a_report_with_no_closing_row_has_no_totals(self):
         from layer.views import report_payload
         self.assertEqual(report_payload("T", ["Name", "n"], [["A", "1"]], {"show": []}, "")["totals"], [])
+
+
+class GradeGroupTests(ApiBase):
+    def setUp(self):
+        super().setUp()
+        from layer.tests.factories import make_egg_world
+        make_egg_world(self.w)
+
+    def fields(self):
+        manifest = self.data(self.client.get(f"{BASE}/manifest"))
+        item = next(i for s in manifest["sections"] for i in s["items"] if i["key"] == "egg_sale")
+        return {f["name"]: f for f in item["fields"]}
+
+    def test_every_grade_box_names_its_grade_and_the_dispatch_only_boxes_name_the_dispatch(self):
+        from layer.models import LayerEggGrade
+        fields = self.fields()
+        grades = list(LayerEggGrade.objects.filter(is_active=True))
+        self.assertTrue(grades)
+        for g in grades:
+            for part in ("qty", "rate", "tax", "back", "lost"):
+                with self.subTest(grade=g.code, part=part):
+                    self.assertEqual(fields[f"{part}_{g.pk}"]["group"], f"Grade {g.code}")
+            self.assertEqual(fields[f"back_{g.pk}"]["only_with"], "dispatch")
+            self.assertEqual(fields[f"lost_{g.pk}"]["only_with"], "dispatch")
+            self.assertNotIn("only_with", fields[f"qty_{g.pk}"])
+
+    def test_the_header_boxes_carry_no_group_and_the_order_is_unchanged(self):
+        fields = self.fields()
+        names = list(fields)
+        for head in ("date", "farm", "customer", "dispatch", "order"):
+            self.assertNotIn("group", fields[head])
+        self.assertEqual(names[:5], ["date", "farm", "customer", "dispatch", "order"])
+
+    def test_other_forms_send_no_hints(self):
+        manifest = self.data(self.client.get(f"{BASE}/manifest"))
+        item = next(i for s in manifest["sections"] for i in s["items"] if i["key"] == "daily_record")
+        self.assertFalse(any("group" in f or "only_with" in f for f in item["fields"]))

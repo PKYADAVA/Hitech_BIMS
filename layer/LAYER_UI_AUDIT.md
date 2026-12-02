@@ -532,7 +532,14 @@ touched; any change to shared files would be asked about first.
   key figure and shows the Trail in the one date style (10-Mar-2026 14:05); the report data now carries
   `totals`, the same figures the website leads with (`views._totals_of`), and the app draws them first in a
   card and does not repeat the closing Total row at the foot. `rows` is unchanged, so an older app still shows
-  the closing row as before. Still to do: Egg Sale grade grouping and the return boxes (needs app support).
+  the closing row as before.
+- Phone app figures, third part done (needs the next JS update to show; an older app shows the form as before):
+  the Egg Sale form describes each grade's boxes with `group` ("Grade S") and the returned and lost boxes with
+  `only_with` ("dispatch"), set in `LayerEggSaleForm`; `describe_form` sends them as optional hints. The app
+  (`mobile/src/layer/groups.ts`) draws a tappable heading per grade, opened by hand or when something is typed
+  in it (a saved sale or a dispatch's prefill opens), counts the boxes filled on the heading, and draws the
+  return and loss boxes only once a dispatch is chosen. No other form sends hints. Phone items left: the same
+  context strip on other forms (server) and the bottom bar highlight (app).
 
 ## 9. Decisions needed
 

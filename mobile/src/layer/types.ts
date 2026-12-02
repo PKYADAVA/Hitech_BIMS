@@ -37,6 +37,10 @@ export interface LayerField {
   max?: number | string;
   decimals?: number;
   max_length?: number;
+  /** The heading this box sits under (a grade); boxes with the same heading are drawn together. */
+  group?: string;
+  /** This box is drawn only while the box of this name has something in it. */
+  only_with?: string;
 }
 
 export interface LayerActions {

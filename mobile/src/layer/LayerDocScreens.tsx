@@ -1,7 +1,7 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Alert, Linking, Modal, ScrollView, Text, TextInput, View } from "react-native";
+import { Alert, Linking, Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 
 import { FormControl } from "@/components/form";
 import { Badge, Button, Card, DetailRow, EmptyOrError, Loading, SectionHeader } from "@/components/ui";
@@ -16,6 +16,7 @@ import {
   NEEDS_REASON, WORKFLOW_LABELS, applyFills, drawable, narrowOptions, payloadOf, startingValues, statusTone, toFormField,
   withInitial,
 } from "./fields";
+import { arrange } from "./groups";
 import { findItem, useLayerManifest } from "./hooks";
 import { LayerStackParams } from "./LayerStack";
 import { captureEntryPoint } from "./location";
@@ -108,6 +109,7 @@ export function LayerFormScreen({ route, navigation }: NativeStackScreenProps<La
   const wantsPlace = kind === "doc" && !id && !!item?.location;
   const [place, setPlace] = useState<EntryPoint | null>(null);
   const [placing, setPlacing] = useState(false);
+  const [opened, setOpened] = useState<Record<string, boolean>>({});      // grade groups opened or closed by hand
   const placeRead = useRef<Promise<EntryPoint | null> | null>(null);
   const readPlace = useCallback(() => {
     setPlacing(true);
@@ -291,7 +293,17 @@ export function LayerFormScreen({ route, navigation }: NativeStackScreenProps<La
         <Card style={{ marginBottom: spacing.md }}><Text style={styles.note}>{detail.data.note}</Text></Card>
       ) : null}
       {banner ? <Text style={styles.banner}>{banner}</Text> : null}
-      {fields.map((f) => {
+      {arrange(fields, v, opened).map((entry) => {
+        if (entry.kind === "header") {
+          return (
+            <Pressable key={`group-${entry.group}`} accessibilityRole="button" style={styles.groupHead}
+              onPress={() => setOpened((cur) => ({ ...cur, [entry.group]: !entry.open }))}>
+              <Text style={styles.groupTitle}>{entry.group}</Text>
+              <Text style={styles.groupNote}>{entry.filled ? `${entry.filled} filled in` : ""}  {entry.open ? "▲" : "▼"}</Text>
+            </Pressable>
+          );
+        }
+        const f = entry.field;
         const all = byField[f.name];
         const options = all ? narrowOptions(f, all, v, byField,
           id && detail.data ? startingValues(fields, detail.data.values) : undefined) : undefined;
@@ -507,6 +519,11 @@ export function LayerDetailScreen({ route, navigation }: NativeStackScreenProps<
 const useStyles = makeStyles((c) => ({
   head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: spacing.md },
   number: { color: c.text, fontSize: 20, fontWeight: "800" },
+  groupHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: spacing.md,
+    paddingHorizontal: spacing.md, marginBottom: spacing.sm, borderRadius: 10, backgroundColor: c.surface,
+    borderWidth: 1, borderColor: c.borderStrong },
+  groupTitle: { color: c.text, fontSize: 15, fontWeight: "700" },
+  groupNote: { color: c.textMuted, fontSize: 13 },
   figureValue: { color: c.text, fontSize: 28, fontWeight: "800" },
   figureLabel: { color: c.textMuted, fontSize: 13 },
   note: { color: c.textMuted, fontSize: 13, lineHeight: 19 },
