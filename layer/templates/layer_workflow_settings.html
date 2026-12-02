@@ -28,6 +28,12 @@
 {% elif current == "access" %}
   {% include "_layer_access_panel.html" %}
 
+{% elif current == "compare" %}
+  {% include "_layer_compare_panel.html" %}
+
+{% elif current == "history" %}
+  {% include "_layer_history_panel.html" %}
+
 {% elif current == "steps" %}
 <form method="post" action="{% url 'layer_workflow_settings_save' %}">{% csrf_token %}<input type="hidden" name="section" value="steps">
   <div class="card mb-3"><div class="card-header">Approval steps</div><div class="card-body">

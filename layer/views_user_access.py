@@ -211,9 +211,10 @@ def _wanted_ticks(post):
 
 def _write_own_screens(subject, post):
     LayerUserScreenPermission.objects.filter(user=subject).delete()
-    LayerUserScreenPermission.objects.bulk_create(
-        LayerUserScreenPermission(user=subject, tab_code=code, **{f"can_{a}": on for a, on in want.items()})
-        for code, want in _wanted_ticks(post).items())
+    # One by one, not in bulk: a bulk insert sends no signal, so the audit log would never hear of these rows
+    # and Change History would show a removal with no matching addition.
+    for code, want in _wanted_ticks(post).items():
+        LayerUserScreenPermission(user=subject, tab_code=code, **{f"can_{a}": on for a, on in want.items()}).save()
 
 
 def _write_personal_screens(subject, post):
@@ -241,7 +242,8 @@ def _write_own_approvals(subject, post):
         flags = {f"can_{a}": a in allowed and f"wf_{code}_{a}" in post for a in FLOW_ACTIONS}
         if any(flags.values()):
             rows.append(LayerUserWorkflowPermission(user=subject, doc_type=code, **flags))
-    LayerUserWorkflowPermission.objects.bulk_create(rows)
+    for row in rows:                                  # one by one so the audit log hears of each (see above)
+        row.save()
 
 
 def _write_own_places(own, post):

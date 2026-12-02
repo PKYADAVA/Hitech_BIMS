@@ -477,14 +477,36 @@ touched; any change to shared files would be asked about first.
   - Mortality report: a new total, "Dead + culled % of birds at start", over the birds in each flock and shed
     before its first row plus the birds that arrived by its last (`rearing.period_loss_base`). Each row's own %
     is still of that day's opening birds; nothing existing was changed.
+- Master extras done (web): Expense Category says the expense account is needed only while ledger posting is on,
+  and with posting on names the categories that would stop an expense posting (red badge). Feed Schedule lists
+  by breed in week order and notes gaps (plain) and lines of one breed that share a week (warning); all-breeds
+  lines fill a breed's gaps and never clash with its own (`layer/services/schedule_check.py`). Flock Budget puts
+  Total cost straight after the flock, then Chicks, Feed, Medicine, Other. No figure changed.
+- Egg flow line done (web): Egg Collection, Egg Grading, Egg Packing and Egg Stock pages (list, form, detail,
+  report) show Collection > Grading > Packing > Stock with the current step marked and the others linked, for
+  the steps the user may open (`layer.ui.egg_flow`, `_layer_egg_flow.html`). Inspection is a check beside the
+  flow and has no line. Hidden when printing; hints are dropped on a phone.
+- Page switcher done (web): with the side rail, a Layer section's pages are one dropdown (current page named,
+  every page the user may open listed, "N pages in this section"), not a strip repeating the rail. The top bar
+  keeps its wrapping strip. The rail's own section click opens its flyout as on any page without a strip.
+- Compare Groups and Change History done (web, read-only), two new tabs on Layer > Settings > Access & Workflow
+  (`layer/services/group_tools.py`). Compare: two or three groups, only the rows where they differ (screen
+  rights, approval and posted-entry rights, unit/farm/shed reach), with the count that agree; a group with
+  nothing saved and an administrator group are named as having everything. Change History: the latest 150 saves
+  of Layer rights read from the audit log, one entry per save per group or person, searchable by name.
+  Audit check, as the audit asked: every save path for group rights (the Layer page and the ERP's User Access
+  Groups screen) saves a row at a time and is logged. **Fault found and fixed:** a person's own Layer rights
+  were inserted in bulk, which the log never hears of, so removals were logged but additions were not; they are
+  now saved a row at a time. Limit that remains: the log records a new row without its contents, so the rights
+  a row started with are not shown (later changes and what it held when removed are).
 
 ## 9. Decisions needed
 
 1. Approve this design direction?
 2. Do step 1 (faults) first, on its own? *Recommended.*
-3. Sidebar layout: replace the strip of page tabs with a compact switcher? *Recommended.*
+3. Sidebar layout: replace the strip of page tabs with a compact switcher? *Recommended. Built 2026-12-02.*
 4. Keep full pages for entries, with drawers for small masters only? *Recommended.*
-5. Confirm Compare Groups and Change History, which were left out before.
+5. Confirm Compare Groups and Change History, which were left out before. *Recommended. Built 2026-12-02.*
 6. Stock Verification: should the person counting see book stock? *Decided 2026-12-02: no, not while counting.*
 7. Feed report: what difference from plan should be highlighted? *Decided 2026-12-02: more than 10% either way.*
 8. Number grouping: Indian (1,00,000) or western (100,000)? *Taken as Indian, as the ERP's amounts already

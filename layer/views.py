@@ -54,7 +54,7 @@ from layer.models import (BIRD_TRANSFER, EGG_TRANSFER, STOCK_VERIFICATION, Layer
 from layer.models import FLOCK_EXPENSE, LayerExpenseCategory, LayerFlockExpense
 from layer.services import costing
 from layer.services import farm_status
-from layer.services import day_context, egg_context, overview, rearing_context
+from layer.services import day_context, egg_context, overview, rearing_context, schedule_check
 from layer.services import location as location_svc
 from layer.forms import (LayerBirdSaleForm, LayerCustomerReceiptForm, LayerEggRateForm, LayerEggSaleForm,
                          LayerEggSaleReturnForm, LayerFlockClosureForm)
@@ -186,19 +186,20 @@ def _master_views(key, cfg):
         if status in ("active", "inactive"):
             qs = qs.filter(is_active=(status == "active"))
         cards = _master_cards(cfg, qs)
+        notes = cfg["notes"](request.user) if cfg.get("notes") else []
         pg, more = listed(qs)
         mine = None
         if cfg.get("change_queryset"):
             mine = set(cfg["change_queryset"](request.user).values_list("pk", flat=True))
-        marks = cfg.get("marks", {})
+        marks = cfg["marks"]() if callable(cfg.get("marks")) else cfg.get("marks", {})
         rows = []
         for o in pg:
             cells = cfg["row"](o)
             rows.append({"obj": o, "cells": cells, "pairs": [(c, marks.get(c, "")) for c in cells],
                          "locked": mine is not None and o.pk not in mine})
         return page(request, "layer_master_list.html", tab, {
-            "cfg": cfg, "key": key, "rows": rows, "cards": cards, "page_obj": pg, "more": more, "q": q, "status": status,
-            "multi_url": reverse(f"layer_{key}_multi") if key in MULTI else ""})
+            "cfg": cfg, "key": key, "rows": rows, "cards": cards, "notes": notes, "page_obj": pg, "more": more,
+            "q": q, "status": status, "multi_url": reverse(f"layer_{key}_multi") if key in MULTI else ""})
 
     @login_required
     def form_view(request, pk=None):
@@ -2054,11 +2055,34 @@ def customer_outstanding_report(request):
 # ==========================================================================
 # Phase 5: costing
 # ==========================================================================
+def _ledger_posting_on():
+    return LayerPostingSettings.get_solo().enabled
+
+
+def _expense_category_notes():
+    """The expense account matters only while ledger posting is on (it is off unless an administrator turns it
+    on), so say so, and when it is on name the categories that would stop an expense from posting."""
+    if not _ledger_posting_on():
+        return [{"text": "The expense account is needed only when ledger posting is on. It is off now, so a "
+                         "category without one works as usual.", "problem": False}]
+    missing = list(LayerExpenseCategory.objects.filter(is_active=True, ledger_account__isnull=True)
+                   .values_list("name", flat=True))
+    if not missing:
+        return []
+    return [{"text": "Ledger posting is on, and these categories have no expense account, so a flock expense in "
+                     "them cannot be posted: " + ", ".join(missing) + ".", "problem": True}]
+
+
+def _expense_category_marks():
+    return {"- (not set)": "danger" if _ledger_posting_on() else "secondary"}
+
+
 MASTERS["expense_category"] = dict(
     model=LayerExpenseCategory, form=LayerExpenseCategoryForm, tab="layer_expense_category_list",
     title="Expense Category", icon="fa-tags", headers=["Category", "Expense account"],
     row=lambda o: [o.name, str(o.ledger_account) if o.ledger_account_id else "- (not set)"],
-    wants_user=False, queryset=lambda u: LayerExpenseCategory.objects.select_related("ledger_account"), search=("name",))
+    wants_user=False, queryset=lambda u: LayerExpenseCategory.objects.select_related("ledger_account"), search=("name",),
+    notes=lambda u: _expense_category_notes(), marks=lambda: _expense_category_marks())
 (expense_category_list, expense_category_form, expense_category_toggle,
  expense_category_delete) = _master_views("expense_category", MASTERS["expense_category"])
 
@@ -2328,9 +2352,9 @@ def egg_sale_challan(request, pk):
 MASTERS["flock_budget"] = dict(
     model=LayerFlockBudget, form=LayerFlockBudgetForm, tab="layer_flock_budget_list",
     title="Flock Budget", icon="fa-bullseye",
-    headers=["Flock", "Chicks", "Feed", "Medicine", "Other", "Total cost", "Eggs expected", "Revenue expected"],
-    row=lambda o: [o.flock.name, _money(o.chicks), _money(o.feed), _money(o.medicine), _money(o.other),
-                   _money(o.cost), grouped(o.eggs), _money(o.revenue)],
+    headers=["Flock", "Total cost", "Chicks", "Feed", "Medicine", "Other", "Eggs expected", "Revenue expected"],
+    row=lambda o: [o.flock.name, _money(o.cost), _money(o.chicks), _money(o.feed), _money(o.medicine),
+                   _money(o.other), grouped(o.eggs), _money(o.revenue)],
     wants_user=True,
     queryset=lambda u: scope(u, LayerFlockBudget.objects.select_related("flock", "flock__farm")),
     change_queryset=lambda u: scope(u, LayerFlockBudget.objects.all(), change=True),
@@ -2399,7 +2423,9 @@ MASTERS["feed_schedule"] = dict(
                    o.item.description or o.item.item_code, o.grams_per_bird_day,
                    o.protein_pct if o.protein_pct is not None else "-", o.energy_kcal or "-"],
     wants_user=False, queryset=lambda u: LayerFeedSchedule.objects.select_related("breed", "item"),
-    search=("name", "breed__name", "item__description"))
+    search=("name", "breed__name", "item__description"),
+    notes=lambda u: schedule_check.feed_schedule_notes(
+        LayerFeedSchedule.objects.filter(is_active=True).select_related("breed")))
 (feed_schedule_list, feed_schedule_form, feed_schedule_toggle, feed_schedule_delete
  ) = _master_views("feed_schedule", MASTERS["feed_schedule"])
 

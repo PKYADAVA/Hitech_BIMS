@@ -35,13 +35,15 @@ from layer.models import (DOC_TYPES, PERMISSION_TYPES, STANDARD_DOC, LayerBranch
 from layer import views_user_access
 from layer.registry import MODULE
 from layer.scoping import access_for, access_of_groups
+from layer.services import group_tools
 from layer.services import summary as summary_svc
 from layer.ui import page, parse_int
 
 TAB = "layer_workflow_settings"
 GROUPS_TAB = "user_groups"                      # the ERP's User Access Groups screen
 PAGES = [("users", "User Permissions", "fa-user-gear"),
-         ("access", "Group Permissions", "fa-user-shield"), ("steps", "Approval Steps", "fa-diagram-project"),
+         ("access", "Group Permissions", "fa-user-shield"), ("compare", "Compare Groups", "fa-code-compare"),
+         ("history", "Change History", "fa-clock-rotate-left"), ("steps", "Approval Steps", "fa-diagram-project"),
          ("accounts", "Stock & Egg Accounts", "fa-boxes-stacked"), ("posting", "Ledger Posting", "fa-book"),
          ("summary", "WhatsApp Summary", "fa-paper-plane")]
 
@@ -291,6 +293,15 @@ def workflow_settings(request):
     elif current == "access":
         ctx["groups"] = groups
         ctx.update(_access_context(request, groups, tab_action_perms(request.user, TAB)))
+    elif current == "compare":
+        picked = [n for n in (parse_int(x) for x in request.GET.getlist("g")) if n][:group_tools.MAX_COMPARED]
+        slots = [{"n": n + 1, "chosen": picked[n] if n < len(picked) else None}
+                 for n in range(group_tools.MAX_COMPARED)]
+        ctx.update(groups=groups, picked=picked, slots=slots, max_compared=group_tools.MAX_COMPARED,
+                   compare=group_tools.compare(picked) if len(picked) >= 2 else None)
+    elif current == "history":
+        query = (request.GET.get("q") or "").strip()
+        ctx.update(history=group_tools.history(query), q=query, history_limit=group_tools.HISTORY_LIMIT)
     elif current == "steps":
         ctx["configs"] = [{"code": c, "label": l, "cfg": LayerWorkflowConfig.for_doc(c)} for c, l in DOC_TYPES]
     elif current in ("accounts", "posting"):

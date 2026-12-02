@@ -21,6 +21,25 @@ def subnav(active_code, allowed_tabs):
     return []
 
 
+#: The way an egg goes from the shed to the store, for the line drawn on each of these pages: the screen's code
+#: (also its url name), what it is called, and in a few words what happens there.
+EGG_FLOW = [("layer_egg_collection_list", "Collection", "Eggs come in from the shed"),
+            ("layer_egg_grading_list", "Grading", "Sorted into grades"),
+            ("layer_egg_packing_list", "Packing", "Put into packs"),
+            ("layer_egg_stock_report", "Stock", "What is held in the store")]
+
+
+def egg_flow(active_code, allowed_tabs):
+    """The egg flow line for a page on it, with this page marked; ``None`` for any other page. A step the user
+    may not open is shown, but is not a link."""
+    if active_code not in [code for code, _, _ in EGG_FLOW]:
+        return None
+    from django.urls import reverse
+    return [{"label": label, "hint": hint, "here": code == active_code,
+             "url": reverse(code) if code != active_code and (allowed_tabs is None or code in allowed_tabs) else ""}
+            for code, label, hint in EGG_FLOW]
+
+
 #: The most rows a register shows at once. Its search, sorting and export work on what is shown, so all matching
 #: rows go together, not a page at a time; beyond this the page says so and the filters narrow it.
 LIST_LIMIT = 500
@@ -46,8 +65,9 @@ def page(request, template, active_code, context=None):
 
     from user.access import allowed_view_tabs, tab_action_perms
     keep = [(k, v) for k, v in request.GET.items() if k != "page" and v != ""]
+    allowed = allowed_view_tabs(request.user)
     ctx = {"nav_active": "layer", "active_code": active_code,
-           "layer_subnav": subnav(active_code, allowed_view_tabs(request.user)),
+           "layer_subnav": subnav(active_code, allowed), "egg_flow": egg_flow(active_code, allowed),
            # The tab's add/edit/delete/print rights, for hiding buttons. Resolved
            # here because detail pages are not url-names the context processor
            # maps back to a tab.

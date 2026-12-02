@@ -1,0 +1,42 @@
+{# Compare Groups: two or three groups side by side, only where they differ. Read-only. #}
+<div class="card mb-3"><div class="card-body">
+  <form method="get" class="row g-2 align-items-end">
+    <input type="hidden" name="tab" value="compare">
+    {% for slot in slots %}
+    <div class="col-12 col-md-3"><label class="form-label small mb-1">Group {{ slot.n }}{% if slot.n == 3 %} (optional){% endif %}</label>
+      <select class="form-select" name="g">
+        <option value="">{% if slot.n == 3 %}None{% else %}Choose a group{% endif %}</option>
+        {% for entry in groups %}<option value="{{ entry.group.pk }}"{% if entry.group.pk == slot.chosen %} selected{% endif %}>{{ entry.group.name }}</option>{% endfor %}
+      </select></div>
+    {% endfor %}
+    <div class="col-auto d-flex gap-2"><button class="btn btn-primary">Compare</button><a class="btn btn-outline-secondary" href="?tab=compare">Clear</a></div>
+  </form>
+</div></div>
+
+{% if compare %}
+<div class="row g-2 mb-3">
+  {% for g in compare.groups %}
+  <div class="col-12 col-md-4"><div class="card h-100"><div class="card-body py-2">
+    <div class="fw-semibold">{{ g.name }}</div>
+    {% if g.note %}<div class="small text-muted">{{ g.note }}</div>{% endif %}
+    <a class="small" href="{% url 'layer_workflow_settings' %}?tab=access&group={{ g.pk }}">Open its permissions</a>
+  </div></div></div>
+  {% endfor %}
+</div>
+<div class="small text-muted mb-2">{{ compare.differences }} difference{{ compare.differences|pluralize }} in {{ compare.total }} things compared; the {{ compare.same }} where the groups agree are not listed.</div>
+{% for section in compare.sections %}
+<div class="card mb-3">
+  <div class="card-header">{{ section.label }}</div>
+  <div class="card-body p-0"><div class="table-responsive">
+    <table class="table table-sm table-bordered mb-0 align-middle">
+      <thead><tr><th style="min-width:14rem">What</th>{% for g in compare.groups %}<th>{{ g.name }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for row in section.rows %}<tr><td>{{ row.label }}</td>{% for v in row.values %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+    </table>
+  </div></div>
+</div>
+{% empty %}
+<div class="alert alert-success">These groups have exactly the same Layer rights.</div>
+{% endfor %}
+{% else %}
+<div class="alert alert-secondary">Choose two groups, and a third if you like, to see where their Layer rights differ. Nothing is changed here.</div>
+{% endif %}

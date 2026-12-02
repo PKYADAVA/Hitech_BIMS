@@ -1,0 +1,22 @@
+{# Change History: who changed whose Layer rights, and when. Read from the ERP's audit log. Read-only. #}
+<div class="card mb-3"><div class="card-body">
+  <form method="get" class="row g-2 align-items-end">
+    <input type="hidden" name="tab" value="history">
+    <div class="col-12 col-md-5"><label class="form-label small mb-1">Group or person</label>
+      <input class="form-control" name="q" value="{{ q }}" placeholder="Part of a group or person's name"></div>
+    <div class="col-auto d-flex gap-2"><button class="btn btn-primary">Search</button><a class="btn btn-outline-secondary" href="?tab=history">Clear</a></div>
+  </form>
+</div></div>
+<div class="small text-muted mb-2">Latest {{ history_limit }} saves, newest first. A row that is added is logged without its rights, so the rights it started with are not shown; later changes to it, and what it held when removed, are.</div>
+{% for e in history %}
+<div class="card mb-2"><div class="card-body py-2">
+  <div class="d-flex flex-wrap justify-content-between gap-2">
+    <div><span class="badge text-bg-{% if e.kind == 'group' %}primary{% else %}secondary{% endif %}">{% if e.kind == 'group' %}Group{% else %}Person{% endif %}</span>
+      <span class="fw-semibold ms-1">{{ e.subject }}</span></div>
+    <div class="small text-muted">{{ e.when|date:"d-M-Y H:i" }} by {{ e.who }}</div>
+  </div>
+  <ul class="small mb-0 mt-1 ps-3">{% for line in e.lines %}<li>{{ line }}</li>{% endfor %}</ul>
+</div></div>
+{% empty %}
+<div class="alert alert-secondary">No changes to Layer rights are in the log{% if q %} for "{{ q }}"{% endif %}.</div>
+{% endfor %}

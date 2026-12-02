@@ -1,4 +1,23 @@
-{% if layer_subnav %}
+{% if layer_subnav and ds_shell %}
+{# With the side rail the section's pages are one switcher, not a strip repeating the rail: Master has 15 pages and Reports 19, and a strip that long is cut off at both ends. It has no subnav-tabs list, so the rail's own section click opens its flyout instead of filling a strip. #}
+<nav class="module-subnav layer-switcher" aria-label="Pages in this section">
+  <style>
+    .layer-switcher { padding-top: 6px; padding-bottom: 6px; gap: .6rem; flex-wrap: wrap; }
+    .layer-switcher .dropdown-toggle { font-weight: 500; font-size: .85rem; }
+    .layer-switcher .dropdown-menu { max-height: 70vh; overflow-y: auto; min-width: 14rem; }
+    .layer-switcher .dropdown-item { font-size: .85rem; }
+    .layer-switcher .dropdown-item.active { background: var(--primary); color: #fff; }
+  </style>
+  <div class="dropdown">
+    <button class="btn btn-sm btn-outline-primary dropdown-toggle" type="button" data-bs-toggle="dropdown"
+            aria-expanded="false" aria-label="Switch page in this section"><i class="fas fa-list me-1"></i>{% for t in layer_subnav %}{% if t.active %}{{ t.label }}{% endif %}{% empty %}Pages{% endfor %}</button>
+    <ul class="dropdown-menu">
+      {% for t in layer_subnav %}<li><a class="dropdown-item{% if t.active %} active{% endif %}" href="{{ t.url }}"{% if t.active %} aria-current="page"{% endif %}>{{ t.label }}</a></li>{% endfor %}
+    </ul>
+  </div>
+  <span class="small text-muted">{{ layer_subnav|length }} page{{ layer_subnav|length|pluralize }} in this section</span>
+</nav>
+{% elif layer_subnav %}
 <nav class="module-subnav">
   <button class="btn btn-sm btn-secondary d-lg-none me-2" type="button"
           data-bs-toggle="collapse" data-bs-target="#layer-subnav">
