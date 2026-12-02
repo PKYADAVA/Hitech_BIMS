@@ -26,6 +26,23 @@ from layer.ui import page
 MAX_ROWS = 100
 START_ROWS = 1                              # like the other modules' tables: one row, then Add row
 
+#: The columns whose total down the page means something, shown under the table as the rows are typed. Kept to
+#: counts and amounts that add up across rows; a column whose unit changes from row to row (a medicine's
+#: quantity, a packing material's) is left out. Display only: nothing is saved from it.
+TOTAL_COLUMNS = {
+    "daily_record": ("mortality", "culls"),
+    "feed_consumption": ("quantity_kg",),
+    "egg_collection": ("good", "dirty", "floor", "double_yolk", "cracked", "broken", "soft_shell", "abnormal",
+                       "rejected"),
+    "egg_packing": ("packs",),
+    "placement": ("quantity",),
+    "bird_transfer": ("quantity", "dead_in_transit"),
+    "flock_expense": ("amount",),
+    "customer_receipt": ("amount",),
+    "shed": ("capacity",),
+    "flock_budget": ("chicks", "feed", "medicine", "other", "eggs", "revenue"),
+}
+
 #: Documents about birds already in a shed: once a flock is chosen, only the sheds it occupies are offered
 #: (as the single forms do). A bird transfer's destination can be any shed of the farm.
 OCCUPIED_ONLY = {"daily_record": ("shed",), "feed_consumption": ("shed",), "weight_record": ("shed",),
@@ -240,12 +257,13 @@ def multi_view(key):
         if request.method == "POST":
             top._errors = forms.utils.ErrorDict()
         common_cells = [_cell(key, top, n, cache) for n in common if n in top.fields]
-        headings = [{"label": blank.fields[n].label or n.replace("_", " ").capitalize(), "required": blank.fields[n].required}
+        headings = [{"label": blank.fields[n].label or n.replace("_", " ").capitalize(), "required": blank.fields[n].required,
+                     "name": n, "total": n in TOTAL_COLUMNS.get(key, ())}
                     for n in _row_names(blank, spec_)]
         return page(request, "layer_multi_form.html", tab, {
             "title": cfg["title"], "icon": cfg["icon"], "back": tab, "is_doc": is_doc, "may_post": may_post,
             "common_cells": common_cells,
-            "headings": headings, "rows": rows, "blank": _row(key, spec_, blank, "__i__", cache), "problems": problems,
+            "headings": headings, "totals_on": any(h["total"] for h in headings), "rows": rows, "blank": _row(key, spec_, blank, "__i__", cache), "problems": problems,
             "fills": fills(key),
             "next_index": max([int(r["index"]) for r in rows] + [0]) + 1, "max_rows": MAX_ROWS,
             "single_url": reverse(tab.replace("_list", "_add"))})

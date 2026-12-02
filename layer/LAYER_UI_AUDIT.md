@@ -510,6 +510,16 @@ touched; any change to shared files would be asked about first.
   WhatsApp Summary no longer tells people to run a developer command: it says in words that WhatsApp must
   approve a template, shows "Template ready: <name>" (or "No template yet", or "switched off") from the ERP's
   own WhatsApp Templates list, and where to add one. The command itself is unchanged and still works.
+- Several-at-once forms done (web, all 22 share one screen; no backend or saving change): on a screen 768 wide
+  or more the first one or two picker columns (flock, shed) stay pinned beside the row number while the other
+  boxes scroll; every row is numbered; a bar with Add row, Save and Cancel stays at the foot of the window with
+  "N of M rows filled in" (a row counts when something differs from its starting values, as the server judges
+  it); and counts and amounts that add up are totalled under the table as they are typed: Dead and Culled, feed
+  kg, each egg grade, packs, birds on a placement or transfer, expense and receipt amounts, shed capacity and
+  flock budget parts (`multi.TOTAL_COLUMNS`). A column whose unit changes row to row (a medicine's quantity,
+  packing material) is never totalled. On a phone each row is a card with every box headed by its name, and
+  the totals show as one line. Not done: a per-row "more" for rarely used columns (the cards and pinned
+  columns already reach every box; it would hide boxes people fill in).
 
 ## 9. Decisions needed
 

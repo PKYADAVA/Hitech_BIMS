@@ -1,5 +1,5 @@
 <tr class="entry{% if row.errors %} has-error{% endif %}" data-index="{{ row.index }}">
   <td class="tools"><input type="hidden" name="row" value="{{ row.index }}"><button type="button" class="btn btn-sm btn-outline-danger remove-row" title="Remove this row"><i class="fas fa-minus"></i></button></td>
-  {% for cell in row.cells %}<td{% if cell.options is not None %} class="pick"{% endif %}>{% include "_layer_multi_cell.html" %}</td>{% endfor %}
+  {% for cell in row.cells %}<td data-label="{{ cell.bf.label }}"{% if cell.options is not None %} class="pick{% if forloop.counter == 1 or forloop.counter == 2 and row.cells.0.options is not None %} lead lead-{{ forloop.counter }}{% endif %}"{% endif %}>{% include "_layer_multi_cell.html" %}</td>{% endfor %}
 </tr>
 {% if row.errors %}<tr class="row-errors"><td colspan="{{ row.cells|length|add:1 }}" class="text-danger small">{% for e in row.errors %}<div><i class="fas fa-circle-exclamation me-1"></i>{{ e }}</div>{% endfor %}</td></tr>{% endif %}

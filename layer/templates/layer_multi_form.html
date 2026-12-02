@@ -12,6 +12,39 @@
                                                  text-align: center; background: var(--surface, #fff); }
   .multi-table .row-errors td { border-top: 0; background: rgba(220,53,69,.08); }
   .multi-table tr.has-error td { background: rgba(220,53,69,.08); }
+  /* the row's number, above its remove button */
+  #multi-rows { counter-reset: entry; }
+  #multi-rows tr.entry { counter-increment: entry; }
+  #multi-rows td.tools::before { content: counter(entry); display: block; font-size: .72rem; opacity: .65; }
+  /* the flock (and shed) stay in sight while the other boxes scroll, on a screen wide enough to spare the room */
+  @media (min-width: 768px) {
+    .multi-table td.lead, .multi-table th.lead { position: sticky; z-index: 1; background: var(--surface, #fff); width: 190px; min-width: 190px; max-width: 190px; }
+    .multi-table .lead-1 { left: 56px; }
+    .multi-table .lead-2 { left: 246px; box-shadow: 2px 0 0 rgba(0,0,0,.08); }
+    .multi-table tr.has-error td.lead { background: #fbe9eb; }
+  }
+  .multi-table tfoot td { font-weight: 600; background: rgba(13,110,253,.06); text-align: right; }
+  .multi-table tfoot td.tools { text-align: center; }
+  .multi-actions { position: sticky; bottom: 0; z-index: 5; background: var(--surface, #fff); border-top: 1px solid var(--bs-border-color, #dee2e6);
+                   padding: .6rem 0; margin-top: .5rem; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+  .multi-actions .count { font-size: .85rem; opacity: .8; margin-left: auto; }
+  /* a phone: one card for each row, every box with its own heading */
+  @media (max-width: 767.98px) {
+    .multi-table, .multi-table tbody, .multi-table tfoot { display: block; }
+    .multi-table thead { display: none; }
+    .multi-table tr.entry { display: block; border: 1px solid var(--bs-border-color, #dee2e6); border-radius: .5rem; margin: .6rem; padding: .5rem; position: relative; }
+    .multi-table tr.entry td { display: block; border: 0; min-width: 0; width: auto; padding: .25rem .25rem; }
+    .multi-table tr.entry td[data-label]::before { content: attr(data-label); display: block; font-size: .72rem; opacity: .7; }
+    .multi-table td.tools { position: static; width: auto; min-width: 0; text-align: left; background: transparent; display: flex !important; align-items: center; gap: .5rem; }
+    #multi-rows td.tools::before { content: "Row " counter(entry); }
+    .multi-table tfoot td.tools { display: none; }
+    .multi-table tr.row-errors { display: block; margin: -.4rem .6rem .6rem; }
+    .multi-table tr.row-errors td { display: block; }
+    .multi-table tfoot tr { display: flex; flex-wrap: wrap; gap: .25rem .9rem; padding: .5rem .85rem; background: rgba(13,110,253,.06); }
+    .multi-table tfoot td { display: block; background: transparent; text-align: left; padding: 0; border: 0; }
+    .multi-table tfoot td:empty { display: none; }
+    .multi-table tfoot td[data-label]::before { content: attr(data-label) ": "; font-weight: 400; opacity: .75; }
+  }
 </style>
 <div class="page-header">
   <div class="page-header-main">
@@ -47,11 +80,15 @@
       <tbody id="multi-rows">
         {% for row in rows %}{% include "_layer_multi_row.html" %}{% endfor %}
       </tbody>
+      {% if totals_on %}<tfoot><tr id="multi-totals"><td class="tools">Total</td>
+        {% for h in headings %}<td{% if h.total %} data-total="{{ h.name }}" data-label="{{ h.label }}"{% endif %}></td>{% endfor %}
+      </tr></tfoot>{% endif %}
     </table>
   </div></div></div>
 
+  <div class="multi-actions">
   <button type="button" class="btn btn-outline-primary" id="add-row"><i class="fas fa-plus"></i> Add row</button>
-  <span class="ms-2">
+  <span>
     {% if is_doc %}
       <button class="btn btn-primary" type="submit"><i class="fas fa-save"></i> Save all as drafts</button>
       {% if may_post %}<button class="btn btn-success" type="submit" name="then" value="post"><i class="fas fa-check"></i> Save &amp; post all</button>{% endif %}
@@ -60,6 +97,8 @@
     {% endif %}
     <a class="btn btn-outline-secondary" href="{% url back %}">Cancel</a>
   </span>
+  <span class="count" id="multi-count" aria-live="polite"></span>
+  </div>
 </form>
 
 <template id="row-template">{% with row=blank %}{% include "_layer_multi_row.html" %}{% endwith %}</template>
@@ -158,6 +197,55 @@
     if (after && after.classList.contains("row-errors")) { after.remove(); }
     tr.remove();
   });
+
+  // The row count, the column totals and the leading columns' headings. Display only: the server still decides
+  // which rows are blank and what is saved.
+  var defaults = {};
+  Array.prototype.forEach.call(document.getElementById("row-template").content.querySelectorAll("[name]"), function (c) {
+    var field = c.name.replace(/^r__i__-/, "");
+    defaults[field] = c.type === "checkbox" ? c.checked : c.value;
+  });
+  var totalCells = Array.prototype.slice.call(document.querySelectorAll("#multi-totals [data-total]"));
+  var counter = document.getElementById("multi-count");
+
+  function controls(tr) { return Array.prototype.slice.call(tr.querySelectorAll("td:not(.tools) [name]")); }
+  function touched(tr) {
+    return controls(tr).some(function (c) {
+      var field = c.name.replace(/^r\d+-/, "");
+      if (c.type === "checkbox") { return false; }          // a tick is a choice, not typing
+      return (c.value || "") !== (defaults[field] || "");
+    });
+  }
+  function figure(text) { var n = parseFloat(String(text).replace(/,/g, "")); return isNaN(n) ? 0 : n; }
+  function refresh() {
+    var rows = Array.prototype.slice.call(body.querySelectorAll("tr.entry"));
+    var used = rows.filter(touched).length;
+    if (counter) {
+      counter.textContent = used + " of " + rows.length + (rows.length === 1 ? " row" : " rows") + " filled in";
+    }
+    totalCells.forEach(function (cell) {
+      var sum = 0, any = false;
+      rows.forEach(function (tr) {
+        var input = tr.querySelector('[name$="-' + cell.dataset.total + '"]');
+        if (input && input.value !== "") { sum += figure(input.value); any = true; }
+      });
+      cell.textContent = any ? sum.toLocaleString("en-IN", {maximumFractionDigits: 2}) : "";
+    });
+  }
+  function markHeadings() {
+    var first = body.querySelector("tr.entry"), heads = form.querySelectorAll("thead th");
+    if (!first) { return; }
+    Array.prototype.forEach.call(first.querySelectorAll("td"), function (td, i) {
+      var th = heads[i];
+      if (th && td.classList.contains("lead")) { th.classList.add("lead", td.classList.contains("lead-1") ? "lead-1" : "lead-2"); }
+    });
+  }
+  form.addEventListener("input", refresh);
+  form.addEventListener("change", refresh);
+  document.getElementById("add-row").addEventListener("click", function () { window.setTimeout(refresh, 0); });
+  body.addEventListener("click", function (e) { if (e.target.closest(".remove-row")) { window.setTimeout(refresh, 0); } });
+  markHeadings();
+  refresh();
 
   narrowIn(form);
 })();
