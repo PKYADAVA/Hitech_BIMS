@@ -22,7 +22,8 @@ import logging
 from django.conf import settings
 from rest_framework.permissions import BasePermission, IsAuthenticated, SAFE_METHODS
 
-__all__ = ["IsAuthenticated", "ReadOnlyOrStaff", "MatrixPermission", "MODEL_TABS"]
+__all__ = ["IsAuthenticated", "ReadOnlyOrStaff", "MatrixPermission",
+           "DocumentPermission", "MODEL_TABS"]
 
 logger = logging.getLogger(__name__)
 
@@ -203,6 +204,14 @@ def tab_for_view(view):
     return MODEL_TABS.get(f"{model._meta.app_label}.{model.__name__}")
 
 
+def _carries_files(request) -> bool:
+    if not (getattr(request, "content_type", "") or "").startswith("multipart/"):
+        return False
+    # Read through DRF, which hands what it parses on to the Django request
+    # the web views are given.
+    return bool(request.FILES)
+
+
 class MatrixPermission(BasePermission):
     """Hold an API request to the same matrix the web app uses.
 
@@ -213,10 +222,12 @@ class MatrixPermission(BasePermission):
     """
 
     message = "You do not have permission to use this resource."
+    upload_message = "Attaching a file needs the Upload permission."
+
+    def action_for(self, request, view) -> str:
+        return METHOD_ACTIONS.get(request.method, "view")
 
     def has_permission(self, request, view) -> bool:
-        from user.access import user_can
-
         user = getattr(request, "user", None)
         if not user or not user.is_authenticated:
             return False
@@ -225,7 +236,26 @@ class MatrixPermission(BasePermission):
         if tab is None:
             return self._unmapped(request, view, user)
 
-        action = METHOD_ACTIONS.get(request.method, "view")
+        action = self.action_for(request, view)
+        if not self.allows(request, view, user, tab, action):
+            return False
+        return self.may_send_files(request, view, user, tab)
+
+    def may_send_files(self, request, view, user, tab) -> bool:
+        """A request carrying a file needs Upload, as it does on the web."""
+        from user.access import user_can
+
+        if request.method in SAFE_METHODS or not _carries_files(request):
+            return True
+        if user_can(user, tab, "upload"):
+            return True
+        self.message = self.upload_message
+        self._record(request, view, user, "denied", tab, "upload")
+        return False
+
+    def allows(self, request, view, user, tab, action) -> bool:
+        """Whether this screen's rights cover this action from the phone."""
+        from user.access import user_can
 
         # Reading a master is part of using the transaction that asks for it.
         # The phone's Daily Entry screen needs farms, batches and supervisors
@@ -313,3 +343,46 @@ class MatrixPermission(BasePermission):
         except Exception:
             # Auditing must never be why an API call fails.
             logger.exception("api: could not record %s for %s", verdict, name)
+
+
+class DocumentPermission(MatrixPermission):
+    """For the phone's save addresses that are not resource viewsets.
+
+    Most of them hand the request to the web view's own code, which the web
+    guard protects by address; reached this way that guard never runs.  The
+    view names its screen in ``tab_code``.  It may also name
+    ``limited_tab_code``, a second screen that opens the address for part of
+    what it does: the view is told through ``request.limited_to`` and must hold
+    itself to that part.  ``document_action`` overrides what the method says.
+    ``add_completes`` marks a view where posting to an existing record only
+    finishes something its adder started, so Add covers it as well as Edit.
+    """
+
+    def action_for(self, request, view) -> str:
+        fixed = getattr(view, "document_action", None)
+        if fixed and request.method not in SAFE_METHODS:
+            return fixed
+        # A POST naming a record changes it.
+        if request.method == "POST" and getattr(view, "kwargs", {}).get("pk") is not None:
+            return "edit"
+        return super().action_for(request, view)
+
+    def has_permission(self, request, view) -> bool:
+        user = getattr(request, "user", None)
+        if not user or not user.is_authenticated:
+            return False
+
+        action = self.action_for(request, view)
+        tab = view.tab_code
+        if (action == "edit" and request.method == "POST"
+                and getattr(view, "add_completes", False)):
+            allowed = (self.allows(request, view, user, tab, "add")
+                       or self.allows(request, view, user, tab, "edit"))
+            return allowed and self.may_send_files(request, view, user, tab)
+        if not self.allows(request, view, user, tab, action):
+            tab = getattr(view, "limited_tab_code", None)
+            if not tab or not self.allows(request, view, user, tab, action):
+                return False
+            request.limited_to = tab
+            request._request.limited_to = tab
+        return self.may_send_files(request, view, user, tab)

@@ -19,6 +19,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from api.serializers import serializer_factory
+from api.permissions import DocumentPermission
 from api.viewsets import V1ViewMixin
 from user.access import user_can
 
@@ -69,7 +70,9 @@ class SmsSettingsSerializer(_SmsSettingsBase):
 class SmsTemplateSendView(V1ViewMixin, APIView):
     """POST /sms/templates/<id>/send — render + send a template to one number."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "sms_transaction"
+    document_action = "add"
 
     def post(self, request, pk):
         template = SmsTemplate.objects.filter(pk=pk).first()
@@ -123,7 +126,9 @@ class SmsTemplateSendView(V1ViewMixin, APIView):
 class SmsMessageRetryView(V1ViewMixin, APIView):
     """POST /sms/messages/<id>/retry — re-send a failed message, keeping an audit trail."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "sms_history"
+    document_action = "edit"
 
     def post(self, request, pk):
         original = SmsMessage.objects.filter(pk=pk).first()

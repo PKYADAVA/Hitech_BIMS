@@ -237,6 +237,12 @@ class IdempotencyMiddleware:
         becomes usable again. Client errors *are* kept: a 400 is a verdict on
         the payload and will not change on a second try.
 
+        A 401 or 403 is not such a verdict. It is about who is asking, not what
+        was sent: nothing was written, and putting a role right changes the
+        answer. The phone sends a refused entry again under the same key, so
+        remembering the refusal would leave that entry stuck however the role
+        was then set.
+
         A key that arrived in a form field is narrower: only a redirect is
         remembered. The ERP's own forms answer a rejected save by rendering
         the page again with the message on it — a 200 — and the person then
@@ -245,7 +251,7 @@ class IdempotencyMiddleware:
         be worse than not recognising them at all. A redirect is unambiguous:
         it is what these views do when the record was written.
         """
-        if response.status_code >= 500:
+        if response.status_code >= 500 or response.status_code in (401, 403):
             IdempotencyRecord.objects.filter(pk=record.pk).delete()
             return
         if from_form and not (300 <= response.status_code < 400):

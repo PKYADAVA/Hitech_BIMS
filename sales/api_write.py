@@ -25,6 +25,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from api.permissions import DocumentPermission
 from api.viewsets import V1ViewMixin
 
 from . import views as web
@@ -109,7 +110,8 @@ def _write_invoice(request, instance=None) -> Response:
 
 
 class SalesInvoiceWriteView(V1ViewMixin, APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "sales_invoice_list"
 
     def get(self, request, pk):
         instance = SalesInvoice.objects.prefetch_related("items").filter(pk=pk).first()
@@ -154,7 +156,8 @@ def _delegate(bound_method, request, *args) -> Response:
 
 
 class SalesReceiptWriteView(V1ViewMixin, APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "sales_receipt_list"
 
     def get(self, request, pk):
         instance = SalesReceipt.objects.filter(pk=pk).first()
