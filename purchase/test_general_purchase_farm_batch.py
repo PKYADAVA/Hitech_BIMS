@@ -50,6 +50,8 @@ class GeneralPurchaseFarmBatchTests(TestCase):
     def post(self, *lines):
         return self.client.post("/general-purchase/add/", {
             "date": self.day.isoformat(), "supplier": self.supplier.id,
+            # The form will not submit without terms, and the view refuses a blank.
+            "payment_terms": "Cash",
             "items_json": json.dumps(list(lines))}, follow=True)
 
     def test_a_farm_line_without_its_batch_is_refused_and_nothing_saved(self):

@@ -1141,7 +1141,7 @@ def _stock_alerts(viewable, filters, user=None):
     from broiler.models import BroilerFarm
     from inventory.services.item_summary import negative_stock
 
-    from user.services.scoping import allowed_ids
+    from user.services.scoping import allowed_ids, farm_ids_for
 
     farm_id = filters.get("farm")
     rows = negative_stock(as_of_date=filters.get("date"),
@@ -1165,7 +1165,7 @@ def _stock_alerts(viewable, filters, user=None):
     # report, which does its own filtering.
     if user is not None:
         limits = {"warehouse": allowed_ids(user, "sectors"),
-                  "farm": allowed_ids(user, "farms")}
+                  "farm": farm_ids_for(user)}
         if any(v is not None for v in limits.values()):
             rows = [r for r in rows
                     if limits.get(r["location_type"]) is None

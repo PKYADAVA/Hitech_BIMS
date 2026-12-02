@@ -401,6 +401,10 @@ class GroupMobileTabPermission(models.Model):
     can_add = models.BooleanField(default=False)
     can_edit = models.BooleanField(default=False)
     can_delete = models.BooleanField(default=False)
+    # Empty follows this screen's Add or Edit, so ticks saved before the
+    # column existed keep doing what they did. Only screens that send files
+    # show it: see services.mobile_access.PHONE_UPLOAD_TABS.
+    can_upload = models.BooleanField(null=True, blank=True, default=None)
 
     class Meta:
         verbose_name = "Mobile screen permission"

@@ -34,11 +34,6 @@ OPEN_TO_ANY_LOGIN = {
     "ChangeRequestReviewView", "ChangeRequestCreateView",
     # Works out what a message would say; sends nothing.
     "SmsTransactionPreviewView",
-    # Resources no screen right has been mapped to yet.  The matrix records
-    # these and does not refuse them: see MatrixPermission.  Not decided here.
-    "DepartmentViewSet", "ShiftViewSet", "SupervisorTripViewSet",
-    "SupervisorTripVisitViewSet", "EmployeeVehicleViewSet", "CreditTermViewSet",
-    "SupplierShippingAddressViewSet", "CustomerShippingAddressViewSet",
 }
 
 
@@ -302,6 +297,72 @@ class PurchaseDocumentTests(PhoneTestCase):
     def test_upload_left_blank_follows_add(self):
         self.grant(self.TAB, "view", "add")
         self.assertNotEqual(self.attach().status_code, 403)
+
+
+class PhoneUploadColumnTests(PhoneTestCase):
+    """Mobile Access has its own Upload tick, on the screens that send files."""
+
+    TAB = "general_purchase_list"
+
+    def setUp(self):
+        super().setUp()
+        self.grant(self.TAB, "view", "add", "upload")
+
+    def tick(self, **values):
+        GroupMobileTabPermission.objects.update_or_create(
+            group=self.role, tab_code=self.TAB,
+            defaults=dict({"can_view": True, "can_add": True}, **values))
+
+    def attach(self):
+        photo = SimpleUploadedFile("bill.jpg", b"not really a photo", "image/jpeg")
+        return self.phone.post("/api/v1/purchase/general-purchases/save",
+                               {"reference_document_1": photo},
+                               format="multipart").status_code
+
+    def test_unticking_it_stops_files_from_the_phone_only(self):
+        from user.access import user_can
+
+        self.tick(can_upload=False)
+        self.assertEqual(self.attach(), 403)
+        self.assertTrue(user_can(self.user, self.TAB, "upload"))
+
+    def test_the_rest_of_the_save_still_works_without_it(self):
+        self.tick(can_upload=False)
+        response = self.phone.post("/api/v1/purchase/general-purchases/save", {},
+                                   format="json")
+        self.assertNotEqual(response.status_code, 403)
+
+    def test_ticks_saved_before_the_column_follow_add(self):
+        self.tick()
+        self.assertNotEqual(self.attach(), 403)
+
+    def test_ticked_there_does_not_give_what_the_web_withholds(self):
+        self.grant(self.TAB, "view", "add", can_upload=False)
+        self.tick(can_upload=True)
+        self.assertEqual(self.attach(), 403)
+
+    def test_only_screens_that_send_files_offer_it(self):
+        from user.services.mobile_access import (PHONE_UPLOAD_TABS,
+                                                 screens_by_module)
+
+        offering = {screen["tab"] for _k, _t, screens in screens_by_module()
+                    for screen in screens if "upload" in screen["actions"]}
+        self.assertEqual(offering, set(PHONE_UPLOAD_TABS))
+
+    def test_the_editor_saves_it_and_leaves_other_screens_blank(self):
+        boss = User.objects.create_superuser("boss", "b@x.com", "Str0ngPass!")
+        self.client.force_login(boss)
+        url = "/mobile-access/form/"
+        page = self.client.get(url, {"group": self.role.pk}).content.decode()
+        self.assertIn('name="p_%s_upload"' % self.TAB, page)
+        self.assertNotIn('name="p_items_upload"', page)
+        self.client.post(url, {"group": self.role.pk,
+                               "p_%s_view" % self.TAB: "on",
+                               "p_%s_add" % self.TAB: "on"})
+        saved = {r.tab_code: r.can_upload for r in
+                 GroupMobileTabPermission.objects.filter(group=self.role)}
+        self.assertIs(saved[self.TAB], False)
+        self.assertIsNone(saved["items"])
 
 
 class RetryAfterTheRoleIsPutRightTests(PhoneTestCase):

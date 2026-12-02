@@ -659,7 +659,8 @@ class MobileModuleRegistryTests(TestCase):
         from user.access import UNENFORCED_ACTIONS
         from user.services.mobile_access import MOBILE_ACTIONS
 
-        self.assertEqual(MOBILE_ACTIONS, ["view", "add", "edit", "delete"])
+        self.assertEqual(MOBILE_ACTIONS,
+                         ["view", "add", "edit", "delete", "upload"])
         self.assertFalse(set(MOBILE_ACTIONS) & set(UNENFORCED_ACTIONS))
 
 

@@ -11,7 +11,9 @@ Registered under ``/api/v1/hr/…`` by :func:`register` (called from
 from __future__ import annotations
 
 from rest_framework import serializers
+from rest_framework.permissions import IsAuthenticated
 
+from api.permissions import OwnVehiclePermission
 from api.serializers import serializer_factory
 from api.viewsets import BaseModelViewSet, register_model
 
@@ -76,6 +78,7 @@ class EmployeeVehicleViewSet(BaseModelViewSet):
     """
 
     serializer_class = EmployeeVehicleSerializer
+    permission_classes = [IsAuthenticated, OwnVehiclePermission]
     queryset = EmployeeVehicle.objects.all()
     search_fields = ["registration", "nickname"]
     ordering = ["is_retired", "-is_default", "registration"]

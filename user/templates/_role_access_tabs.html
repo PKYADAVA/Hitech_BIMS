@@ -1,0 +1,55 @@
+{% comment %}
+The tab bar over the four access pages. Each tab is its own page with its own
+Save button and its own permission, so saving one cannot change another's
+settings. The chosen role travels from tab to tab.
+
+Takes: role (a Group or None), role_tab ('web', 'mobile', 'dashboard',
+'defaults' or 'personal').
+{% endcomment %}
+<style>
+  .ra-tabs { display:flex; flex-wrap:wrap; gap:4px; align-items:flex-end; margin:0 0 14px;
+             border-bottom:2px solid #e7e0f3; }
+  .ra-tabs a { padding:8px 16px; font-size:.86rem; font-weight:600; color:#55477a;
+               text-decoration:none; border-radius:8px 8px 0 0; }
+  .ra-tabs a:hover { background:#f4eefc; }
+  .ra-tabs a.on { background:#6f42c1; color:#fff; }
+  .ra-role { margin-left:auto; padding:8px 4px; font-size:.82rem; color:#6b7890; }
+  .ra-sub { display:flex; gap:6px; margin:-4px 0 14px; }
+  .ra-sub a { padding:4px 12px; font-size:.8rem; border:1px solid #d9cdf0; border-radius:20px;
+              color:#55477a; text-decoration:none; }
+  .ra-sub a.on { background:#f4eefc; border-color:#6f42c1; font-weight:700; }
+</style>
+<nav class="ra-tabs" aria-label="Role access">
+  {% if 'user_groups' in allowed_tabs %}
+  <a data-role-tab="web" class="{% if role_tab == 'web' %}on{% endif %}"
+     href="{% url 'user_groups' %}{% if role %}?group={{ role.id }}#webaccess{% endif %}"><i class="fas fa-desktop me-1"></i>Web</a>
+  {% endif %}
+  {% if 'mobile_access' in allowed_tabs %}
+  <a data-role-tab="mobile" class="{% if role_tab == 'mobile' %}on{% endif %}"
+     href="{% if role %}{% url 'mobile_access_form' %}?group={{ role.id }}{% else %}{% url 'mobile_access' %}{% endif %}"><i class="fas fa-mobile-screen me-1"></i>Mobile</a>
+  {% endif %}
+  {% if 'dashboard_access' in allowed_tabs %}
+  <a data-role-tab="dashboard" class="{% if role_tab == 'dashboard' %}on{% endif %}"
+     href="{% if role %}{% url 'dashboard_access_form' %}?group={{ role.id }}{% else %}{% url 'dashboard_access' %}{% endif %}"><i class="fas fa-gauge me-1"></i>Dashboard</a>
+  {% endif %}
+  {% if 'user_groups' in allowed_tabs %}
+  <a data-role-tab="organisation" class="{% if role_tab == 'defaults' or role_tab == 'personal' %}on{% endif %}"
+     href="{% url 'role_data_scope' %}{% if role %}?group={{ role.id }}{% endif %}"><i class="fas fa-sitemap me-1"></i>Organisation</a>
+  {% elif 'employee_access' in allowed_tabs %}
+  <a data-role-tab="organisation" class="{% if role_tab == 'personal' %}on{% endif %}"
+     href="{% url 'employee_access' %}{% if role %}?group={{ role.id }}{% endif %}"><i class="fas fa-sitemap me-1"></i>Organisation</a>
+  {% endif %}
+  {% if role %}<span class="ra-role">Role: <b>{{ role.name }}</b></span>{% endif %}
+</nav>
+{% if role_tab == 'defaults' or role_tab == 'personal' %}
+<div class="ra-sub">
+  {% if 'user_groups' in allowed_tabs %}
+  <a data-role-tab="defaults" class="{% if role_tab == 'defaults' %}on{% endif %}"
+     href="{% url 'role_data_scope' %}{% if role %}?group={{ role.id }}{% endif %}">Role Defaults</a>
+  {% endif %}
+  {% if 'employee_access' in allowed_tabs %}
+  <a data-role-tab="personal" class="{% if role_tab == 'personal' %}on{% endif %}"
+     href="{% url 'employee_access' %}{% if role %}?group={{ role.id }}{% endif %}">Personal Limits</a>
+  {% endif %}
+</div>
+{% endif %}

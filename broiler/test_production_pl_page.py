@@ -133,3 +133,53 @@ class ProductionPlPageTests(TestCase):
 
     def test_a_batch_that_does_not_exist_does_not_crash(self):
         self.assertEqual(self.page(batch=99999).status_code, 200)
+
+
+class ProductionPlEntryRightTests(ProductionPlPageTests):
+    """Typing in other costs and revenues needs Edit on the report."""
+
+    def setUp(self):
+        super().setUp()
+        from django.contrib.auth.models import Group
+
+        from user.models import GroupAccessProfile, GroupTabPermission
+
+        self.role = Group.objects.create(name="PL viewers")
+        GroupAccessProfile.objects.create(group=self.role)
+        self.person = get_user_model().objects.create_user("plperson", password="pw")
+        self.person.groups.add(self.role)
+        self.client.force_login(self.person)
+        self.grant()
+
+    def grant(self, **rights):
+        from user.models import GroupTabPermission
+
+        GroupTabPermission.objects.filter(group=self.role).delete()
+        GroupTabPermission.objects.create(
+            group=self.role, tab_code="production_pl_report", can_view=True, **rights)
+
+    def save(self):
+        return self.client.post(
+            reverse("production_pl_entry_save", args=[self.batch.pk]),
+            {"kind": "cost", "head": "Electricity", "amount": "250"})
+
+    def test_view_alone_cannot_save_a_figure(self):
+        from broiler.models import BatchOtherEntry
+
+        self.assertEqual(self.save().status_code, 403)
+        self.assertFalse(BatchOtherEntry.objects.exists())
+
+    def test_edit_lets_the_figure_save(self):
+        from broiler.models import BatchOtherEntry
+
+        self.grant(can_edit=True)
+        self.assertEqual(self.save().status_code, 200)
+        self.assertEqual(BatchOtherEntry.objects.count(), 1)
+
+    def test_the_boxes_are_read_only_without_edit(self):
+        page = self.page(batch=self.batch.pk)
+        self.assertFalse(page.context["can_enter"])
+
+    def test_the_boxes_are_open_with_edit(self):
+        self.grant(can_edit=True)
+        self.assertTrue(self.page(batch=self.batch.pk).context["can_enter"])

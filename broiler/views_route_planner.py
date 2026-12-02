@@ -39,6 +39,7 @@ from broiler.services.route_planner import (PlannerError, farm_point, plan_route
 from broiler.services.routing import RoutingError
 from user.services.scoping import branches_for, farms_for, supervisors_for
 from Hitech_BIMS.entry_dates import date_from_query
+from user.services.record_reach import records_in_reach
 
 
 def _visible_farms(user):
@@ -413,6 +414,8 @@ def route_history(request):
     allowed = set(branches_for(request.user, Branch.objects.all())
                   .values_list("id", flat=True))
     routes = routes.filter(Q(branch__isnull=True) | Q(branch_id__in=allowed))
+    # And by the farms on the round, which a farm limit is about.
+    routes = records_in_reach(request.user, routes)
     routes = routes.filter(is_template=False)
 
     branch_id = _int(request.GET.get("branch"))

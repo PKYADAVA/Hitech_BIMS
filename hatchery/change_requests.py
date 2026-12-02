@@ -168,6 +168,91 @@ def _change_request_to_dict(cr, user, dates=None):
     }
 
 
+def _requests_in_reach(user, change_requests, limits):
+    """The requests about records this user may read.  A request carries the
+    record's contents, so it follows the same limits as the record.
+
+    Whoever raised or reviewed one keeps seeing it.  Once the record is gone
+    there is no place left to check, so for a kind that belongs to places a
+    limited user sees only those two cases.
+    """
+    from user.services.record_reach import names_places, reach
+
+    wanted = {}
+    for cr in change_requests:
+        wanted.setdefault(cr.module, set()).add(cr.object_id)
+    records = {}
+    for module, ids in wanted.items():
+        model = CHANGE_REQUEST_HANDLERS.get(module, {}).get("model")
+        if model:
+            records.update({(module, pk): record for pk, record
+                            in model.objects.in_bulk(ids).items()})
+
+    kept = []
+    for cr in change_requests:
+        if user.pk in (cr.requested_by_id, cr.reviewed_by_id):
+            kept.append(cr)
+            continue
+        record = records.get((cr.module, cr.object_id))
+        if record is None:
+            model = CHANGE_REQUEST_HANDLERS.get(cr.module, {}).get("model")
+            if model and not names_places(model):
+                kept.append(cr)
+        elif reach(user, record, limits=limits)[0]:
+            kept.append(cr)
+    return kept
+
+
+#: Payload fields whose labels are the names of places.
+_PLACE_LABELS = {"farm": "farm", "batch": "batch",
+                 "warehouse": "warehouse", "storage_location": "warehouse"}
+
+
+def _ids_named(payload, found):
+    """The places the shown requests themselves name, so their diff can still
+    put a name on the far end of a movement that is the user's to read."""
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            if key in _PLACE_LABELS and isinstance(value, (str, int)):
+                found[_PLACE_LABELS[key]].add(str(value))
+            else:
+                _ids_named(value, found)
+    elif isinstance(payload, list):
+        for value in payload:
+            _ids_named(value, found)
+
+
+def _labels_in_reach(user, labels, change_requests, limits):
+    from broiler.models import BroilerBatch
+    from user.services.record_reach import records_in_reach
+
+    from .models import DeliveryChallan, EggGrading, EggPurchase
+
+    # The labels that are other records' numbers.
+    for key, model in (("grading", EggGrading), ("purchase_invoice", EggPurchase),
+                       ("delivery_challan", DeliveryChallan)):
+        shown = {str(pk) for pk in records_in_reach(user, model.objects.all())
+                 .values_list("id", flat=True)}
+        labels[key] = {pk: name for pk, name in labels[key].items() if pk in shown}
+
+    named = {"farm": set(), "batch": set(), "warehouse": set()}
+    for cr in change_requests:
+        _ids_named(cr.payload, named)
+
+    farms, offices = limits["farm"], limits["warehouse"]
+    batches = None if farms is None else set(
+        BroilerBatch.objects.filter(broiler_farm_id__in=farms)
+        .values_list("id", flat=True))
+    for key, kind, ids in (("farm", "farm", farms), ("batch", "batch", batches),
+                           ("warehouse", "warehouse", offices),
+                           ("storage_location", "warehouse", offices)):
+        if ids is None:
+            continue
+        shown = {str(pk) for pk in ids} | named[kind]
+        labels[key] = {pk: name for pk, name in labels[key].items() if pk in shown}
+    return labels
+
+
 @method_decorator(login_required, name="dispatch")
 class ChangeRequestAPI(BaseAPIView):
     @staticmethod
@@ -212,13 +297,20 @@ class ChangeRequestAPI(BaseAPIView):
 
     def get(self, request):
         try:
+            from user.services.record_reach import limits_for
+
             requests_qs = list(ChangeRequest.objects
                                .select_related("requested_by", "reviewed_by").all()[:300])
+            limits = limits_for(request.user)
+            labels = self._fk_labels()
+            if limits is not None:
+                requests_qs = _requests_in_reach(request.user, requests_qs, limits)
+                labels = _labels_in_reach(request.user, labels, requests_qs, limits)
             dates = record_dates(requests_qs)
             return JsonResponse({
                 "requests": [_change_request_to_dict(cr, request.user, dates)
                              for cr in requests_qs],
-                "labels": self._fk_labels(),
+                "labels": labels,
             })
         except Exception as e:
             return self.handle_exception(e)
@@ -236,6 +328,9 @@ class ChangeRequestAPI(BaseAPIView):
             if action not in ("edit", "delete"):
                 raise ValidationError("Invalid action.")
             obj = get_object_or_404(handler["model"], id=data.get("object_id"))
+            from user.services.record_reach import reach
+            if not reach(request.user, obj)[0]:
+                return JsonResponse({"error": "Record not found."}, status=404)
             if action == "edit" and not data.get("payload"):
                 raise ValidationError("No proposed changes supplied.")
             cr = ChangeRequest.objects.create(
@@ -268,6 +363,14 @@ class ChangeRequestReviewAPI(BaseAPIView):
             if not user_can(request.user, handler["tab"], cr.action):
                 return JsonResponse(
                     {"error": "You do not have permission to review this request."}, status=403)
+            # The address carries the request's number, so the check on records
+            # opened by number never sees which record is being changed.
+            from user.services.record_reach import reach
+            target = handler["model"].objects.filter(id=cr.object_id).first()
+            if target is not None and not reach(request.user, target)[1]:
+                return JsonResponse(
+                    {"error": "This record is outside your limits, so you cannot "
+                              "review a change to it."}, status=403)
             data = json.loads(request.body) if request.body else {}
             if decision == "approve":
                 obj = handler["model"].objects.filter(id=cr.object_id).first()

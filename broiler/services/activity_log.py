@@ -58,7 +58,7 @@ def gather_events(filters, user, window_days=7):
     from inventory.models import Item, StockTransfer
     from inventory.services.item_summary import negative_stock
     from user.services.dashboard_widgets import FILTER_KEYS, _scope_farms, _scope_to_user
-    from user.services.scoping import allowed_ids
+    from user.services.scoping import farm_ids_for
 
     day = filters.get("date") or timezone.localdate()
     window_start = day - timedelta(days=window_days)
@@ -189,7 +189,7 @@ def gather_events(filters, user, window_days=7):
         allowed_farm_ids = set(fqs.values_list("id", flat=True))
         stock_rows = [r for r in stock_rows if r["location_id"] in allowed_farm_ids]
     if user is not None:
-        limit = allowed_ids(user, "farms")
+        limit = farm_ids_for(user)               # the Farm and Branch limits
         if limit is not None:
             stock_rows = [r for r in stock_rows if r["location_id"] in limit]
     for r in stock_rows:

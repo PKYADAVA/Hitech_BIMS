@@ -156,6 +156,11 @@ class ChangeRequestReviewView(V1ViewMixin, APIView):
             raise ValidationError("Unknown module for change request.")
         if not user_can(request.user, handler["tab"], cr.action):
             raise PermissionDenied("You do not have permission to review this request.")
+        from user.services.record_reach import reach
+        target = handler["model"].objects.filter(id=cr.object_id).first()
+        if target is not None and not reach(request.user, target)[1]:
+            raise PermissionDenied("This record is outside your limits, so you cannot "
+                                   "review a change to it.")
 
         if decision == "approve":
             obj = handler["model"].objects.filter(id=cr.object_id).first()
@@ -208,8 +213,9 @@ class ChangeRequestCreateView(V1ViewMixin, APIView):
         action = data.get("action")
         if action not in ("edit", "delete"):
             raise ValidationError("Invalid action.")
+        from user.services.record_reach import reach
         obj = handler["model"].objects.filter(id=data.get("object_id")).first()
-        if obj is None:
+        if obj is None or not reach(request.user, obj)[0]:
             raise NotFound("Record not found.")
         if action == "edit" and not data.get("payload"):
             raise ValidationError("No proposed changes supplied.")

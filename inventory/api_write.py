@@ -157,6 +157,7 @@ def _make_write_view(web_api_cls, model, loader):
     class _WriteView(V1ViewMixin, APIView):
         permission_classes = [IsAuthenticated, DocumentPermission]
         tab_code = MODEL_TABS[label]
+        record_model = model
         # The phone's Chicks Placement screen saves through Stock Transfer.
         limited_tab_code = ("chicks_placement_list"
                             if label == "inventory.StockTransfer" else None)

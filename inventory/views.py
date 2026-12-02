@@ -11,8 +11,9 @@ from django.shortcuts import get_object_or_404, render
 # Data scoping: user-facing option lists are narrowed to the branches,
 # farms and warehouses the signed-in user is scoped to.
 from user.services.scoping import (allowed_ids, branches_for, farm_ids_for,
-                                   farms_for, scope_any, supervisors_for,
+                                   farms_for, scope_any, scope_or_null, supervisors_for,
                                    warehouses_for)
+from user.services.record_reach import records_in_reach
 
 
 def _scope_transfer(user, qs):
@@ -406,7 +407,8 @@ class WarehouseAPI(View):
             except Warehouse.DoesNotExist:
                 raise Http404("Warehouse not found")
         else:
-            warehouses = [self._to_dict(w) for w in Warehouse.objects.select_related("sector", "company").all()]
+            warehouses = [self._to_dict(w) for w in warehouses_for(
+                request.user, Warehouse.objects.select_related("sector", "company").all())]
             return JsonResponse(warehouses, safe=False)
 
     def post(self, request):
@@ -3554,10 +3556,7 @@ def stock_transfer_report(request):
                           "from_warehouse", "from_farm", "from_farm__branch", "from_batch",
                           "to_warehouse", "to_farm", "to_farm__branch", "to_batch")
           .order_by("date", "id"))
-    qs = scope_any(request.user, qs,
-                   sectors=["from_warehouse_id", "to_warehouse_id"],
-                   farms=["from_farm_id", "to_farm_id"],
-                   branches=["from_farm__branch_id", "to_farm__branch_id"])
+    qs = records_in_reach(request.user, qs)
 
     fd = date_from_query(from_date)
     td = date_from_query(to_date)
@@ -3634,9 +3633,11 @@ def stock_transfer_report(request):
         "categories": ItemCategory.objects.order_by("name"),
         "items": Item.objects.order_by("description"),
         "warehouses": warehouses_for(request.user, Warehouse.objects.order_by("name")),
-        "vehicles": sorted(set(StockTransfer.objects.exclude(vehicle_no="")
+        "vehicles": sorted(set(records_in_reach(request.user, StockTransfer.objects.all())
+                               .exclude(vehicle_no="")
                                .values_list("vehicle_no", flat=True))),
-        "drivers": sorted(set(StockTransfer.objects.exclude(driver_name="")
+        "drivers": sorted(set(records_in_reach(request.user, StockTransfer.objects.all())
+                              .exclude(driver_name="")
                               .values_list("driver_name", flat=True))),
         "company": CompanyProfile.get_solo(),
     }
@@ -3956,10 +3957,10 @@ def negative_stock_report(request):
     # Negative stock is reported per location, so the warehouse and farm scopes
     # apply to the rows. Filtered here rather than inside negative_stock, which
     # is shared with the dashboard widget and has no request to scope by.
-    from user.services.scoping import allowed_ids
+    from user.services.scoping import allowed_ids, farm_ids_for
 
     limits = {"warehouse": allowed_ids(request.user, "sectors"),
-              "farm": allowed_ids(request.user, "farms")}
+              "farm": farm_ids_for(request.user)}
     if any(v is not None for v in limits.values()):
         rows = [r for r in rows
                 if limits.get(r["location_type"]) is None
@@ -4120,6 +4121,11 @@ def _inventory_line_report(request, kind):
                 else ["warehouse", "farm"])
     qs = (model.objects.select_related(*related)
           .order_by(header + "__date", header + "__id", "id"))
+    # Each line sits in one place, a warehouse or a farm: it has to be inside
+    # the limit for the kind it is, and the empty box for the other kind passes.
+    place = header + "__" if on_header else ""
+    qs = scope_or_null(request.user, qs, "farms", place + "farm_id")
+    qs = scope_or_null(request.user, qs, "sectors", place + "warehouse_id")
 
     fd = date_from_query(from_date)
     td = date_from_query(to_date)
@@ -4389,16 +4395,14 @@ def _scope_transfer_charge(user, qs):
 
 
 def _scope_stock_transfer(user, qs):
-    """Scope a ``StockTransfer`` queryset directly by its own destination farm.
+    """The transfers this user may see, by the same rule as opening one.
 
-    Not the same field path as ``_scope_transfer_charge``: ``stock_transfers``
-    is not a field on ``StockTransfer`` itself (only ``Item`` has a reverse
-    relation of that name), so reusing that helper here silently scoped by
-    every *other* transfer sharing the same item instead of this row's own
-    ``to_farm`` -- which hid rows a limited-permission user should have seen,
-    and could leak others never scoped there at all.
+    Asked of the transfer's own places.  It cannot share
+    ``_scope_transfer_charge``'s field path: ``stock_transfers`` is not a field
+    on ``StockTransfer`` itself (only ``Item`` has a reverse relation of that
+    name), so that path scopes by every *other* transfer of the same item.
     """
-    return scope_any(user, qs, farms="to_farm_id")
+    return records_in_reach(user, qs)
 
 
 def _charge_type_options():

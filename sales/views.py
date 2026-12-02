@@ -6,7 +6,7 @@ from django.shortcuts import render, get_object_or_404, redirect
 # Data scoping: party lists are narrowed to the customer / supplier
 # groups the signed-in user is scoped to.
 from user.services.scoping import (customers_for, scope_any,
-                                   scope_or_null)
+                                   scope_or_null, warehouse_choices)
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
@@ -25,6 +25,7 @@ from hatchery_master.models import STATES_AND_TERRITORIES
 from picklist.services import validate_value
 from sales.models import (Customer, CustomerCreditNote, CustomerDebitNote, CustomerGroup,
                           CustomerShippingAddress, SalesPriceMaster)
+from user.services.record_reach import records_in_reach
 
 # Used only by the billing/shipping address modals (state field itself is
 # picklist-bound, see picklist.bindable_fields.BINDABLE_FIELDS).
@@ -494,7 +495,7 @@ def _sales_invoice_form_context(user, inv=None):
         "invoice": inv,
         "next_no": SalesInvoice._next_no() if not inv else None,
         "customers": customers_for(user, Customer.objects.order_by("name")),
-        "branches": Warehouse.objects.order_by("name"),
+        "branches": warehouse_choices(user, inv),
         "org_centres": __import__("account.models", fromlist=["OrganizationCentre"]).OrganizationCentre.objects.order_by("name"),
         "items_json": json.dumps(items, default=str),
         "transaction_types": SalesInvoice.TRANSACTION_TYPE_CHOICES,
@@ -1638,6 +1639,7 @@ def customer_receipt_report(request):
     allowed_customers = {c.id: c for c in customers}
 
     def scoped(qs, date_field="date"):
+        qs = records_in_reach(request.user, qs)
         qs = qs.filter(customer_id__in=allowed_customers.keys())
         if fd:
             qs = qs.filter(**{f"{date_field}__gte": fd})
@@ -1722,7 +1724,7 @@ def customer_receipt_report(request):
         "modes": [(m, m) for m in active_payment_modes("receipt")],
         "mode": mode,
         "accounts": bank_cash_accounts(), "account": account_id,
-        "locations": Warehouse.objects.order_by("name"), "location": location_id,
+        "locations": warehouse_choices(request.user), "location": location_id,
         "added_by_users": User.objects.filter(id__in=added_by_ids).order_by("username"),
         "added_by": added_by_id,
         "source": source,
@@ -2134,7 +2136,8 @@ def sales_receipt_form(request, id=None, request_mode=False):
     import json as _json
     return render(request, "sales_receipt_form.html", {
         "instance": SalesReceipt.objects.filter(id=id).first() if id else None,
-        "locations": Warehouse.objects.order_by("name"),
+        "locations": warehouse_choices(
+            request.user, SalesReceipt.objects.filter(id=id).first() if id else None),
         "customers": customers_for(request.user, Customer.objects.order_by("name")),
         "accounts": bank_cash_accounts(),   # receipt into a Bank/Cash master account
         "payment_modes": active_payment_modes("receipt"),
@@ -2379,7 +2382,7 @@ def _customer_note_form_context(user, model, instance=None, request_mode=False):
                       else "Customer Credit Note"),
         "customers": customers_for(user, Customer.objects.order_by("name")),
         "accounts": ChartOfAccount.objects.order_by("code"),
-        "sectors": Warehouse.objects.order_by("name"),
+        "sectors": warehouse_choices(user, instance),
         "today": timezone.localdate().isoformat(),
         "existing_rows_json": json.dumps(
             [_customer_note_row_dict(instance)] if instance else []),
@@ -2466,6 +2469,7 @@ def _customer_note_api(request, model):
                        model.objects.select_related("customer", "account", "sector")
                             .prefetch_related("attachments"),
                        "customer_groups", "customer__customer_group_id")
+    qs = records_in_reach(request.user, qs)
     if from_date:
         qs = qs.filter(date__gte=date_from_query(from_date))
     if to_date:

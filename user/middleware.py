@@ -5,14 +5,22 @@ import logging
 from django.conf import settings
 from django.contrib import messages
 from django.core.cache import cache
-from django.http import JsonResponse
+from django.db import transaction
+from django.http import HttpResponseRedirect, JsonResponse
 from django.http.request import RawPostDataException
 from django.shortcuts import redirect
+from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
+
+from api.middleware import _requesting_user
 
 from .access import (LIMITED_ACCESS, MASTER_REFERENCE_URLS, METHOD_ACTIONS, PRINT_URLS, PUBLIC_URL_NAMES,
-                     SHARED_TAB_URLS, UNSAFE_METHODS, URLNAME_TO_TAB, derive_tab,
+                     SHARED_TAB_URLS, UNMAPPED_WRITES, UNSAFE_METHODS, URLNAME_TO_TAB, derive_tab,
                      missing_write_right, picker_read_allowed, resolve_action,
                      upload_tabs_for, user_can, write_operation)
+from .services import place_guard
+from .services.record_reach import BY_URL, reach, record_for
+from .services.scoping import is_unscoped
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +89,12 @@ class WebAccessMiddleware:
             return None
 
         url_name = match.url_name
+        # A record named by its number has to be within the user's limits,
+        # whatever the screen's own rights go on to say.
+        refusal = self._check_reach(request, view_func, url_name, view_kwargs, user)
+        if refusal is not None:
+            return refusal
+
         # Sending a file needs Upload, on top of whatever else the request
         # needs. Asked first, because the checks below let a request through.
         if request.method in UNSAFE_METHODS and self._carries_files(request):
@@ -106,6 +120,10 @@ class WebAccessMiddleware:
             # what is left is the JSON behind a page the matrix already governs
             # and is named for it.
             resolved = resolve_action(url_name) or derive_tab(url_name)
+            if resolved is None and request.method in UNSAFE_METHODS \
+                    and url_name in UNMAPPED_WRITES:
+                return self._unmapped_write(request, view_func, url_name,
+                                            view_kwargs, user)
             if resolved is None:
                 return self._unmapped(request, view_func, url_name, user)
             tab, action = resolved
@@ -179,6 +197,29 @@ class WebAccessMiddleware:
         if allowed:
             request.limited_to = tab
         return allowed
+
+    # ---- one record, by its number -------------------------------------------
+
+    def _check_reach(self, request, view_func, url_name, view_kwargs, user):
+        """View when any limited place on the record is the user's; change only
+        when all of them are. See user.services.record_reach."""
+        record, lines = record_for(url_name, view_kwargs)
+        if record is None:
+            return None
+        may_view, may_change = reach(user, record, lines)
+        reading = request.method not in UNSAFE_METHODS
+        if may_view and (reading or may_change):
+            return None
+        action = "view" if reading else "change"
+        self._record(request, view_func, url_name, user, "denied",
+                     BY_URL[url_name][0][:100], action)
+        if may_view:
+            return JsonResponse(
+                {"error": "This record also covers places outside your limits, "
+                          "so you can open it but not change it."}, status=403)
+        # Not theirs at all: answered as though it were not there, which is
+        # what the scoped screens already do for another branch's record.
+        return JsonResponse({"error": "Record not found."}, status=404)
 
     # ---- files ---------------------------------------------------------------
 
@@ -297,6 +338,19 @@ class WebAccessMiddleware:
 
     # ---- the unmapped surface --------------------------------------------
 
+    def _unmapped_write(self, request, view_func, url_name, view_kwargs, user):
+        """A change at an address no screen claims, held to its screen's right."""
+        tab, operation = UNMAPPED_WRITES[url_name]
+        operation = operation or write_operation(
+            url_name, request.method, self._names_a_record(request, view_kwargs))
+        if operation is None:
+            return None
+        missing = missing_write_right(user, tab, operation)
+        if missing is None:
+            return None
+        self._record(request, view_func, url_name, user, "denied", tab, missing)
+        return self._deny(request, missing)
+
     def _unmapped(self, request, view_func, url_name, user):
         """A URL no tab claims. Recorded always; refused only once enforcing."""
         if not self._is_guarded(view_func) or url_name in PUBLIC_URL_NAMES:
@@ -363,3 +417,54 @@ class WebAccessMiddleware:
             request, "You do not have permission to access that page."
         )
         return redirect("home")
+
+
+OUTSIDE_LIMITS = ("That would put a record outside your limits (a branch, farm, "
+                  "line or warehouse that is not yours), so nothing was saved.")
+
+
+class PlaceGuardMiddleware:
+    """Runs a limited user's save in one transaction, and undoes it when it
+    would leave a record outside their places.  See services.place_guard."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.method not in UNSAFE_METHODS:
+            return self.get_response(request)
+        # The phone signs in with a token the view has not read yet.
+        user = _requesting_user(request)
+        if user is None or is_unscoped(user):
+            return self.get_response(request)
+
+        with transaction.atomic():
+            with place_guard.watching() as watch:
+                response = self.get_response(request)
+            # Already being undone: there is nothing left to look at.
+            if not transaction.get_rollback() and watch.refused(user):
+                transaction.set_rollback(True)
+                response = self._refusal(request)
+        return response
+
+    @staticmethod
+    def _refusal(request):
+        if request.path.startswith("/api/v1/"):
+            return JsonResponse({"code": "permission_denied",
+                                 "message": OUTSIDE_LIMITS, "fields": {}}, status=403)
+        # Whatever the view had to say about saving is no longer true.
+        list(messages.get_messages(request))
+        wants_json = (request.headers.get("x-requested-with") == "XMLHttpRequest"
+                      or "json" in (request.content_type or "")
+                      or "json" in request.headers.get("accept", ""))
+        if wants_json:
+            return JsonResponse({"error": OUTSIDE_LIMITS}, status=403)
+        messages.error(request, OUTSIDE_LIMITS)
+        back = request.META.get("HTTP_REFERER", "")
+        if not url_has_allowed_host_and_scheme(
+                back, allowed_hosts={request.get_host()},
+                require_https=request.is_secure()):
+            back = reverse("home")
+        response = HttpResponseRedirect(back)
+        response.nothing_saved = True
+        return response

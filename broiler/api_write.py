@@ -31,8 +31,8 @@ from api.viewsets import V1ViewMixin
 from inventory.api_write import _delegate, _make_write_view, _s
 
 from . import views as web
-from .models import (BirdSaleReceipt, BroilerBatch, DailyEntry, FarmLocationCapture,
-                     MedicineVaccineEntry)
+from .models import (BirdSaleReceipt, BroilerBatch, DailyEntry, FarmerFarmSetupRequest,
+                     FarmLocationCapture, MedicineVaccineEntry)
 
 
 def _load_medicine_entry(o) -> dict:
@@ -120,6 +120,7 @@ class BroilerBatchWriteView(V1ViewMixin, APIView):
 
     permission_classes = [IsAuthenticated, DocumentPermission]
     tab_code = "broiler_batch"
+    record_model = BroilerBatch
 
     def get(self, request, pk):
         obj = (BroilerBatch.objects.select_related("broiler_farm")
@@ -171,6 +172,7 @@ class FarmLocationCaptureWriteView(V1ViewMixin, APIView):
 
     permission_classes = [IsAuthenticated, DocumentPermission]
     tab_code = "farm_location_capture_list"
+    record_model = FarmLocationCapture
     parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     @transaction.atomic
@@ -264,6 +266,7 @@ class FarmCaptureFillView(V1ViewMixin, APIView):
 
     permission_classes = [IsAuthenticated, DocumentPermission]
     tab_code = "farm_location_capture_list"
+    record_model = FarmLocationCapture
     # Filling a blank is adding. The web view writes only what is missing.
     add_completes = True
     parser_classes = [MultiPartParser, FormParser, JSONParser]
@@ -288,6 +291,7 @@ class FarmerFarmSetupRequestWriteView(V1ViewMixin, APIView):
 
     permission_classes = [IsAuthenticated, DocumentPermission]
     tab_code = "farmer_farm_setup_request_list"
+    record_model = FarmerFarmSetupRequest
     # Whoever may add may finish a draft, as the app offers. The web view
     # refuses a post to anything but a draft.
     add_completes = True
@@ -311,6 +315,7 @@ class FarmCaptureClearView(V1ViewMixin, APIView):
 
     permission_classes = [IsAuthenticated, DocumentPermission]
     tab_code = "farm_location_capture_list"
+    record_model = FarmLocationCapture
 
     def post(self, request, pk):
         return _web_result(
@@ -327,6 +332,7 @@ class FarmerFarmSetupRequestClearLocationView(V1ViewMixin, APIView):
 
     permission_classes = [IsAuthenticated, DocumentPermission]
     tab_code = "farmer_farm_setup_request_list"
+    record_model = FarmerFarmSetupRequest
 
     def post(self, request, pk):
         return _web_result(

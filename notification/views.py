@@ -239,7 +239,8 @@ from datetime import timedelta
 from django.utils import timezone
 
 from user.access import may_send_document, user_can
-from .comm_sources import DOC_SOURCES, SMS_VARIABLES, common_context, sms_metrics
+from .comm_sources import (DOC_SOURCES, SMS_VARIABLES, common_context, rows_in_reach,
+                           sms_metrics)
 
 _MOBILE_RE = _re.compile(r"^\+?\d{10,15}$")
 
@@ -288,7 +289,8 @@ def sms_transaction_source(request):
 
     rows = []
     for key in modules:
-        for r in DOC_SOURCES[key]["rows"](from_date, to_date, party_id):
+        found = DOC_SOURCES[key]["rows"](from_date, to_date, party_id)
+        for r in rows_in_reach(request.user, key, found):
             r["module"] = key
             rows.append(r)
     # Branch/Location. The value is a typed key ("w:16" warehouse, "b:2"
@@ -1047,7 +1049,8 @@ def whatsapp_transaction_source(request):
 
     rows = []
     for key in modules:
-        for r in DOC_SOURCES[key]["rows"](from_date, to_date, party_id):
+        found = DOC_SOURCES[key]["rows"](from_date, to_date, party_id)
+        for r in rows_in_reach(request.user, key, found):
             r["module"] = key
             rows.append(r)
     # Branch/Location. The value is a typed key ("w:16" warehouse, "b:2"
@@ -1789,7 +1792,7 @@ class NotificationTransactionPageView(View):
                 for t in wa_templates
             ]),
             "company_name": CompanyProfile.get_solo().name,
-            "location_choices": location_choices(),
+            "location_choices": location_choices(request.user),
             # The page enables Branch/Location only for these modules; the
             # rest have no branch on the document to filter by.
             "location_sources": ",".join(sorted(LOCATION_SOURCES)),

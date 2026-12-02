@@ -173,7 +173,9 @@ class OnlyChicksPlacementTests(ChicksTestCase):
     def test_a_farm_outside_their_scope_stays_closed(self):
         profile = GroupAccessProfile.objects.create(group=self.group, all_farms=False)
         profile.farms.set([])
-        self.assertEqual(self.send("delete", self.url(self.placement)).status_code, 403)
+        # Not theirs at all, so it is answered as not there.
+        self.assertEqual(self.send("delete", self.url(self.placement)).status_code, 404)
+        self.assertTrue(StockTransfer.objects.filter(id=self.placement.id).exists())
 
     def test_the_lookups_the_screen_needs_answer(self):
         for name in ("stock_transfer_farm_batches", "stock_transfer_item_lookup",

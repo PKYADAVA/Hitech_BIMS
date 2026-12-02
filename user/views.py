@@ -24,7 +24,7 @@ from inventory.models import Warehouse
 from .models import (UserProfile, GroupTabPermission, GroupAccessProfile,
                      ImpersonationSettings)
 from .access import (MODULE_REGISTRY, ACTIONS, ALL_TAB_CODES,
-                     UNENFORCED_ACTIONS, UNENFORCED_FLAGS, iter_tabs, row_grants,
+                     UNENFORCED_ACTIONS, iter_tabs, row_grants,
                      ACTION_LABELS, action_applies, matrix_columns,
                      admin_role_ids, is_admin_role, is_protected_account)
 
@@ -132,7 +132,8 @@ def _home_context(request):
     permission-gated in the template)."""
     from broiler.models import BroilerFarm
     from .services.dashboard_widgets import dashboard_panels, withheld_panels
-    from .services.scoping import branches_for, farms_for, supervisors_for
+    from .services.scoping import (branches_for, farms_for, supervisors_for,
+                                   warehouses_for)
 
     user = getattr(request, "user", None)
     preview = _preview_group(request)
@@ -157,7 +158,7 @@ def _home_context(request):
         # a place to navigate from.
         "preview_mode": bool(preview) and request.GET.get("preview") == "1",
         "dash_widgets_order": min(card_positions) if card_positions else 99,
-        "trk_warehouses": Warehouse.objects.all().order_by("name"),
+        "trk_warehouses": warehouses_for(user, Warehouse.objects.all().order_by("name")),
         "trk_groups": HrGroup.objects.all().order_by("name"),
         "trk_designations": Designation.objects.all().order_by("title"),
         # Scoped: a user limited to one branch is offered that branch only.
@@ -207,6 +208,24 @@ def dashboard_access(request):
     })
 
 
+def _save_show_dashboard(request, group, wanted):
+    """Switch the role's dashboard on or off.  Returns why not, or None."""
+    from .models import GroupAccessProfile
+
+    profile = GroupAccessProfile.objects.filter(group=group).first()
+    if (profile.dashboard if profile else True) == wanted:
+        return None                          # nothing to write
+    refusal = _role_setting_refusal(request, group)
+    if refusal is None and not _role_is_set_up(group):
+        refusal = SET_UP_FIRST
+    if refusal:
+        return refusal
+    profile, _ = GroupAccessProfile.objects.get_or_create(group=group)
+    profile.dashboard = wanted
+    profile.save(update_fields=["dashboard"])
+    return None
+
+
 @login_required
 def dashboard_access_form(request):
     """Add or edit one group's dashboard access."""
@@ -227,6 +246,12 @@ def dashboard_access_form(request):
         ])
 
         messages.success(request, f"Dashboard access saved for “{group.name}”.")
+        if "show_dashboard" in request.POST:
+            problem = _save_show_dashboard(
+                request, group, request.POST["show_dashboard"] == "yes")
+            if problem:
+                messages.warning(
+                    request, f"“Show the dashboard” was not changed. {problem}")
         return redirect("dashboard_access")
 
     group_id = (request.GET.get("group") or "").strip()
@@ -250,7 +275,11 @@ def dashboard_access_form(request):
         })
     widgets.sort(key=lambda w: w["position"])
 
+    profile = getattr(selected, "access_profile", None) if selected else None
     return render(request, "dashboard_access_form.html", {
+        "show_dashboard": profile.dashboard if profile else True,
+        "role_set_up": bool(selected) and _role_is_set_up(selected),
+        "set_up_first": SET_UP_FIRST,
         "groups": Group.objects.order_by("name"),
         "selected_group": selected,
         "widgets": widgets,
@@ -370,6 +399,8 @@ def mobile_access_form(request):
                         and request.POST.get(f"p_{screen['tab']}_{a}") == "on")
                     for a in MOBILE_ACTIONS
                 }
+                if "upload" not in screen["actions"]:
+                    screen_state[screen["tab"]]["upload"] = None
 
         also = Group.objects.filter(id__in=request.POST.getlist("also")).exclude(
             id=group.id)
@@ -543,6 +574,7 @@ def _group_web_actions(group):
             "add": row.can_add,
             "edit": row.can_edit,
             "delete": row.can_delete,
+            "upload": row_grants(row, "upload", rows),
         }
     return out
 
@@ -578,10 +610,13 @@ def mobile_access_preview(request, group_id):
 @login_required
 def mobile_access_delete(request, group_id):
     """Clear a group's mobile access, returning it to the default."""
-    from .models import GroupMobileAccess
+    from .models import GroupMobileAccess, GroupMobileTabPermission
 
     group = get_object_or_404(Group, id=group_id)
     GroupMobileAccess.objects.filter(group=group).delete()
+    # The screen ticks too: left behind they went on restricting the role
+    # while the message below said it was cleared.
+    GroupMobileTabPermission.objects.filter(group=group).delete()
     messages.success(
         request,
         f"Mobile access cleared for “{group.name}” — it now sees every "
@@ -1276,8 +1311,82 @@ def manage_groups(request):
     # Four of the eight columns were decorative; Print is now enforced on
     # exports, and the editor says which of the rest still are.
     context["unenforced_actions"] = UNENFORCED_ACTIONS
-    context["unenforced_flags"] = UNENFORCED_FLAGS
     return render(request, "manage_groups.html", context)
+
+
+#: What the Organisation tab's Role Defaults saves, and nothing else does.
+ROLE_SCOPE_FIELDS = ("branches", "lines", "farms", "sectors",
+                     "customer_groups", "supplier_groups")
+
+
+def _role_is_set_up(group):
+    """Whether anything is saved for this role's web access.
+
+    Until then its users have full access, and giving it an access record ends
+    that: a role with a record and no Web ticks may open nothing.  So only the
+    Web tab may make the first one.
+    """
+    from .models import GroupAccessProfile, GroupTabPermission
+
+    return (GroupAccessProfile.objects.filter(group=group).exists()
+            or GroupTabPermission.objects.filter(group=group).exists())
+
+
+def _role_setting_refusal(request, group):
+    """Why this person may not change this role's access settings, or None."""
+    if _is_own_group(request, group.id):
+        return OWN_ACCESS_REFUSAL + " You belong to this group."
+    if not request.user.is_superuser and is_admin_role(group.id):
+        return "Only a superuser can change an Admin role."
+    return None
+
+
+SET_UP_FIRST = ("Save this role on the Web tab first. Until then its users have "
+                "full access.")
+
+
+def _role_from(value):
+    value = str(value or "").strip()
+    return Group.objects.filter(id=value).first() if value.isdigit() else None
+
+
+@login_required
+def role_data_scope(request):
+    """User > User Access Groups > Organisation > Role Defaults: which records
+    the users of one role may see.  Saves the data scope and nothing else."""
+    from .models import GroupAccessProfile
+
+    if request.method == "POST":
+        group = _role_from(request.POST.get("group"))
+        if group is None:
+            messages.error(request, "Select a role first.")
+            return redirect("role_data_scope")
+        refusal = _role_setting_refusal(request, group)
+        if refusal is None and not _role_is_set_up(group):
+            refusal = SET_UP_FIRST
+        if refusal:
+            messages.error(request, refusal)
+            return redirect(f"{reverse('role_data_scope')}?group={group.id}")
+
+        with transaction.atomic():
+            profile, _ = GroupAccessProfile.objects.get_or_create(group=group)
+            for field in ROLE_SCOPE_FIELDS:
+                setattr(profile, f"all_{field}",
+                        request.POST.get(f"all_{field}") == "on")
+            profile.save(update_fields=[f"all_{field}" for field in ROLE_SCOPE_FIELDS])
+            for field in ROLE_SCOPE_FIELDS:
+                getattr(profile, field).set(request.POST.getlist(f"{field}[]"))
+        messages.success(request, f"Role defaults saved for “{group.name}”.")
+        return redirect(f"{reverse('role_data_scope')}?group={group.id}")
+
+    selected = _role_from(request.GET.get("group"))
+    context = {"groups": Group.objects.order_by("name")}
+    context.update(build_web_access_context(selected.id if selected else None))
+    context["role_set_up"] = bool(selected) and _role_is_set_up(selected)
+    context["role_refusal"] = (_role_setting_refusal(request, selected)
+                               if selected else None)
+    context["set_up_first"] = SET_UP_FIRST
+    return render(request, "role_data_scope.html", context)
 
 
 @login_required
@@ -1328,7 +1437,7 @@ def delete_group(request):
 
 
 def _persist_web_access(request, group):
-    """Persist the Web-Access matrix + data scoping for *group*. Returns a
+    """Persist the Web-Access matrix and access type for *group*. Returns a
     redirect back to the Manage-User-Groups page with the group pre-selected."""
     # --- Permission matrix ---------------------------------------------------
     for tab_code in ALL_TAB_CODES:
@@ -1345,23 +1454,13 @@ def _persist_web_access(request, group):
             # Nothing ticked for this tab -> remove any stale row.
             GroupTabPermission.objects.filter(group=group, tab_code=tab_code).delete()
 
-    # --- Access profile + data scoping ---------------------------------------
+    # --- Access profile -------------------------------------------------------
+    # Only Access Type is this tab's. The data scope belongs to Organisation and
+    # the dashboard switch to Dashboard; this form does not send them, and a
+    # missing tick box reads as "off", so writing them here would wipe them.
     profile, _ = GroupAccessProfile.objects.get_or_create(group=group)
-    profile.is_superuser = request.POST.get("is_superuser") == "on"
     profile.access_type = request.POST.get("access_type", "sub_admin")
-    profile.login_type = request.POST.get("login_type", "password")
-    profile.sale_multiple_edit = request.POST.get("sale_multiple_edit") == "yes"
-    profile.sale_multiple_delete = request.POST.get("sale_multiple_delete") == "yes"
-    profile.dashboard = request.POST.get("dashboard", "yes") == "yes"
-
-    scope_fields = ["branches", "lines", "farms", "sectors",
-                    "customer_groups", "supplier_groups"]
-    for field in scope_fields:
-        setattr(profile, f"all_{field}", request.POST.get(f"all_{field}") == "on")
-    profile.save()
-
-    for field in scope_fields:
-        getattr(profile, field).set(request.POST.getlist(f"{field}[]"))
+    profile.save(update_fields=["access_type"])
 
     messages.success(request, f"Web access saved for group '{group.name}'.")
     return redirect(f"{reverse('user_groups')}?group={group.id}#webaccess")
@@ -1866,8 +1965,8 @@ def employee_access(request):
     """User > Employee Organization Access — one employee's data scope.
 
     Permissions (which tabs, which actions) stay with the groups; this decides
-    which *rows*. Where a profile exists it replaces the group's data scope
-    entirely — see user.services.scoping — so an employee with no profile is
+    which *rows*. Where a profile exists it replaces the group's branch, farm
+    and warehouse scope — see user.services.scoping — so an employee with no profile is
     scoped exactly as they were before this page existed.
     """
     from .models import EmployeeAccessProfile
@@ -1889,6 +1988,8 @@ def employee_access(request):
         "options": options,
         "rows": [_org_access_row(p, totals) for p in profiles],
         "batch_choices": EmployeeAccessProfile.BATCH_VISIBILITY_CHOICES,
+        # The role the tab bar came from, so going back keeps it chosen.
+        "role_tab_group": _role_from(request.GET.get("group")),
     })
 
 

@@ -5,10 +5,11 @@ from django.shortcuts import render, get_object_or_404, redirect
 
 # Data scoping: every user-facing option list below is narrowed to the
 # branches / farms / warehouses the signed-in user is scoped to.
-from user.services.scoping import (branches_for, customers_for, farms_for,
-                                   scope_any, scope_multi, scope_or_null,
-                                   suppliers_for, supervisors_for,
-                                   warehouses_for)
+from user.services.scoping import (allowed_ids, branches_for, customers_for,
+                                   farm_ids_for, farms_for, lines_for, scope_any,
+                                   scope_multi,
+                                   scope_or_null, scope_queryset, suppliers_for,
+                                   supervisors_for, warehouse_choices, warehouses_for)
 from django.contrib.auth.decorators import login_required
 from django.utils.decorators import method_decorator
 from django.views import View
@@ -44,6 +45,7 @@ from datetime import date, timedelta
 from django.utils import timezone
 import json
 import logging
+from user.services.record_reach import limits_for, records_in_reach
 
 logger = logging.getLogger(__name__)
 
@@ -1022,7 +1024,13 @@ def broiler_batch_next_name(request, farm_id):
     return JsonResponse({"name": BroilerBatch.next_batch_name(farm)})
 
 
-def _batch_form_context():
+def _rows_in_reach(rows, key, ids):
+    """Cached rows narrowed to one user's limit.  The cache is shared by
+    everyone, so this runs on every request and never writes back."""
+    return rows if ids is None else [row for row in rows if row[key] in ids]
+
+
+def _batch_form_context(user):
     """Everything the Add Batch form picks from.
 
     The list page needs the sheds for its inline edit rows, and the add page
@@ -1034,6 +1042,9 @@ def _batch_form_context():
     if not broiler_farms:
         broiler_farms = list(BroilerFarm.objects.values())
         cache.set(cache_key, broiler_farms)
+    reach = farm_ids_for(user)
+    broiler_farms = _rows_in_reach(broiler_farms, "id", reach)
+    sheds = _rows_in_reach(batch_shed_options(), "farm_id", reach)
     return {
         "broiler_farms": broiler_farms,
         # Narrowed to the branches these farms are on, so the picker
@@ -1042,7 +1053,7 @@ def _batch_form_context():
             id__in={f["branch_id"] for f in broiler_farms if f["branch_id"]}
         ).order_by("branch_name"),
         "breeds": Breed.objects.filter(is_active=True).order_by("description"),
-        "sheds": batch_shed_options(),
+        "sheds": sheds,
     }
 
 
@@ -1051,7 +1062,7 @@ class BroilerBatchTemplateView(View):
     """View for rendering the broiler batch template."""
 
     def get(self, request):
-        return render(request, "broiler_batch.html", _batch_form_context())
+        return render(request, "broiler_batch.html", _batch_form_context(request.user))
 
 
 @method_decorator(login_required, name="dispatch")
@@ -1064,7 +1075,7 @@ class BroilerBatchFormTemplateView(View):
     """
 
     def get(self, request):
-        return render(request, "broiler_batch_form.html", _batch_form_context())
+        return render(request, "broiler_batch_form.html", _batch_form_context(request.user))
 
 @method_decorator(login_required, name="dispatch")
 class BroilerDiseaseTemplateView(View):
@@ -1076,7 +1087,8 @@ class BroilerDiseaseTemplateView(View):
         if not broiler_farms:
             broiler_farms = list(BroilerFarm.objects.values())
             cache.set(cache_key, broiler_farms)
-        context = {"broiler_farms": broiler_farms}
+        context = {"broiler_farms": _rows_in_reach(broiler_farms, "id",
+                                                   farm_ids_for(request.user))}
         return render(request, "broiler_disease.html", context)
 
 @method_decorator(login_required, name="dispatch")
@@ -1096,9 +1108,11 @@ class SupervisorAPI(BaseAPIView):
                 })
 
             cache_key = "supervisor_list"
+            branches = allowed_ids(request.user, "branches")
             cached_data = self.get_cached_data(cache_key)
             if cached_data:
-                return JsonResponse(cached_data, safe=False)
+                return JsonResponse(_rows_in_reach(cached_data, "branch", branches),
+                                    safe=False)
 
             supervisors = list(
                 Supervisor.objects.select_related("branch")
@@ -1106,7 +1120,8 @@ class SupervisorAPI(BaseAPIView):
                 .values("id", "name", "branch_name", "branch", "employee")
             )
             self.set_cached_data(cache_key, supervisors)
-            return JsonResponse(supervisors, safe=False)
+            return JsonResponse(_rows_in_reach(supervisors, "branch", branches),
+                                safe=False)
         except Exception as e:
             return self.handle_exception(e)
 
@@ -1190,6 +1205,20 @@ def _broiler_line_to_dict(line: BroilerLine) -> dict:
         "is_locked": line.is_locked,
     }
 
+def _rename_line_on_farms(line, old_name):
+    """A farm names its line in text, so a renamed line takes its farms with
+    it; otherwise they would fall off the line, and out of any Line limit.
+    Left alone where another line of the branch still has the old name."""
+    new_name = line.description.strip()
+    if new_name == old_name.strip() or BroilerLine.objects.filter(
+            branch_id=line.branch_id, description__iexact=old_name.strip()
+            ).exclude(pk=line.pk).exists():
+        return
+    if BroilerFarm.objects.filter(branch_id=line.branch_id,
+                                  line__iexact=old_name.strip()).update(line=new_name):
+        cache.delete("broiler_farm_list")
+
+
 @method_decorator(login_required, name="dispatch")
 class BroilerLineAPI(BaseAPIView):
     """API endpoints for BroilerLine operations."""
@@ -1200,7 +1229,8 @@ class BroilerLineAPI(BaseAPIView):
                 line = BroilerLine.objects.select_related("region", "branch").get(id=id)
                 return JsonResponse(_broiler_line_to_dict(line))
 
-            lines = BroilerLine.objects.select_related("region", "branch").all()
+            lines = lines_for(
+                request.user, BroilerLine.objects.select_related("region", "branch").all())
             return JsonResponse([_broiler_line_to_dict(l) for l in lines], safe=False)
         except Exception as e:
             return self.handle_exception(e)
@@ -1242,10 +1272,13 @@ class BroilerLineAPI(BaseAPIView):
             if not region or not branch:
                 return JsonResponse({"error": "Select a valid region and branch."}, status=400)
             with transaction.atomic():
+                old_branch, old_name = line.branch_id, line.description
                 line.region = region
                 line.branch = branch
                 line.description = data["description"]
                 line.save()
+                if old_branch == branch.id:
+                    _rename_line_on_farms(line, old_name)
             return JsonResponse({"message": "Line updated"})
         except Exception as e:
             return self.handle_exception(e)
@@ -1318,7 +1351,9 @@ def get_lines_by_branch(request) -> JsonResponse:
             return JsonResponse({'lines': []})
         if not branches_for(request.user).filter(id=branch_id).exists():
             return JsonResponse({'lines': []})
-        lines = list(BroilerLine.objects.filter(branch_id=branch_id, is_active=True).values('id', 'description'))
+        lines = list(lines_for(
+            request.user, BroilerLine.objects.filter(branch_id=branch_id, is_active=True))
+            .values('id', 'description'))
         return JsonResponse({'lines': lines})
     except Exception as e:
         logger.error(f"Error in get_lines_by_branch: {str(e)}", exc_info=True)
@@ -1725,7 +1760,7 @@ class FarmerFarmSetupRequestAPI(BaseAPIView):
 
             qs = (FarmerFarmSetupRequest.objects.select_related("branch", "farmer_group", "submitted_by")
                   .prefetch_related("attachments"))
-            qs = scope_multi(request.user, qs, branches="branch_id")
+            qs = records_in_reach(request.user, qs)
             qs = _apply_place_filters(request, qs, branch="branch")
             if not user_can(request.user, "farmer_farm_setup_request_list", "edit"):
                 # A non-reviewer sees every draft in their branch — any of
@@ -1972,9 +2007,11 @@ class BroilerBatchAPI(BaseAPIView):
                 })
 
             cache_key = "broiler_batch_list"
+            reach = farm_ids_for(request.user)
             cached_data = self.get_cached_data(cache_key)
             if cached_data:
-                return JsonResponse(cached_data, safe=False)
+                return JsonResponse(_rows_in_reach(cached_data, "broiler_farm_id", reach),
+                                    safe=False)
 
             broiler_batches = list(
                 BroilerBatch.objects.select_related("broiler_farm", "breed", "shed")
@@ -1990,7 +2027,8 @@ class BroilerBatchAPI(BaseAPIView):
                         "created_at", "end_date", "is_closed", "closed_on")
             )
             self.set_cached_data(cache_key, broiler_batches)
-            return JsonResponse(broiler_batches, safe=False)
+            return JsonResponse(_rows_in_reach(broiler_batches, "broiler_farm_id", reach),
+                                safe=False)
         except Exception as e:
             return self.handle_exception(e)
 
@@ -2083,9 +2121,13 @@ class BroilerDiseaseAPI(BaseAPIView):
                 })
             
             cache_key = "broiler_disease_list"
+            shown = (None if limits_for(request.user) is None else set(
+                records_in_reach(request.user, BroilerDisease.objects.all())
+                .values_list("id", flat=True)))
             cached_data = self.get_cached_data(cache_key)
             if cached_data:
-                return JsonResponse(cached_data, safe=False)
+                return JsonResponse(_rows_in_reach(cached_data, "id", shown),
+                                    safe=False)
             
             broiler_diseases = list(
                 BroilerDisease.objects.values(
@@ -2096,7 +2138,8 @@ class BroilerDiseaseAPI(BaseAPIView):
                 disease["image"] = request.build_absolute_uri(disease["image"]) if disease["image"] else None
             
             self.set_cached_data(cache_key, broiler_diseases)
-            return JsonResponse(broiler_diseases, safe=False)
+            return JsonResponse(_rows_in_reach(broiler_diseases, "id", shown),
+                                safe=False)
         except Exception as e:
             return self.handle_exception(e)
 
@@ -2156,7 +2199,8 @@ class BroilerFarmShedTemplateView(View):
                         in OrganizationCentre.objects.select_related("company").all()
                         if oc.branch_id}
         farms = []
-        for f in BroilerFarm.objects.select_related("branch").order_by("farm_code"):
+        for f in farms_for(request.user, BroilerFarm.objects.select_related("branch")
+                           .order_by("farm_code")):
             oc = oc_by_branch.get(f.branch_id)
             farms.append({
                 "id": f.id, "farm_code": f.farm_code, "farm_name": f.farm_name,
@@ -2213,8 +2257,11 @@ class BroilerFarmShedAPI(BaseAPIView):
             if id:
                 s = BroilerFarmShed.objects.select_related("farm").get(id=id)
                 return JsonResponse(_farm_shed_to_dict(s))
-            sheds = (BroilerFarmShed.objects.select_related("farm")
-                     .order_by("farm__farm_code", "shed_no"))
+            sheds = scope_queryset(
+                request.user,
+                BroilerFarmShed.objects.select_related("farm")
+                .order_by("farm__farm_code", "shed_no"),
+                "farms", "farm_id")
             return JsonResponse([_farm_shed_to_dict(s) for s in sheds], safe=False)
         except Exception as e:
             return self.handle_exception(e)
@@ -2358,7 +2405,8 @@ class BroilerFarmAPI(BaseAPIView):
                 farm_flags, farm_occupancy, shed_totals, utilisation)
 
             broiler_farms = list(
-                BroilerFarm.objects.select_related("branch", "supervisor", "farmer")
+                farms_for(request.user,
+                          BroilerFarm.objects.select_related("branch", "supervisor", "farmer"))
                 .order_by("farm_code")
                 .values(
                     "id", "farm_code", "farm_name", "region", "line", "farm_type",
@@ -3929,6 +3977,7 @@ class MedicineEntryAPI(BaseAPIView):
 
             qs = (MedicineVaccineEntry.objects.select_related("farm__branch", "batch", "item")
                   .prefetch_related("attachments"))
+            qs = records_in_reach(request.user, qs)
             qs = _apply_place_filters(request, qs, branch="farm__branch")
             from_date = (request.GET.get("from_date") or "").strip()
             to_date = (request.GET.get("to_date") or "").strip()
@@ -4563,7 +4612,9 @@ class BirdSaleReceiptFormTemplateView(View):
         return render(request, "bird_sale_receipt_form.html", {
             "instance": BirdSaleReceipt.objects.filter(id=id).first() if id else None,
             "multi_ids_json": json.dumps(multi_ids),
-            "locations": Warehouse.objects.order_by("name"),
+            "locations": warehouse_choices(
+                request.user,
+                BirdSaleReceipt.objects.filter(id=id).first() if id else None),
             "customers": customers_for(request.user, Customer.objects.order_by("name")),
             "farmers": Farmer.objects.order_by("farmer_name"),
             "accounts": bank_cash_accounts(),   # receipt into a Bank/Cash master account
@@ -4586,6 +4637,7 @@ class BirdSaleReceiptAPI(BaseAPIView):
             qs = (BirdSaleReceipt.objects
                   .select_related("customer", "farmer", "location", "receipt_account")
                   .prefetch_related("attachments"))
+            qs = records_in_reach(request.user, qs)
             qs = _apply_place_filters(request, qs, warehouse="location")
             from_date = (request.GET.get("from_date") or "").strip()
             to_date = (request.GET.get("to_date") or "").strip()
@@ -4935,7 +4987,15 @@ def production_pl_report(request):
         "report": report,
         "pl": build_production_pl(report, batch) if report else None,
         "company": CompanyProfile.get_solo(),
+        # The boxes that type in other costs and revenues need Edit on this report.
+        "can_enter": _may_enter_pl_figures(request.user),
     })
+
+
+def _may_enter_pl_figures(user):
+    from user.access import user_can
+
+    return user_can(user, "production_pl_report", "edit")
 
 
 def _std_fcr(batch, costing):
@@ -6511,7 +6571,8 @@ def broiler_batch_report(request):
 
     # Schema dropdown: only schemes whose master-defined date range covers the
     # batch's placement date (region-matched); auto-select the applicable one.
-    schemes = GrowingChargeScheme.objects.filter(is_active=True)
+    schemes = records_in_reach(request.user,
+                               GrowingChargeScheme.objects.filter(is_active=True))
     selected_schema_id = int(schema_id) if schema_id.isdigit() else None
     if batch:
         placement = _placement_date(batch)
@@ -9977,7 +10038,8 @@ def gc_realization_report(request):
     # schemes could this filter bar's own batches even be under" — same
     # narrowing the Batch History Report's own Schema dropdown already does,
     # just region-wide here since this page filters by branch, not one batch.
-    schemes = GrowingChargeScheme.objects.filter(is_active=True)
+    schemes = records_in_reach(request.user,
+                               GrowingChargeScheme.objects.filter(is_active=True))
     if branch_id.isdigit():
         schemes = schemes.filter(Q(branch_id=branch_id) | Q(branch__isnull=True),
                                  region_id=Branch.objects.filter(id=branch_id)
@@ -10736,9 +10798,12 @@ class GrowingChargeSchemeAPI(BaseAPIView):
                     data[related_name] = rows
                 return JsonResponse(data)
 
+            shown = (None if limits_for(request.user) is None else set(
+                records_in_reach(request.user, GrowingChargeScheme.objects.all())
+                .values_list("id", flat=True)))
             cached = self.get_cached_data(GROWING_CHARGE_LIST_CACHE_KEY)
             if cached:
-                return JsonResponse(cached, safe=False)
+                return JsonResponse(_rows_in_reach(cached, "id", shown), safe=False)
 
             schemes = []
             for s in GrowingChargeScheme.objects.select_related("branch"):
@@ -10761,7 +10826,7 @@ class GrowingChargeSchemeAPI(BaseAPIView):
                     "is_locked": s.is_locked,
                 })
             self.set_cached_data(GROWING_CHARGE_LIST_CACHE_KEY, schemes)
-            return JsonResponse(schemes, safe=False)
+            return JsonResponse(_rows_in_reach(schemes, "id", shown), safe=False)
         except Exception as e:
             return self.handle_exception(e)
 
@@ -12650,8 +12715,10 @@ def farmer_farm_report(request):
     # in play — under one they are not "missing", they simply do not match, and
     # listing them there would read as a gap that is not there.
     if not farm_filtered:
+        # Checked against every farm, not only the ones listed: a farmer whose
+        # farm is outside this user's limit is not a farmer without one.
         loose = Farmer.objects.select_related("farmer_group").exclude(
-            id__in={f.farmer_id for f in farms if f.farmer_id})
+            id__in=BroilerFarm.objects.exclude(farmer=None).values("farmer_id"))
         if group_id.isdigit():
             loose = loose.filter(farmer_group_id=group_id)
         rows += [{"farmer": f, "farm": None} for f in loose.order_by("farmer_name")]
@@ -12680,7 +12747,7 @@ def farmer_farm_report(request):
         "branches": branches_for(request.user),
         "supervisors": supervisors_for(request.user, Supervisor.objects.order_by("name")),
         "all_farms": farms_for(request.user, BroilerFarm.objects.order_by("farm_name")),
-        "lines": (BroilerFarm.objects.exclude(line="")
+        "lines": (farms_for(request.user).exclude(line="")
                   .values_list("line", flat=True).distinct().order_by("line")),
     })
 

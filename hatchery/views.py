@@ -8,7 +8,8 @@ from django.shortcuts import render, get_object_or_404
 # farms and warehouses the signed-in user is scoped to.
 from user.services.scoping import (scope_any, branches_for, customers_for,
                                    farms_for, suppliers_for,
-                                   supervisors_for, warehouses_for)
+                                   supervisors_for, warehouse_choices,
+                                   warehouses_for)
 from django.contrib.auth.decorators import login_required
 from django.utils.decorators import method_decorator
 from django.views import View
@@ -37,6 +38,7 @@ from .models import (
     ChickSale, ChickSaleItem, ChangeRequest,
     ChickSaleReceipt, ChickSaleAttachment, ChickSaleReceiptAttachment,
 )
+from user.services.record_reach import records_in_reach
 
 logger = logging.getLogger(__name__)
 
@@ -498,8 +500,10 @@ class EggPurchaseAPI(BaseAPIView):
                 )
                 return JsonResponse(_egg_purchase_to_dict(ep))
 
-            queryset = EggPurchase.objects.select_related("supplier", "warehouse").prefetch_related(
-                "items__item", "attachments")
+            queryset = records_in_reach(
+                request.user,
+                EggPurchase.objects.select_related("supplier", "warehouse").prefetch_related(
+                    "items__item", "attachments"))
             supplier_id = request.GET.get("supplier")
             if supplier_id:
                 queryset = queryset.filter(supplier_id=supplier_id)
@@ -618,7 +622,8 @@ class EggGradingFormTemplateView(View):
             "request_mode": request_mode,
             "suppliers": suppliers_for(request.user,
                                        Supplier.objects.all().order_by("name")),
-            "storage_locations": Warehouse.objects.all().order_by("name"),
+            "storage_locations": warehouse_choices(
+                request.user, EggGrading.objects.filter(id=id).first() if id else None),
             "items": _items_for_form(id, ("hatchery.EggGrading", "id", "item_id"),
                                      ("hatchery.EggGradingHatchItem", "egg_grading_id", "hatch_item_id")),
             "next_transaction_no": EggGrading._next_transaction_no() if id is None else None,
@@ -733,9 +738,10 @@ class EggGradingAPI(BaseAPIView):
                 return JsonResponse(_egg_grading_to_dict(eg))
 
             results = []
-            for eg in EggGrading.objects.select_related(
+            gradings = records_in_reach(request.user, EggGrading.objects.select_related(
                 "storage_location", "supplier", "purchase_invoice", "item"
-            ).prefetch_related("hatch_items__hatch_item", "attachments"):
+            ).prefetch_related("hatch_items__hatch_item", "attachments"))
+            for eg in gradings:
                 hatch_egg_summary = ", ".join(
                     f"{row.hatch_item.item_code} ({row.quantity})" for row in eg.hatch_items.all()
                 )
@@ -953,8 +959,10 @@ class DeliveryChallanAPI(BaseAPIView):
             if id:
                 return JsonResponse(_delivery_challan_to_dict(
                     get_object_or_404(DeliveryChallan.objects.select_related("customer", "warehouse"), id=id)))
-            challans = list(DeliveryChallan.objects.select_related("customer")
-                           .prefetch_related("items", "chick_sales", "attachments").all())
+            challans = list(records_in_reach(
+                request.user,
+                DeliveryChallan.objects.select_related("customer")
+                .prefetch_related("items", "chick_sales", "attachments")))
 
             from sales.views import customer_balance_timelines, customer_balance_as_of
             timelines = customer_balance_timelines(
@@ -1376,6 +1384,16 @@ class TraySetListTemplateView(View):
         return render(request, "tray_set_list.html")
 
 
+def _grading_choices(user, tray_setting_id=None):
+    """The gradings a tray set may be made from: the user's own, plus the one
+    the tray set on screen already uses, so its box is never left empty."""
+    mine = records_in_reach(user, EggGrading.objects.all()).values("pk")
+    keep = (TraySetting.objects.filter(pk=tray_setting_id).values("grading_id")
+            if tray_setting_id else EggGrading.objects.none().values("pk"))
+    return (EggGrading.objects.filter(Q(pk__in=mine) | Q(pk__in=keep))
+            .order_by("-date", "-id"))
+
+
 @method_decorator(login_required, name="dispatch")
 class TraySetFormTemplateView(View):
     def get(self, request, id: Optional[int] = None, request_mode: bool = False):
@@ -1384,7 +1402,7 @@ class TraySetFormTemplateView(View):
             "request_mode": request_mode,
             "hatcheries": Hatchery.objects.filter(is_active=True).order_by("hatchery_name"),
             "employees": Employee.objects.all().order_by("full_name"),
-            "gradings": EggGrading.objects.all().order_by("-date", "-id"),
+            "gradings": _grading_choices(request.user, id),
             "suppliers": suppliers_for(request.user,
                                        Supplier.objects.all().order_by("name")),
             "setters": Setter.objects.filter(is_active=True).select_related("hatchery").order_by("setter_no"),
@@ -1873,9 +1891,11 @@ class ChickSaleAPI(BaseAPIView):
                 cs = get_object_or_404(
                     ChickSale.objects.select_related("customer", "warehouse", "delivery_challan"), id=id)
                 return JsonResponse(_chick_sale_to_dict(cs))
-            sales = list(ChickSale.objects.select_related(
-                "customer", "warehouse", "delivery_challan").prefetch_related(
-                "items__item", "attachments").all())
+            sales = list(records_in_reach(
+                request.user,
+                ChickSale.objects.select_related(
+                    "customer", "warehouse", "delivery_challan")
+                .prefetch_related("items__item", "attachments")))
 
             from sales.views import customer_balance_timelines, customer_balance_as_of
             timelines = customer_balance_timelines(
@@ -2230,10 +2250,11 @@ class DeliveryChallanReportView(View):
         to_date = request.GET.get("to_date", "").strip()
         customer = request.GET.get("customer", "").strip()
 
-        # A challan has no warehouse of its own; it inherits the scope of the
-        # chick sales it carries.
+        # Narrowed by the challan's own warehouse, and by those of the chick
+        # sales it carries: a challan may name none itself.
         qs = scope_any(request.user, DeliveryChallan.objects.filter(),
-                       sectors="chick_sales__warehouse_id").select_related(
+                       sectors="chick_sales__warehouse_id")
+        qs = records_in_reach(request.user, qs).select_related(
             "customer").prefetch_related("items__item", "chick_sales")
         if from_date:
             qs = qs.filter(date__gte=date_from_query(from_date))
@@ -2351,7 +2372,9 @@ class ChickSaleReceiptFormTemplateView(View):
         import json as _json
         return render(request, "chick_sale_receipt_form.html", {
             "instance": ChickSaleReceipt.objects.filter(id=id).first() if id else None,
-            "locations": Warehouse.objects.order_by("name"),
+            "locations": warehouse_choices(
+                request.user,
+                ChickSaleReceipt.objects.filter(id=id).first() if id else None),
             "customers": customers_for(request.user, Customer.objects.order_by("name")),
             "accounts": bank_cash_accounts(),   # receipt into a Bank/Cash master account
             "payment_modes": active_payment_modes("receipt"),
@@ -2413,6 +2436,7 @@ class ChickSaleReceiptAPI(BaseAPIView):
                 return JsonResponse(_chick_sale_receipt_to_dict(row))
             qs = ChickSaleReceipt.objects.select_related(
                 "customer", "location", "receipt_account").prefetch_related("attachments")
+            qs = records_in_reach(request.user, qs)
             from_date = (request.GET.get("from_date") or "").strip()
             to_date = (request.GET.get("to_date") or "").strip()
             if from_date:

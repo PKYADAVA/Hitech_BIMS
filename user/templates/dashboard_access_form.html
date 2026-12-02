@@ -60,7 +60,8 @@
 {% endblock %}
 
 {% block content %}
-{% include '_user_management_subnavbar.html' with active_tab='dashboard_access' %}
+{% include '_user_management_subnavbar.html' with active_tab='user_groups' %}
+{% include '_role_access_tabs.html' with role=selected_group role_tab='dashboard' %}
 <div class="container-fluid px-0">
   <div class="da-head">
     <i class="fas fa-gauge-high fa-lg"></i>
@@ -102,6 +103,15 @@
 
       <form method="post">
         {% csrf_token %}
+        <div class="da-note">
+          <b>Show the dashboard</b>
+          <label class="me-3 mt-1"><input type="radio" name="show_dashboard" value="yes"
+                 {% if show_dashboard %}checked{% endif %}{% if not role_set_up %} disabled{% endif %}> Yes</label>
+          <label class="mt-1"><input type="radio" name="show_dashboard" value="no"
+                 {% if not show_dashboard %}checked{% endif %}{% if not role_set_up %} disabled{% endif %}> No, open the first page they may use</label>
+          {% if not role_set_up %}<div>{{ set_up_first }}</div>
+          {% else %}<div>A user in several roles keeps the dashboard if any of them has it.</div>{% endif %}
+        </div>
         <input type="hidden" name="group" value="{{ selected_group.id }}">
         <table class="da-table" id="da-table" data-access-tree>
           <colgroup>

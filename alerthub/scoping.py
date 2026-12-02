@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from django.db.models import Q
 
-from user.services.scoping import allowed_ids, is_unscoped
+from user.services.scoping import allowed_ids, farm_ids_for, is_unscoped
 
 #: notification field -> the GroupAccessProfile scope that governs it.
 #: ``org_centre`` is absent by design: GroupAccessProfile has no organization
@@ -72,7 +72,8 @@ def scope_filter(user) -> Q:
 
     condition = Q()
     for field, scope in SCOPE_FIELDS.items():
-        ids = allowed_ids(user, scope)
+        # For farms, the Line and Branch limits too, not the Farm box alone.
+        ids = farm_ids_for(user) if scope == "farms" else allowed_ids(user, scope)
         if ids is None:
             continue
         condition &= Q(**{f"{field}__in": ids}) | Q(**{f"{field}__isnull": True})

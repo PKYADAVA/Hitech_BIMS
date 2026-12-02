@@ -115,16 +115,6 @@ WRITE_RIGHTS = {
     "delete": ("delete",),
 }
 
-# Access-Settings switches that are stored and never read, and why. Dashboard
-# used to be on this list and is now enforced; these four cannot be until the
-# feature behind each exists:
-#   is_superuser        — access_type = Admin already does this; a second,
-#                         quieter way to grant everything is worse than none.
-#   login_type          — there is no OTP flow to select.
-#   sale_multiple_edit  — there is no bulk edit or delete in Sales; the
-#   sale_multiple_delete  group-delete endpoints belong to Broiler daily entry.
-UNENFORCED_FLAGS = ["is_superuser", "login_type",
-                    "sale_multiple_edit", "sale_multiple_delete"]
 
 # Module (navbar dropdown) -> list of sections; each section -> list of tabs.
 # tab = (code / url-name, human label). `extra_urls` (optional 3rd item) lists
@@ -619,7 +609,7 @@ MODULE_REGISTRY = [
                 "label": "User Management",
                 "tabs": [
                     ("create_user", "Create User"),
-                    ("user_groups", "User Access Groups"),
+                    ("user_groups", "User Access Groups", ("role_data_scope",)),
                     ("dashboard_access", "Dashboard Access",
                      ("dashboard_access_form", "dashboard_access_preview")),
                     ("mobile_access", "Mobile Access",
@@ -798,6 +788,22 @@ for _nav, _s, _code, _l, _extra in iter_tabs():
     URLNAME_TO_TAB[_code] = _code
     for _u in _extra:
         URLNAME_TO_TAB[_u] = _code
+
+#: Asking for a change to a locked record is what someone without Edit does, so
+#: the address needs the screen's View right and no more: opening the form and
+#: sending the proposal.  Until these were named, any login could do both on any
+#: record its limits reached, whatever its role gave on the screen.
+REQUEST_CHANGE_URLS = {
+    _base + "_request_change": _base + "_list"
+    for _base in (
+        "bird_sale", "bird_sale_receipt", "chick_sale", "chick_sale_receipt",
+        "chicks_purchase", "credit_note", "customer_credit_note",
+        "customer_debit_note", "daily_entry", "daily_entry_single", "debit_note",
+        "delivery_challan", "egg_grading", "egg_purchase",
+        "farm_location_capture", "general_purchase", "hatch_entry", "hatchery",
+        "payment", "sales_invoice", "sales_receipt", "tray_set")
+}
+URLNAME_TO_TAB.update(REQUEST_CHANGE_URLS)
 
 
 #: Endpoints that two tabs share. Daily Entry and Single Batch Daily Entry are
@@ -1418,7 +1424,7 @@ SELF_RULED_WRITES = frozenset({
 
 
 def _is_self_ruled(url_name):
-    if url_name in SELF_RULED_WRITES:
+    if url_name in SELF_RULED_WRITES or url_name in REQUEST_CHANGE_URLS:
         return True
     # Layer documents have their own workflow rights (submit, approve, post)
     # and check the attachment rights themselves.
@@ -1429,6 +1435,7 @@ def _is_self_ruled(url_name):
 #: Forms whose name does not say what a POST to them does.
 _PAGE_OPERATIONS = {
     "assign_groups": "change", "employee_access": "change",
+    "role_data_scope": "change",
     "dashboard_access_form": "change", "mobile_access_form": "change",
     "env_default_thresholds": "change", "env_tapo_account": "change",
     "sms_settings_test": "change", "whatsapp_settings_test": "change",
@@ -1439,6 +1446,44 @@ _PAGE_OPERATIONS = {
     "breed_standard_save": "change", "organization_centre_mapping_save": "change",
     # Cancelling one of these removes it, and the view asks for Delete.
     "api_voucher_cancel": "delete", "api_petty_expense_cancel": "delete",
+}
+
+#: Addresses that change data and that no screen claims, so the matrix let any
+#: signed-in user through: ``url name -> (screen, operation)``.  Only *changing*
+#: is held to the screen's right.  Reading stays as it was, because several of
+#: these also answer the dropdowns of other screens.  ``operation`` is None to
+#: let the url name and method say what is being done.
+#:
+#: An address that changes data and is not here, or mapped to a screen some other
+#: way, is open to any login.  user/tests/test_unmapped_writes.py lists what is
+#: still open on purpose.
+UNMAPPED_WRITES = {
+    # The list address of a master also takes the save of a new row.
+    "category_list": ("item_category", None),
+    "item_list": ("items", None),
+    "uom_list": ("unit_of_measurement", None),
+    "vendor_group_list": ("vendor_groups", None),
+    "financial_year_list": ("fin_year", None),
+    "sales_price_list": ("sales_price_master", None),
+    "chart-of-accounts_update": ("coa", None),
+    "chart-of-accounts_delete": ("coa", None),
+    "broiler_batches_create": ("broiler_batch", None),
+    "feed_phase_master_duplicate": ("feed_phase_master_list", None),
+    "gc_settlement_recalculate": ("gc_settlement", None),
+    # Typing in the other costs and revenues on the P&L page changes figures.
+    "production_pl_entry_save": ("production_pl_report", "change"),
+    "route_save_as_template": ("farm_map_planner", None),
+    "attendance": ("employee_attendance", None),
+    # Sending the file needs Upload as well, which is asked first.
+    "company_profile_logo": ("company_profile", "change"),
+    # A set of mappings that is replaced as a whole.
+    "warehouse_mapping_save_branch": ("warehouse_mapping", "change"),
+    "warehouse_mapping_save_hatchery": ("warehouse_mapping", "change"),
+    "warehouse_mapping_save_office_hatchery": ("warehouse_mapping", "change"),
+    "farm_location_capture_clear": ("farm_location_capture_list", "change"),
+    "env_alert_acknowledge": ("env_alert_list", "change"),
+    "env_alert_clear_all": ("env_alert_list", "delete"),
+    "env_hub_regenerate_token": ("env_hub_list", "change"),
 }
 
 #: Words in a url name that say what posting to it does.

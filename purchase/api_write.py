@@ -176,6 +176,7 @@ def _make_write_view(spec):
     class _WriteView(V1ViewMixin, APIView):
         permission_classes = [IsAuthenticated, DocumentPermission]
         tab_code = MODEL_TABS[f"{model._meta.app_label}.{model.__name__}"]
+        record_model = model
 
         def get(self, request, pk):
             instance = model.objects.filter(pk=pk).first()

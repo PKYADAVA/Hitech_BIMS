@@ -9,7 +9,8 @@ from django.shortcuts import render, get_object_or_404, redirect
 # farms and warehouses the signed-in user is scoped to.
 from user.services.scoping import (allowed_ids, scope_any, suppliers_for,
                                    branches_for, farms_for,
-                                   supervisors_for, warehouses_for)
+                                   supervisors_for, warehouse_choices,
+                                   warehouses_for)
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
@@ -33,6 +34,7 @@ from .models import (ChicksPurchase, ChicksPurchaseItem, ChicksPurchaseAttachmen
                      SupplierShippingAddress, TaxMaster)
 import json
 from Hitech_BIMS.entry_dates import date_from_query
+from user.services.record_reach import records_in_reach
 
 # Used only by the billing/shipping address modals (state field itself is
 # picklist-bound, see picklist.bindable_fields.BINDABLE_FIELDS).
@@ -947,8 +949,8 @@ def general_purchase_api_list(request):
     warehouse = (request.GET.get("warehouse") or "").strip()
 
     # The warehouse a purchase landed in is on its lines, so scope through them.
-    qs = scope_any(request.user, GeneralPurchase.objects.filter(),
-                   sectors="items__farm_warehouse_id").select_related("supplier").prefetch_related(
+    qs = records_in_reach(request.user, GeneralPurchase.objects.all()
+                          ).select_related("supplier").prefetch_related(
         "items__item", "items__farm_warehouse", "attachments")
     if from_date:
         qs = qs.filter(date__gte=date_from_query(from_date))
@@ -1307,8 +1309,8 @@ def chicks_purchase_api_list(request):
     from_date = (request.GET.get("from_date") or "").strip()
     to_date = (request.GET.get("to_date") or "").strip()
 
-    qs = scope_any(request.user, ChicksPurchase.objects.filter(),
-                   sectors="items__farm_warehouse_id").select_related("supplier", "item").prefetch_related(
+    qs = records_in_reach(request.user, ChicksPurchase.objects.all()
+                          ).select_related("supplier", "item").prefetch_related(
         "items__farm_warehouse", "items__farm", "attachments")
     if from_date:
         qs = qs.filter(date__gte=date_from_query(from_date))
@@ -1362,7 +1364,7 @@ def _payment_form_context(user, p=None, request_mode=False):
         "request_mode": request_mode,
         "next_payment_no": SupplierPayment._next_payment_no() if not p else None,
         "suppliers": suppliers_for(user, Supplier.objects.order_by("name")),
-        "locations": Warehouse.objects.order_by("name"),
+        "locations": warehouse_choices(user, p),
         "accounts": _bank_cash_accounts(),
         "today": timezone.localdate().isoformat(),
         "payment_modes": active_payment_modes("payment"),
@@ -1574,7 +1576,7 @@ def _note_form_context(user, model, instance=None, request_mode=False):
         "note_kind": "Debit Note" if model is DebitNote else "Credit Note",
         "suppliers": suppliers_for(user, Supplier.objects.order_by("name")),
         "accounts": ChartOfAccount.objects.order_by("code"),
-        "sectors": Warehouse.objects.order_by("name"),
+        "sectors": warehouse_choices(user, instance),
         "today": timezone.localdate().isoformat(),
         "existing_rows_json": json.dumps(
             [_note_row_dict(instance)] if instance else []),
@@ -1660,6 +1662,7 @@ def _note_api(request, model):
     to_date = (request.GET.get("to_date") or "").strip()
     supplier_id = (request.GET.get("supplier") or "").strip()
     qs = model.objects.select_related("supplier", "account", "sector").prefetch_related("attachments")
+    qs = records_in_reach(request.user, qs)
     # Supplier.supplier_group is free text while the scope holds VendorGroup
     # rows, so there is no group id to filter on here — reuse suppliers_for,
     # which owns that matching. A note with no supplier is kept for the same
@@ -2430,9 +2433,9 @@ def purchase_report(request):
         return qs
 
     def scoped(qs):
-        """Every line here records the warehouse it landed in, so the report
-        narrows with the user's sectors the same way the grids do."""
-        return scope_any(request.user, qs, sectors="farm_warehouse_id")
+        """Every line here records where it landed, a warehouse or a farm, so
+        the report narrows by the same rule as the records themselves."""
+        return records_in_reach(request.user, qs)
 
     # ---- General purchases (feed, medicine, consumables) ----
     gp = scoped(window(GeneralPurchaseItem.objects.select_related(
@@ -2469,6 +2472,8 @@ def purchase_report(request):
         "egg_purchase", "egg_purchase__supplier", "egg_purchase__warehouse",
         "egg_purchase__warehouse__sector", "item", "item__category"),
         "egg_purchase__date")
+    # An egg purchase names its warehouse on the header, not on the line.
+    ep = scope_any(request.user, ep, sectors="egg_purchase__warehouse_id")
     if supplier_id:
         ep = ep.filter(egg_purchase__supplier_id=supplier_id)
     if category:

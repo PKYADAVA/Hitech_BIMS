@@ -251,7 +251,8 @@ class IdempotencyMiddleware:
         be worse than not recognising them at all. A redirect is unambiguous:
         it is what these views do when the record was written.
         """
-        if response.status_code >= 500 or response.status_code in (401, 403):
+        if (response.status_code >= 500 or response.status_code in (401, 403)
+                or getattr(response, "nothing_saved", False)):
             IdempotencyRecord.objects.filter(pk=record.pk).delete()
             return
         if from_form and not (300 <= response.status_code < 400):

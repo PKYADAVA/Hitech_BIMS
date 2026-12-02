@@ -30,6 +30,7 @@ from broiler.models import Branch, BroilerBatch, BroilerFarm, BroilerFarmShed
 from inventory.models import UnitOfMeasurement
 from user.access import user_can
 from user.services.scoping import branches_for, farms_for, scope_queryset
+from user.services.record_reach import records_in_reach
 
 ZERO = Decimal("0")
 
@@ -167,13 +168,9 @@ def _masters(user=None):
 # Never cached: these pages change with the data and with the code, and a
 # browser holding yesterday's copy is indistinguishable from a bug.
 def _visible(request):
-    """The expenses this user may see, by the ERP's own branch and farm scopes.
-
-    A farm is optional on an expense, so scope_or_null would be wrong here:
-    the branch is always set, and it is the branch that decides.
-    """
-    return scope_queryset(request.user, PettyExpense.objects.all(),
-                          "branches", "branch_id")
+    """The expenses this user may see: the same rule as opening one by number,
+    so a farm limit counts as well as a branch limit."""
+    return records_in_reach(request.user, PettyExpense.objects.all())
 
 
 def _mine(request, id):
