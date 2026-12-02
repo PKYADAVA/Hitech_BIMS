@@ -9,15 +9,22 @@ applies.
 - A transfer: the shed the birds leave beside the shed they join, before and after, with the two refusals
   posting would make (not enough birds, not enough room).
 - A vaccination or medicine: birds in the shed, what the store can issue, and until when eggs will be held.
+- A chick receipt: the live birds after the dead on arrival, the amount and what each live bird cost, what has
+  been placed and what is left.
+- A placement: the receipt the birds come from beside the shed they go into, with the refusals posting makes
+  (more than the receipt has left, more than the shed has room for, a closed flock).
 """
 from datetime import timedelta
+from decimal import Decimal
 
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ValidationError
 from django.db.models import Max, Q, Sum
 from django.urls import reverse
 
 from layer import formats
-from layer.models import LayerBirdLedger, LayerBirdTransfer, LayerFlockExpense, LayerWeightRecord, WorkflowDocument
+from layer.models import (LayerBirdLedger, LayerBirdTransfer, LayerChickReceipt, LayerFlock, LayerFlockExpense,
+                          LayerPlacement, LayerWeightRecord, WorkflowDocument)
 from layer.scoping import allowed_shed_ids, scope
 from layer.services import stock
 from layer.services.rearing import egg_sale_blocked_until, mortality_totals
@@ -114,12 +121,12 @@ def _unposted(user, flock, docs):
     return notes, total, blocked
 
 
-def _rows_without(record):
-    """The bird ledger without what this transfer itself wrote: a posted one being corrected is reversed before
+def _rows_without(record, model=LayerBirdTransfer):
+    """The bird ledger without what this entry itself wrote: a posted one being corrected is reversed before
     it is posted again."""
     rows = LayerBirdLedger.objects.all()
     if record.pk:
-        rows = rows.exclude(source_content_type=ContentType.objects.get_for_model(LayerBirdTransfer),
+        rows = rows.exclude(source_content_type=ContentType.objects.get_for_model(model),
                             source_object_id=record.pk)
     return rows
 
@@ -266,3 +273,134 @@ def of_closure_form(user, form, docs):
         notes.append(_note(f"{formats.whole(blocked)} of the entries not posted cannot be posted once the flock is "
                            "closed. Post or delete them first. Flock expenses can still be posted afterwards."))
     return {"title": f"{flock.name} ({flock.breed.name})", "items": items, "notes": notes + waiting_notes}
+
+
+def _typed_whole(form, name):
+    """A whole number as typed, even where the form refused it: its own check may have dropped it."""
+    value = form.cleaned_data.get(name)
+    if value is None:
+        raw = str(form.data.get(form.add_prefix(name)) or "").strip().replace(",", "")
+        value = int(raw) if raw.isdigit() else None
+    return value
+
+
+def _typed_date(form, name):
+    """A date as typed, even where the form refused it."""
+    value = form.cleaned_data.get(name)
+    if value is None:
+        try:
+            value = form.fields[name].to_python(form.data.get(form.add_prefix(name)))
+        except ValidationError:
+            value = None
+    return value
+
+
+def _committed(receipt, besides):
+    """Birds of the receipt already placed or on their way to being placed, as the placement form counts them."""
+    rows = receipt.placements.exclude(status__in=[WorkflowDocument.DRAFT, WorkflowDocument.CANCELLED])
+    return sum(rows.exclude(pk=besides).values_list("quantity", flat=True))
+
+
+def of_receipt_form(user, form):
+    """``None`` until the date and flock are sound."""
+    from user.access import user_can
+
+    data = form.cleaned_data
+    if not all(data.get(name) for name in ("date", "flock")):
+        return None
+    record = form.instance
+    day, flock = data["date"], data["flock"]
+    bought, free, dead = (_typed_whole(form, n) or 0 for n in ("qty_received", "free_qty", "initial_mortality"))
+    rate, hatched = data.get("rate"), _typed_date(form, "hatch_date")
+    live = bought + free - dead
+    items = [["Chargeable birds", formats.whole(bought), False], ["Free birds", formats.whole(free), False],
+             ["Dead on arrival", formats.whole(dead), dead > bought + free],
+             ["Live birds", formats.whole(max(live, 0)), live <= 0 and bool(bought)]]
+    notes = []
+    if dead > bought + free:
+        notes.append(_note("Dead on arrival cannot be more than the birds received.", problem=True))
+    elif bought and live <= 0:
+        notes.append(_note("A receipt with no live birds cannot be posted.", problem=True))
+    if bought + free and dead and dead <= bought + free:
+        lost = (Decimal(dead * 100) / (bought + free)).quantize(Decimal("0.01"))
+        items.append(["Lost on arrival", f"{formats.number(lost)}%", False])
+    if rate is not None and bought:
+        amount = (Decimal(bought) * rate).quantize(Decimal("0.01"))
+        items.append(["Amount (chargeable birds x rate)", formats.money(amount), False])
+        if live > 0:
+            items.append(["Cost per live bird", formats.money(amount / live), False])
+    if hatched:
+        if hatched > day:
+            items.append(["Age on arrival", "hatch date is after the receipt", True])
+            notes.append(_note("The hatch date cannot be after the receipt date.", problem=True))
+        else:
+            days = (day - hatched).days
+            items.append(["Age on arrival", f"{days} day{'' if days == 1 else 's'}", False])
+    if record.pk:                                    # a saved receipt: what has already been done with its birds
+        placed = _committed(record, besides=0)
+        if placed:
+            items.append(["Already placed", formats.whole(placed), live < placed])
+            if live < placed:
+                notes.append(_note(f"{formats.whole(placed)} of these birds are already placed, more than the "
+                                   f"{formats.whole(max(live, 0))} live birds now typed."))
+            else:
+                items.append(["Left to place", formats.whole(live - placed), False])
+    if user_can(user, "layer_chick_receipt_list", "view"):
+        earlier = scope(user, LayerChickReceipt.objects.filter(flock=flock, status=WorkflowDocument.POSTED)
+                        .exclude(pk=record.pk))
+        count = earlier.count()
+        if count:
+            birds = sum(r.net_birds for r in earlier)
+            items.append(["Earlier receipts for this flock", f"{count} ({formats.whole(birds)} live birds)", False])
+    return {"title": f"{flock.name} ({flock.breed.name}), {flock.farm.name}", "items": items, "notes": notes}
+
+
+def of_placement_form(user, form):
+    """``None`` until the date, flock and shed are sound."""
+    data = form.cleaned_data
+    if not all(data.get(name) for name in ("date", "flock", "shed")):
+        return None
+    record = form.instance
+    day, flock, shed, receipt = data["date"], data["flock"], data["shed"], data.get("receipt")
+    opening = data.get("kind") == LayerPlacement.OPENING
+    quantity = _typed_whole(form, "quantity") or 0
+    notes, groups = [], []
+    _weeks, age = _age_item(flock, day)
+
+    if receipt is not None and not opening:
+        committed = _committed(receipt, besides=record.pk or 0)
+        left = receipt.net_birds - committed
+        over = quantity > left
+        groups.append({"title": f"From receipt {receipt.receipt_no}", "items": [
+            ["Live birds on the receipt", formats.whole(receipt.net_birds), False],
+            ["Placed or waiting", formats.whole(committed), False],
+            ["Left to place", formats.whole(left), over],
+            ["Left after this placement", "not enough birds" if over else formats.whole(left - quantity), over]]})
+        if over:
+            notes.append(_note(f"Only {formats.whole(left)} birds of {receipt.receipt_no} are left to place; "
+                               f"{formats.whole(quantity)} cannot be placed.", problem=True))
+        if receipt.status != WorkflowDocument.POSTED:
+            notes.append(_note(f"{receipt.receipt_no} must be posted before its birds are placed.", problem=True))
+
+    rows = _rows_without(record, LayerPlacement)
+    now = _sum(rows.filter(shed=shed))
+    capacity = shed.capacity
+    full = bool(capacity and now + quantity > capacity)
+    mine = _sum(rows.filter(shed=shed, flock=flock))
+    items = [["Birds there now, all flocks", formats.whole(now), False],
+             ["After this placement", formats.whole(now + quantity), full],
+             ["Capacity", formats.whole(capacity) if capacity else "no limit", False]]
+    if capacity:
+        items.append(["Room left", "none" if full else formats.whole(capacity - now - quantity), full])
+    if mine and mine != now:
+        items.append([f"Of which flock {flock.name}", formats.whole(mine), False])
+    groups.append({"title": f"Into {shed.name}, {shed.farm.name}", "items": items})
+    if full:
+        notes.append(_note(f"{shed.name} holds {formats.whole(now)} of {formats.whole(capacity)} birds; "
+                           f"{formats.whole(quantity)} more would exceed its capacity.", problem=True))
+    if flock.status == LayerFlock.CLOSED:
+        notes.append(_note("This flock is closed. Cancel its flock closure first if this entry still has to be "
+                           "made or changed.", problem=True))
+    head = [age, ["Birds housed so far", formats.whole(_sum(rows.filter(flock=flock))), False]]
+    return {"title": f"{flock.name}: placing birds" + (" (opening balance)" if opening else ""),
+            "items": head, "groups": groups, "notes": notes}

@@ -86,7 +86,7 @@
       </details>
       {% endif %}
       {% if preview_url %}
-      <div class="border rounded px-3 py-2 mt-3">
+      <div class="border rounded px-3 py-2 mt-3{% if context_only %} d-none{% endif %}">
         <div class="small text-muted">Narration - written for you as you fill the form in</div>
         <div id="narration-preview" class="fw-semibold">...</div>
       </div>

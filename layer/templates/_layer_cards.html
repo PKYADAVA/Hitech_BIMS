@@ -1,0 +1,9 @@
+{# The totals above a master list, in the look of the Farm and Shed masters: each card is [label, value] or [label, value, true] when it needs a look. #}
+{% include "_layer_master_ui.html" %}
+<style>.kpi-red { background:linear-gradient(135deg,#c0392b,#e0523f); }</style>
+<div class="lm-kpis">
+  {% for card in cards %}
+  <div class="lm-kpi {% if card.2 %}kpi-red{% else %}{% cycle 'kpi-teal' 'kpi-blue' 'kpi-amber' 'kpi-green' 'kpi-violet' %}{% endif %}"><div><div class="kpi-num">{{ card.1 }}</div><div class="kpi-label">{{ card.0 }}</div></div></div>
+  {% endfor %}
+</div>
+<div class="small text-muted mb-2 layer-totals-note">Within the filters. The table's search box does not change these totals.</div>

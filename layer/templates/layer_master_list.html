@@ -13,6 +13,8 @@
   </div>
 </div>
 
+{% include "_layer_cards.html" %}
+
 <div class="card mb-3"><div class="card-body">
 <form method="get" class="row g-2 align-items-end">
   <div class="col-12 col-md-4"><label class="form-label small mb-1">Search</label><input class="form-control" name="q" value="{{ q }}" placeholder="Search"></div>
@@ -41,7 +43,7 @@
         <tbody>
           {% for r in rows %}
           <tr>
-            {% for c in r.cells %}<td>{{ c|layer_num }}</td>{% endfor %}
+            {% for c, mark in r.pairs %}<td>{% if mark %}<span class="badge text-bg-{{ mark }}">{{ c|layer_num }}</span>{% else %}{{ c|layer_num }}{% endif %}</td>{% endfor %}
             <td>{% if r.obj.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-secondary">Inactive</span>{% endif %}</td>
             <td class="text-center text-nowrap">
               {% if r.locked %}<span class="text-muted small">View only</span>{% endif %}

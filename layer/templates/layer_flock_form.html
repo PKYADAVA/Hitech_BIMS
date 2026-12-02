@@ -1,0 +1,34 @@
+{% extends "layer_form.html" %}
+
+{% block layer_js %}
+<script>
+(function () {
+  // The opening-balance details matter only to a flock that was already on the farm when the system went live.
+  // Hidden, the eggs box goes back to 0, so nothing typed there can be refused out of sight. What the server
+  // accepts is unchanged.
+  var box = document.getElementById("id_is_opening_balance"), eggs = document.getElementById("id_opening_eggs_laid"),
+      hatch = document.getElementById("id_hatch_date");
+  if (!box || !eggs) { return; }
+  var column = eggs.closest('div[class^="col-"]');
+  var star = null;
+  if (hatch) {
+    var label = document.querySelector('label[for="id_hatch_date"]');
+    if (label) {
+      star = document.createElement("span");
+      star.className = "text-danger";
+      star.textContent = " *";
+      label.appendChild(star);
+    }
+  }
+  function show() {
+    var opening = box.checked;
+    if (column) { column.classList.toggle("d-none", !opening); }
+    if (!opening && eggs.value && !eggs.disabled) { eggs.value = "0"; }
+    if (star) { star.classList.toggle("d-none", !opening); }
+  }
+  box.addEventListener("change", show);
+  if (window.jQuery) { window.jQuery(box).on("change", show); }
+  show();
+})();
+</script>
+{% endblock %}

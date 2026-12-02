@@ -189,14 +189,21 @@ class NarrationPreviewTests(TestCase):
         resp = self.client.post(reverse("layer_narration_preview", args=["daily_record"]), {"date": "2026-03-11"})
         self.assertEqual((resp.status_code, resp.json()["narration"]), (200, ""))
 
-    def test_the_form_pages_carry_the_preview_except_where_the_user_types_the_narration(self):
-        self.assertContains(self.client.get(reverse("layer_daily_record_add")), "narration-preview")
-        self.assertNotContains(self.client.get(reverse("layer_chick_receipt_add")), "narration-preview")
-        self.assertNotContains(self.client.get(reverse("layer_placement_add")), "narration-preview")
+    def test_the_form_pages_show_the_narration_except_where_the_user_types_it(self):
+        shown = '<div class="border rounded px-3 py-2 mt-3">'
+        self.assertContains(self.client.get(reverse("layer_daily_record_add")), shown)
+        for name in ("layer_chick_receipt_add", "layer_placement_add"):
+            with self.subTest(name=name):
+                reply = self.client.get(reverse(name))
+                self.assertNotContains(reply, shown)              # the box is there only for the page script
+                self.assertContains(reply, "px-3 py-2 mt-3 d-none")
+                self.assertContains(reply, 'id="id_narration"')   # and the person types their own
 
-    def test_a_document_without_a_generated_narration_has_no_preview_and_get_is_refused(self):
-        resp = self.client.post(reverse("layer_narration_preview", args=["chick_receipt"]), {})
-        self.assertEqual(resp.status_code, 404)
+    def test_a_document_the_user_narrates_gets_figures_only_and_get_is_refused(self):
+        for key in ("chick_receipt", "placement"):
+            with self.subTest(key=key):
+                resp = self.client.post(reverse("layer_narration_preview", args=[key]), {})
+                self.assertEqual((resp.status_code, resp.json()["narration"]), (200, ""))
         self.assertEqual(self.client.get(reverse("layer_narration_preview", args=["daily_record"])).status_code, 405)
         self.assertEqual(self.client.post(reverse("layer_narration_preview", args=["nothing"]), {}).status_code, 404)
 

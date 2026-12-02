@@ -446,6 +446,28 @@ touched; any change to shared files would be asked about first.
   this entry holds the eggs and any longer hold already standing.
 - Flock page done (web): a stage line (Planned, Brooding, Growing, Laying, Closed, by the same rule as before)
   and the next thing to do, with a link only for someone who may add it.
+- Chick Receipt and Placement done (web): the Chick Receipt form shows live birds after the dead on arrival,
+  the amount and cost per live bird, the chicks' age on arrival, what is already placed and any earlier receipts
+  of the flock. The Placement form shows the receipt beside the shed, before and after, and warns exactly where
+  it would be refused (more than the receipt has left, more than the shed holds, a closed flock). Both keep the
+  typed narration box; the figures use the same preview address, which now serves these two forms as well.
+- Flock form done (web): the opening-balance eggs box shows only while "Birds already on the farm" is ticked, and
+  the hatch date is marked required then. Unticking puts the eggs box back to 0 so nothing typed there can be
+  refused out of sight. A saved opening-balance flock, whose tick is locked, still shows its eggs. What the
+  server accepts and refuses is unchanged.
+- Egg Collection, Egg Inspection and Egg Packing done (web): Collection has two headed parts (for grading,
+  wasted) under a strip with the birds that could lay, the round's totals, the wasted share, other rounds that day
+  and eggs per 100 birds; it warns exactly where posting would refuse (more eggs in a day than birds, no ungraded
+  egg item, no egg store) and points to a round already entered. Inspection shows the defect rate, the limit and
+  pass or fail as the saved entry will judge it. Packing shows eggs in the packs (for example 5 x 360 = 1,800),
+  what the store holds loose and what is left, and the packing material in store. Stock Verification waits for the
+  decision on showing book stock to counters.
+- Master lists, first part done (web): the generic master lists (Unit, Breed, Collection Round, Egg Grade, Pack
+  Unit, Vaccination Schedule, Shed Sensor, Egg Rate, Expense Category, Flock Budget, Feed Schedule, Equipment)
+  and Flock Master now show totals in the look of the Farm and Shed masters (records, active, inactive; Flock:
+  by status and live birds), counted within the filters. Equipment that needs repair is counted in red and its
+  condition is a red badge. Flock Master's live birds are grouped like the tile. Not yet: Expense Category's
+  account explanation, Feed Schedule week ranges grouped by breed, Flock Budget cost columns grouped.
 
 ## 9. Decisions needed
 

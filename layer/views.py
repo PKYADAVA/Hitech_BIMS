@@ -54,7 +54,7 @@ from layer.models import (BIRD_TRANSFER, EGG_TRANSFER, STOCK_VERIFICATION, Layer
 from layer.models import FLOCK_EXPENSE, LayerExpenseCategory, LayerFlockExpense
 from layer.services import costing
 from layer.services import farm_status
-from layer.services import day_context, overview, rearing_context
+from layer.services import day_context, egg_context, overview, rearing_context
 from layer.services import location as location_svc
 from layer.forms import (LayerBirdSaleForm, LayerCustomerReceiptForm, LayerEggRateForm, LayerEggSaleForm,
                          LayerEggSaleReturnForm, LayerFlockClosureForm)
@@ -156,6 +156,19 @@ MASTERS = {
 }
 
 
+def _master_cards(cfg, qs):
+    """The totals above a master list: how many records, how many are active, and what the master adds."""
+    total = qs.count()
+    active = qs.filter(is_active=True).count()
+    cards = [["Records", grouped(total)], ["Active", grouped(active)], ["Inactive", grouped(total - active)]]
+    return cards + [list(card) for card in cfg["cards"](qs)] if cfg.get("cards") else cards
+
+
+def _equipment_cards(qs):
+    repair = qs.filter(status=LayerEquipment.REPAIR).count()
+    return [["Needs repair", grouped(repair), bool(repair)]]
+
+
 def _master_views(key, cfg):
     model, tab = cfg["model"], cfg["tab"]
     changeable = cfg.get("change_queryset") or cfg["queryset"]
@@ -172,13 +185,19 @@ def _master_views(key, cfg):
         status = request.GET.get("status", "")
         if status in ("active", "inactive"):
             qs = qs.filter(is_active=(status == "active"))
+        cards = _master_cards(cfg, qs)
         pg, more = listed(qs)
         mine = None
         if cfg.get("change_queryset"):
             mine = set(cfg["change_queryset"](request.user).values_list("pk", flat=True))
-        rows = [{"obj": o, "cells": cfg["row"](o), "locked": mine is not None and o.pk not in mine} for o in pg]
+        marks = cfg.get("marks", {})
+        rows = []
+        for o in pg:
+            cells = cfg["row"](o)
+            rows.append({"obj": o, "cells": cells, "pairs": [(c, marks.get(c, "")) for c in cells],
+                         "locked": mine is not None and o.pk not in mine})
         return page(request, "layer_master_list.html", tab, {
-            "cfg": cfg, "key": key, "rows": rows, "page_obj": pg, "more": more, "q": q, "status": status,
+            "cfg": cfg, "key": key, "rows": rows, "cards": cards, "page_obj": pg, "more": more, "q": q, "status": status,
             "multi_url": reverse(f"layer_{key}_multi") if key in MULTI else ""})
 
     @login_required
@@ -539,11 +558,16 @@ def flock_list(request):
         qs = qs.filter(status=f["status"])
     if f["q"].strip():
         qs = qs.filter(Q(name__icontains=f["q"].strip()) | Q(code__icontains=f["q"].strip()))
+    by_status = dict(qs.values_list("status").annotate(n=Count("pk")).order_by())
+    live = LayerBirdLedger.objects.filter(flock__in=qs).aggregate(t=Sum("quantity"))["t"] or 0
+    cards = [["Flocks", grouped(sum(by_status.values()))]] + [
+        [label, grouped(by_status.get(code, 0))] for code, label in LayerFlock.STATUSES] + [
+        ["Live birds", grouped(live)]]
     pg, more = listed(qs)
     mine = set(writable_flocks(request.user).values_list("pk", flat=True))
     rows = [{"obj": o, "live": o.live_birds(), "weeks": o.age_weeks(), "locked": o.pk not in mine} for o in pg]
     return page(request, "layer_flock_list.html", "layer_flock_list", {
-        "rows": rows, "page_obj": pg, "more": more, "f": f, "farms": scoped_farms(request.user),
+        "rows": rows, "cards": cards, "page_obj": pg, "more": more, "f": f, "farms": scoped_farms(request.user),
         "breeds": LayerBreed.objects.all(), "statuses": LayerFlock.STATUSES})
 
 
@@ -560,7 +584,7 @@ def flock_form(request, pk=None):
         inst.save()
         messages.success(request, f"Flock {inst.name} saved.")
         return redirect("layer_flock_detail", pk=inst.pk)
-    return page(request, "layer_form.html", "layer_flock_list", {
+    return page(request, ["layer_flock_form.html", "layer_form.html"], "layer_flock_list", {
         "form": form, "title": f"{'Edit' if obj else 'Add'} Flock", "back": "layer_flock_list",
         "icon": "fa-feather", "obj": obj})
 
@@ -654,11 +678,17 @@ def _changes(form):
     return "\n".join(lines)
 
 
+# Documents whose narration the user may type and which have no narration to preview, but which still show
+# the figures of what is being entered.
+CONTEXT_ONLY = ("chick_receipt", "placement")
+
+
 def _preview_url(key, cfg, form, obj):
     """Where the page asks for a live narration - only for documents whose narration is written
-    for the user (not the two that let the user type their own)."""
+    for the user (not the two that let the user type their own) - and for the figures of the entry."""
     from django.urls import reverse
-    if not hasattr(cfg["model"], "build_narration") or "narration" in form.fields:
+    narrated = hasattr(cfg["model"], "build_narration") and "narration" not in form.fields
+    if not (narrated or key in CONTEXT_ONLY):
         return ""
     return reverse("layer_narration_preview", args=[key]) + (f"?pk={obj.pk}" if obj else "")
 
@@ -669,7 +699,7 @@ def narration_preview(request, key):
     """The narration a document would get, from the form as it stands, lines and all, without saving
     anything."""
     cfg = DOCS.get(key)
-    if cfg is None or not hasattr(cfg["model"], "build_narration"):
+    if cfg is None or not (hasattr(cfg["model"], "build_narration") or key in CONTEXT_ONLY):
         raise Http404
     # The address is shared by every document type, so the type's own screen is checked here: a
     # preview of a sale shows the rates from the rate master.
@@ -685,7 +715,7 @@ def narration_preview(request, key):
     try:
         if hasattr(form, "preview_lines"):
             form.instance.preview_lines = form.preview_lines()
-        text = form.instance.build_narration() or ""
+        text = form.instance.build_narration() or "" if hasattr(form.instance, "build_narration") else ""
     except Exception:
         text = ""
     answer = {"narration": text}
@@ -705,6 +735,16 @@ def narration_preview(request, key):
                 answer["context"] = rearing_context.of_transfer_form(request.user, form)
             elif key == "health_event":
                 answer["context"] = rearing_context.of_health_form(request.user, form)
+            elif key == "chick_receipt":
+                answer["context"] = rearing_context.of_receipt_form(request.user, form)
+            elif key == "placement":
+                answer["context"] = rearing_context.of_placement_form(request.user, form)
+            elif key == "egg_collection":
+                answer["context"] = egg_context.of_collection_form(request.user, form)
+            elif key == "egg_inspection":
+                answer["context"] = egg_context.of_inspection_form(request.user, form)
+            elif key == "egg_packing":
+                answer["context"] = egg_context.of_packing_form(request.user, form)
         except Exception:                                 # a half-typed form must never break the page
             logger.exception("Layer figures could not be worked out for %s", key)
     return JsonResponse(answer)
@@ -879,7 +919,7 @@ def _doc_views(key, cfg):
         return page(request, [f"layer_{key}_form.html", "layer_form.html"], tab, {
             "form": form, "title": f"{'Correct posted' if amending else 'Edit' if obj else 'Add'} {cfg['title']}",
             "back": tab, "amending": amending, "amend_reason": request.POST.get("amend_reason", ""),
-            "preview_url": _preview_url(key, cfg, form, obj),
+            "preview_url": _preview_url(key, cfg, form, obj), "context_only": key in CONTEXT_ONLY,
             "icon": cfg["icon"], "obj": obj, "key": key, "quick_post": cfg.get("quick_post"),
             "attach_box": True, "att_list": attach_svc.DocumentStore(obj).items() if obj else [],
             "can_quick_post": workflow.can(request.user, cfg["doc_type"], "submit")
@@ -2352,7 +2392,8 @@ MASTERS["equipment"] = dict(
                    o.get_status_display()],
     wants_user=True,
     queryset=lambda u: scope(u, LayerEquipment.objects.select_related("farm", "shed")),
-    search=("name", "serial_no", "farm__name", "shed__name"))
+    search=("name", "serial_no", "farm__name", "shed__name"), cards=_equipment_cards,
+    marks={"Needs repair": "danger"})
 equipment_list, equipment_form, equipment_toggle, equipment_delete = _master_views("equipment", MASTERS["equipment"])
 
 

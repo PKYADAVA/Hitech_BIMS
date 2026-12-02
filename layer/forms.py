@@ -353,6 +353,8 @@ class LayerFlockForm(StyledForm):
 
 
 class LayerChickReceiptForm(StyledForm):
+    context_before = "rate"                           # the birds, their cost and age show above the rate
+
     class Meta:
         model = LayerChickReceipt
         fields = ["date", "flock", "supplier", "hatchery", "hatch_date", "qty_received",
@@ -384,6 +386,8 @@ class LayerChickReceiptForm(StyledForm):
 
 
 class LayerPlacementForm(StyledForm):
+    context_before = "quantity"                       # the receipt and the shed show above the number placed
+
     class Meta:
         model = LayerPlacement
         fields = ["date", "flock", "kind", "receipt", "shed", "quantity", "narration", "remarks"]
@@ -600,6 +604,10 @@ class LayerPackUnitForm(StyledForm):
 
 
 class LayerEggCollectionForm(RearingForm):
+    #: The totals show above the first count; a heading above the first box of each part.
+    context_before = "good"
+    SECTIONS = {"good": "For grading (stocked as ungraded eggs)", "cracked": "Wasted (written off)"}
+
     class Meta:
         model = LayerEggCollection
         fields = ["date", "flock", "shed", "round", "good", "dirty", "floor", "double_yolk", "cracked",
@@ -608,6 +616,8 @@ class LayerEggCollectionForm(RearingForm):
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, user=user, **kwargs)
+        for name, heading in self.SECTIONS.items():
+            self.fields[name].section = heading
         from hr.models import Employee
         self.fields["round"].queryset = LayerCollectionRound.objects.filter(is_active=True)
         self.fields["supervisor"].queryset = Employee.objects.order_by("full_name")
@@ -674,6 +684,7 @@ class LayerEggGradingForm(StyledForm):
 
 class LayerEggInspectionForm(RearingForm):
     farm_need = farm_status.EGGS
+    context_before = "cracked"                        # the defect rate shows above the defect counts
 
     class Meta:
         model = LayerEggInspection
@@ -690,6 +701,8 @@ class LayerEggInspectionForm(RearingForm):
 
 
 class LayerEggPackingForm(StyledForm):
+    context_before = "material_item"                  # the eggs in the packs and what is held loose
+
     class Meta:
         model = LayerEggPacking
         fields = ["date", "farm", "grade", "pack_unit", "packs", "material_item", "material_qty", "remarks"]
