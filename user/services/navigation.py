@@ -125,7 +125,9 @@ def sidebar_for(user, active_url_name=None):
     Empty sections and empty modules are dropped rather than rendered as dead
     headings — a module the user has no tab in should not appear at all.
     """
-    viewable = allowed_view_tabs(user)
+    from user.access import menu_view_tabs
+
+    viewable = menu_view_tabs(user)
     out = []
 
     for module in MODULE_REGISTRY:

@@ -1,6 +1,7 @@
 # user/context_processors.py
 from .access import (
     allowed_view_tabs,
+    menu_view_tabs,
     breadcrumb_for,
     allowed_nav_groups,
     allowed_section_groups,
@@ -77,11 +78,16 @@ def web_access(request):
         from hatchery.models import ChangeRequest
         pending_change_requests = ChangeRequest.objects.filter(status="pending").count()
 
+    # What the menus list: the same rights less anything hidden from the menu.
+    # Only the menus read these; a page's own checks keep using allowed_tabs.
+    menu_tabs = menu_view_tabs(user, allowed_tabs)
+
     return {
         "allowed_tabs": allowed_tabs,
-        "allowed_nav": allowed_nav_groups(user),
-        "allowed_sections": allowed_section_groups(user),
-        "section_url": section_landing_urls(user),
+        "menu_tabs": menu_tabs,
+        "allowed_nav": allowed_nav_groups(user, menu_tabs),
+        "allowed_sections": allowed_section_groups(user, menu_tabs),
+        "section_url": section_landing_urls(user, menu_tabs),
         "page_perms": page_perms,
         "print_refused": print_refused,
         "upload_refused": upload_refused,

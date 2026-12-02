@@ -14,6 +14,11 @@ class UserProfile(models.Model):
     #: default, so no existing account changes until someone turns it on.
     individual_permissions = models.BooleanField(default=False)
 
+    #: Menu entries this person does not want listed, as keys from
+    #: ``user.access.menu_key``. Hides the entry only: the rights are the ones
+    #: their own matrix gives. Used while ``individual_permissions`` is on.
+    menu_hidden = models.JSONField(default=list, blank=True)
+
     #: Which chrome this person gets: the top navbar or the left sidebar.
     #: A personal preference rather than a deployment one, so two people on the
     #: same server can disagree. Defaults to the top navbar, which is what
@@ -140,6 +145,11 @@ class GroupAccessProfile(models.Model):
     *all* records of that type and the specific M2M selection is ignored;
     when False, access is limited to the selected records.
     """
+
+    #: Menu entries this role's people do not see listed (a module, a section
+    #: or a tab), as keys from ``user.access.menu_key``. The rights are not
+    #: touched: a hidden tab still opens from a link, a bookmark or a search.
+    menu_hidden = models.JSONField(default=list, blank=True)
 
     ACCESS_TYPE_CHOICES = [("admin", "Admin"), ("sub_admin", "Sub-Admin")]
     LOGIN_TYPE_CHOICES = [("password", "Password"), ("otp", "OTP")]

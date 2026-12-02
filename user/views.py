@@ -26,7 +26,8 @@ from .models import (UserProfile, GroupTabPermission, GroupAccessProfile,
 from .access import (MODULE_REGISTRY, ACTIONS, ALL_TAB_CODES,
                      UNENFORCED_ACTIONS, iter_tabs, row_grants,
                      ACTION_LABELS, action_applies, matrix_columns,
-                     admin_role_ids, is_admin_role, is_protected_account)
+                     admin_role_ids, is_admin_role, is_protected_account,
+                     clean_menu_keys, menu_key, section_key, HIDDEN_COLUMNS)
 
 
 from django.contrib.auth import login as auth_login, logout as auth_logout
@@ -1444,7 +1445,7 @@ def _persist_web_access(request, group):
         values = {
             f"can_{action}": (request.POST.get(f"perm_{tab_code}_{action}") == "on"
                               if action_applies(tab_code, action) else None)
-            for action in ACTIONS
+            for action in ACTIONS if action not in HIDDEN_COLUMNS
         }
         if any(values.values()):
             GroupTabPermission.objects.update_or_create(
@@ -1460,7 +1461,10 @@ def _persist_web_access(request, group):
     # missing tick box reads as "off", so writing them here would wipe them.
     profile, _ = GroupAccessProfile.objects.get_or_create(group=group)
     profile.access_type = request.POST.get("access_type", "sub_admin")
-    profile.save(update_fields=["access_type"])
+    # What the menu leaves out. The ticks above are the rights; this is only
+    # which entries are listed, so it changes nothing anyone may do.
+    profile.menu_hidden = clean_menu_keys(request.POST.getlist("menu_hide"))
+    profile.save(update_fields=["access_type", "menu_hidden"])
 
     messages.success(request, f"Web access saved for group '{group.name}'.")
     return redirect(f"{reverse('user_groups')}?group={group.id}#webaccess")
@@ -1471,7 +1475,7 @@ def _persist_web_access(request, group):
 # Per-user permissions
 # ---------------------------------------------------------------------------
 
-def _permission_matrix(saved_perms):
+def _permission_matrix(saved_perms, hidden=()):
     """The Web-Access grid, given whatever rows answer for the subject.
 
     The same shape ``build_web_access_context`` builds for a group, so a user's
@@ -1489,14 +1493,18 @@ def _permission_matrix(saved_perms):
                 perms = saved_perms.get(code, {})
                 tabs.append({
                     "code": code, "label": label,
+                    "key": menu_key("tab", code),
+                    "hidden": menu_key("tab", code) in hidden,
                     "cells": [{"action": a, "checked": perms.get(a, False),
                                "applies": action_applies(code, a)}
                               for a in matrix_columns()],
                 })
+            skey = menu_key("sec", section_key(module["nav"], section["label"]))
             sections.append({"label": section["label"], "mid": f"{ci}-{si}",
-                             "tabs": tabs})
+                             "tabs": tabs, "key": skey, "hidden": skey in hidden})
+        nkey = menu_key("nav", module["nav"])
         matrix.append({"category": module["label"], "cid": str(ci),
-                       "modules": sections})
+                       "modules": sections, "key": nkey, "hidden": nkey in hidden})
     return matrix
 
 
@@ -1531,7 +1539,8 @@ def user_permissions(request, user_id):
         individual = request.POST.get("individual_permissions") == "on"
         with transaction.atomic():
             profile.individual_permissions = individual
-            profile.save(update_fields=["individual_permissions"])
+            profile.menu_hidden = clean_menu_keys(request.POST.getlist("menu_hide"))
+            profile.save(update_fields=["individual_permissions", "menu_hidden"])
 
             # Rewritten wholesale rather than merged: the form posts the whole
             # grid, so a cleared tick has to become a missing row.
@@ -1540,7 +1549,7 @@ def user_permissions(request, user_id):
             for code in ALL_TAB_CODES:
                 values = {f"can_{a}": (request.POST.get(f"perm_{code}_{a}") == "on"
                                        if action_applies(code, a) else None)
-                          for a in ACTIONS}
+                          for a in ACTIONS if a not in HIDDEN_COLUMNS}
                 if any(values.values()):
                     rows.append(UserTabPermission(user=subject, tab_code=code, **values))
             UserTabPermission.objects.bulk_create(rows)
@@ -1579,7 +1588,7 @@ def user_permissions(request, user_id):
     return render(request, "user_permissions.html", {
         "subject": subject,
         "individual": profile.individual_permissions,
-        "matrix": _permission_matrix(saved),
+        "matrix": _permission_matrix(saved, set(profile.menu_hidden or ())),
         "actions": matrix_columns(),
         "unenforced_actions": UNENFORCED_ACTIONS,
         "group_names": list(subject.groups.values_list("name", flat=True)),
@@ -1599,12 +1608,14 @@ def build_web_access_context(selected_id):
     selected_group = None
     saved_perms = {}
     profile = None
+    hidden = set()
     if selected_id:
         selected_group = get_object_or_404(Group, id=selected_id)
         group_rows = list(selected_group.tab_permissions.all())
         for tp in group_rows:
             saved_perms[tp.tab_code] = {a: row_grants(tp, a, group_rows) for a in ACTIONS}
         profile = getattr(selected_group, "access_profile", None)
+        hidden = set(getattr(profile, "menu_hidden", None) or ())
 
     def _scope(field):
         if profile is None:
@@ -1628,6 +1639,8 @@ def build_web_access_context(selected_id):
                     {
                         "code": code,
                         "label": label,
+                        "key": menu_key("tab", code),
+                        "hidden": menu_key("tab", code) in hidden,
                         "cells": [
                             {"action": a, "checked": perms.get(a, False),
                              "applies": action_applies(code, a)}
@@ -1635,9 +1648,13 @@ def build_web_access_context(selected_id):
                         ],
                     }
                 )
-            sections.append({"label": section["label"], "mid": mid, "tabs": tabs})
+            skey = menu_key("sec", section_key(module["nav"], section["label"]))
+            sections.append({"label": section["label"], "mid": mid, "tabs": tabs,
+                             "key": skey, "hidden": skey in hidden})
+        nkey = menu_key("nav", module["nav"])
         matrix.append(
-            {"category": module["label"], "cid": str(ci), "modules": sections}
+            {"category": module["label"], "cid": str(ci), "modules": sections,
+             "key": nkey, "hidden": nkey in hidden}
         )
 
     def _all_flag(flag):

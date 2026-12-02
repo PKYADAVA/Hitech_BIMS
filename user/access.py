@@ -28,6 +28,12 @@ ACTION_LABELS = {"whatsapp": "WhatsApp", "sms": "SMS"}
 # behind it. The editor marks it so nobody trusts a tick that does nothing.
 UNENFORCED_ACTIONS = ["favorite"]
 
+#: Stored but no longer drawn in the matrix: a tick nothing reads is a column
+#: that misleads. The saved values are left as they are (the role screen does
+#: not rewrite them), and a row still counts as granting access if one of them
+#: is the only box ticked, as it always did.
+HIDDEN_COLUMNS = frozenset({"favorite"})
+
 # Save commits a new entry and Update commits a change to a saved one. Both
 # columns are nullable, and an unset one follows the right it commits: every role
 # saved before they meant anything stored a value nothing had read, and reading
@@ -1282,7 +1288,8 @@ def action_applies(tab_code, action):
 def matrix_columns():
     """The columns to draw: a Send channel appears once a screen is listed."""
     return [a for a in ACTIONS
-            if a not in SEND_COLUMNS or SEND_COLUMNS[a]["screens"]]
+            if a not in HIDDEN_COLUMNS
+            and (a not in SEND_COLUMNS or SEND_COLUMNS[a]["screens"])]
 
 
 def _may_send_from(user, tab_code, channel):
@@ -1689,26 +1696,106 @@ def _allowed_view_tabs_by_matrix(user):
     )
 
 
-def allowed_nav_groups(user):
+# ---------------------------------------------------------------------------
+# Hiding a module, a section or a tab from the menu
+# ---------------------------------------------------------------------------
+
+def menu_key(kind, ident):
+    """The stored name of a menu entry: ``nav:broiler`` (a module in the top
+    bar), ``sec:broiler_master`` (a section of it) or ``tab:broiler_farm_list``."""
+    return f"{kind}:{ident}"
+
+
+def _menu_key_tabs():
+    keys = {}
+    for nav, codes in NAV_GROUPS.items():
+        keys[menu_key("nav", nav)] = codes
+    for sec, codes in SECTION_GROUPS.items():
+        keys[menu_key("sec", sec)] = codes
+    for code in ALL_TAB_CODES:
+        keys[menu_key("tab", code)] = {code}
+    return keys
+
+
+MENU_KEY_TABS = _menu_key_tabs()
+
+
+def clean_menu_keys(keys):
+    """Only keys that name something in the menu, in a stable order."""
+    return sorted({k for k in (keys or ()) if k in MENU_KEY_TABS})
+
+
+def menu_tabs_for_keys(keys):
+    """Every tab code the given menu keys cover."""
+    tabs = set()
+    for key in keys or ():
+        tabs |= MENU_KEY_TABS.get(key, set())
+    return tabs
+
+
+def menu_hidden_tabs(user, viewable):
+    """The viewable tabs this person's menu leaves out.
+
+    Hiding is for the menu only; ``allowed_view_tabs`` and every right stay as
+    they were. Someone who is unrestricted (a superuser, an Admin role) always
+    sees everything listed, so an administrator can still find what they hid.
+    A person with their own matrix uses their own list; anyone else, their
+    roles'. A tab with several roles behind it is left out only when every role
+    that grants it hides it, so one role cannot hide what another gives.
+    """
+    if not user or not getattr(user, "is_authenticated", False) or not viewable:
+        return set()
+    if _user_is_unrestricted(user):
+        return set()
+    from .models import GroupAccessProfile, GroupTabPermission, UserProfile
+
+    if uses_individual_permissions(user):
+        listed = (UserProfile.objects.filter(user=user)
+                  .values_list("menu_hidden", flat=True).first())
+        return menu_tabs_for_keys(listed) & set(viewable)
+
+    group_ids = list(user.groups.values_list("id", flat=True))
+    hides = {gid: menu_tabs_for_keys(keys)
+             for gid, keys in GroupAccessProfile.objects
+             .filter(group_id__in=group_ids).values_list("group_id", "menu_hidden")
+             if keys}
+    if not hides:
+        return set()
+    granted = {}
+    for gid, code in (GroupTabPermission.objects.filter(group_id__in=group_ids)
+                      .filter(_any_action_q()).values_list("group_id", "tab_code")):
+        granted.setdefault(code, set()).add(gid)
+    return {code for code in viewable
+            if granted.get(code)
+            and all(code in hides.get(gid, ()) for gid in granted[code])}
+
+
+def menu_view_tabs(user, viewable=None):
+    """The tabs the menu lists: those viewable, less those hidden from it."""
+    viewable = allowed_view_tabs(user) if viewable is None else viewable
+    return set(viewable) - menu_hidden_tabs(user, viewable)
+
+
+def allowed_nav_groups(user, viewable=None):
     """Set of top-level navbar keys that have at least one viewable tab."""
-    viewable = allowed_view_tabs(user)
+    viewable = allowed_view_tabs(user) if viewable is None else viewable
     return {nav for nav, codes in NAV_GROUPS.items() if codes & viewable}
 
 
-def allowed_section_groups(user):
+def allowed_section_groups(user, viewable=None):
     """Set of section-keys that have at least one viewable tab — used to
     hide individual section links (Master/Transactions/Reports/…) inside a
     navbar dropdown the user only partially has access to."""
-    viewable = allowed_view_tabs(user)
+    viewable = allowed_view_tabs(user) if viewable is None else viewable
     return {key for key, codes in SECTION_GROUPS.items() if codes & viewable}
 
 
-def section_landing_urls(user):
+def section_landing_urls(user, viewable=None):
     """Map section-key -> URL of the first tab in that section the user can
     view, so section navbar links never land on a page the user can't open."""
     from django.urls import reverse, NoReverseMatch
 
-    viewable = allowed_view_tabs(user)
+    viewable = allowed_view_tabs(user) if viewable is None else viewable
     urls = {}
     for key, codes in SECTION_TABS.items():
         for code in codes:

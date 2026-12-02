@@ -4,6 +4,7 @@
                     {% for action in actions %}
                     <th class="ds-num act-col">{% if action == "whatsapp" %}WhatsApp{% elif action == "sms" %}SMS{% else %}{{ action|capfirst }}{% endif %}{% if action in unenforced_actions %}<sup class="wa-inert" title="Stored, but nothing checks this yet">*</sup>{% endif %}<br><input type="checkbox" class="form-check-input at-all" data-action="{{ action }}" title="Select all {{ action }}"></th>
                     {% endfor %}
+                    <th class="ds-num act-col" title="Leaves the entry out of the menu. The permissions stay as ticked.">Hide in menu</th>
                 </tr>
             </thead>
             <tbody>
@@ -20,6 +21,7 @@
                     {% for action in actions %}
                     <td class="act-col"><input type="checkbox" class="form-check-input at-all" data-scope-cat="{{ section.cid }}" data-action="{{ action }}"></td>
                     {% endfor %}
+                    <td class="act-col wa-hide-cell"><input type="checkbox" class="form-check-input" name="menu_hide" value="{{ section.key }}" {% if section.hidden %}checked{% endif %} title="Hide from the menu. The permissions stay as ticked."></td>
                 </tr>
                 {% for module in section.modules %}
                 <tr class="wa-mod-row child-of-c-{{ section.cid }}" data-cat="{{ section.cid }}" data-mod="{{ module.mid }}">
@@ -34,6 +36,7 @@
                     {% for action in actions %}
                     <td class="act-col"><input type="checkbox" class="form-check-input at-all" data-scope-mod="{{ module.mid }}" data-action="{{ action }}"></td>
                     {% endfor %}
+                    <td class="act-col wa-hide-cell"><input type="checkbox" class="form-check-input" name="menu_hide" value="{{ module.key }}" {% if module.hidden %}checked{% endif %} title="Hide from the menu. The permissions stay as ticked."></td>
                 </tr>
                 {% for tab in module.tabs %}
                 <tr class="wa-tab-row child-of-c-{{ section.cid }} child-of-m-{{ module.mid }}" data-cat="{{ section.cid }}" data-mod="{{ module.mid }}">
@@ -48,6 +51,7 @@
                     {% for cell in tab.cells %}
                     <td class="act-col">{% if cell.applies %}<input type="checkbox" class="form-check-input wa-cell at-cell" name="perm_{{ tab.code }}_{{ cell.action }}" data-action="{{ cell.action }}" data-scope-cat="{{ section.cid }}" data-scope-mod="{{ module.mid }}" data-scope-tab="{{ tab.code }}" {% if cell.checked %}checked{% endif %}>{% endif %}</td>
                     {% endfor %}
+                    <td class="act-col wa-hide-cell"><input type="checkbox" class="form-check-input" name="menu_hide" value="{{ tab.key }}" {% if tab.hidden %}checked{% endif %} title="Hide from the menu. The permissions stay as ticked."></td>
                 </tr>
                 {% endfor %}
                 {% endfor %}
