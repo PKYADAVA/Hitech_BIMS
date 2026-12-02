@@ -4,7 +4,7 @@ import { CapturedImage } from "@/capture";
 import { SaveResult, saveOffline } from "@/offline/save";
 
 import {
-  LayerAttachKind, LayerBatchResult, LayerAttachmentState, LayerBlockPage, LayerDetail, LayerFigure, LayerManifest, LayerMasterDetail, LayerMasterRow, LayerOption, LayerPage, LayerReport, LayerRow,
+  LayerAttachKind, LayerBatchResult, LayerContext, LayerAttachmentState, LayerBlockPage, LayerDetail, LayerFigure, LayerManifest, LayerMasterDetail, LayerMasterRow, LayerOption, LayerPage, LayerReport, LayerRow,
 } from "./types";
 
 /** Every Layer path hangs from here, under the app's /api/v1/ base. */
@@ -51,6 +51,13 @@ export const listMaster = (key: string, params?: Params) =>
 
 export async function getDoc(key: string, id: number): Promise<LayerDetail> {
   return (await http.get<Envelope<LayerDetail>>(`${BASE}/docs/${key}/${id}/`)).data.data;
+}
+
+/** The figures an entry form shows as it is filled in; null until enough is chosen. Nothing is saved. */
+export async function fetchContext(key: string, fields: Record<string, unknown>, id?: number): Promise<LayerContext | null> {
+  const resp = await http.post<Envelope<{ context: LayerContext | null }>>(
+    `${BASE}/docs/${key}/context`, fields, { params: id ? { pk: id } : undefined });
+  return resp.data.data.context ?? null;
 }
 
 export async function getMaster(key: string, id: number): Promise<LayerMasterDetail> {

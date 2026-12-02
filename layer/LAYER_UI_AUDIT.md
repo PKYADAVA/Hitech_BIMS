@@ -538,8 +538,15 @@ touched; any change to shared files would be asked about first.
   `only_with` ("dispatch"), set in `LayerEggSaleForm`; `describe_form` sends them as optional hints. The app
   (`mobile/src/layer/groups.ts`) draws a tappable heading per grade, opened by hand or when something is typed
   in it (a saved sale or a dispatch's prefill opens), counts the boxes filled on the heading, and draws the
-  return and loss boxes only once a dispatch is chosen. No other form sends hints. Phone items left: the same
-  context strip on other forms (server) and the bottom bar highlight (app).
+  return and loss boxes only once a dispatch is chosen. No other form sends hints. The bottom bar highlight (F6)
+  was already fixed in 69028e8 (`mobile/src/layer/tabs.ts`).
+- Phone app figures, fourth part done (needs the next JS update to show; an older app is unaffected): the entry
+  forms that carry a context strip on the website (Daily Record, Feed, Weight, Closure, Transfer, Health,
+  Receipt, Placement, Egg Collection, Inspection, Packing; `views.CONTEXT_BUILDERS`) now show it on the phone
+  too. The manifest marks them `context`, and `POST layer/docs/<key>/context` (optional `?pk=` when correcting)
+  answers from the same code as the website (`views.preview_answer`), using the phone's own rights. The app asks
+  700 ms after typing stops and keeps the last answer when there is no signal. Nothing is saved.
+  Not assessed: Sync status (needs a real phone).
 
 ## 9. Decisions needed
 

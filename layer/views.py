@@ -694,6 +694,51 @@ def _preview_url(key, cfg, form, obj):
     return reverse("layer_narration_preview", args=[key]) + (f"?pk={obj.pk}" if obj else "")
 
 
+#: The entry forms that show the figures of the flock, shed or day they are about while they are filled in, and
+#: the function that works them out. The website's page and the phone's form both ask for them.
+CONTEXT_BUILDERS = {
+    "daily_record": lambda user, form, docs: day_context.of_form(user, form),
+    "feed_consumption": lambda user, form, docs: day_context.of_feed_form(user, form),
+    "weight_record": lambda user, form, docs: rearing_context.of_weight_form(user, form),
+    "flock_closure": lambda user, form, docs: rearing_context.of_closure_form(user, form, docs),
+    "bird_transfer": lambda user, form, docs: rearing_context.of_transfer_form(user, form),
+    "health_event": lambda user, form, docs: rearing_context.of_health_form(user, form),
+    "chick_receipt": lambda user, form, docs: rearing_context.of_receipt_form(user, form),
+    "placement": lambda user, form, docs: rearing_context.of_placement_form(user, form),
+    "egg_collection": lambda user, form, docs: egg_context.of_collection_form(user, form),
+    "egg_inspection": lambda user, form, docs: egg_context.of_inspection_form(user, form),
+    "egg_packing": lambda user, form, docs: egg_context.of_packing_form(user, form),
+}
+
+
+def preview_answer(user, key, data, pk, can):
+    """The narration a document would get, and the figures and context of the entry, from a form as it stands
+    (``data`` is what the form would be sent), without saving anything. ``can(tab, action)`` says what this
+    caller may do: the website asks the web matrix, the phone adds its own switch."""
+    cfg = DOCS[key]
+    obj = None
+    if pk:
+        obj = get_object_or_404(doc_queryset(cfg, user, change=True), pk=pk)
+    form = cfg["form"](data, instance=obj, user=user)
+    form.is_valid()                                   # builds form.instance from whatever is valid so far
+    try:
+        if hasattr(form, "preview_lines"):
+            form.instance.preview_lines = form.preview_lines()
+        text = form.instance.build_narration() or "" if hasattr(form.instance, "build_narration") else ""
+    except Exception:
+        text = ""
+    answer = {"narration": text}
+    # Stock and rates are for someone entering or correcting: seeing the register is not enough.
+    if can(cfg["tab"], "add") or can(cfg["tab"], "edit"):
+        try:
+            answer["figures"] = figures.grid_figures(form)
+            if key in CONTEXT_BUILDERS:
+                answer["context"] = CONTEXT_BUILDERS[key](user, form, DOCS)
+        except Exception:                                 # a half-typed form must never break the page
+            logger.exception("Layer figures could not be worked out for %s", key)
+    return answer
+
+
 @login_required
 @require_POST
 def narration_preview(request, key):
@@ -707,48 +752,8 @@ def narration_preview(request, key):
     from user.access import user_can
     if not user_can(request.user, cfg["tab"], "view"):
         raise PermissionDenied
-    pk = parse_int(request.GET.get("pk"))
-    obj = None
-    if pk:
-        obj = get_object_or_404(doc_queryset(cfg, request.user, change=True), pk=pk)
-    form = cfg["form"](request.POST, instance=obj, user=request.user)
-    form.is_valid()                                   # builds form.instance from whatever is valid so far
-    try:
-        if hasattr(form, "preview_lines"):
-            form.instance.preview_lines = form.preview_lines()
-        text = form.instance.build_narration() or "" if hasattr(form.instance, "build_narration") else ""
-    except Exception:
-        text = ""
-    answer = {"narration": text}
-    # Stock and rates are for someone entering or correcting: seeing the register is not enough.
-    if user_can(request.user, cfg["tab"], "add") or user_can(request.user, cfg["tab"], "edit"):
-        try:
-            answer["figures"] = figures.grid_figures(form)
-            if key == "daily_record":
-                answer["context"] = day_context.of_form(request.user, form)
-            elif key == "feed_consumption":
-                answer["context"] = day_context.of_feed_form(request.user, form)
-            elif key == "weight_record":
-                answer["context"] = rearing_context.of_weight_form(request.user, form)
-            elif key == "flock_closure":
-                answer["context"] = rearing_context.of_closure_form(request.user, form, DOCS)
-            elif key == "bird_transfer":
-                answer["context"] = rearing_context.of_transfer_form(request.user, form)
-            elif key == "health_event":
-                answer["context"] = rearing_context.of_health_form(request.user, form)
-            elif key == "chick_receipt":
-                answer["context"] = rearing_context.of_receipt_form(request.user, form)
-            elif key == "placement":
-                answer["context"] = rearing_context.of_placement_form(request.user, form)
-            elif key == "egg_collection":
-                answer["context"] = egg_context.of_collection_form(request.user, form)
-            elif key == "egg_inspection":
-                answer["context"] = egg_context.of_inspection_form(request.user, form)
-            elif key == "egg_packing":
-                answer["context"] = egg_context.of_packing_form(request.user, form)
-        except Exception:                                 # a half-typed form must never break the page
-            logger.exception("Layer figures could not be worked out for %s", key)
-    return JsonResponse(answer)
+    return JsonResponse(preview_answer(request.user, key, request.POST, parse_int(request.GET.get("pk")),
+                                       lambda tab, action: user_can(request.user, tab, action)))
 
 
 def doc_queryset(cfg, user, change=False):

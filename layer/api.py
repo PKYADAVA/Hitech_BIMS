@@ -124,17 +124,30 @@ def _views():
     return views
 
 
-def _doc_cfg(key):
+def _has_layer_rights(user):
+    """Whether the user may open any Layer screen at all."""
+    return any(_perms(user, tab)["view"] for section in MODULE["sections"] for tab, *_ in section["tabs"])
+
+
+def _unknown(user, message):
+    """404 for something that does not exist; but someone with no Layer rights at all is refused instead, so an
+    answer never tells them which documents, masters or ids exist."""
+    if _has_layer_rights(user):
+        raise NotFound(message)
+    raise PermissionDenied("You do not have permission to do that.")
+
+
+def _doc_cfg(key, user):
     cfg = _views().DOCS.get(key)
     if cfg is None:
-        raise NotFound("Unknown document.")
+        _unknown(user, "Unknown document.")
     return cfg
 
 
-def _master_cfg(key):
+def _master_cfg(key, user):
     cfg = _master_configs().get(key)
     if cfg is None:
-        raise NotFound("Unknown master.")
+        _unknown(user, "Unknown master.")
     return cfg
 
 
@@ -483,6 +496,9 @@ def build_manifest(user):
                     fields=describe_form(form, f"layer/docs/{key}"),
                     attachments=_attach_rules(attach_svc.DocumentStore),
                     preview_narration=hasattr(cfg["model"], "build_narration") and "narration" not in form.fields,
+                    # Whether the form can show the figures of the flock, shed or day it is about (the app asks
+                    # layer/docs/<key>/context as it is filled in). An older app never asks.
+                    context=key in _views().CONTEXT_BUILDERS,
                     location=key in LOCATION_DOCS,
                     # What choosing one field fills in elsewhere (a scheduled vaccine's withdrawal days).
                     fills=multi.fills(key),
@@ -678,13 +694,13 @@ class DocListView(V1ViewMixin, APIView):
     parser_classes = [JSONParser, MultiPartParser, FormParser]
 
     def get(self, request, key):
-        cfg = _doc_cfg(key)
+        cfg = _doc_cfg(key, request.user)
         _require(request.user, cfg["tab"], "view")
         qs, _f = _views().doc_filter(cfg, _scoped(cfg, request.user), request.query_params)
         return Response(_paged(qs, request, lambda o: _row(cfg, o)))
 
     def post(self, request, key):
-        cfg = _doc_cfg(key)
+        cfg = _doc_cfg(key, request.user)
         _require(request.user, cfg["tab"], "add")
         return _save(request, key, cfg, None)
 
@@ -694,19 +710,19 @@ class DocDetailView(V1ViewMixin, APIView):
     parser_classes = [JSONParser, MultiPartParser, FormParser]
 
     def get(self, request, key, pk):
-        cfg = _doc_cfg(key)
+        cfg = _doc_cfg(key, request.user)
         _require(request.user, cfg["tab"], "view")
         return Response(_detail(key, cfg, _get_doc(cfg, request.user, pk), request.user))
 
     def put(self, request, key, pk):
-        cfg = _doc_cfg(key)
+        cfg = _doc_cfg(key, request.user)
         _require(request.user, cfg["tab"], "edit")
         return _save(request, key, cfg, _get_doc(cfg, request.user, pk, change=True))
 
     patch = put
 
     def delete(self, request, key, pk):
-        cfg = _doc_cfg(key)
+        cfg = _doc_cfg(key, request.user)
         _require(request.user, cfg["tab"], "delete")
         obj = _get_doc(cfg, request.user, pk, change=True)
         label = str(obj)
@@ -817,9 +833,9 @@ class BatchView(V1ViewMixin, APIView):
     def post(self, request, kind, key):
         spec = MULTI.get(key)
         if spec is None or kind != f"{spec['kind']}s":
-            raise NotFound("That takes one record at a time.")
+            _unknown(request.user, "That takes one record at a time.")
         is_doc = spec["kind"] == "doc"
-        cfg = _doc_cfg(key) if is_doc else _master_cfg(key)
+        cfg = _doc_cfg(key, request.user) if is_doc else _master_cfg(key, request.user)
         _require(request.user, cfg["tab"], "add")
         body = request.data if hasattr(request.data, "get") else {}
         rows = body.get("rows")
@@ -899,7 +915,7 @@ class DocActionView(V1ViewMixin, APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, key, pk):
-        cfg = _doc_cfg(key)
+        cfg = _doc_cfg(key, request.user)
         _require(request.user, cfg["tab"], "view")
         obj = _get_doc(cfg, request.user, pk, change=True)
         action = str(request.data.get("action", ""))
@@ -920,17 +936,17 @@ class OptionsView(V1ViewMixin, APIView):
 
     def get(self, request, kind, key, field):
         if kind not in ("docs", "masters"):
-            raise NotFound("Unknown resource.")
+            _unknown(request.user, "Unknown resource.")
         # "record" asks for the choices of a saved record's own form, which still offers what it already names.
         record = request.query_params.get("record", "")
         record = int(record) if record.isdigit() else None
         if kind == "docs":
-            cfg = _doc_cfg(key)
+            cfg = _doc_cfg(key, request.user)
             _require(request.user, cfg["tab"], "view")
             saved = {"instance": _get_doc(cfg, request.user, record)} if record else {}
             form = _doc_form(cfg, request.user, **saved)
         else:
-            cfg = _master_cfg(key)
+            cfg = _master_cfg(key, request.user)
             _require(request.user, cfg["tab"], "view")
             saved = {"instance": _get_master(cfg, request.user, record)} if record else {}
             form = _master_form(cfg, request.user, **saved)
@@ -956,6 +972,25 @@ class OptionsView(V1ViewMixin, APIView):
         return Response(out)
 
 
+class ContextView(V1ViewMixin, APIView):
+    """The figures an entry form shows about its flock, shed or day while it is filled in (age, birds before
+    and after, what is already recorded, the standard), worked out from the form as it stands, as the website's
+    page does. Nothing is saved. ``?pk=`` is the record being corrected."""
+    permission_classes = [IsAuthenticated]
+    parser_classes = [JSONParser, FormParser]
+
+    def post(self, request, key):
+        cfg = _doc_cfg(key, request.user)
+        views = _views()
+        if key not in views.CONTEXT_BUILDERS:
+            _unknown(request.user, "That form shows no figures.")
+        _require(request.user, cfg["tab"], "view")
+        pk = request.query_params.get("pk", "")
+        answer = views.preview_answer(request.user, key, _form_data(request), int(pk) if pk.isdigit() else None,
+                                      lambda tab, action: _perms(request.user, tab)[action])
+        return Response({"context": answer.get("context")})
+
+
 class AttachmentsView(V1ViewMixin, APIView):
     """One record's files, with the web's checks and rights (and the Mobile Access switch)."""
     permission_classes = [IsAuthenticated]
@@ -963,15 +998,15 @@ class AttachmentsView(V1ViewMixin, APIView):
 
     def _store(self, request, kind, key, pk):
         if kind == "docs":
-            cfg = _doc_cfg(key)
+            cfg = _doc_cfg(key, request.user)
             _require(request.user, cfg["tab"], "view")
             return cfg["tab"], attach_svc.DocumentStore(
                 _get_doc(cfg, request.user, pk, change=request.method != "GET"))
         if kind == "masters" and key == "farm":
-            cfg = _master_cfg(key)
+            cfg = _master_cfg(key, request.user)
             _require(request.user, cfg["tab"], "view")
             return cfg["tab"], attach_svc.FarmStore(_get_master(cfg, request.user, pk), for_api=True)
-        raise NotFound("That record takes no attachments.")
+        _unknown(request.user, "That record takes no attachments.")
 
     def get(self, request, kind, key, pk):
         tab, store = self._store(request, kind, key, pk)
@@ -1084,19 +1119,19 @@ class MasterDetailView(V1ViewMixin, APIView):
     parser_classes = [JSONParser, MultiPartParser, FormParser]
 
     def get(self, request, key, pk):
-        cfg = _master_cfg(key)
+        cfg = _master_cfg(key, request.user)
         _require(request.user, cfg["tab"], "view")
         return Response(_master_detail(key, cfg, _get_master(cfg, request.user, pk), request.user))
 
     def put(self, request, key, pk):
-        cfg = _master_cfg(key)
+        cfg = _master_cfg(key, request.user)
         _require(request.user, cfg["tab"], "edit")
         return _save_master(request, key, cfg, _get_master(cfg, request.user, pk, change=True))
 
     patch = put
 
     def delete(self, request, key, pk):
-        cfg = _master_cfg(key)
+        cfg = _master_cfg(key, request.user)
         _require(request.user, cfg["tab"], "delete")
         obj = _get_master(cfg, request.user, pk, change=True)
         label = str(obj)
@@ -1125,7 +1160,7 @@ class MasterActionView(V1ViewMixin, APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, key, pk):
-        cfg = _master_cfg(key)
+        cfg = _master_cfg(key, request.user)
         name = str(request.data.get("action", ""))
         if not cfg.get("do_action") or name not in cfg.get("action_rights", {}):
             raise ValidationError({"action": ["Unknown action."]})
@@ -1143,12 +1178,12 @@ class MasterListView(V1ViewMixin, APIView):
     parser_classes = [JSONParser, MultiPartParser, FormParser]
 
     def post(self, request, key):
-        cfg = _master_cfg(key)
+        cfg = _master_cfg(key, request.user)
         _require(request.user, cfg["tab"], "add")
         return _save_master(request, key, cfg, None)
 
     def get(self, request, key):
-        cfg = _master_cfg(key)
+        cfg = _master_cfg(key, request.user)
         _require(request.user, cfg["tab"], "view")
         qs = cfg["queryset"](request.user)
         q = request.query_params.get("q", "").strip()
@@ -1334,6 +1369,7 @@ def layer_urls():
         path("layer/docs/<str:key>/", DocListView.as_view(), name="layer-docs"),
         path("layer/docs/<str:key>/<int:pk>/", DocDetailView.as_view(), name="layer-doc"),
         path("layer/docs/<str:key>/<int:pk>/action", DocActionView.as_view(), name="layer-doc-action"),
+        path("layer/docs/<str:key>/context", ContextView.as_view(), name="layer-doc-context"),
         path("layer/<str:kind>/<str:key>/options/<str:field>", OptionsView.as_view(), name="layer-options"),
         path("layer/<str:kind>/<str:key>/<int:pk>/attachments", AttachmentsView.as_view(),
              name="layer-attachments"),

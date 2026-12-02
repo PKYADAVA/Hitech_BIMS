@@ -9,7 +9,7 @@ import { ApiError } from "@/api/types";
 import { CapturedImage } from "@/capture";
 import { makeStyles, spacing, useTheme } from "@/theme";
 
-import { actOnDoc, actOnMaster, createDoc, deleteDoc, deleteMaster, fetchOptions, getDoc, getMaster, saveMaster, updateDoc, uploadAttachments } from "./api";
+import { actOnDoc, actOnMaster, createDoc, fetchContext, deleteDoc, deleteMaster, fetchOptions, getDoc, getMaster, saveMaster, updateDoc, uploadAttachments } from "./api";
 import { AttachmentPicker, AttachmentsCard } from "./Attachments";
 import { agreed } from "./confirms";
 import {
@@ -21,7 +21,7 @@ import { findItem, useLayerManifest } from "./hooks";
 import { LayerStackParams } from "./LayerStack";
 import { captureEntryPoint } from "./location";
 import { EntryPoint, coordinate, pointFields, pointText, soon } from "./place";
-import { LayerAttachment, LayerOption } from "./types";
+import { LayerAttachment, LayerContext, LayerOption } from "./types";
 
 /** Why a step is being taken: asked in a box, because Alert.prompt exists only on iOS. */
 function ReasonModal({ title, onCancel, onConfirm }: {
@@ -87,6 +87,7 @@ export function LayerFormScreen({ route, navigation }: NativeStackScreenProps<La
   const { key, id } = route.params;
   const kind = route.params.kind ?? "doc";
   const styles = useStyles();
+  const { colors } = useTheme();
   const qc = useQueryClient();
   const manifest = useLayerManifest();
   const item = findItem(manifest.data, kind, key);
@@ -110,6 +111,16 @@ export function LayerFormScreen({ route, navigation }: NativeStackScreenProps<La
   const [place, setPlace] = useState<EntryPoint | null>(null);
   const [placing, setPlacing] = useState(false);
   const [opened, setOpened] = useState<Record<string, boolean>>({});      // grade groups opened or closed by hand
+  // The figures of the flock, shed or day the entry is for, asked of the server a moment after typing stops. With
+  // no signal the last answer stays; an older server, which has no such address, simply shows none.
+  const [context, setContext] = useState<LayerContext | null>(null);
+  useEffect(() => {
+    if (kind !== "doc" || !item?.context || values === null) return;
+    const timer = setTimeout(() => {
+      fetchContext(key, payloadOf(fields, values), id).then(setContext).catch(() => undefined);
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [kind, item?.context, key, id, fields, values]);
   const placeRead = useRef<Promise<EntryPoint | null> | null>(null);
   const readPlace = useCallback(() => {
     setPlacing(true);
@@ -293,6 +304,17 @@ export function LayerFormScreen({ route, navigation }: NativeStackScreenProps<La
         <Card style={{ marginBottom: spacing.md }}><Text style={styles.note}>{detail.data.note}</Text></Card>
       ) : null}
       {banner ? <Text style={styles.banner}>{banner}</Text> : null}
+      {context ? (
+        <Card style={{ marginBottom: spacing.md }}>
+          <Text style={styles.groupTitle}>{context.title}</Text>
+          {context.items.map(([label, value, problem], i) => (
+            <DetailRow key={`c${i}`} label={label} value={problem ? `${value} !` : value} />
+          ))}
+          {context.notes.map((note, i) => (
+            <Text key={`n${i}`} style={[styles.note, note.problem && { color: colors.danger }]}>{note.text}</Text>
+          ))}
+        </Card>
+      ) : null}
       {arrange(fields, v, opened).map((entry) => {
         if (entry.kind === "header") {
           return (

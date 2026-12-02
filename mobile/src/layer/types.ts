@@ -43,6 +43,13 @@ export interface LayerField {
   only_with?: string;
 }
 
+/** What an entry form shows about the flock, shed or day it is for: [label, value, is a problem] rows and notes. */
+export interface LayerContext {
+  title: string;
+  items: [string, string, boolean][];
+  notes: { text: string; url: string; problem: boolean }[];
+}
+
 export interface LayerActions {
   add: boolean;
   edit: boolean;
@@ -123,6 +130,8 @@ export interface LayerItem {
   may_post?: boolean;
   fields?: LayerField[];
   preview_narration?: boolean;
+  /** The form can show the figures of its flock, shed or day while it is filled in (see fetchContext). */
+  context?: boolean;
   fills?: LayerFills;
   confirms?: LayerConfirm[];
   multi?: LayerMultiRules | null;
