@@ -218,7 +218,12 @@ export function LayerListScreen({ route, navigation }: NativeStackScreenProps<La
             <ListItem
               title={r.number}
               subtitle={(r.cells as unknown[]).slice(1, 4).map(String).join(" · ")}
-              trailing={<Badge label={r.status_label} tone={statusTone(r.status)} />}
+              trailing={(
+                <View style={styles.rowEnd}>
+                  {r.figure ? <Text style={styles.rowFigure} numberOfLines={1}>{`${r.figure.label} ${r.figure.value}`}</Text> : null}
+                  <Badge label={r.status_label} tone={statusTone(r.status)} />
+                </View>
+              )}
               onPress={() => navigation.navigate("Detail", { key, id: r.id })} />
           ) : (
             <ListItem title={String(r.title)} subtitle={(r.cells as unknown[]).slice(1, 4).map(String).join(" · ")}
@@ -343,6 +348,8 @@ const useStyles = makeStyles((c) => ({
   tileTitle: { ...type.caption, fontSize: 10, lineHeight: 12, fontWeight: "700", color: c.text, textAlign: "center" },
   chip: { borderWidth: 1, borderColor: c.border, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 6, marginRight: 8, backgroundColor: c.surface },
   chipText: { color: c.text, fontSize: 13, fontWeight: "600" },
+  rowEnd: { alignItems: "flex-end", gap: 4, maxWidth: 150 },
+  rowFigure: { color: c.text, fontSize: 13, fontWeight: "700" },
   several: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 6, marginTop: spacing.sm,
     borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 6 },
   severalText: { fontSize: 13, fontWeight: "700" },

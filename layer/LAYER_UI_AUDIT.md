@@ -520,6 +520,15 @@ touched; any change to shared files would be asked about first.
   packing material) is never totalled. On a phone each row is a card with every box headed by its name, and
   the totals show as one line. Not done: a per-row "more" for rarely used columns (the cards and pinned
   columns already reach every box; it would hide boxes people fill in).
+- Phone app figures, first part done (server and a small app change; an older app works unchanged):
+  every register row now carries `figure` (`layer.api.KEY_FIGURE`: birds on a placement, dead on a daily record,
+  kg of feed, eggs, an amount on a sale, receipt or expense), taken from the register's own column, so it is the
+  number the website's table shows; the app draws it above the status badge when it is sent, and an app that
+  does not know it ignores it. The home's headline figures gain "Awaiting Action" (entries submitted, verified
+  or approved but not posted, in the registers the user may open and within their access), shown only when
+  there is something waiting, and drawn by any installed app because it is an ordinary headline figure. Needs
+  the next JS update to show the row figure (see mobile/OTA.md). Still to do: Egg Sale grade grouping and the
+  return boxes (needs app support), record page and report totals.
 
 ## 9. Decisions needed
 

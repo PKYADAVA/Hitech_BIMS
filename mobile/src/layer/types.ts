@@ -226,6 +226,8 @@ export interface LayerRow {
   status: string;
   status_label: string;
   cells: unknown[];
+  /** The register's key figure for the row (birds, eggs, an amount). Absent from an older server. */
+  figure?: { label: string; value: string | number } | null;
 }
 
 export interface LayerMasterRow {

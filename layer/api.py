@@ -563,9 +563,34 @@ def _get_doc(cfg, user, pk, change=False):
     return obj
 
 
+#: The one column of each register that a phone shows beside the status, so a row says what it holds without being
+#: opened. It is the register's own column (the website's table has it), picked by its heading; a register with no
+#: entry shows none. An app that does not know ``figure`` ignores it.
+KEY_FIGURE = {
+    "chick_receipt": "Net live", "placement": "Birds", "daily_record": "Dead", "feed_consumption": "Kg",
+    "weight_record": "Avg (g)", "health_event": "Birds", "egg_collection": "For grading", "egg_grading": "Graded",
+    "egg_inspection": "Defects %", "egg_packing": "Eggs", "egg_sale": "Amount", "egg_sale_return": "Credit amount",
+    "customer_receipt": "Amount", "bird_sale": "Amount", "flock_expense": "Amount", "bird_transfer": "Birds",
+    "egg_transfer": "Eggs", "stock_verification": "Net difference", "sales_order": "Value", "egg_dispatch": "Eggs",
+}
+
+
+def _key_figure(cfg, cells):
+    """``{"label", "value"}`` from the register's own column, or ``None``."""
+    tab = cfg.get("tab") or ""                                     # "layer_<key>_list"
+    label = KEY_FIGURE.get(tab[len("layer_"):-len("_list")] if tab.startswith("layer_") and tab.endswith("_list") else "")
+    headers = cfg.get("headers") or []
+    if label not in headers or len(cells) != len(headers):
+        return None
+    value = cells[headers.index(label)]
+    return None if value in (None, "", "-") else {"label": label, "value": value}
+
+
 def _row(cfg, obj):
+    cells = [_plain(c) for c in cfg["cells"](obj)]
     return {"id": obj.pk, "number": getattr(obj, cfg["number"]), "date": _plain(getattr(obj, "date", None)),
-            "status": obj.status, "status_label": obj.get_status_display(), "cells": [_plain(c) for c in cfg["cells"](obj)]}
+            "status": obj.status, "status_label": obj.get_status_display(), "cells": cells,
+            "figure": _key_figure(cfg, cells)}
 
 
 def _stamps(obj):
@@ -1246,7 +1271,22 @@ class SummaryView(V1ViewMixin, APIView):
             today = timezone.localdate()
             rows = scope(user, LayerEggCollection.objects.filter(status=WorkflowDocument.POSTED, date=today))
             out.append({"label": "Eggs Today", "value": sum(c.gradeable for c in rows)})
+        waiting = self.awaiting_action(user)
+        if waiting:                                          # a signal, so shown only when there is something to do
+            out.append({"label": "Awaiting Action", "value": waiting})
         return Response(out)
+
+    @staticmethod
+    def awaiting_action(user):
+        """Entries submitted, verified or approved but not yet posted, in the registers the user may open and
+        within their access. The dashboard and the registers' own chips count the same entries."""
+        from layer.register_totals import AWAITING_STATUSES
+
+        total = 0
+        for cfg in _views().DOCS.values():
+            if cfg.get("doc_type") and _perms(user, cfg["tab"])["view"]:
+                total += _scoped(cfg, user).filter(status__in=AWAITING_STATUSES).count()
+        return total
 
 
 # ==========================================================================
