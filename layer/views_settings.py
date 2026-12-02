@@ -322,8 +322,11 @@ def workflow_settings(request):
             marks = setup_check.posting_marks(posting)
             ctx.update(marks=marks, state=setup_check.posting_state(posting, marks))
     else:
-        ctx.update(summary_cfg=LayerSummarySettings.get_solo(),
-                   summary_preview=summary_svc.build(timezone.localdate())["text"])
+        from notification.models import WhatsappTemplate
+
+        summary_cfg = LayerSummarySettings.get_solo()
+        ctx.update(summary_cfg=summary_cfg, summary_preview=summary_svc.build(timezone.localdate())["text"],
+                   summary_template=WhatsappTemplate.objects.filter(key=summary_cfg.template_key).first())
     return page(request, "layer_workflow_settings.html", TAB, ctx)
 
 

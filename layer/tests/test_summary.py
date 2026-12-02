@@ -229,6 +229,21 @@ class CommandAndPageTests(SummaryBase):
         row = WhatsappTemplate.objects.get(key="layer.daily_summary")
         self.assertEqual((row.module, row.template_name, row.parameter_map), ("layer", "layer_daily_summary_v2", summary.VARIABLES))
 
+    def test_the_settings_page_asks_for_no_code_and_says_whether_a_template_is_ready(self):
+        self.client.force_login(self.admin)
+        url = reverse("layer_workflow_settings") + "?tab=summary"
+        page = self.client.get(url)
+        self.assertNotContains(page, "seed_layer_whatsapp_template")
+        self.assertNotContains(page, "manage.py")
+        self.assertContains(page, "No template yet")
+        self.assertContains(page, "Messaging &gt; WhatsApp Templates")
+        call_command("seed_layer_whatsapp_template", "--template-name", "layer_daily_summary", stdout=StringIO())
+        page = self.client.get(url)
+        self.assertContains(page, "Template ready: layer_daily_summary")
+        self.assertNotContains(page, "No template yet")
+        WhatsappTemplate.objects.filter(key="layer.daily_summary").update(is_active=False)
+        self.assertContains(self.client.get(url), "(switched off)")
+
     def test_the_settings_page_saves_and_previews(self):
         self.client.force_login(self.admin)
         page = self.client.get(reverse("layer_workflow_settings") + "?tab=summary")

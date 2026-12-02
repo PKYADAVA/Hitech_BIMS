@@ -177,7 +177,9 @@
 {% else %}
 <form method="post" action="{% url 'layer_workflow_settings_save' %}">{% csrf_token %}<input type="hidden" name="section" value="summary">
   <div class="card mb-3"><div class="card-header">Daily WhatsApp summary</div><div class="card-body">
-    <p class="small text-muted">Once a day, from the time below, the people listed get a short WhatsApp summary of <b>all</b> layer farms: birds, deaths, hen-day, eggs collected and sold. Farm and shed access does not narrow it. It is sent through the ERP's WhatsApp settings, so those must be on. Business-started messages need an approved WhatsApp template: register it with <code>seed_layer_whatsapp_template</code>, or recipients who have not written to you in the last 24 hours will not receive the plain-text version.</p>
+    <p class="small text-muted">Once a day, from the time below, the people listed get a short WhatsApp summary of <b>all</b> layer farms: birds, deaths, hen-day, eggs collected and sold. Farm and shed access does not narrow it. It is sent through the ERP's WhatsApp settings, so those must be on. Business-started messages need a template approved by WhatsApp, or recipients who have not written to you in the last 24 hours will not receive the summary.
+      {% if summary_template %}<span class="badge text-bg-{% if summary_template.is_active %}success{% else %}warning{% endif %} fw-normal">Template ready: {{ summary_template.template_name }}{% if not summary_template.is_active %} (switched off){% endif %}</span>
+      {% else %}<span class="badge text-bg-danger fw-normal">No template yet</span> Ask whoever manages your WhatsApp account to get one approved and add it under Messaging &gt; WhatsApp Templates with the key "{{ summary_cfg.template_key }}".{% endif %}</p>
     <div class="row g-3">
       <div class="col-md-3"><div class="form-check mt-4"><input class="form-check-input" type="checkbox" name="summary_enabled" id="summary_enabled" {% if summary_cfg.enabled %}checked{% endif %}{% if not tp.edit %} disabled{% endif %}>
         <label class="form-check-label" for="summary_enabled">Send the daily summary</label></div></div>

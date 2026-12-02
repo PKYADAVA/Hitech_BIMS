@@ -507,6 +507,9 @@ touched; any change to shared files would be asked about first.
   opens with two plain banners, sales posting and cost posting, each OFF or ON (with its start date and how many
   accounts are still to set); an empty account is marked Needed only while its own switch is on, and is not
   marked while off. The accountant warning is kept as it was.
+  WhatsApp Summary no longer tells people to run a developer command: it says in words that WhatsApp must
+  approve a template, shows "Template ready: <name>" (or "No template yet", or "switched off") from the ERP's
+  own WhatsApp Templates list, and where to add one. The command itself is unchanged and still works.
 
 ## 9. Decisions needed
 
