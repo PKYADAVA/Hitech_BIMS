@@ -1,0 +1,2 @@
+{# A setting's state on a setup page. m comes from layer.services.setup_check: text and tone. #}
+{% if m %}<span class="badge text-bg-{{ m.tone }} fw-normal ms-1">{{ m.text }}</span>{% endif %}

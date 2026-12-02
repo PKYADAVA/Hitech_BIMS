@@ -140,4 +140,4 @@ class Screens(Base):
         self.client.post(save, {"section": "steps", f"approve_{TYPE}": "on", f"separate_{TYPE}": "on"})
         self.assertTrue(LayerWorkflowConfig.for_doc(TYPE).separate_checker)
         page = self.client.get(reverse("layer_workflow_settings") + "?tab=steps")
-        self.assertContains(page, f'name="separate_{TYPE}" id="s_{TYPE}" checked')
+        self.assertRegex(page.content.decode(), rf'name="separate_{TYPE}" id="s_{TYPE}"[^>]*? checked')

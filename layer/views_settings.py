@@ -35,7 +35,7 @@ from layer.models import (DOC_TYPES, PERMISSION_TYPES, STANDARD_DOC, LayerBranch
 from layer import views_user_access
 from layer.registry import MODULE
 from layer.scoping import access_for, access_of_groups
-from layer.services import group_tools
+from layer.services import group_tools, setup_check
 from layer.services import summary as summary_svc
 from layer.ui import page, parse_int
 
@@ -303,14 +303,24 @@ def workflow_settings(request):
         query = (request.GET.get("q") or "").strip()
         ctx.update(history=group_tools.history(query), q=query, history_limit=group_tools.HISTORY_LIMIT)
     elif current == "steps":
-        ctx["configs"] = [{"code": c, "label": l, "cfg": LayerWorkflowConfig.for_doc(c)} for c, l in DOC_TYPES]
+        admins = {g["group"].pk for g in groups if g["admin"]}
+        takers = setup_check.step_takers(LayerWorkflowPermission.objects.select_related("group"), admins)
+        ctx["configs"] = [{"code": c, "label": l, "cfg": LayerWorkflowConfig.for_doc(c), "takers": takers[c]}
+                          for c, l in DOC_TYPES]
     elif current in ("accounts", "posting"):
         from account.models import ChartOfAccount
         from inventory.models import Item
 
-        ctx.update(stock_settings=LayerStockSettings.get_solo(), posting=LayerPostingSettings.get_solo(),
+        stock, posting = LayerStockSettings.get_solo(), LayerPostingSettings.get_solo()
+        ctx.update(stock_settings=stock, posting=posting,
                    accounts=ChartOfAccount.objects.filter(is_postable=True).order_by("code"),
                    items=Item.objects.active().order_by("item_code"))
+        if current == "accounts":
+            marks = setup_check.stock_marks(stock)
+            ctx.update(marks=marks, setup=setup_check.stock_summary(marks))
+        else:
+            marks = setup_check.posting_marks(posting)
+            ctx.update(marks=marks, state=setup_check.posting_state(posting, marks))
     else:
         ctx.update(summary_cfg=LayerSummarySettings.get_solo(),
                    summary_preview=summary_svc.build(timezone.localdate())["text"])

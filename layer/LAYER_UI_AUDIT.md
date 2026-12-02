@@ -499,6 +499,14 @@ touched; any change to shared files would be asked about first.
   were inserted in bulk, which the log never hears of, so removals were logged but additions were not; they are
   now saved a row at a time. Limit that remains: the log records a new row without its contents, so the rights
   a row started with are not shown (later changes and what it held when removed are).
+- Setup pages done (web, words only; nothing saved or posted differently, `layer/services/setup_check.py`).
+  Approval Steps is a table with column headings (Document, Verification, Approval, Different person) and a
+  last column naming the groups that can take each required step, "no group yet" in red when only an
+  administrator can. Stock and Egg Accounts marks each setting Set or Needed - not set, with a strip on top
+  listing what is still to set; the packing account is grey "only when packing uses material". Ledger Posting
+  opens with two plain banners, sales posting and cost posting, each OFF or ON (with its start date and how many
+  accounts are still to set); an empty account is marked Needed only while its own switch is on, and is not
+  marked while off. The accountant warning is kept as it was.
 
 ## 9. Decisions needed
 
