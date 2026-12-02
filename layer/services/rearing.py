@@ -49,6 +49,31 @@ def transit_moves():
     return LayerBirdTransfer.objects.filter(status=WorkflowDocument.POSTED, dead_in_transit__gt=0)
 
 
+#: What brings birds into a shed. The sign tells an arrival from a departure, and a reversal flips it.
+ARRIVALS = (LayerBirdLedger.PLACEMENT, LayerBirdLedger.OPENING, LayerBirdLedger.TRANSFER, LayerBirdLedger.FLOCK_MOVE)
+
+
+def period_loss_base(records):
+    """The birds a period's overall loss is measured against: for every flock and shed with a daily record in
+    ``records``, the birds there before its first record, plus the birds that arrived from that day to its
+    last record. The owner chose this on 2026-12-02 over birds housed, because a period late in a flock's
+    life would otherwise be measured against birds that were gone long before it began."""
+    spans = {}
+    for r in records:
+        first = spans.setdefault((r.flock_id, r.shed_id), [r.date, r.date, r.opening_birds])
+        if r.date < first[0]:
+            first[0], first[2] = r.date, r.opening_birds
+        first[1] = max(first[1], r.date)
+    base = 0
+    for (flock_id, shed_id), (start, end, opening) in spans.items():
+        rows = LayerBirdLedger.objects.filter(flock_id=flock_id, shed_id=shed_id, movement_type__in=ARRIVALS,
+                                              date__gte=start, date__lte=end)
+        arrived = sum(q for q, reversal in rows.values_list("quantity", "is_reversal")
+                      if (q > 0) != reversal)                      # an arrival, or the undoing of one
+        base += opening + arrived
+    return base
+
+
 def mortality_totals(flock, as_of=None):
     """Cumulative dead and culled birds, and mortality as a share of birds housed."""
     as_of = as_of or _date.today()

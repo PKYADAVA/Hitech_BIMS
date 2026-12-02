@@ -81,7 +81,7 @@ from layer.services import figures
 from layer.services import posting
 from layer.services import eggs as egg_svc
 from layer.services import rearing
-from layer.services.standards import line_for, standard_for, variance_pct
+from layer.services.standards import FEED_TOLERANCE_PCT, beyond_feed_tolerance, line_for, standard_for, variance_pct
 from layer.registry import MULTI
 from layer.services import standards as std_svc
 from layer.models import PERMISSION_TYPES, STANDARD_DOC
@@ -1520,6 +1520,7 @@ def mortality_report(request):
         "flock", "from_shed__farm", "to_shed__farm"))
     moves, _ = _doc_report_filters(request, moves, shed="to_shed")
     dated, dead, culled, by_flock = [], 0, 0, {}
+    records = []
 
     def counted(name, died, cut):
         held = by_flock.setdefault(name, [0, 0])
@@ -1527,6 +1528,7 @@ def mortality_report(request):
         held[1] += cut
 
     for r in qs.order_by("date", "id"):
+        records.append(r)
         counted(r.flock.name, r.mortality, r.culls)
         pct = r.mortality_pct
         dated.append(((r.date, 0, r.id), [r.date.strftime("%d-%b-%Y"), r.flock.name, r.shed.farm.name, r.shed.name,
@@ -1545,12 +1547,25 @@ def mortality_report(request):
     if rows:
         rows.append(["Total", "", "", "", "", dead, culled, "", ""])
         cards = [("Dead", dead), ("Culled", culled)]
+        base = rearing.period_loss_base(records)
+        if base:
+            cards.append(("Dead + culled % of birds at start",
+                          f"{(Decimal(dead + culled) * 100 / base).quantize(Decimal('0.01'))}%"))
         if len(by_flock) > 1:
             cards += [(name, f"{formats.whole(d)} dead, {formats.whole(c)} culled")
                       for name, (d, c) in sorted(by_flock.items())]
     return _report(request, "layer_mortality_report", "Mortality and Culling",
                    ["Date", "Flock", "Farm", "Shed", "Opening", "Dead", "Culled", "Closing", "Dead + culled %"],
-                   rows, _rearing_ctx(request), crit, cards=cards)
+                   rows, _rearing_ctx(request), crit, cards=cards,
+                   method="Dead + culled % of birds at start: all the dead and culled birds shown, over the birds "
+                          "in each flock and shed before its first record in these rows, plus the birds that "
+                          "arrived by the last. Each row's own % is of that day's opening birds.")
+
+
+def _feed_mark(difference):
+    """The words under a feed figure that is past the tolerance (screen only)."""
+    return {"note": f"more than {FEED_TOLERANCE_PCT.normalize():f}% {'above' if difference > 0 else 'below'}",
+            "tone": "text-danger", "order": difference}
 
 
 @login_required
@@ -1559,6 +1574,7 @@ def feed_report(request):
         "flock", "flock__breed", "shed", "shed__farm", "item").filter(status=WorkflowDocument.POSTED))
     qs, crit = _doc_report_filters(request, qs)
     rows, total = [], Decimal("0")
+    marks = {}                                           # id(row) -> the words under a figure past the tolerance
     for r in qs.order_by("date", "id"):
         std = standard_for(r.flock.breed, r.date)
         line = line_for(std, r.flock.age_weeks(r.date))
@@ -1569,12 +1585,16 @@ def feed_report(request):
                      r.item.description or r.item.item_code, r.quantity_kg, r.birds_in_shed(),
                      gpb if gpb is not None else "-", target if target is not None else "-",
                      f"{var:+}%" if var is not None else "-"])
+        if beyond_feed_tolerance(var):
+            marks[id(rows[-1])] = {8: _feed_mark(var)}
         total += r.quantity_kg
     if rows:
         rows.append(["Total", "", "", "", total, "", "", "", ""])
     return _report(request, "layer_feed_report", "Feed Consumption",
                    ["Date", "Flock", "Shed", "Feed", "Kg", "Birds", "g / bird", "Standard g / bird", "Against standard"],
-                   rows, _rearing_ctx(request), crit)
+                   rows, _rearing_ctx(request), crit, mark=lambda r: marks.get(id(r), {}),
+                   method=f"A difference of more than {FEED_TOLERANCE_PCT.normalize():f}% from the standard is pointed "
+                          "out on screen only; Excel, PDF and the phone are not marked.")
 
 
 @login_required
@@ -2401,15 +2421,17 @@ equipment_list, equipment_form, equipment_toggle, equipment_delete = _master_vie
 def feed_plan_report(request):
     flocks = scoped_flocks(request.user)
     flock = flocks.filter(pk=parse_int(request.GET.get("flock"))).first() if parse_int(request.GET.get("flock")) else None
-    rows = []
+    rows, marks = [], {}
     if flock:
         for r in feedplan.plan_vs_actual(flock):
             rows.append([r["week"], r["planned_item"] or "no schedule", r["planned_g"] if r["planned_g"] is not None else "-",
                          r["fed_items"] + (" (differs from plan)" if r["item_differs"] else ""),
                          r["actual_g"] if r["actual_g"] is not None else "-", r["kg"],
                          "-" if r["variance_pct"] is None else f"{r['variance_pct']:+}%"])
+            if beyond_feed_tolerance(r["variance_pct"]):
+                marks[id(rows[-1])] = {6: _feed_mark(r["variance_pct"])}
     return _report(request, "layer_feed_plan_report", "Feed Plan vs Actual",
                    ["Age (weeks)", "Planned feed", "Planned g/bird/day", "Fed", "Actual g/bird/day", "Kg fed",
                     "Against plan"], rows,
                    {"flock_required": True, "flocks": flocks, "show": ("flock",), "f": {"flock": str(flock.pk) if flock else ""}},
-                   f"Flock: {flock.name}" if flock else "Choose a flock")
+                   f"Flock: {flock.name}" if flock else "Choose a flock", mark=lambda r: marks.get(id(r), {}))

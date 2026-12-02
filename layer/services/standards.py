@@ -49,6 +49,16 @@ def line_for(standard, age_weeks):
     return max(earlier, key=lambda l: l.age_weeks) if earlier else None
 
 
+# How far a day's (or week's) feed may be from the standard or the plan before it is pointed out. The owner took
+# 10% on 2026-12-02. Weights have their own tolerance, kept on each standard.
+FEED_TOLERANCE_PCT = Decimal("10")
+
+
+def beyond_feed_tolerance(difference):
+    """True when a feed difference (percent, as ``variance_pct`` gives it) is past the tolerance either way."""
+    return difference is not None and abs(difference) > FEED_TOLERANCE_PCT
+
+
 def variance_pct(actual, target):
     """How far ``actual`` is from ``target``, in percent of target; None when it
     cannot be said."""

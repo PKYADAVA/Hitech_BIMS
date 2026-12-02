@@ -19,7 +19,8 @@ from layer.models import (LayerBirdLedger, LayerDailyRecord, LayerFeedConsumptio
                           WorkflowDocument)
 from layer.scoping import scope
 from layer.services import stock
-from layer.services.standards import line_for, standard_for, variance_pct
+from layer.services.standards import (FEED_TOLERANCE_PCT, beyond_feed_tolerance, line_for, standard_for,
+                                      variance_pct)
 
 DAILY_TAB, FEED_TAB = "layer_daily_record_list", "layer_feed_consumption_list"
 
@@ -233,7 +234,12 @@ def of_feed_form(user, form):
     items.append(["Breed standard", _per_bird(standard) if standard is not None else "not set", False])
     difference = variance_pct(day_grams, standard)
     if difference is not None:
-        items.append(["Day against standard", f"{difference:+}%", False])
+        far = beyond_feed_tolerance(difference)
+        items.append(["Day against standard", f"{difference:+}%", far])
+        if far:
+            notes.insert(0, {"text": f"The day's feed is more than {formats.number(FEED_TOLERANCE_PCT)}% "
+                                     f"{'above' if difference > 0 else 'below'} the breed standard.",
+                             "url": "", "problem": True})
     if planned is not None:
         name = planned.item.description or planned.item.item_code
         items.append(["Feeding schedule", f"{name}: {_per_bird(planned.grams_per_bird_day)}", False])

@@ -128,7 +128,8 @@ class MethodNoteTests(ReportBase):
         self.assertIn("an allocation, not a measurement", data["criteria"])
 
     def test_a_report_with_nothing_to_explain_has_no_note(self):
-        self.assertNotContains(self.report(), "How this is worked out")
+        self.assertNotContains(self.report("layer_flock_register_report"), "How this is worked out")
+        self.assertContains(self.report(), "How this is worked out")          # the Mortality total explains itself
 
 
 class ColumnNameTests(ReportBase):

@@ -468,6 +468,15 @@ touched; any change to shared files would be asked about first.
   by status and live birds), counted within the filters. Equipment that needs repair is counted in red and its
   condition is a red badge. Flock Master's live birds are grouped like the tile. Not yet: Expense Category's
   account explanation, Feed Schedule week ranges grouped by breed, Flock Budget cost columns grouped.
+- Owner's decisions of 2026-12-02 ("do as per needful / recommended") built:
+  - Feed tolerance 10% either way (`FEED_TOLERANCE_PCT` in services/standards.py). The Feed form shows the day
+    against the standard in red with a note when past it; the Feed Consumption and Feed Plan vs Actual reports
+    put "more than 10% above / below" under the figure, on screen only (exports and the phone unchanged).
+  - Stock Verification: no books while counting (the entry form never showed them); the saved page shows a dash,
+    not a false zero, for books and difference until the count is posted.
+  - Mortality report: a new total, "Dead + culled % of birds at start", over the birds in each flock and shed
+    before its first row plus the birds that arrived by its last (`rearing.period_loss_base`). Each row's own %
+    is still of that day's opening birds; nothing existing was changed.
 
 ## 9. Decisions needed
 
@@ -476,8 +485,8 @@ touched; any change to shared files would be asked about first.
 3. Sidebar layout: replace the strip of page tabs with a compact switcher? *Recommended.*
 4. Keep full pages for entries, with drawers for small masters only? *Recommended.*
 5. Confirm Compare Groups and Change History, which were left out before.
-6. Stock Verification: should the person counting see book stock?
-7. Feed report: what difference from plan should be highlighted?
+6. Stock Verification: should the person counting see book stock? *Decided 2026-12-02: no, not while counting.*
+7. Feed report: what difference from plan should be highlighted? *Decided 2026-12-02: more than 10% either way.*
 8. Number grouping: Indian (1,00,000) or western (100,000)? *Taken as Indian, as the ERP's amounts already
    are; one function changes it.*
 

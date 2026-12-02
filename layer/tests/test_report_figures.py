@@ -49,7 +49,7 @@ class MortalityTests(Base):
 
     def test_one_flock_is_not_said_twice(self):
         shown = self.cards(self.open("layer_mortality_report", flock=self.one["flock"].pk))
-        self.assertEqual(sorted(shown), ["Culled", "Dead"])
+        self.assertEqual(sorted(shown), ["Culled", "Dead", "Dead + culled % of birds at start"])   # no flock tiles
 
 
 class EggFigureTests(Base):

@@ -241,6 +241,15 @@ class StockVerificationTests(TestCase):
         with self.assertRaises(ValidationError):
             post(LayerStockVerification.objects.create(date=date(2026, 4, 1), farm=self.farm), self.admin)
 
+    def test_a_count_not_yet_posted_shows_no_books_and_a_posted_one_does(self):
+        from layer import record_page
+        v = self._count({self.w["grades"]["M"].item: 1400})
+        table = record_page._counted(v)
+        self.assertEqual(table["rows"][0][2:], ["-", "-"])             # not a false zero
+        post(v, self.admin)
+        table = record_page._counted(LayerStockVerification.objects.get(pk=v.pk))
+        self.assertEqual([str(c) for c in table["rows"][0][1:3]], ["1400.000", "1500.000"])
+
     def test_the_form_offers_a_box_per_egg_item_and_the_farms_feed_items(self):
         self.client.force_login(self.admin)
         from layer.models import LayerFeedConsumption

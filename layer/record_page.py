@@ -94,7 +94,11 @@ def _return_lines(sale_return):
 
 
 def _counted(verification):
-    rows = [[l.item.description or l.item.item_code, l.counted_qty, l.book_qty, formats.signed(l.difference)]
+    """The books are looked up when the count is posted, so before that there is nothing to show: a dash, not a
+    false zero. (The owner chose on 2026-12-02 that the counter does not see the books while counting.)"""
+    posted = verification.status == verification.POSTED
+    rows = [[l.item.description or l.item.item_code, l.counted_qty, l.book_qty if posted else "-",
+             formats.signed(l.difference) if posted else "-"]
             for l in verification.lines.select_related("item")]
     return _table("What was counted", ["Item", "Counted", "In the books", "Difference"], rows)
 
