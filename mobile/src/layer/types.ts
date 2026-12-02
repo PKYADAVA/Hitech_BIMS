@@ -294,6 +294,8 @@ export interface LayerReport {
   headers: string[];
   criteria: string;
   filters: LayerReportFilter[];
+  /** The figures the website shows above the table, as [heading, value]. Absent from an older server. */
+  totals?: [string, string][];
   rows: string[][];
 }
 

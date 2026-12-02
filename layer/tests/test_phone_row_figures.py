@@ -61,3 +61,28 @@ class AwaitingActionTests(ApiBase):
 
     def test_the_older_figures_are_unchanged(self):
         self.assertTrue({"Active Flocks", "Live Birds", "Eggs Today"} <= set(self.figures()))
+
+
+class ReportTotalsTests(ApiBase):
+    def test_every_report_sends_its_totals_as_heading_and_value_pairs(self):
+        for tab, _title in layer_api._report_items():
+            with self.subTest(report=tab):
+                body = self.data(self.client.get(f"{BASE}/reports/{tab}/"))
+                self.assertIsInstance(body["totals"], list)
+                for pair in body["totals"]:
+                    self.assertEqual(len(pair), 2)
+                    self.assertTrue(all(isinstance(x, str) for x in pair))
+
+    def test_the_totals_are_the_ones_the_screen_leads_with_and_the_closing_row_stays_in_the_rows(self):
+        from layer.views import report_payload
+        rows = [["A", "1", "5"], ["B", "2", "6"], ["Total", "3", "11"]]
+        body = report_payload("T", ["Name", "Dead", "Eggs"], rows, {"show": []}, "", None)
+        self.assertEqual(body["totals"], [["Dead", "3"], ["Eggs", "11"]])
+        self.assertEqual(body["rows"][-1], ["Total", "3", "11"])        # an older app still shows it
+        cards = [("Birds", "12"), ("Eggs", "40")]
+        self.assertEqual(report_payload("T", ["Name"], rows, {"show": []}, "", cards)["totals"],
+                         [["Birds", "12"], ["Eggs", "40"]])
+
+    def test_a_report_with_no_closing_row_has_no_totals(self):
+        from layer.views import report_payload
+        self.assertEqual(report_payload("T", ["Name", "n"], [["A", "1"]], {"show": []}, "")["totals"], [])

@@ -266,7 +266,12 @@ export function LayerReportScreen({ route, navigation }: NativeStackScreenProps<
     return <EmptyOrError icon="⚠️" message={(report.error as Error)?.message ?? "Could not load."} onRetry={report.refetch} />;
   }
   const data = report.data!;
-  const rows = data.rows.slice(0, shown);
+  // With the totals sent first, the closing "Total" row is not drawn a second time at the foot. An older
+  // server sends no totals, and the rows are then drawn exactly as before.
+  const totals = data.totals ?? [];
+  const lines = totals.length && data.rows.length && ["Total", "Net"].includes(data.rows[data.rows.length - 1][0])
+    ? data.rows.slice(0, -1) : data.rows;
+  const rows = lines.slice(0, shown);
 
   return (
     <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: spacing.xxl }}>
@@ -274,6 +279,16 @@ export function LayerReportScreen({ route, navigation }: NativeStackScreenProps<
         <FilterControl key={f.name} filter={f} value={filters[f.name] ?? ""} onChange={(v) => set(f.name, v)} />
       ))}
       {data.criteria ? <Text style={styles.criteria}>{data.criteria}</Text> : null}
+      {totals.length ? (
+        <Card style={{ marginBottom: spacing.md }}>
+          {totals.map(([head, value], i) => (
+            <View key={i} style={styles.kv}>
+              <Text style={styles.k}>{head}</Text>
+              <Text style={styles.totalValue}>{value}</Text>
+            </View>
+          ))}
+        </Card>
+      ) : null}
       {rows.length === 0 ? <EmptyOrError icon="📄" message="No rows for these filters." /> : null}
       {rows.map((row, i) => (
         <Card key={i} style={{ marginBottom: spacing.sm }}>
@@ -286,8 +301,8 @@ export function LayerReportScreen({ route, navigation }: NativeStackScreenProps<
           )))}
         </Card>
       ))}
-      {shown < data.rows.length ? (
-        <Button title={`Show more (${data.rows.length - shown} left)`} variant="ghost" onPress={() => setShown((n) => n + 40)} />
+      {shown < lines.length ? (
+        <Button title={`Show more (${lines.length - shown} left)`} variant="ghost" onPress={() => setShown((n) => n + 40)} />
       ) : null}
     </ScrollView>
   );
@@ -357,6 +372,7 @@ const useStyles = makeStyles((c) => ({
   criteria: { color: c.textMuted, fontSize: 12, marginBottom: spacing.sm },
   rowTitle: { color: c.text, fontSize: type.body?.fontSize ?? 15, fontWeight: "700", marginBottom: 4 },
   kv: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 2 },
+  totalValue: { color: c.text, fontSize: 15, fontWeight: "800" },
   k: { color: c.textMuted, fontSize: 12, marginBottom: 4 },
   v: { color: c.text, fontSize: 13, fontWeight: "600", flexShrink: 1, textAlign: "right", marginLeft: 12 },
   filter: { marginBottom: spacing.md },

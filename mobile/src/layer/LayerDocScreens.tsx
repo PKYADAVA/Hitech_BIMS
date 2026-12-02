@@ -368,6 +368,14 @@ export function LayerFormScreen({ route, navigation }: NativeStackScreenProps<La
   );
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-03-10T14:05:00+05:30" as "10-Mar-2026 14:05", the date style used everywhere else in Layer. */
+function trailTime(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2})/.exec(iso);
+  return m ? `${m[3]}-${MONTHS[Number(m[2]) - 1]}-${m[1]} ${m[4]}` : iso.slice(0, 16).replace("T", " ");
+}
+
 /** One document: its figures, the steps open to this user, and its trail. */
 export function LayerDetailScreen({ route, navigation }: NativeStackScreenProps<LayerStackParams, "Detail">) {
   const { key, id } = route.params;
@@ -424,6 +432,12 @@ export function LayerDetailScreen({ route, navigation }: NativeStackScreenProps<
           <Text style={styles.number}>{d.number}</Text>
           <Badge label={d.status_label} tone={statusTone(d.status)} />
         </View>
+        {d.figure ? (
+          <View style={{ marginBottom: spacing.md }}>
+            <Text style={styles.figureValue}>{String(d.figure.value)}</Text>
+            <Text style={styles.figureLabel}>{d.figure.label}</Text>
+          </View>
+        ) : null}
         <Card style={{ marginBottom: spacing.md }}>
           {shown.map((f) => <DetailRow key={f.name} label={labelOf[f.name] ?? f.name} value={d.display[f.name]} />)}
           {d.rows.map(([label, value], i) => <DetailRow key={`r${i}`} label={label} value={value} />)}
@@ -466,7 +480,7 @@ export function LayerDetailScreen({ route, navigation }: NativeStackScreenProps<
             <SectionHeader title="Trail" />
             <Card style={{ marginBottom: spacing.md }}>
               {d.stamps.map((s, i) => (
-                <DetailRow key={i} label={s.label} value={`${s.at.slice(0, 16).replace("T", " ")}${s.by ? ` · ${s.by}` : ""}`} />
+                <DetailRow key={i} label={s.label} value={`${trailTime(s.at)}${s.by ? ` · ${s.by}` : ""}`} />
               ))}
             </Card>
           </>
@@ -493,6 +507,8 @@ export function LayerDetailScreen({ route, navigation }: NativeStackScreenProps<
 const useStyles = makeStyles((c) => ({
   head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: spacing.md },
   number: { color: c.text, fontSize: 20, fontWeight: "800" },
+  figureValue: { color: c.text, fontSize: 28, fontWeight: "800" },
+  figureLabel: { color: c.textMuted, fontSize: 13 },
   note: { color: c.textMuted, fontSize: 13, lineHeight: 19 },
   banner: { color: c.danger, backgroundColor: c.dangerLight, padding: spacing.md, borderRadius: 10, marginBottom: spacing.md, fontWeight: "600" },
   scrim: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", padding: spacing.lg },

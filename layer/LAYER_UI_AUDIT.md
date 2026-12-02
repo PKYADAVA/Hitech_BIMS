@@ -527,8 +527,12 @@ touched; any change to shared files would be asked about first.
   does not know it ignores it. The home's headline figures gain "Awaiting Action" (entries submitted, verified
   or approved but not posted, in the registers the user may open and within their access), shown only when
   there is something waiting, and drawn by any installed app because it is an ordinary headline figure. Needs
-  the next JS update to show the row figure (see mobile/OTA.md). Still to do: Egg Sale grade grouping and the
-  return boxes (needs app support), record page and report totals.
+  the next JS update to show the row figure (see mobile/OTA.md).
+- Phone app figures, second part done (same rule: older apps work unchanged): the record page leads with the
+  key figure and shows the Trail in the one date style (10-Mar-2026 14:05); the report data now carries
+  `totals`, the same figures the website leads with (`views._totals_of`), and the app draws them first in a
+  card and does not repeat the closing Total row at the foot. `rows` is unchanged, so an older app still shows
+  the closing row as before. Still to do: Egg Sale grade grouping and the return boxes (needs app support).
 
 ## 9. Decisions needed
 

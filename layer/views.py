@@ -1252,13 +1252,16 @@ def dashboard(request):
 # ==========================================================================
 # reports
 # ==========================================================================
-def report_payload(title, headers, rows, filters_ctx, criteria):
-    """A report as plain data: title, columns, every row as text, and the filters it offers."""
+def report_payload(title, headers, rows, filters_ctx, criteria, cards=None):
+    """A report as plain data: title, columns, every row as text, and the filters it offers. ``totals`` are the
+    figures the screen shows above its table, so a phone can lead with them; ``rows`` is unchanged (the closing
+    totals row stays in it) so an app that does not read ``totals`` shows what it always did."""
     show = filters_ctx.get("show")
     if show is None:
         show = [name for name, ctx_key in (("farm", "farms"), ("flock", "flocks"), ("customer", "customers"),
                                            ("breed", "breeds"), ("status", "statuses")) if ctx_key in filters_ctx]
     return {"title": title, "headers": list(headers), "criteria": criteria, "filters": list(show),
+            "totals": [[str(head), "" if cell is None else str(cell)] for head, cell in _totals_of(headers, rows, cards)],
             "rows": [["" if c is None else str(c) for c in r] for r in rows]}
 
 
@@ -1295,6 +1298,15 @@ def _asked_period(request):
     return parse_day(request.GET.get("from")), parse_day(request.GET.get("to"))
 
 
+def _totals_of(headers, rows, cards):
+    """The figures shown above a report: its own cards, else the non-blank cells of its closing totals row."""
+    if cards is not None:
+        return cards
+    _lines, total = _split_total(rows)
+    return [] if total is None else [
+        (head, cell) for head, cell in zip(headers, total) if str(cell) not in ("", "-", *TOTAL_LABELS)]
+
+
 def _split_total(rows):
     """``(lines, closing totals row or None)``. The screen shows the totals on every page, not only the last."""
     if rows and any(isinstance(c, str) and c in TOTAL_LABELS for c in rows[-1]):
@@ -1316,15 +1328,14 @@ def _report(request, tab, title, headers, rows, filters_ctx, criteria, cards=Non
     if kind == "json":
         # What the phone app reads: the same rows, plus which filters this report understands
         # (so the app draws them from the report itself rather than from a copy of this list).
-        return JsonResponse(report_payload(title, headers, rows, filters_ctx, told))
+        return JsonResponse(report_payload(title, headers, rows, filters_ctx, told, cards))
     lines, total = _split_total(rows)
     printing = request.GET.get("print") == "all"        # every line on one page, for the printer
     # Search and sorting work on what the page was sent, so they are offered only when that is every row.
     searchable = not printing and 0 < len(lines) <= ui.REPORT_LIMIT
     pg = None if printing or searchable else _paginate(request, lines)
     shown = list(lines if pg is None else pg.object_list)
-    totals = cards if cards is not None else [] if total is None else [
-        (head, cell) for head, cell in zip(headers, total) if str(cell) not in ("", "-", *TOTAL_LABELS)]
+    totals = _totals_of(headers, rows, cards)
     return page(request, "layer_report.html", tab, {
         "title": title, "headers": headers, "page_obj": pg, "printing": printing,
         "rows": shown + ([total] if total is not None else []), "has_total": total is not None,
