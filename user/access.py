@@ -645,9 +645,12 @@ MODULE_REGISTRY = [
                 "label": "Transactions",
                 "tabs": [
                     ("sms_transaction", "SMS Transaction", ("sms_transaction_source",)),
+                    # The two lookups behind a register's Send button are not listed
+                    # here: they answer to may_send_document (a register's own
+                    # WhatsApp tick, or Add on this screen), and holding this screen's
+                    # View as well made the button fail for a role that had only the tick.
                     ("whatsapp_transaction", "WhatsApp Transaction",
-                     ("whatsapp_transaction_source", "whatsapp_transaction_document",
-                      "whatsapp_transaction_documents")),
+                     ("whatsapp_transaction_source",)),
                     ("notification_transaction", "Transaction Messaging"),
                     ("whatsapp_conversations", "WhatsApp Conversations"),
                 ],
