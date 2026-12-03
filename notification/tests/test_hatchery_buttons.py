@@ -131,6 +131,36 @@ class HatcheryButtonTests(TestCase):
             "module": "dispatch", "doc_ids": str(self.challan.id)}).json()
         self.assertEqual([x["doc_no"] for x in d["documents"]], [self.challan.challan_no])
 
+    def test_a_batch_lists_and_sends_oldest_date_first_then_by_number(self):
+        from datetime import timedelta
+
+        from hatchery.models import ChickSale
+
+        newest = ChickSale.objects.create(
+            date=self.today, customer=self.customer, warehouse=self.warehouse)
+        oldest = ChickSale.objects.create(
+            date=self.today - timedelta(days=5), customer=self.customer, warehouse=self.warehouse)
+        middle = ChickSale.objects.create(
+            date=self.today - timedelta(days=2), customer=self.customer, warehouse=self.warehouse)
+        same_day = ChickSale.objects.create(
+            date=self.today - timedelta(days=2), customer=self.customer, warehouse=self.warehouse)
+        picked = [newest, same_day, oldest, middle]                       # ticked in any order
+        d = self.client.get(reverse("whatsapp_transaction_documents"), {
+            "module": "sales", "doc_ids": ",".join(str(s.id) for s in picked)}).json()
+        self.assertEqual([x["doc_id"] for x in d["documents"]],
+                         [oldest.id, middle.id, same_day.id, newest.id])
+
+    def test_numbers_sort_the_way_a_person_reads_them(self):
+        from notification.views import _oldest_first
+
+        rows = [{"date": "2026-12-03", "doc_no": no, "doc_id": i}
+                for i, no in enumerate(["INV-0012", "INV-9", "INV-10", "DN-2"])]
+        self.assertEqual([r["doc_no"] for r in sorted(rows, key=_oldest_first)],
+                         ["DN-2", "INV-9", "INV-10", "INV-0012"])
+        self.assertEqual(sorted([{"date": "2026-12-04", "doc_no": "A-1", "doc_id": 1},
+                                 {"date": "2026-12-01", "doc_no": "Z-9", "doc_id": 2}], key=_oldest_first)[0]["doc_no"],
+                         "Z-9")
+
     # ---- sending, and the status it leaves on the register ------------------
 
     def _send(self, module, doc_id, template):

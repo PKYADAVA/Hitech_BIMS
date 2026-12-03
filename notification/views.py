@@ -1153,6 +1153,14 @@ def whatsapp_transaction_document(request):
     })
 
 
+def _oldest_first(row):
+    """Sort key for sending several documents: date, then transaction number read
+    the way a person does (digits as numbers), then id."""
+    number = [(0, int(part), "") if part.isdigit() else (1, 0, part.casefold())
+              for part in _re.split(r"(\d+)", str(row.get("doc_no") or "")) if part]
+    return (str(row.get("date") or ""), number, row.get("doc_id") or 0)
+
+
 @login_required
 def whatsapp_transaction_documents(request):
     """The several-documents form of ``whatsapp_transaction_document``: one row per
@@ -1182,6 +1190,10 @@ def whatsapp_transaction_documents(request):
 
     allowed = visible_document_ids(module, ids, request.user)
     rows = [r for r in document_rows(module, [i for i in ids if i in allowed])]
+    # The window lists, and sends, oldest first -- by date, then by transaction
+    # number within the day (INV-9 before INV-10) -- whatever order the register
+    # itself shows its rows in.
+    rows.sort(key=_oldest_first)
 
     numbers = {r["doc_no"] for r in rows if r["doc_no"]}
     sent = {}
