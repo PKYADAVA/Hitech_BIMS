@@ -273,29 +273,27 @@ $(function () {
 })(jQuery);
 
 // ---------------------------------------------------------------------------
-// Registers on a phone: the columns stay and the table scrolls sideways.
+// Every column stays on screen, and a table wider than the screen scrolls
+// sideways.
 //
 // DataTables Responsive folds the spare columns into a row you open instead.
-// On a thirteen-column register that leaves four columns and nine numbers
-// behind a chevron -- Farm, Batch, Birds, Net Wt., Avg Wt., Rate, Amount --
-// which is most of what a register is read for. Swiping a wide table is the
-// gesture the module bar and the page tabs already use on that screen.
+// On a thirteen-column register that leaves numbers, attachments and the
+// Action buttons behind a chevron -- most of what a register is read for.
 //
-// `responsive: true` is written into sixty-seven registers one by one, so it
+// `responsive: true` is written into some eighty screens one by one, so it
 // cannot be turned off from the defaults: this takes it out of the options as
-// each table is built, and only where the screen is narrow. Wider screens are
-// untouched, and so is every other option the page passed.
+// each table is built, whatever the width of the screen. Every other option
+// the page passed is left alone.
 // ---------------------------------------------------------------------------
 (function ($) {
-  if (!$ || !$.fn || !$.fn.dataTable || !window.matchMedia) return;
-  var narrow = window.matchMedia("(max-width: 991.98px)");
+  if (!$ || !$.fn || !$.fn.dataTable) return;
 
   ["DataTable", "dataTable"].forEach(function (name) {
     var original = $.fn[name];
     if (typeof original !== "function") return;
     function patched(options) {
-      if (narrow.matches && options && options.responsive) {
-        options = $.extend({}, options, { responsive: false });
+      if (options && options.responsive) {
+        options = $.extend({}, options, { responsive: false, autoWidth: false });
       }
       return original.apply(this, [options].concat(
         Array.prototype.slice.call(arguments, 1)));
@@ -305,6 +303,22 @@ $(function () {
     $.extend(patched, original);
     patched.prototype = original.prototype;
     $.fn[name] = patched;
+  });
+
+  // Only the table scrolls. Show, Search, the export buttons and the Column
+  // visibility menu stay where they are, and the menu is never cut off by the
+  // scroller. A table already given a scroller of its own is left as it is.
+  if (typeof $(document).on !== "function") return;
+  $(document).on("init.dt", function (e, settings) {
+    if (e.namespace !== "dt" || !settings || !settings.nTable) return;
+    var table = $(settings.nTable);
+    var parent = table.parent()[0];
+    if (!parent || table.closest(".dataTables_scroll").length) return;
+    if (!/(^|\s)bims-dt-scroll(\s|$)/.test(parent.className) &&
+        !/auto|scroll/.test(parent.style.overflowX)) {
+      table.wrap('<div class="bims-dt-scroll"></div>');
+    }
+    table.closest(".table-responsive").addClass("bims-dt-host");
   });
 })(jQuery);
 
@@ -3757,3 +3771,7 @@ window.loadOptions = function (select, url, data, options) {
   wrapped.__bimsLength = true;
   $.fn.dataTable = wrapped;
 })();
+
+// The permission matrix, applied to the buttons on a screen, now lives in
+// templates/_rights_apply.html and runs before the libraries load, so a
+// button the role may not use is not drawn at all.

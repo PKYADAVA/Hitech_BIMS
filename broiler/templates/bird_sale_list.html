@@ -292,7 +292,7 @@ $(function () {
           <div class="d-flex gap-1 justify-content-center">
             {% if page_perms.edit %}<a class="btn btn-outline-primary btn-sm" href="/bird-sale/${row.id}/edit/" title="Edit"><i class="fas fa-pen"></i></a>{% endif %}
             {% if not page_perms.edit %}<a class="btn btn-outline-info btn-sm" href="/bird-sale/${row.id}/request-edit/" title="Request modification"><i class="fas fa-pen-to-square"></i></a>{% endif %}
-            <button type="button" class="btn btn-outline-secondary btn-sm upload-evidence-button" data-id="${row.id}" title="Add evidence photo"><i class="fas fa-upload"></i></button>
+            {% if page_perms.upload %}<button type="button" class="btn btn-outline-secondary btn-sm upload-evidence-button" data-id="${row.id}" title="Add evidence photo"><i class="fas fa-upload"></i></button>{% endif %}
             {% if can_whatsapp_send %}${row.sale_type === "customer" ? wa.button(row.id) : ""}{% endif %}
             {% if page_perms.delete %}<button type="button" class="btn btn-outline-danger btn-sm delete-button" data-id="${row.id}" title="Delete"><i class="fas fa-trash"></i></button>{% endif %}
             {% if not page_perms.delete %}<button type="button" class="btn btn-outline-danger btn-sm request-delete-button" data-id="${row.id}" title="Request deletion"><i class="fas fa-trash-arrow-up"></i></button>{% endif %}

@@ -20,9 +20,11 @@ from __future__ import annotations
 import logging
 
 from django.conf import settings
+from rest_framework.exceptions import NotFound
 from rest_framework.permissions import BasePermission, IsAuthenticated, SAFE_METHODS
 
-__all__ = ["IsAuthenticated", "ReadOnlyOrStaff", "MatrixPermission", "MODEL_TABS"]
+__all__ = ["IsAuthenticated", "ReadOnlyOrStaff", "MatrixPermission",
+           "DocumentPermission", "OwnVehiclePermission", "MODEL_TABS"]
 
 logger = logging.getLogger(__name__)
 
@@ -203,6 +205,36 @@ def tab_for_view(view):
     return MODEL_TABS.get(f"{model._meta.app_label}.{model.__name__}")
 
 
+def _carries_files(request) -> bool:
+    if not (getattr(request, "content_type", "") or "").startswith("multipart/"):
+        return False
+    # Read through DRF, which hands what it parses on to the Django request
+    # the web views are given.
+    return bool(request.FILES)
+
+
+#: Resources whose *reading* is left open on purpose -- they fill pickers, and
+#: the Home screen's own-round widget reads the trips -- but which nobody should
+#: change without a right.  Writing one asks for that right on the screen the
+#: record belongs to.  Open reading is decided in UNGATED_MODELS.
+WRITE_TABS = {
+    "hr.Department": "employee_list",
+    "hr.Shift": "employee_list",
+    "hr.SupervisorTrip": "supervisor_trip_report",
+    "hr.SupervisorTripVisit": "supervisor_trip_report",
+    "purchase.CreditTerm": "supplier",
+    "purchase.SupplierShippingAddress": "supplier",
+    "sales.CustomerShippingAddress": "customer",
+}
+
+
+def _write_tab(view):
+    model = model_for_view(view)
+    if model is None:
+        return None
+    return WRITE_TABS.get(f"{model._meta.app_label}.{model.__name__}")
+
+
 class MatrixPermission(BasePermission):
     """Hold an API request to the same matrix the web app uses.
 
@@ -213,19 +245,80 @@ class MatrixPermission(BasePermission):
     """
 
     message = "You do not have permission to use this resource."
+    outside_message = ("This record is outside your limits, so you cannot "
+                       "change it.")
+    upload_message = "Attaching a file needs the Upload permission."
+
+    def action_for(self, request, view) -> str:
+        return METHOD_ACTIONS.get(request.method, "view")
 
     def has_permission(self, request, view) -> bool:
-        from user.access import user_can
-
         user = getattr(request, "user", None)
         if not user or not user.is_authenticated:
             return False
 
         tab = tab_for_view(view)
+        if tab is None and request.method not in SAFE_METHODS:
+            tab = _write_tab(view)
         if tab is None:
             return self._unmapped(request, view, user)
 
-        action = METHOD_ACTIONS.get(request.method, "view")
+        action = self.action_for(request, view)
+        if not self.allows(request, view, user, tab, action):
+            return False
+        return (self.within_limits(request, view, user)
+                and self.may_send_files(request, view, user, tab))
+
+    def within_limits(self, request, view, user) -> bool:
+        """A record named by its number is held to the user's data limits, as
+        the web guard holds it: read it when any limited place on it is theirs,
+        change it only when all of them are.
+
+        A view that is not a viewset says which record its number names in
+        ``record_model``.  A viewset's reads are already narrowed by its
+        queryset, so only its writes are asked about here.
+        """
+        number = (getattr(view, "kwargs", None) or {}).get("pk")
+        model = getattr(view, "record_model", None)
+        if model is None and request.method not in SAFE_METHODS:
+            model = model_for_view(view)
+        if model is None or number is None or not str(number).isdigit():
+            return True
+        record = model._default_manager.filter(pk=number).first()
+        if record is None:
+            return True                  # the view answers for a missing one
+
+        from user.services.record_reach import reach
+
+        may_view, may_change = reach(user, record)
+        if request.method in SAFE_METHODS:
+            if not may_view:
+                raise NotFound("Record not found.")
+            return True
+        if may_change:
+            return True
+        # 403 even where it cannot be read: the phone sends a refused entry
+        # again under the same key, and only a 403 is not remembered.
+        self.message = self.outside_message
+        return False
+
+    def may_send_files(self, request, view, user, tab) -> bool:
+        """A request carrying a file needs Upload: the web right, and then the
+        phone's own tick."""
+        from user.access import user_can
+        from user.services.mobile_access import mobile_can
+
+        if request.method in SAFE_METHODS or not _carries_files(request):
+            return True
+        if user_can(user, tab, "upload") and mobile_can(user, tab, "upload"):
+            return True
+        self.message = self.upload_message
+        self._record(request, view, user, "denied", tab, "upload")
+        return False
+
+    def allows(self, request, view, user, tab, action) -> bool:
+        """Whether this screen's rights cover this action from the phone."""
+        from user.access import user_can
 
         # Reading a master is part of using the transaction that asks for it.
         # The phone's Daily Entry screen needs farms, batches and supervisors
@@ -257,6 +350,12 @@ class MatrixPermission(BasePermission):
 
         if not user_can(user, tab, action):
             self._record(request, view, user, "denied", tab, action)
+            return False
+
+        # A write from the phone is held to Save and Update as the web is.
+        partner = {"add": "save", "edit": "update"}.get(action)
+        if partner and not user_can(user, tab, partner):
+            self._record(request, view, user, "denied", tab, partner)
             return False
 
         # Second gate, phone only: Mobile Access narrows what the matrix allows
@@ -307,3 +406,87 @@ class MatrixPermission(BasePermission):
         except Exception:
             # Auditing must never be why an API call fails.
             logger.exception("api: could not record %s for %s", verdict, name)
+
+
+class DocumentPermission(MatrixPermission):
+    """For the phone's save addresses that are not resource viewsets.
+
+    Most of them hand the request to the web view's own code, which the web
+    guard protects by address; reached this way that guard never runs.  The
+    view names its screen in ``tab_code``.  It may also name
+    ``limited_tab_code``, a second screen that opens the address for part of
+    what it does: the view is told through ``request.limited_to`` and must hold
+    itself to that part.  ``document_action`` overrides what the method says.
+    ``add_completes`` marks a view where posting to an existing record only
+    finishes something its adder started, so Add covers it as well as Edit.
+    """
+
+    def action_for(self, request, view) -> str:
+        fixed = getattr(view, "document_action", None)
+        if fixed and request.method not in SAFE_METHODS:
+            return fixed
+        # A POST naming a record changes it.
+        if request.method == "POST" and getattr(view, "kwargs", {}).get("pk") is not None:
+            return "edit"
+        return super().action_for(request, view)
+
+    def has_permission(self, request, view) -> bool:
+        user = getattr(request, "user", None)
+        if not user or not user.is_authenticated:
+            return False
+
+        action = self.action_for(request, view)
+        tab = view.tab_code
+        if (action == "edit" and request.method == "POST"
+                and getattr(view, "add_completes", False)):
+            allowed = (self.allows(request, view, user, tab, "add")
+                       or self.allows(request, view, user, tab, "edit"))
+            return (allowed and self.within_limits(request, view, user)
+                    and self.may_send_files(request, view, user, tab))
+        if not self.allows(request, view, user, tab, action):
+            tab = getattr(view, "limited_tab_code", None)
+            if not tab or not self.allows(request, view, user, tab, action):
+                return False
+            request.limited_to = tab
+            request._request.limited_to = tab
+        return (self.within_limits(request, view, user)
+                and self.may_send_files(request, view, user, tab))
+
+
+class OwnVehiclePermission(MatrixPermission):
+    """A driver's vehicles.  Registering and keeping your own is field work and
+    asks for no right; anybody else's needs the Supervisor Trip right."""
+
+    tab = "supervisor_trip_report"
+
+    def has_permission(self, request, view) -> bool:
+        user = getattr(request, "user", None)
+        if not user or not user.is_authenticated:
+            return False
+        if request.method in SAFE_METHODS:
+            return super().has_permission(request, view)
+        if not self.is_own(request, view, user):
+            if not self.allows(request, view, user, self.tab,
+                               self.action_for(request, view)):
+                return False
+        return (self.within_limits(request, view, user)
+                and self.may_send_files(request, view, user, self.tab))
+
+    @staticmethod
+    def is_own(request, view, user) -> bool:
+        """Both the vehicle as it stands and the owner being asked for."""
+        from hr.models import Employee, EmployeeVehicle
+
+        mine = (Employee.objects.filter(user=user)
+                .values_list("id", flat=True).first())
+        if not mine:
+            return False
+        data = request.data if hasattr(request.data, "get") else {}
+        asked = str(data.get("employee") or "").strip()
+        if asked and asked != str(mine):
+            return False
+        number = (getattr(view, "kwargs", None) or {}).get("pk")
+        if number is None:
+            return True
+        return (str(number).isdigit()
+                and EmployeeVehicle.objects.filter(pk=number, employee_id=mine).exists())

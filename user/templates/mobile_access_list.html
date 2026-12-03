@@ -23,7 +23,8 @@
 {% endblock %}
 
 {% block content %}
-{% include '_user_management_subnavbar.html' with active_tab='mobile_access' %}
+{% include '_user_management_subnavbar.html' with active_tab='user_groups' %}
+{% include '_role_access_tabs.html' with role=None role_tab='mobile' %}
 <div class="container-fluid px-0">
   <div class="ma-head">
     <div>

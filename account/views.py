@@ -21,6 +21,7 @@ from account.models import BankCashMaster, ChartOfAccount, CompanyProfile, Finan
 from hatchery_master.models import STATES_AND_TERRITORIES
 from inventory.models import Mapping, Sector, Warehouse
 from Hitech_BIMS.entry_dates import date_from_query
+from user.services.scoping import warehouse_choices
 
 # Create your views here.
 @login_required
@@ -55,7 +56,7 @@ def vouchers(request):
     from inventory.models import Warehouse
     return render(request, "journal.html", {
         "voucher_types": Voucher.TYPE_CHOICES,
-        "sectors": Warehouse.objects.all().order_by("name"),
+        "sectors": warehouse_choices(request.user),
         "narration_settings": NarrationSettings.get_solo(),
     })
 
@@ -1285,7 +1286,7 @@ def journal_voucher_report(request):
         "cost_centre": cost_centre, "voucher_no": voucher_no, "ledger": ledger,
         "journal_type": journal_type, "status": status,
         "created_by": created_by, "narration": narration,
-        "branches": Warehouse.objects.order_by("name"),
+        "branches": warehouse_choices(request.user),
         "cost_centres": OrganizationCentre.objects.order_by("name"),
         "ledgers": ChartOfAccount.objects.filter(is_postable=True).order_by("code"),
         "journal_types": Voucher.TYPE_CHOICES,

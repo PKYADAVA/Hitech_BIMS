@@ -11,8 +11,9 @@ from django.shortcuts import get_object_or_404, render
 # Data scoping: user-facing option lists are narrowed to the branches,
 # farms and warehouses the signed-in user is scoped to.
 from user.services.scoping import (allowed_ids, branches_for, farm_ids_for,
-                                   farms_for, scope_any, supervisors_for,
+                                   farms_for, scope_any, scope_or_null, supervisors_for,
                                    warehouses_for)
+from user.services.record_reach import records_in_reach
 
 
 def _scope_transfer(user, qs):
@@ -406,7 +407,8 @@ class WarehouseAPI(View):
             except Warehouse.DoesNotExist:
                 raise Http404("Warehouse not found")
         else:
-            warehouses = [self._to_dict(w) for w in Warehouse.objects.select_related("sector", "company").all()]
+            warehouses = [self._to_dict(w) for w in warehouses_for(
+                request.user, Warehouse.objects.select_related("sector", "company").all())]
             return JsonResponse(warehouses, safe=False)
 
     def post(self, request):
@@ -1542,6 +1544,15 @@ def stock_transfer_attachments(request, id):
     pattern as bird_sale_receipt_attachments."""
     from user.access import user_can
     transfer = get_object_or_404(StockTransfer, id=id)
+    screens = ["stock_transfer_list"]
+    if _placement_in_reach(request.user, transfer):
+        screens.append("chicks_placement_list")
+
+    def may(*actions):
+        # All from one screen: a tick on one row does not complete another's.
+        return any(all(user_can(request.user, screen, a) for a in actions)
+                   for screen in screens)
+
     if request.method == "GET":
         return JsonResponse([{
             "id": a.id, "url": a.file.url, "name": a.file.name.rsplit("/", 1)[-1],
@@ -1550,7 +1561,7 @@ def stock_transfer_attachments(request, id):
             "uploaded_at": timezone.localtime(a.uploaded_at).strftime("%d-%b-%Y %H:%M"),
         } for a in transfer.attachments.select_related("uploaded_by")], safe=False)
     if request.method == "POST":
-        if not user_can(request.user, "stock_transfer_list", "add"):
+        if not may("add", "upload"):
             return JsonResponse({"error": "Not permitted."}, status=403)
         uploads = request.FILES.getlist("files")
         if not uploads:
@@ -1561,7 +1572,7 @@ def stock_transfer_attachments(request, id):
             for upload in uploads]
         return JsonResponse({"message": "%d file(s) uploaded." % len(created)}, status=201)
     if request.method == "DELETE":
-        if not user_can(request.user, "stock_transfer_list", "edit"):
+        if not may("edit"):
             return JsonResponse({"error": "Not permitted."}, status=403)
         attachment_id = request.GET.get("attachment")
         attachment = get_object_or_404(transfer.attachments, id=attachment_id)
@@ -1569,6 +1580,54 @@ def stock_transfer_attachments(request, id):
         attachment.delete()
         return JsonResponse({"message": "Attachment deleted."})
     return JsonResponse({"error": "Unsupported method."}, status=405)
+
+
+# ---------------------------------------------------------------------------
+# Chicks placements, for someone who holds Chicks Placement and not (or not
+# fully) Stock Transfer. See user.access.LIMITED_ACCESS.
+# ---------------------------------------------------------------------------
+
+PLACEMENT_ONLY = "Your Chicks Placement permission covers chicks placements only."
+
+
+def _limited_to_placements(request):
+    return getattr(request, "limited_to", None) == "chicks_placement_list"
+
+
+def _is_placement(transfer):
+    """Chicks moved on to a farm: what the Chicks Placement register lists."""
+    from .item_families import chick_items
+
+    return (transfer.to_location_type == "farm" and bool(transfer.item_id)
+            and chick_items().filter(pk=transfer.item_id).exists())
+
+
+def _placement_in_reach(user, transfer):
+    """A placement, at a place this user's data scope covers."""
+    return (_is_placement(transfer)
+            and _scope_transfer(user, StockTransfer.objects.filter(pk=transfer.pk)).exists())
+
+
+def _farm_in_reach(user, farm_id):
+    from broiler.models import BroilerFarm
+
+    text = str(farm_id or "")
+    return text.isdigit() and farms_for(user, BroilerFarm.objects.filter(pk=int(text))).exists()
+
+
+def _new_placement_row(user, row):
+    """Whether a row asked for is a placement: chicks, warehouse to farm."""
+    from .item_families import chick_items
+
+    item = str(row.get("item") or "")
+    return (row.get("to_location_type") == "farm"
+            and row.get("from_location_type") == "warehouse"
+            and item.isdigit() and chick_items().filter(pk=int(item)).exists()
+            and _farm_in_reach(user, row.get("to_location_id")))
+
+
+def _placement_refusal():
+    return JsonResponse({"error": PLACEMENT_ONLY}, status=403)
 
 
 @method_decorator(login_required, name="dispatch")
@@ -1581,6 +1640,8 @@ class StockTransferAPI(View):
                     "item__category", "from_warehouse", "from_farm", "from_batch",
                     "to_warehouse", "to_farm", "to_batch",
                     "source_hatchery", "source_supplier").prefetch_related("attachments").get(id=id)
+                if _limited_to_placements(request) and not _placement_in_reach(request.user, row):
+                    return _placement_refusal()
                 return JsonResponse(_stock_transfer_to_dict(row))
             except StockTransfer.DoesNotExist:
                 raise Http404("Stock transfer not found")
@@ -1588,6 +1649,10 @@ class StockTransferAPI(View):
         qs = _scope_transfer(request.user, StockTransfer.objects.select_related(
             "item__category", "from_warehouse", "from_farm", "from_batch", "to_warehouse", "to_farm", "to_batch",
             "source_hatchery", "source_supplier").prefetch_related("attachments"))
+        if _limited_to_placements(request):
+            from .item_families import chick_items
+
+            qs = qs.filter(to_location_type="farm", item__in=chick_items())
         # Branch and Warehouse, for the Chicks Placement list. A transfer
         # has two ends, so a warehouse matches either of them.
         from user.services.list_filters import apply_place_filters
@@ -1673,6 +1738,11 @@ class StockTransferAPI(View):
         if not rows:
             return JsonResponse({"error": "Add at least one transfer row"}, status=400)
 
+        # Judged before anything is saved, so one bad line refuses the lot.
+        if _limited_to_placements(request) and not all(
+                _new_placement_row(request.user, row) for row in rows):
+            return _placement_refusal()
+
         created = []
         try:
             for row in rows:
@@ -1700,6 +1770,10 @@ class StockTransferAPI(View):
         except StockTransfer.DoesNotExist:
             raise Http404("Stock transfer not found")
 
+        limited = _limited_to_placements(request)
+        if limited and not _placement_in_reach(request.user, instance):
+            return _placement_refusal()
+        old_source = instance.from_location_type
         old_key = (instance.from_location_type, instance.from_warehouse_id or instance.from_farm_id)
         try:
             data = json.loads(request.body)
@@ -1708,6 +1782,11 @@ class StockTransferAPI(View):
 
         try:
             _apply_stock_transfer_row(instance, data, request.user)
+            # Still a placement afterwards, at a farm they cover.
+            if limited and not (_is_placement(instance)
+                                and instance.from_location_type == old_source
+                                and _farm_in_reach(request.user, instance.to_farm_id)):
+                return _placement_refusal()
             instance.full_clean(exclude=["trnum"])
             instance.save()
         except ValidationError as e:
@@ -1723,6 +1802,9 @@ class StockTransferAPI(View):
             instance = StockTransfer.objects.get(id=id)
         except StockTransfer.DoesNotExist:
             raise Http404("Stock transfer not found")
+
+        if _limited_to_placements(request) and not _placement_in_reach(request.user, instance):
+            return _placement_refusal()
 
         location_type = instance.from_location_type
         location_id = instance.from_warehouse_id or instance.from_farm_id
@@ -3474,10 +3556,7 @@ def stock_transfer_report(request):
                           "from_warehouse", "from_farm", "from_farm__branch", "from_batch",
                           "to_warehouse", "to_farm", "to_farm__branch", "to_batch")
           .order_by("date", "id"))
-    qs = scope_any(request.user, qs,
-                   sectors=["from_warehouse_id", "to_warehouse_id"],
-                   farms=["from_farm_id", "to_farm_id"],
-                   branches=["from_farm__branch_id", "to_farm__branch_id"])
+    qs = records_in_reach(request.user, qs)
 
     fd = date_from_query(from_date)
     td = date_from_query(to_date)
@@ -3554,9 +3633,11 @@ def stock_transfer_report(request):
         "categories": ItemCategory.objects.order_by("name"),
         "items": Item.objects.order_by("description"),
         "warehouses": warehouses_for(request.user, Warehouse.objects.order_by("name")),
-        "vehicles": sorted(set(StockTransfer.objects.exclude(vehicle_no="")
+        "vehicles": sorted(set(records_in_reach(request.user, StockTransfer.objects.all())
+                               .exclude(vehicle_no="")
                                .values_list("vehicle_no", flat=True))),
-        "drivers": sorted(set(StockTransfer.objects.exclude(driver_name="")
+        "drivers": sorted(set(records_in_reach(request.user, StockTransfer.objects.all())
+                              .exclude(driver_name="")
                               .values_list("driver_name", flat=True))),
         "company": CompanyProfile.get_solo(),
     }
@@ -3876,10 +3957,10 @@ def negative_stock_report(request):
     # Negative stock is reported per location, so the warehouse and farm scopes
     # apply to the rows. Filtered here rather than inside negative_stock, which
     # is shared with the dashboard widget and has no request to scope by.
-    from user.services.scoping import allowed_ids
+    from user.services.scoping import allowed_ids, farm_ids_for
 
     limits = {"warehouse": allowed_ids(request.user, "sectors"),
-              "farm": allowed_ids(request.user, "farms")}
+              "farm": farm_ids_for(request.user)}
     if any(v is not None for v in limits.values()):
         rows = [r for r in rows
                 if limits.get(r["location_type"]) is None
@@ -4040,6 +4121,11 @@ def _inventory_line_report(request, kind):
                 else ["warehouse", "farm"])
     qs = (model.objects.select_related(*related)
           .order_by(header + "__date", header + "__id", "id"))
+    # Each line sits in one place, a warehouse or a farm: it has to be inside
+    # the limit for the kind it is, and the empty box for the other kind passes.
+    place = header + "__" if on_header else ""
+    qs = scope_or_null(request.user, qs, "farms", place + "farm_id")
+    qs = scope_or_null(request.user, qs, "sectors", place + "warehouse_id")
 
     fd = date_from_query(from_date)
     td = date_from_query(to_date)
@@ -4309,16 +4395,14 @@ def _scope_transfer_charge(user, qs):
 
 
 def _scope_stock_transfer(user, qs):
-    """Scope a ``StockTransfer`` queryset directly by its own destination farm.
+    """The transfers this user may see, by the same rule as opening one.
 
-    Not the same field path as ``_scope_transfer_charge``: ``stock_transfers``
-    is not a field on ``StockTransfer`` itself (only ``Item`` has a reverse
-    relation of that name), so reusing that helper here silently scoped by
-    every *other* transfer sharing the same item instead of this row's own
-    ``to_farm`` -- which hid rows a limited-permission user should have seen,
-    and could leak others never scoped there at all.
+    Asked of the transfer's own places.  It cannot share
+    ``_scope_transfer_charge``'s field path: ``stock_transfers`` is not a field
+    on ``StockTransfer`` itself (only ``Item`` has a reverse relation of that
+    name), so that path scopes by every *other* transfer of the same item.
     """
-    return scope_any(user, qs, farms="to_farm_id")
+    return records_in_reach(user, qs)
 
 
 def _charge_type_options():

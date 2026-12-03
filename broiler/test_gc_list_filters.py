@@ -80,8 +80,11 @@ class GCListScopeTests(GCListFilterTests):
         user = get_user_model().objects.create_user("gcscoped", "s@x.com", "Str0ngPass!")
         group = Group.objects.create(name="Akbarpur Team")
         user.groups.add(group)
+        # Print too: the print page is refused without it, before the branch
+        # check this is about.
         GroupTabPermission.objects.create(group=group, tab_code="gc_settlement", can_view=True,
-                                          can_add=True, can_edit=True, can_delete=True)
+                                          can_add=True, can_edit=True, can_delete=True,
+                                          can_print=True)
         profile = GroupAccessProfile.objects.create(group=group, access_type="sub_admin",
                                                     all_branches=False, all_farms=False)
         profile.branches.add(self.akbarpur)

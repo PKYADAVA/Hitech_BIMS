@@ -250,11 +250,13 @@ class PermissionsView(APIView):
             # been switched to individual permissions, their groups' otherwise.
             add_tabs, edit_tabs, del_tabs = set(), set(), set()
             for p in _tab_permission_qs(u).values(
-                "tab_code", "can_add", "can_edit", "can_delete"
+                "tab_code", "can_add", "can_edit", "can_delete",
+                "can_save", "can_update",
             ):
-                if p["can_add"]:
+                # Unset Save / Update follow Add / Edit; only a "no" removes.
+                if p["can_add"] and p["can_save"] is not False:
                     add_tabs.add(p["tab_code"])
-                if p["can_edit"]:
+                if p["can_edit"] and p["can_update"] is not False:
                     edit_tabs.add(p["tab_code"])
                 if p["can_delete"]:
                     del_tabs.add(p["tab_code"])
@@ -313,9 +315,13 @@ class PermissionsView(APIView):
                 continue
             report = tab in REPORT_TAB_LIST
             allowed = mobile.get(tab) if mobile is not None else None
+            partners = {"add": "save", "edit": "update"}
             tab_actions[tab] = {
                 action: (
-                    (True if open_access else user_can(u, tab, action))
+                    (True if open_access else
+                     user_can(u, tab, action)
+                     and (action not in partners
+                          or user_can(u, tab, partners[action])))
                     and (allowed is None or bool(allowed.get(action)))
                 ) if (action == "view" or not report) else False
                 for action in MOBILE_ACTIONS

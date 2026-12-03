@@ -299,7 +299,7 @@ A statement missing its rows reads as complete, and somebody decides on it.
                     which is the truthful state until somebody knows the figure.
                   {% endcomment %}
                   <input type="number" step="0.01" class="form-control form-control-sm pl-entry text-end"
-                         data-kind="revenue" data-head="{{ line.label }}"
+                         data-kind="revenue" data-head="{{ line.label }}"{% if not can_enter %} readonly{% endif %}
                          value="{{ line.amount|default_if_none:'' }}"
                          placeholder="—">
                   {% endif %}
@@ -404,7 +404,7 @@ A statement missing its rows reads as complete, and somebody decides on it.
                 <tr>
                   <td>{{ line.label }}</td>
                   <td class="text-end">
-                    <input type="number" step="0.01" class="form-control form-control-sm pl-entry text-end" data-kind="cost" data-head="{{ line.label }}" value="{{ line.amount|default_if_none:'' }}" placeholder="—">
+                    <input type="number" step="0.01" class="form-control form-control-sm pl-entry text-end" data-kind="cost" data-head="{{ line.label }}" value="{{ line.amount|default_if_none:'' }}" placeholder="—"{% if not can_enter %} readonly{% endif %}>
                   </td>
                 </tr>
                 {% endfor %}

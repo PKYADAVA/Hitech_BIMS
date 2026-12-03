@@ -220,34 +220,34 @@ layouts open it from the account menu.
               <i class="fas fa-sliders-h"></i>Master
             </a>
             <ul class="dropdown-menu">
-              {% if 'farmer_group' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'farmer_group' %}">
+              {% if 'farmer_group' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'farmer_group' %}">
                 <i class="fas fa-users"></i>Farmer Group
               </a></li>{% endif %}
-              {% if 'region' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'region' %}">
+              {% if 'region' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'region' %}">
                 <i class="fas fa-map-marked-alt"></i>Region
               </a></li>{% endif %}
-              {% if 'branch_template' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'branch_template' %}">
+              {% if 'branch_template' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'branch_template' %}">
                 <i class="fas fa-code-branch"></i>Branch
               </a></li>{% endif %}
-              {% if 'supervisor_template' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'supervisor_template' %}">
+              {% if 'supervisor_template' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'supervisor_template' %}">
                 <i class="fas fa-user-tie"></i>Supervisor
               </a></li>{% endif %}
-              {% if 'broiler_line' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'broiler_line' %}">
+              {% if 'broiler_line' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'broiler_line' %}">
                 <i class="fas fa-map-marker-alt"></i>Broiler Line
               </a></li>{% endif %}
-              {% if 'branch_farm' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'branch_farm' %}">
+              {% if 'branch_farm' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'branch_farm' %}">
                 <i class="fas fa-tractor"></i>Broiler Farm
               </a></li>{% endif %}
-              {% if 'broiler_farm_shed' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'broiler_farm_shed' %}">
+              {% if 'broiler_farm_shed' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'broiler_farm_shed' %}">
                 <i class="fas fa-warehouse"></i>Farm Shed
               </a></li>{% endif %}
-              {% if 'broiler_batch' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'broiler_batch' %}">
+              {% if 'broiler_batch' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'broiler_batch' %}">
                 <i class="fas fa-layer-group"></i>Broiler Batch
               </a></li>{% endif %}
-              {% if 'feed_phase_master_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'feed_phase_master_list' %}">
+              {% if 'feed_phase_master_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'feed_phase_master_list' %}">
                 <i class="fas fa-seedling"></i>Feed Phase Master
               </a></li>{% endif %}
-              {% if 'broiler_disease' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'broiler_disease' %}">
+              {% if 'broiler_disease' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'broiler_disease' %}">
                 <i class="fas fa-virus"></i>Broiler Disease
               </a></li>{% endif %}
             </ul>
@@ -261,16 +261,16 @@ layouts open it from the account menu.
               <i class="fas fa-hand-holding-dollar"></i>Growing Charges
             </a>
             <ul class="dropdown-menu">
-              {% if 'growing_charge' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'growing_charge' %}">
+              {% if 'growing_charge' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'growing_charge' %}">
                 <i class="fas fa-hand-holding-dollar"></i>Growing Charges Master
               </a></li>{% endif %}
-              {% if 'bird_category' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'bird_category' %}">
+              {% if 'bird_category' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'bird_category' %}">
                 <i class="fa-solid fa-crow"></i>Bird Category
               </a></li>{% endif %}
-              {% if 'breed' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'breed' %}">
+              {% if 'breed' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'breed' %}">
                 <i class="fa-solid fa-dna"></i>Breed
               </a></li>{% endif %}
-              {% if 'breed_standard' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'breed_standard' %}">
+              {% if 'breed_standard' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'breed_standard' %}">
                 <i class="fa-solid fa-chart-line"></i>Breed Standard
               </a></li>{% endif %}
             </ul>
@@ -284,28 +284,28 @@ layouts open it from the account menu.
               <i class="fas fa-exchange-alt"></i>Transactions
             </a>
             <ul class="dropdown-menu">
-              {% if 'daily_entry_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'daily_entry_list' %}">
+              {% if 'daily_entry_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'daily_entry_list' %}">
                 <i class="fas fa-calendar-day"></i>Daily Entry
               </a></li>{% endif %}
-              {% if 'medicine_entry_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'medicine_entry_list' %}">
+              {% if 'medicine_entry_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'medicine_entry_list' %}">
                 <i class="fas fa-syringe"></i>Medicine Vaccine Consumption
               </a></li>{% endif %}
-              {% if 'daily_entry_single_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'daily_entry_single_list' %}">
+              {% if 'daily_entry_single_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'daily_entry_single_list' %}">
                 <i class="fas fa-layer-group"></i>Single Batch Daily Entry
               </a></li>{% endif %}
-              {% if 'bird_sale_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'bird_sale_list' %}">
+              {% if 'bird_sale_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'bird_sale_list' %}">
                 <i class="fas fa-truck-loading"></i>Bird Sale
               </a></li>{% endif %}
-              {% if 'bird_sale_receipt_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'bird_sale_receipt_list' %}">
+              {% if 'bird_sale_receipt_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'bird_sale_receipt_list' %}">
                 <i class="fas fa-receipt"></i>Bird Receipt
               </a></li>{% endif %}
-              {% if 'chicks_placement_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'chicks_placement_list' %}">
+              {% if 'chicks_placement_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'chicks_placement_list' %}">
                 <i class="fa-solid fa-kiwi-bird"></i>Chicks Placement
               </a></li>{% endif %}
-              {% if 'farm_location_capture_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'farm_location_capture_list' %}">
+              {% if 'farm_location_capture_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'farm_location_capture_list' %}">
                 <i class="fas fa-location-dot"></i>Farm Location &amp; Photos
               </a></li>{% endif %}
-              {% if 'farmer_farm_setup_request_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'farmer_farm_setup_request_list' %}">
+              {% if 'farmer_farm_setup_request_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'farmer_farm_setup_request_list' %}">
                 <i class="fas fa-user-plus"></i>Farmer &amp; Farm Setup Request
               </a></li>{% endif %}
             </ul>
@@ -319,10 +319,10 @@ layouts open it from the account menu.
               <i class="fas fa-file-invoice-dollar"></i>Farmer GC &amp; Payment
             </a>
             <ul class="dropdown-menu">
-              {% if 'gc_settlement' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'gc_settlement' %}">
+              {% if 'gc_settlement' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'gc_settlement' %}">
                 <i class="fas fa-file-invoice-dollar"></i>Farmer Rearing Charges
               </a></li>{% endif %}
-              {% if 'farmer_gc_payment' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'farmer_gc_payment' %}">
+              {% if 'farmer_gc_payment' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'farmer_gc_payment' %}">
                 <i class="fas fa-money-check-dollar"></i>GC Payment
               </a></li>{% endif %}
             </ul>
@@ -336,68 +336,68 @@ layouts open it from the account menu.
               <i class="fas fa-chart-bar"></i>Reports
             </a>
             <ul class="dropdown-menu">
-              {% if 'farmer_farm_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'farmer_farm_report' %}" target="_blank" rel="noopener">
+              {% if 'farmer_farm_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'farmer_farm_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-users"></i>Farmer &amp; Farm Report
               </a></li>{% endif %}
-              {% if 'broiler_batch_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'broiler_batch_report' %}" target="_blank" rel="noopener">
+              {% if 'broiler_batch_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'broiler_batch_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-file-alt"></i>Batch History Report
               </a></li>{% endif %}
-              {% if 'broiler_batch_daily_card_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'broiler_batch_daily_card_report' %}" target="_blank" rel="noopener">
+              {% if 'broiler_batch_daily_card_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'broiler_batch_daily_card_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-id-card"></i>Batch Daily Card Report
               </a></li>{% endif %}
-              {% if 'production_pl_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'production_pl_report' %}" target="_blank" rel="noopener">
+              {% if 'production_pl_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'production_pl_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-chart-line"></i>Production Profit &amp; Loss
               </a></li>{% endif %}
-              {% if 'production_cost_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'production_cost_report' %}" target="_blank" rel="noopener">
+              {% if 'production_cost_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'production_cost_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-indian-rupee-sign"></i>Production Cost Report
               </a></li>{% endif %}
-              {% if 'chicks_placement_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'chicks_placement_report' %}" target="_blank" rel="noopener">
+              {% if 'chicks_placement_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'chicks_placement_report' %}" target="_blank" rel="noopener">
                 <i class="fa-solid fa-kiwi-bird"></i>Chicks Placement Report
               </a></li>{% endif %}
-              {% if 'feed_dispatch_stock_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'feed_dispatch_stock_report' %}" target="_blank" rel="noopener">
+              {% if 'feed_dispatch_stock_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'feed_dispatch_stock_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-seedling"></i>Feed Dispatch &amp; Stock Report
               </a></li>{% endif %}
-              {% if 'live_flock_summary_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'live_flock_summary_report' %}" target="_blank" rel="noopener">
+              {% if 'live_flock_summary_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'live_flock_summary_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-kiwi-bird"></i>Live Flock Summary Report
               </a></li>{% endif %}
-              {% if 'day_record_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'day_record_report' %}" target="_blank" rel="noopener">
+              {% if 'day_record_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'day_record_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-calendar-day"></i>Day Record Report
               </a></li>{% endif %}
-              {% if 'farm_detailed_daily_entry_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'farm_detailed_daily_entry_report' %}" target="_blank" rel="noopener">
+              {% if 'farm_detailed_daily_entry_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'farm_detailed_daily_entry_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-table-list"></i>Detailed Daily Entry Report
               </a></li>{% endif %}
-              {% if 'lifting_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'lifting_report' %}" target="_blank" rel="noopener">
+              {% if 'lifting_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'lifting_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-truck-loading"></i>Lifting Report
               </a></li>{% endif %}
-              {% if 'batch_wise_feed_scheduling_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'batch_wise_feed_scheduling_report' %}" target="_blank" rel="noopener">
+              {% if 'batch_wise_feed_scheduling_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'batch_wise_feed_scheduling_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-calendar-check"></i>Batch wise Feed Scheduling Report
               </a></li>{% endif %}
-              {% if 'gc_realization_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'gc_realization_report' %}" target="_blank" rel="noopener">
+              {% if 'gc_realization_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'gc_realization_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-scale-balanced"></i>GC Realization Report
               </a></li>{% endif %}
-              {% if 'farmer_ledger_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'farmer_ledger_report' %}" target="_blank" rel="noopener">
+              {% if 'farmer_ledger_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'farmer_ledger_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-book"></i>Farmer Ledger
               </a></li>{% endif %}
-              {% if 'farmer_reconciliation_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'farmer_reconciliation_report' %}" target="_blank" rel="noopener">
+              {% if 'farmer_reconciliation_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'farmer_reconciliation_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-scale-balanced"></i>Farmer Reconciliation
               </a></li>{% endif %}
-              {% if 'farm_map_planner' in allowed_tabs or 'route_history' in allowed_tabs or 'route_reports' in allowed_tabs %}
+              {% if 'farm_map_planner' in menu_tabs or 'route_history' in menu_tabs or 'route_reports' in menu_tabs %}
               <li><hr class="dropdown-divider"></li>
               <li class="dropdown-submenu">
                 <a class="dropdown-item dropdown-toggle" href="#" id="broilerFarmRoutePlannerDd">
                   <i class="fas fa-route"></i>Farm Route Planner
                 </a>
                 <ul class="dropdown-menu">
-                  {% if 'farm_map_planner' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'farm_map_planner' %}" target="_blank" rel="noopener">
+                  {% if 'farm_map_planner' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'farm_map_planner' %}" target="_blank" rel="noopener">
                     <i class="fas fa-map-location-dot"></i>Map &amp; Route Planner
                   </a></li>{% endif %}
-                  {% if 'route_history' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'route_history' %}" target="_blank" rel="noopener">
+                  {% if 'route_history' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'route_history' %}" target="_blank" rel="noopener">
                     <i class="fas fa-clock-rotate-left"></i>Route History
                   </a></li>{% endif %}
-                  {% if 'route_reports' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'route_reports' %}" target="_blank" rel="noopener">
+                  {% if 'route_reports' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'route_reports' %}" target="_blank" rel="noopener">
                     <i class="fas fa-clipboard-list"></i>Route &amp; Visit Reports
                   </a></li>{% endif %}
-                  {% if 'visit_analytics' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'visit_analytics' %}" target="_blank" rel="noopener">
+                  {% if 'visit_analytics' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'visit_analytics' %}" target="_blank" rel="noopener">
                     <i class="fas fa-chart-line"></i>Visit Analytics
                   </a></li>{% endif %}
                 </ul>
@@ -426,19 +426,19 @@ layouts open it from the account menu.
               <i class="fas fa-sliders-h"></i>Master
             </a>
             <ul class="dropdown-menu">
-              {% if 'hatchery_master_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'hatchery_master_list' %}">
+              {% if 'hatchery_master_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'hatchery_master_list' %}">
                 <i class="fa-solid fa-kiwi-bird"></i>Hatchery Creation
               </a></li>{% endif %}
-              {% if 'setter_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'setter_list' %}">
+              {% if 'setter_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'setter_list' %}">
                 <i class="fas fa-layer-group"></i>Setter
               </a></li>{% endif %}
-              {% if 'hatcher_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'hatcher_list' %}">
+              {% if 'hatcher_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'hatcher_list' %}">
                 <i class="fas fa-temperature-high"></i>Hatcher
               </a></li>{% endif %}
-              {% if 'expense_type_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'expense_type_list' %}">
+              {% if 'expense_type_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'expense_type_list' %}">
                 <i class="fas fa-tags"></i>Expense Type
               </a></li>{% endif %}
-              {% if 'hatchery_expense_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'hatchery_expense_list' %}">
+              {% if 'hatchery_expense_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'hatchery_expense_list' %}">
                 <i class="fas fa-file-invoice-dollar"></i>Hatchery Expense
               </a></li>{% endif %}
             </ul>
@@ -452,28 +452,28 @@ layouts open it from the account menu.
               <i class="fas fa-exchange-alt"></i>Transactions
             </a>
             <ul class="dropdown-menu">
-              {% if 'egg_purchase_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'egg_purchase_list' %}">
+              {% if 'egg_purchase_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'egg_purchase_list' %}">
                 <i class="fas fa-shopping-basket"></i>Egg Purchase
               </a></li>{% endif %}
-              {% if 'egg_grading_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'egg_grading_list' %}">
+              {% if 'egg_grading_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'egg_grading_list' %}">
                 <i class="fas fa-layer-group"></i>Egg Grading
               </a></li>{% endif %}
-              {% if 'tray_set_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'tray_set_list' %}">
+              {% if 'tray_set_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'tray_set_list' %}">
                 <i class="fas fa-table-cells"></i>Tray Set
               </a></li>{% endif %}
-              {% if 'hatch_entry_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'hatch_entry_list' %}">
+              {% if 'hatch_entry_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'hatch_entry_list' %}">
                 <i class="fas fa-dove"></i>Hatch Entry
               </a></li>{% endif %}
-              {% if 'hatchery_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'hatchery_list' %}">
+              {% if 'hatchery_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'hatchery_list' %}">
                 <i class="fa-solid fa-egg"></i>Hatch Register
               </a></li>{% endif %}
-              {% if 'delivery_challan_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'delivery_challan_list' %}">
+              {% if 'delivery_challan_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'delivery_challan_list' %}">
                 <i class="fas fa-truck"></i>Delivery Challan
               </a></li>{% endif %}
-              {% if 'chick_sale_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'chick_sale_list' %}">
+              {% if 'chick_sale_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'chick_sale_list' %}">
                 <i class="fas fa-cash-register"></i>Chick Sale
               </a></li>{% endif %}
-              {% if 'chick_sale_receipt_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'chick_sale_receipt_list' %}">
+              {% if 'chick_sale_receipt_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'chick_sale_receipt_list' %}">
                 <i class="fas fa-receipt"></i>Chick Receipt
               </a></li>{% endif %}
             </ul>
@@ -487,22 +487,22 @@ layouts open it from the account menu.
               <i class="fas fa-temperature-half"></i>Environmental Monitoring
             </a>
             <ul class="dropdown-menu">
-              {% if 'env_dashboard' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'env_dashboard' %}">
+              {% if 'env_dashboard' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'env_dashboard' %}">
                 <i class="fas fa-gauge-high"></i>Dashboard
               </a></li>{% endif %}
-              {% if 'env_hub_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'env_hub_list' %}">
+              {% if 'env_hub_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'env_hub_list' %}">
                 <i class="fas fa-tower-broadcast"></i>Hubs
               </a></li>{% endif %}
-              {% if 'env_sensor_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'env_sensor_list' %}">
+              {% if 'env_sensor_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'env_sensor_list' %}">
                 <i class="fas fa-microchip"></i>Sensors
               </a></li>{% endif %}
-              {% if 'env_alert_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'env_alert_list' %}">
+              {% if 'env_alert_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'env_alert_list' %}">
                 <i class="fas fa-bell"></i>Alerts
               </a></li>{% endif %}
-              {% if 'env_tapo_account' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'env_tapo_account' %}">
+              {% if 'env_tapo_account' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'env_tapo_account' %}">
                 <i class="fas fa-key"></i>Tapo Account
               </a></li>{% endif %}
-              {% if 'env_default_thresholds' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'env_default_thresholds' %}">
+              {% if 'env_default_thresholds' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'env_default_thresholds' %}">
                 <i class="fas fa-sliders-h"></i>Default Thresholds
               </a></li>{% endif %}
             </ul>
@@ -516,19 +516,19 @@ layouts open it from the account menu.
               <i class="fas fa-chart-bar"></i>Reports
             </a>
             <ul class="dropdown-menu">
-              {% if 'egg_purchase_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'egg_purchase_report' %}" target="_blank" rel="noopener">
+              {% if 'egg_purchase_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'egg_purchase_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-shopping-basket"></i>Egg Purchase Report
               </a></li>{% endif %}
-              {% if 'incubation_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'incubation_report' %}" target="_blank" rel="noopener">
+              {% if 'incubation_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'incubation_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-egg"></i>Incubation Report
               </a></li>{% endif %}
-              {% if 'hatchery_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'hatchery_report' %}" target="_blank" rel="noopener">
+              {% if 'hatchery_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'hatchery_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-chart-bar"></i>Hatch Register Report
               </a></li>{% endif %}
-              {% if 'delivery_challan_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'delivery_challan_report' %}" target="_blank" rel="noopener">
+              {% if 'delivery_challan_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'delivery_challan_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-truck"></i>Delivery Challan Report
               </a></li>{% endif %}
-              {% if 'chick_sale_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'chick_sale_report' %}" target="_blank" rel="noopener">
+              {% if 'chick_sale_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'chick_sale_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-cash-register"></i>Chick Sale Report
               </a></li>{% endif %}
             </ul>
@@ -679,13 +679,13 @@ layouts open it from the account menu.
               <i class="fas fa-sliders-h"></i>Master
             </a>
             <ul class="dropdown-menu">
-              {% if 'vendor_groups' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'vendor_groups' %}">
+              {% if 'vendor_groups' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'vendor_groups' %}">
                 <i class="fas fa-users"></i>Vendor Groups
               </a></li>{% endif %}
-              {% if 'tax_master' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'tax_master' %}">
+              {% if 'tax_master' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'tax_master' %}">
                 <i class="fas fa-percentage"></i>Tax Master
               </a></li>{% endif %}
-              {% if 'supplier' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'supplier' %}">
+              {% if 'supplier' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'supplier' %}">
                 <i class="fas fa-truck"></i>Supplier
               </a></li>{% endif %}
             </ul>
@@ -699,19 +699,19 @@ layouts open it from the account menu.
               <i class="fas fa-exchange-alt"></i>Transactions
             </a>
             <ul class="dropdown-menu">
-              {% if 'general_purchase_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'general_purchase_list' %}">
+              {% if 'general_purchase_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'general_purchase_list' %}">
                 <i class="fas fa-file-invoice"></i>General Purchase
               </a></li>{% endif %}
-              {% if 'chicks_purchase_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'chicks_purchase_list' %}">
+              {% if 'chicks_purchase_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'chicks_purchase_list' %}">
                 <i class="fa-solid fa-kiwi-bird"></i>Chicks Purchase
               </a></li>{% endif %}
-              {% if 'payment_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'payment_list' %}">
+              {% if 'payment_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'payment_list' %}">
                 <i class="fas fa-money-bill-wave"></i>Payment
               </a></li>{% endif %}
-              {% if 'debit_note_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'debit_note_list' %}">
+              {% if 'debit_note_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'debit_note_list' %}">
                 <i class="fas fa-file-invoice"></i>Debit Note
               </a></li>{% endif %}
-              {% if 'credit_note_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'credit_note_list' %}">
+              {% if 'credit_note_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'credit_note_list' %}">
                 <i class="fas fa-file-invoice-dollar"></i>Credit Note
               </a></li>{% endif %}
             </ul>
@@ -723,16 +723,16 @@ layouts open it from the account menu.
               <i class="fas fa-chart-bar"></i>Reports
             </a>
             <ul class="dropdown-menu">
-              {% if 'purchase_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'purchase_report' %}" target="_blank" rel="noopener">
+              {% if 'purchase_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'purchase_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-file-invoice"></i>Purchase Report
               </a></li>{% endif %}
-              {% if 'supplier_ledger' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'supplier_ledger' %}" target="_blank" rel="noopener">
+              {% if 'supplier_ledger' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'supplier_ledger' %}" target="_blank" rel="noopener">
                 <i class="fas fa-book"></i>Supplier Ledger
               </a></li>{% endif %}
-              {% if 'supplier_balance' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'supplier_balance' %}" target="_blank" rel="noopener">
+              {% if 'supplier_balance' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'supplier_balance' %}" target="_blank" rel="noopener">
                 <i class="fas fa-scale-balanced"></i>Supplier Balance
               </a></li>{% endif %}
-              {% if 'supplier_list_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'supplier_list_report' %}" target="_blank" rel="noopener">
+              {% if 'supplier_list_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'supplier_list_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-address-book"></i>Supplier List
               </a></li>{% endif %}
             </ul>
@@ -758,13 +758,13 @@ layouts open it from the account menu.
               <i class="fas fa-sliders-h"></i>Master
             </a>
             <ul class="dropdown-menu">
-              {% if 'customer_groups' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'customer_groups' %}">
+              {% if 'customer_groups' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'customer_groups' %}">
                 <i class="fas fa-layer-group"></i>Customer Groups
               </a></li>{% endif %}
-              {% if 'customer' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'customer' %}">
+              {% if 'customer' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'customer' %}">
                 <i class="fas fa-user"></i>Customer
               </a></li>{% endif %}
-              {% if 'sales_price_master' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'sales_price_master' %}">
+              {% if 'sales_price_master' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'sales_price_master' %}">
                 <i class="fas fa-tag"></i>Price Master
               </a></li>{% endif %}
             </ul>
@@ -776,16 +776,16 @@ layouts open it from the account menu.
               <i class="fas fa-exchange-alt"></i>Transactions
             </a>
             <ul class="dropdown-menu">
-              {% if 'sales_invoice_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'sales_invoice_list' %}">
+              {% if 'sales_invoice_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'sales_invoice_list' %}">
                 <i class="fas fa-file-invoice-dollar"></i>Sales Invoice
               </a></li>{% endif %}
-              {% if 'sales_receipt_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'sales_receipt_list' %}">
+              {% if 'sales_receipt_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'sales_receipt_list' %}">
                 <i class="fas fa-receipt"></i>Sales Receipt
               </a></li>{% endif %}
-              {% if 'customer_debit_note_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'customer_debit_note_list' %}">
+              {% if 'customer_debit_note_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'customer_debit_note_list' %}">
                 <i class="fas fa-file-invoice"></i>Customer Debit Note
               </a></li>{% endif %}
-              {% if 'customer_credit_note_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'customer_credit_note_list' %}">
+              {% if 'customer_credit_note_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'customer_credit_note_list' %}">
                 <i class="fas fa-file-invoice-dollar"></i>Customer Credit Note
               </a></li>{% endif %}
             </ul>
@@ -797,16 +797,16 @@ layouts open it from the account menu.
               <i class="fas fa-chart-bar"></i>Reports
             </a>
             <ul class="dropdown-menu">
-              {% if 'customer_ledger' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'customer_ledger' %}" target="_blank" rel="noopener">
+              {% if 'customer_ledger' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'customer_ledger' %}" target="_blank" rel="noopener">
                 <i class="fas fa-book"></i>Customer Ledger
               </a></li>{% endif %}
-              {% if 'customer_balance' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'customer_balance' %}" target="_blank" rel="noopener">
+              {% if 'customer_balance' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'customer_balance' %}" target="_blank" rel="noopener">
                 <i class="fas fa-scale-balanced"></i>Customer Balance
               </a></li>{% endif %}
-              {% if 'customer_receipt_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'customer_receipt_report' %}" target="_blank" rel="noopener">
+              {% if 'customer_receipt_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'customer_receipt_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-receipt"></i>Customer Receipt Report
               </a></li>{% endif %}
-              {% if 'customer_list_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'customer_list_report' %}" target="_blank" rel="noopener">
+              {% if 'customer_list_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'customer_list_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-address-book"></i>Customer List
               </a></li>{% endif %}
             </ul>
@@ -832,28 +832,28 @@ layouts open it from the account menu.
               <i class="fas fa-sliders-h"></i>Master
             </a>
             <ul class="dropdown-menu">
-              {% if 'fin_year' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'fin_year' %}">
+              {% if 'fin_year' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'fin_year' %}">
                 <i class="fas fa-calendar-alt"></i>Financial Year
               </a></li>{% endif %}
-              {% if 'coa' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'coa' %}">
+              {% if 'coa' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'coa' %}">
                 <i class="fas fa-sitemap"></i>Chart of Accounts
               </a></li>{% endif %}
-              {% if 'bank_cash' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'bank_cash' %}">
+              {% if 'bank_cash' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'bank_cash' %}">
                 <i class="fas fa-university"></i>Bank / Cash Masters
               </a></li>{% endif %}
-              {% if 'payment_mode' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'payment_mode' %}">
+              {% if 'payment_mode' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'payment_mode' %}">
                 <i class="fas fa-money-check-dollar"></i>Payment Mode Master
               </a></li>{% endif %}
-              {% if 'organization_centre' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'organization_centre' %}">
+              {% if 'organization_centre' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'organization_centre' %}">
                 <i class="fas fa-sitemap"></i>Organization Centre
               </a></li>{% endif %}
-              {% if 'organization_centre_mapping' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'organization_centre_mapping' %}">
+              {% if 'organization_centre_mapping' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'organization_centre_mapping' %}">
                 <i class="fas fa-diagram-project"></i>Organization Centre Mapping
               </a></li>{% endif %}
-              {% if 'company_profile' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'company_profile' %}">
+              {% if 'company_profile' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'company_profile' %}">
                 <i class="fas fa-building"></i>Company Profile
               </a></li>{% endif %}
-              {% if 'terms' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'terms' %}">
+              {% if 'terms' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'terms' %}">
                 <i class="fas fa-file-contract"></i>Terms &amp; Conditions
               </a></li>{% endif %}
             </ul>
@@ -867,10 +867,10 @@ layouts open it from the account menu.
               <i class="fas fa-exchange-alt"></i>Transactions
             </a>
             <ul class="dropdown-menu">
-              {% if 'vouchers' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'vouchers' %}">
+              {% if 'vouchers' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'vouchers' %}">
                 <i class="fas fa-book"></i>Journal Vouchers
               </a></li>{% endif %}
-              {% if 'petty_expense_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'petty_expense_list' %}">
+              {% if 'petty_expense_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'petty_expense_list' %}">
                 <i class="fas fa-receipt"></i>Petty Expense
               </a></li>{% endif %}
             </ul>
@@ -884,25 +884,25 @@ layouts open it from the account menu.
               <i class="fas fa-chart-bar"></i>Reports
             </a>
             <ul class="dropdown-menu">
-              {% if 'petty_expense_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'petty_expense_report' %}" target="_blank" rel="noopener">
+              {% if 'petty_expense_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'petty_expense_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-chart-pie"></i>Petty Expense Report
               </a></li>{% endif %}
-              {% if 'ledger_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'ledger_report' %}" target="_blank" rel="noopener">
+              {% if 'ledger_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'ledger_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-book-open"></i>Account Ledger
               </a></li>{% endif %}
-              {% if 'profit_loss_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'profit_loss_report' %}" target="_blank" rel="noopener">
+              {% if 'profit_loss_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'profit_loss_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-chart-line"></i>Profit &amp; Loss
               </a></li>{% endif %}
-              {% if 'balance_sheet_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'balance_sheet_report' %}" target="_blank" rel="noopener">
+              {% if 'balance_sheet_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'balance_sheet_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-scale-balanced"></i>Balance Sheet
               </a></li>{% endif %}
-              {% if 'cost_center_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'cost_center_report' %}" target="_blank" rel="noopener">
+              {% if 'cost_center_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'cost_center_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-chart-pie"></i>Cost Center Report
               </a></li>{% endif %}
-              {% if 'branch_summary_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'branch_summary_report' %}" target="_blank" rel="noopener">
+              {% if 'branch_summary_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'branch_summary_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-code-branch"></i>Branch Summary Report
               </a></li>{% endif %}
-              {% if 'journal_voucher_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'journal_voucher_report' %}" target="_blank" rel="noopener">
+              {% if 'journal_voucher_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'journal_voucher_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-book"></i>Journal Voucher Report
               </a></li>{% endif %}
             </ul>
@@ -928,28 +928,28 @@ layouts open it from the account menu.
               <i class="fas fa-sliders-h"></i>Master
             </a>
             <ul class="dropdown-menu">
-              {% if 'item_category' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'item_category' %}">
+              {% if 'item_category' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'item_category' %}">
                 <i class="fas fa-folder"></i>Item Category
               </a></li>{% endif %}
-              {% if 'unit_of_measurement' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'unit_of_measurement' %}">
+              {% if 'unit_of_measurement' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'unit_of_measurement' %}">
                 <i class="fas fa-ruler"></i>Unit of Measurement
               </a></li>{% endif %}
-              {% if 'items' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'items' %}">
+              {% if 'items' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'items' %}">
                 <i class="fas fa-box"></i>Items
               </a></li>{% endif %}
-              {% if 'item_price_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'item_price_list' %}">
+              {% if 'item_price_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'item_price_list' %}">
                 <i class="fas fa-tags"></i>Item Price List
               </a></li>{% endif %}
-              {% if 'sector' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'sector' %}">
+              {% if 'sector' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'sector' %}">
                 <i class="fas fa-map-marker-alt"></i>Sector
               </a></li>{% endif %}
-              {% if 'warehouse' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'warehouse' %}">
+              {% if 'warehouse' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'warehouse' %}">
                 <i class="fas fa-building"></i>Office
               </a></li>{% endif %}
-              {% if 'warehouse_mapping' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'warehouse_mapping' %}">
+              {% if 'warehouse_mapping' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'warehouse_mapping' %}">
                 <i class="fas fa-diagram-project"></i>Office Mapping
               </a></li>{% endif %}
-              {% if 'linked_tree' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'linked_tree' %}">
+              {% if 'linked_tree' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'linked_tree' %}">
                 <i class="fas fa-sitemap"></i>Linked Tree
               </a></li>{% endif %}
             </ul>
@@ -963,22 +963,22 @@ layouts open it from the account menu.
               <i class="fas fa-exchange-alt"></i>Transactions
             </a>
             <ul class="dropdown-menu">
-              {% if 'stock_transfer_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'stock_transfer_list' %}">
+              {% if 'stock_transfer_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'stock_transfer_list' %}">
                 <i class="fas fa-right-left"></i>Stock Transfer
               </a></li>{% endif %}
-              {% if 'medicine_transfer_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'medicine_transfer_list' %}">
+              {% if 'medicine_transfer_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'medicine_transfer_list' %}">
                 <i class="fas fa-syringe"></i>Medicine Vaccine Transfer
               </a></li>{% endif %}
-              {% if 'inventory_adjustment_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'inventory_adjustment_list' %}">
+              {% if 'inventory_adjustment_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'inventory_adjustment_list' %}">
                 <i class="fas fa-sliders-h"></i>Inventory Adjustment
               </a></li>{% endif %}
-              {% if 'stock_issue_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'stock_issue_list' %}">
+              {% if 'stock_issue_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'stock_issue_list' %}">
                 <i class="fas fa-arrow-up-from-bracket"></i>Stock Issued
               </a></li>{% endif %}
-              {% if 'stock_receive_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'stock_receive_list' %}">
+              {% if 'stock_receive_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'stock_receive_list' %}">
                 <i class="fas fa-inbox"></i>Stock Received
               </a></li>{% endif %}
-              {% if 'transfer_charge_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'transfer_charge_list' %}">
+              {% if 'transfer_charge_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'transfer_charge_list' %}">
                 <i class="fas fa-truck-ramp-box"></i>Transfer Charges
               </a></li>{% endif %}
             </ul>
@@ -992,31 +992,31 @@ layouts open it from the account menu.
               <i class="fas fa-chart-bar"></i>Reports
             </a>
             <ul class="dropdown-menu">
-              {% if 'stock_transfer_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'stock_transfer_report' %}" target="_blank" rel="noopener">
+              {% if 'stock_transfer_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'stock_transfer_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-right-left"></i>Inventory Stock Transfer Report
               </a></li>{% endif %}
-              {% if 'transfer_charges_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'transfer_charges_report' %}" target="_blank" rel="noopener">
+              {% if 'transfer_charges_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'transfer_charges_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-truck-ramp-box"></i>Transfer Charges Report
               </a></li>{% endif %}
-              {% if 'item_ledger_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'item_ledger_report' %}" target="_blank" rel="noopener">
+              {% if 'item_ledger_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'item_ledger_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-book-open"></i>Item Ledger Report
               </a></li>{% endif %}
-              {% if 'stock_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'stock_report' %}" target="_blank" rel="noopener">
+              {% if 'stock_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'stock_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-boxes-stacked"></i>Stock Report
               </a></li>{% endif %}
-              {% if 'item_summary_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'item_summary_report' %}" target="_blank" rel="noopener">
+              {% if 'item_summary_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'item_summary_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-list-check"></i>Item Summary Report
               </a></li>{% endif %}
-              {% if 'inventory_received_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'inventory_received_report' %}" target="_blank" rel="noopener">
+              {% if 'inventory_received_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'inventory_received_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-arrow-down"></i>Inventory Received Report
               </a></li>{% endif %}
-              {% if 'inventory_issued_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'inventory_issued_report' %}" target="_blank" rel="noopener">
+              {% if 'inventory_issued_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'inventory_issued_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-arrow-up"></i>Inventory Issued Report
               </a></li>{% endif %}
-              {% if 'inventory_adjustment_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'inventory_adjustment_report' %}" target="_blank" rel="noopener">
+              {% if 'inventory_adjustment_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'inventory_adjustment_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-sliders"></i>Inventory Adjustment Report
               </a></li>{% endif %}
-              {% if 'negative_stock_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'negative_stock_report' %}" target="_blank" rel="noopener">
+              {% if 'negative_stock_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'negative_stock_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-triangle-exclamation"></i>Negative Stock Check
               </a></li>{% endif %}
             </ul>
@@ -1042,13 +1042,13 @@ layouts open it from the account menu.
               <i class="fas fa-user-cog"></i>Employee Management
             </a>
             <ul class="dropdown-menu">
-              {% if 'employee_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'employee_list' %}">
+              {% if 'employee_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'employee_list' %}">
                 <i class="fas fa-users"></i>Employee List
               </a></li>{% endif %}
-              {% if 'employee_group' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'employee_group' %}">
+              {% if 'employee_group' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'employee_group' %}">
                 <i class="fas fa-user-group"></i>Employee Group
               </a></li>{% endif %}
-              {% if 'designation' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'designation' %}">
+              {% if 'designation' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'designation' %}">
                 <i class="fas fa-id-badge"></i>Designation
               </a></li>{% endif %}
             </ul>
@@ -1062,28 +1062,28 @@ layouts open it from the account menu.
               <i class="fas fa-calendar-check"></i>Attendance
             </a>
             <ul class="dropdown-menu">
-              {% if 'self_attendance' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'self_attendance' %}">
+              {% if 'self_attendance' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'self_attendance' %}">
                 <i class="fas fa-user-clock"></i>My Attendance
               </a></li>{% endif %}
-              {% if 'team_attendance' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'team_attendance' %}">
+              {% if 'team_attendance' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'team_attendance' %}">
                 <i class="fas fa-user-group"></i>Team Attendance
               </a></li>{% endif %}
-              {% if 'daily_attendance' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'daily_attendance' %}">
+              {% if 'daily_attendance' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'daily_attendance' %}">
                 <i class="fas fa-calendar-check"></i>Daily Attendance
               </a></li>{% endif %}
-              {% if 'mark_attendance' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'mark_attendance' %}">
+              {% if 'mark_attendance' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'mark_attendance' %}">
                 <i class="fas fa-pen"></i>Mark Attendance
               </a></li>{% endif %}
-              {% if 'leave_employee' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'leave_employee' %}">
+              {% if 'leave_employee' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'leave_employee' %}">
                 <i class="fas fa-user-times"></i>Leave Placed
               </a></li>{% endif %}
-              {% if 'employee_leave_details' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'employee_leave_details' %}">
+              {% if 'employee_leave_details' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'employee_leave_details' %}">
                 <i class="fas fa-list-alt"></i>Leave Details
               </a></li>{% endif %}
-              {% if 'leave_type' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'leave_type' %}">
+              {% if 'leave_type' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'leave_type' %}">
                 <i class="fas fa-calendar-day"></i>Leave Type
               </a></li>{% endif %}
-              {% if 'employee_attendance' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'employee_attendance' %}">
+              {% if 'employee_attendance' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'employee_attendance' %}">
                 <i class="fas fa-user-check"></i>Attendance
               </a></li>{% endif %}
             </ul>
@@ -1103,16 +1103,16 @@ layouts open it from the account menu.
               <i class="fas fa-money-bill-wave"></i>Payroll
             </a>
             <ul class="dropdown-menu">
-              {% if 'payroll' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'payroll' %}">
+              {% if 'payroll' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'payroll' %}">
                 <i class="fas fa-money-bill-wave"></i>Payroll
               </a></li>{% endif %}
-              {% if 'employee_payment_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'employee_payment_list' %}">
+              {% if 'employee_payment_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'employee_payment_list' %}">
                 <i class="fas fa-hand-holding-dollar"></i>Employee Payment
               </a></li>{% endif %}
-              {% if 'employee_advance_list' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'employee_advance_list' %}">
+              {% if 'employee_advance_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'employee_advance_list' %}">
                 <i class="fas fa-sack-dollar"></i>Employee Advance
               </a></li>{% endif %}
-              {% if 'salary_component' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'salary_component' %}">
+              {% if 'salary_component' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'salary_component' %}">
                 <i class="fas fa-sliders"></i>Salary Component
               </a></li>{% endif %}
             </ul>
@@ -1126,16 +1126,16 @@ layouts open it from the account menu.
               <i class="fas fa-chart-column"></i>Reports
             </a>
             <ul class="dropdown-menu">
-              {% if 'hr_attendance_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'hr_attendance_report' %}">
+              {% if 'hr_attendance_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'hr_attendance_report' %}">
                 <i class="fas fa-calendar-check"></i>Attendance Register
               </a></li>{% endif %}
-              {% if 'hr_leave_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'hr_leave_report' %}">
+              {% if 'hr_leave_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'hr_leave_report' %}">
                 <i class="fas fa-plane-departure"></i>Leave Register
               </a></li>{% endif %}
-              {% if 'hr_payroll_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'hr_payroll_report' %}">
+              {% if 'hr_payroll_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'hr_payroll_report' %}">
                 <i class="fas fa-money-check-dollar"></i>Payroll Register
               </a></li>{% endif %}
-              {% if 'hr_employee_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'hr_employee_report' %}">
+              {% if 'hr_employee_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'hr_employee_report' %}">
                 <i class="fas fa-address-book"></i>Employee Master
               </a></li>{% endif %}
             </ul>
@@ -1149,34 +1149,34 @@ layouts open it from the account menu.
               <i class="fas fa-route"></i>Employee Trip And Route
             </a>
             <ul class="dropdown-menu">
-              {% if 'tracking_dashboard' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_dashboard' %}">
+              {% if 'tracking_dashboard' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_dashboard' %}">
                 <i class="fas fa-map-location-dot"></i>Live Dashboard
               </a></li>{% endif %}
-              {% if 'tracking_attendance' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_attendance' %}">
+              {% if 'tracking_attendance' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_attendance' %}">
                 <i class="fas fa-user-check"></i>Attendance Map
               </a></li>{% endif %}
-              {% if 'tracking_visits' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_visits' %}">
+              {% if 'tracking_visits' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_visits' %}">
                 <i class="fas fa-handshake"></i>Customer Visits
               </a></li>{% endif %}
-              {% if 'tracking_expenses' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_expenses' %}">
+              {% if 'tracking_expenses' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_expenses' %}">
                 <i class="fas fa-receipt"></i>Expense Claims
               </a></li>{% endif %}
-              {% if 'supervisor_trip_report' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'supervisor_trip_report' %}" target="_blank" rel="noopener">
+              {% if 'supervisor_trip_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'supervisor_trip_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-car-side"></i>Supervisor Daily Trip
               </a></li>{% endif %}
-              {% if 'tracking_routes' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_routes' %}">
+              {% if 'tracking_routes' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_routes' %}">
                 <i class="fas fa-route"></i>Route History
               </a></li>{% endif %}
-              {% if 'tracking_reports' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_reports' %}" target="_blank" rel="noopener">
+              {% if 'tracking_reports' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_reports' %}" target="_blank" rel="noopener">
                 <i class="fas fa-chart-column"></i>Reports
               </a></li>{% endif %}
-              {% if 'tracking_geofences' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_geofences' %}">
+              {% if 'tracking_geofences' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_geofences' %}">
                 <i class="fas fa-draw-polygon"></i>Geofences
               </a></li>{% endif %}
-              {% if 'tracking_alerts' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_alerts' %}">
+              {% if 'tracking_alerts' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_alerts' %}">
                 <i class="fas fa-bell"></i>Alerts
               </a></li>{% endif %}
-              {% if 'tracking_settings' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_settings' %}">
+              {% if 'tracking_settings' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_settings' %}">
                 <i class="fas fa-gear"></i>Tracking Settings
               </a></li>{% endif %}
             </ul>
@@ -1223,31 +1223,31 @@ layouts open it from the account menu.
               <i class="fas fa-sliders-h"></i>Master
             </a>
             <ul class="dropdown-menu">
-              {% if 'sms_templates' in allowed_tabs or 'sms_settings' in allowed_tabs %}
+              {% if 'sms_templates' in menu_tabs or 'sms_settings' in menu_tabs %}
               <li class="dropdown-submenu">
                 <a class="dropdown-item dropdown-toggle" href="#" id="notifMasterSmsDd">
                   <i class="fas fa-comment-sms"></i>SMS
                 </a>
                 <ul class="dropdown-menu">
-                  {% if 'sms_templates' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'sms_templates' %}">
+                  {% if 'sms_templates' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'sms_templates' %}">
                     <i class="fas fa-comment-sms"></i>SMS Templates
                   </a></li>{% endif %}
-                  {% if 'sms_settings' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'sms_settings' %}">
+                  {% if 'sms_settings' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'sms_settings' %}">
                     <i class="fas fa-gear"></i>SMS Settings
                   </a></li>{% endif %}
                 </ul>
               </li>
               {% endif %}
-              {% if 'whatsapp_templates' in allowed_tabs or 'whatsapp_settings' in allowed_tabs %}
+              {% if 'whatsapp_templates' in menu_tabs or 'whatsapp_settings' in menu_tabs %}
               <li class="dropdown-submenu">
                 <a class="dropdown-item dropdown-toggle" href="#" id="notifMasterWhatsappDd">
                   <i class="fab fa-whatsapp"></i>WhatsApp
                 </a>
                 <ul class="dropdown-menu">
-                  {% if 'whatsapp_templates' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'whatsapp_templates' %}">
+                  {% if 'whatsapp_templates' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'whatsapp_templates' %}">
                     <i class="fab fa-whatsapp"></i>WhatsApp Templates
                   </a></li>{% endif %}
-                  {% if 'whatsapp_settings' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'whatsapp_settings' %}">
+                  {% if 'whatsapp_settings' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'whatsapp_settings' %}">
                     <i class="fas fa-gear"></i>WhatsApp Settings
                   </a></li>{% endif %}
                 </ul>
@@ -1264,10 +1264,10 @@ layouts open it from the account menu.
               <i class="fas fa-exchange-alt"></i>Transactions
             </a>
             <ul class="dropdown-menu">
-              {% if 'notification_transaction' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'notification_transaction' %}">
+              {% if 'notification_transaction' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'notification_transaction' %}">
                 <i class="fas fa-comments"></i>Transaction Messaging
               </a></li>{% endif %}
-              {% if 'whatsapp_conversations' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'whatsapp_conversations' %}">
+              {% if 'whatsapp_conversations' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'whatsapp_conversations' %}">
                 <i class="fab fa-whatsapp"></i>WhatsApp Conversations
               </a></li>{% endif %}
             </ul>
@@ -1281,10 +1281,10 @@ layouts open it from the account menu.
               <i class="fas fa-chart-bar"></i>Reports
             </a>
             <ul class="dropdown-menu">
-              {% if 'sms_history' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'sms_history' %}" target="_blank" rel="noopener">
+              {% if 'sms_history' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'sms_history' %}" target="_blank" rel="noopener">
                 <i class="fas fa-clock-rotate-left"></i>SMS History
               </a></li>{% endif %}
-              {% if 'whatsapp_history' in allowed_tabs %}<li><a class="dropdown-item" href="{% url 'whatsapp_history' %}" target="_blank" rel="noopener">
+              {% if 'whatsapp_history' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'whatsapp_history' %}" target="_blank" rel="noopener">
                 <i class="fab fa-whatsapp"></i>WhatsApp History
               </a></li>{% endif %}
             </ul>
@@ -1309,15 +1309,15 @@ layouts open it from the account menu.
             <i class="fas fa-clock-rotate-left"></i>Notification History
           </a></li>
           <li><hr class="dropdown-divider"></li>
-          {% if 'alert_rule_list' in allowed_tabs %}<li>
+          {% if 'alert_rule_list' in menu_tabs %}<li>
             <a class="dropdown-item" href="{% url 'alerthub:alert_rule_list' %}">
               <i class="fas fa-sliders"></i>Alert Configuration
             </a></li>{% endif %}
-          {% if 'send_notification' in allowed_tabs %}<li>
+          {% if 'send_notification' in menu_tabs %}<li>
             <a class="dropdown-item" href="{% url 'alerthub:send_notification' %}">
               <i class="fas fa-paper-plane"></i>Send Notification
             </a></li>{% endif %}
-          {% if 'alert_catalog' in allowed_tabs %}<li>
+          {% if 'alert_catalog' in menu_tabs %}<li>
             <a class="dropdown-item" href="{% url 'alerthub:alert_catalog' %}">
               <i class="fas fa-book"></i>Alert Catalogue
             </a></li>{% endif %}

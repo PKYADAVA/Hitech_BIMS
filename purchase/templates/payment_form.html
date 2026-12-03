@@ -110,7 +110,7 @@
   </div>
   {% endif %}
   <div class="d-flex gap-2 mb-4 justify-content-center">
-    <button class="btn btn-primary" type="submit">{% if request_mode %}Submit for Approval{% elif payment %}Update{% else %}Save{% endif %}</button>
+    <button{% if not request_mode %} data-right="commit"{% endif %} class="btn btn-primary" type="submit">{% if request_mode %}Submit for Approval{% elif payment %}Update{% else %}Save{% endif %}</button>
     <a href="{% url 'payment_list' %}" class="btn btn-danger">Cancel</a>
   </div>
 </form>

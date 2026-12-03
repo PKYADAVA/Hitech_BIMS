@@ -68,7 +68,29 @@ ALL_KEYS = [key for key, *_rest in MOBILE_MODULES]
 #: ``user.access.UNENFORCED_ACTIONS`` as ticks nothing reads, and there is no
 #: printing on the phone. A column that controls nothing is worse than a
 #: missing one — see the sort-order field this registry replaced.
-MOBILE_ACTIONS = ["view", "add", "edit", "delete"]
+MOBILE_ACTIONS = ["view", "add", "edit", "delete", "upload"]
+
+#: The screens from which the app sends files, and so the only ones offering
+#: Upload.  A phone screen that starts attaching files belongs here.  Trip
+#: photos are not here: logging one's own trip is field work, as on the web.
+PHONE_UPLOAD_TABS = frozenset({
+    "daily_entry_list", "bird_sale_list", "farm_location_capture_list",
+    "farmer_farm_setup_request_list", "general_purchase_list",
+    "petty_expense_list", "transfer_charge_list",
+})
+
+
+def screen_actions(tab):
+    """The actions a phone screen has."""
+    return [a for a in MOBILE_ACTIONS if a != "upload" or tab in PHONE_UPLOAD_TABS]
+
+
+def _ticked(values, action):
+    """One saved tick, with an empty Upload following Add or Edit."""
+    value = values["can_%s" % action]
+    if action == "upload" and value is None:
+        return values["can_add"] or values["can_edit"]
+    return value
 
 #: ``(resource_key, tab_code)`` for every screen the phone app actually has.
 #:
@@ -319,15 +341,15 @@ def screens_by_module():
     """
     labels, navs = _tab_labels(), _tab_navs()
     by_nav = {}
-    for source, kind, actions in ((PHONE_SCREENS, "screen", MOBILE_ACTIONS),
-                                  (PHONE_REPORTS, "report", ["view"])):
+    for source, kind in ((PHONE_SCREENS, "screen"), (PHONE_REPORTS, "report")):
         for key, tab in source:
             nav = navs.get(tab)
             if nav is None or tab not in labels:
                 continue
             by_nav.setdefault(nav, []).append({
                 "key": key, "tab": tab, "title": labels[tab],
-                "kind": kind, "actions": actions,
+                "kind": kind,
+                "actions": ["view"] if kind == "report" else screen_actions(tab),
             })
 
     out = []
@@ -491,10 +513,13 @@ def group_screen_perms(group):
     rows = list(GroupMobileTabPermission.objects.filter(group=group))
     if not rows:
         return None
-    return {
-        r.tab_code: {a: getattr(r, f"can_{a}") for a in MOBILE_ACTIONS}
-        for r in rows
-    }
+    out = {}
+    for row in rows:
+        values = {"can_%s" % action: getattr(row, "can_%s" % action)
+                  for action in MOBILE_ACTIONS}
+        out[row.tab_code] = {action: _ticked(values, action)
+                             for action in MOBILE_ACTIONS}
+    return out
 
 
 def screen_perms(user):
@@ -523,7 +548,7 @@ def _build_screen_perms(user):
         current = out.setdefault(row["tab_code"],
                                  {a: False for a in MOBILE_ACTIONS})
         for action in MOBILE_ACTIONS:
-            if row[f"can_{action}"]:
+            if _ticked(row, action):
                 current[action] = True
     return out
 
@@ -743,7 +768,7 @@ def modules_for_group(group, prefs_override=None):
             {
                 "title": screen["title"],
                 "actions": [
-                    a for a in MOBILE_ACTIONS
+                    a for a in screen["actions"]
                     if (screens is None or screens.get(screen["tab"], {}).get(a))
                     and (not configured or screen["tab"] in viewable)
                 ],

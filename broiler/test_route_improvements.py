@@ -212,8 +212,10 @@ class DuplicateAndRecalculateTests(TestCase):
         clerk = User.objects.create_user("histclerk", "c@x.com", "Str0ngPass!")
         group = Group.objects.create(name="Akbarpur history")
         clerk.groups.add(group)
+        # Add and Edit, so that duplicating and recalculating get as far as the
+        # branch check this is about.
         GroupTabPermission.objects.create(group=group, tab_code="route_history",
-                                          can_view=True)
+                                          can_view=True, can_add=True, can_edit=True)
         access = GroupAccessProfile.objects.create(group=group, all_branches=False)
         access.branches.add(self.branch)
         self.client.force_login(clerk)

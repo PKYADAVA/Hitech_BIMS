@@ -1,4 +1,4 @@
-"""What the Web-Access editor actually stores when a scope is narrowed.
+"""What the Role Defaults editor actually stores when a scope is narrowed.
 
 The reported symptom: with "All branches" on, every list is full; switch it off
 and pick specific branches, and the lists come up empty. That is either the
@@ -35,13 +35,16 @@ class ScopeSaveTests(TestCase):
         self.group = Group.objects.create(name="Branch Manager")
         self.admin = User.objects.create_superuser("boss", "b@x.com", "Str0ngPass!")
         self.client.force_login(self.admin)
+        # A role is set up on the Web tab before its data scope can be saved.
+        self.client.post(reverse("user_groups"),
+                         {"group": self.group.id, "name": self.group.name,
+                          "access_type": "sub_admin"})
 
     def save_scope(self, **post):
         """POST the editor form the way the page does."""
-        body = {"group": self.group.id, "name": self.group.name,
-                "access_type": "sub_admin", "login_type": "password"}
+        body = {"group": self.group.id}
         body.update(post)
-        resp = self.client.post(reverse("user_groups"), body)
+        resp = self.client.post(reverse("role_data_scope"), body)
         self.assertIn(resp.status_code, (200, 302))
         return GroupAccessProfile.objects.get(group=self.group)
 
@@ -128,7 +131,7 @@ class ScopeSaveTests(TestCase):
             "all_customer_groups": "on", "all_supplier_groups": "on",
             "branches[]": [str(self.b1.id)],
         })
-        page = self.client.get(reverse("user_groups"),
+        page = self.client.get(reverse("role_data_scope"),
                                {"group": self.group.id}).content.decode()
         marker = f'<option value="{self.b1.id}" selected>'
         self.assertIn(marker, page.replace(" selected ", " selected>").replace(

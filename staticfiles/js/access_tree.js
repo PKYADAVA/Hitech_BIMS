@@ -48,6 +48,14 @@
  *
  * Expand/collapse [data-at-expand] / [data-at-collapse]
  *
+ * Pairs           data-at-pairs="add:save,edit:update" on the root. Ticking or
+ *                 clearing the first of a pair, by hand or by a cascade, does
+ *                 the same to its partner in that row. The partner can then be
+ *                 changed on its own.
+ *
+ * Either of       data-at-follows="upload:add|edit" on the root. Changing add
+ *                 or edit sets upload to "either is ticked".
+ *
  * Ordering        .at-move data-at-dir="up"|"down"   on an orderable row
  *                 .at-pos                            number input on that row
  *                 A row moves together with its folder children.
@@ -99,13 +107,52 @@
       });
     }
 
+    var pairs = {};
+    (attr(root, "data-at-pairs") || "").split(",").forEach(function (pair) {
+      var half = pair.split(":");
+      if (half.length === 2) pairs[half[0].trim()] = half[1].trim();
+    });
+
+    var either = {};
+    (attr(root, "data-at-follows") || "").split(",").forEach(function (rule) {
+      var half = rule.split(":");
+      if (half.length === 2) either[half[0].trim()] = half[1].trim().split("|");
+    });
+
+    /** The cell for *action* in the same row as *cell*. */
+    function beside(cell, action) {
+      var selector = '.at-cell[data-action="' + action + '"]';
+      scopesOf(cell).forEach(function (s) {
+        selector += "[" + s[0] + '="' + s[1] + '"]';
+      });
+      return root.querySelector(selector);
+    }
+
+    function carry(cell) {
+      var action = attr(cell, "data-action");
+      var partner = pairs[action] && beside(cell, pairs[action]);
+      if (partner && !partner.disabled) partner.checked = cell.checked;
+      Object.keys(either).forEach(function (target) {
+        if (either[target].indexOf(action) === -1) return;
+        var other = beside(cell, target);
+        if (!other || other.disabled) return;
+        other.checked = either[target].some(function (name) {
+          var source = beside(cell, name);
+          return !!(source && source.checked);
+        });
+      });
+    }
+
     root.addEventListener("change", function (e) {
       var el = e.target;
       if (el.classList.contains("at-all")) {
-        cellsFor(root, el).forEach(function (cell) { cell.checked = el.checked; });
+        var cells = cellsFor(root, el);
+        cells.forEach(function (cell) { cell.checked = el.checked; });
+        cells.forEach(carry);
         el.indeterminate = false;
         sync();
       } else if (el.classList.contains("at-cell")) {
+        carry(el);
         sync();
       }
     });

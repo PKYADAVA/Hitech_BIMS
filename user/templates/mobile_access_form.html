@@ -10,14 +10,14 @@
 {% block css %}
 <style>
   :root { --ma-purple:#6f42c1; --ma-purple-soft:#f3effb; }
-  .ma-head { display:flex; align-items:center; gap:10px; margin:4px 0 14px; max-width:1164px; }
+  .ma-head { display:flex; align-items:center; gap:10px; margin:4px 0 14px; }
   .ma-head i { color:var(--ma-purple); }
   .ma-head h5 { margin:0; font-weight:700; color:#3d2c66; }
   .ma-head small { color:#6b7890; }
-  /* One measure for the whole panel. Capping only the table left it stranded
-     in a full-width card with a void beside it. */
+  /* Full width, like the Web tab beside it: capped, the panel stopped at
+     three-fifths of a wide screen with nothing to its right. */
   .ma-card { background:#fff; border:1px solid #e7edf5; border-radius:14px;
-             padding:18px 20px; max-width:1164px; }
+             padding:18px 20px; }
   .ma-pick { display:flex; flex-wrap:wrap; align-items:end; gap:10px; margin-bottom:18px; }
   .ma-pick label { font-size:.74rem; font-weight:700; color:#48566d; display:block; margin-bottom:3px; }
   .ma-note { border:1px solid #cfe2ff; background:#f3f8ff; color:#1d4f94; border-radius:10px;
@@ -107,7 +107,8 @@
 {% endblock %}
 
 {% block content %}
-{% include '_user_management_subnavbar.html' with active_tab='mobile_access' %}
+{% include '_user_management_subnavbar.html' with active_tab='user_groups' %}
+{% include '_role_access_tabs.html' with role=selected_group role_tab='mobile' %}
 <div class="container-fluid px-0">
   <div class="ma-head">
     <i class="fas fa-mobile-screen-button fa-lg"></i>
@@ -195,8 +196,8 @@
             <a data-at-collapse><i class="fas fa-angles-up me-1"></i>Collapse all</a>
           </span>
         </div>
-        <div class="table-responsive" style="max-height:70vh;">
-        <table class="ma-table" id="ma-table" data-access-tree>
+        <div class="table-responsive" style="max-height:max(360px, calc(100vh - 140px));">
+        <table class="ma-table" id="ma-table" data-access-tree data-at-follows="upload:add|edit">
           <colgroup>
             <col>
             {% for action in actions %}<col style="width:86px;">{% endfor %}
@@ -293,7 +294,7 @@
                        {% if action.on %}checked{% endif %}
                        {% if not action.granted %}disabled title="The web matrix does not grant this"{% endif %}>
                 {% else %}
-                <span class="ma-na" title="A report can only be viewed">—</span>
+                <span class="ma-na" title="{% if screen.kind == 'report' %}A report can only be viewed{% else %}This screen sends no files{% endif %}">—</span>
                 {% endif %}
               </td>
               {% endfor %}
@@ -383,6 +384,20 @@
     "use strict";
     var table = document.getElementById('ma-table');
     if (!table) return;
+
+    // A folder's tick for a column none of its screens has (Upload on a master
+    // that sends no files) would do nothing, so it shows a dash like the rows.
+    Array.prototype.forEach.call(table.querySelectorAll('input.at-all[data-action]'), function (box) {
+      var sel = 'input.at-cell[data-action="' + box.dataset.action + '"]';
+      if (box.dataset.scopeMod) sel += '[data-scope-mod="' + box.dataset.scopeMod + '"]';
+      if (box.dataset.scopeSec) sel += '[data-scope-sec="' + box.dataset.scopeSec + '"]';
+      if (table.querySelector(sel)) return;
+      var dash = document.createElement('span');
+      dash.className = 'ma-na';
+      dash.textContent = '—';
+      dash.title = 'No screen here has this';
+      box.replaceWith(dash);
+    });
 
     // Dim a module whose hub tile is switched off. This is not a cascade: the
     // screens underneath keep their own permissions, so that turning the tile

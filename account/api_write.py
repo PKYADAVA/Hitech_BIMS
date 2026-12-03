@@ -26,6 +26,8 @@ from rest_framework.views import APIView
 
 from api.permissions import MatrixPermission
 from api.viewsets import V1ViewMixin
+from account.models import PettyExpense, Voucher
+from user.services.scoping import warehouse_choices
 
 from . import journal_api as journal_web
 from . import petty_api as web
@@ -62,6 +64,7 @@ def _delegate(view, request, *args) -> Response:
 class _PettyView(V1ViewMixin, APIView):
     permission_classes = [IsAuthenticated, MatrixPermission]
     tab_code = TAB
+    record_model = PettyExpense
 
 
 class PettyExpenseListView(_PettyView):
@@ -142,6 +145,7 @@ class PettyExpenseAttachView(_PettyView):
 class _VoucherView(V1ViewMixin, APIView):
     permission_classes = [IsAuthenticated, MatrixPermission]
     tab_code = VOUCHER_TAB
+    record_model = Voucher
 
 
 class VoucherListView(_VoucherView):
@@ -189,7 +193,7 @@ class VoucherMastersView(_VoucherView):
                          for a in accounts],
             "types": [{"value": value, "label": label}
                       for value, label in Voucher.TYPE_CHOICES],
-            "sectors": list(Warehouse.objects.order_by("name").values("id", "name")),
+            "sectors": list(warehouse_choices(request.user).values("id", "name")),
             "centres": [{"id": c.id, "name": c.name}
                         for c in OrganizationCentre.objects
                         .filter(is_active=True, allow_manual_selection=True,

@@ -1188,6 +1188,63 @@ LOCATION_SOURCES = frozenset({
 })
 
 
+#: Source key -> the model its ``doc_id`` numbers, and how to get from that
+#: record to the one that holds its place where it holds none itself.  The two
+#: "due" sources are a party's balance, numbered by the party.
+_ROW_RECORDS = {
+    "sales": ("hatchery.ChickSale", None),
+    "chick_receipt": ("hatchery.ChickSaleReceipt", None),
+    "dispatch": ("hatchery.DeliveryChallan", None),
+    "purchase": ("hatchery.EggPurchase", None),
+    "egg_grading": ("hatchery.EggGrading", None),
+    "tray_set": ("hatchery.TraySettingLine", lambda line: line.tray_setting.grading),
+    "bird_sale": ("broiler.BirdSale", None),
+    "bird_receipt": ("broiler.BirdSaleReceipt", None),
+    "broiler_batch": ("broiler.BroilerBatch", None),
+    "sale_invoice": ("sales.SalesInvoice", None),
+    "sales_receipt": ("sales.SalesReceipt", None),
+    "purchase_invoice": ("purchase.GeneralPurchase", None),
+    "chicks_purchase": ("purchase.ChicksPurchase", None),
+    "supplier_payment": ("purchase.SupplierPaymentLine", lambda line: line.payment),
+    "stock_transfer": ("inventory.StockTransfer", None),
+    "hr_attendance": ("hr.Attendance", lambda row: row.employee),
+    "hr_leave": ("hr.EmployeeLeave", lambda row: row.employee),
+    "hr_payroll": ("hr.Payroll", lambda row: row.employee),
+}
+
+
+def _ids_in_reach(module, ids, user):
+    """The ``doc_id``s whose record this user may open, by the same rule as
+    opening it by number, so a list and a record cannot disagree."""
+    from django.apps import apps
+    from user.services.record_reach import limits_for, viewable_ids
+
+    limits = limits_for(user)
+    if limits is None or module not in _ROW_RECORDS:
+        return set(ids)
+    label, through = _ROW_RECORDS[module]
+    return viewable_ids(apps.get_model(label), ids, limits, through)
+
+
+def rows_in_reach(user, module, rows):
+    """Grid rows narrowed to the user's places and customer/supplier groups."""
+    from purchase.models import Supplier
+    from sales.models import Customer
+    from user.services.scoping import allowed_ids, customers_for, suppliers_for
+
+    shown = _ids_in_reach(module, {r["doc_id"] for r in rows}, user)
+    rows = [r for r in rows if r["doc_id"] in shown]
+    for party, scope, narrow, model in (
+            ("customer", "customer_groups", customers_for, Customer),
+            ("supplier", "supplier_groups", suppliers_for, Supplier)):
+        if (any(r["party_type"] == party for r in rows)
+                and allowed_ids(user, scope) is not None):
+            allowed = set(narrow(user, model.objects.all()).values_list("id", flat=True))
+            rows = [r for r in rows
+                    if r["party_type"] != party or r["party_id"] in allowed]
+    return rows
+
+
 def document_row(module, doc_id):
     """The one grid row for a single document, or None.
 
@@ -1210,14 +1267,9 @@ def document_visible_to(module, doc_id, user):
 
     The register a person reads is narrowed to their own branches and farms; a
     button that messaged a customer about a sale outside that narrowing would
-    be a way round it. Sources with no such narrowing answer True.
+    be a way round it.
     """
-    if module == "bird_sale":
-        from broiler.models import BirdSale
-        from broiler.views import _scope_rows
-
-        return _scope_rows(user, BirdSale.objects.filter(pk=doc_id)).exists()
-    return True
+    return bool(visible_document_ids(module, [doc_id], user))
 
 
 def document_rows(module, doc_ids):
@@ -1231,16 +1283,17 @@ def document_rows(module, doc_ids):
 def visible_document_ids(module, doc_ids, user):
     """Of these documents, the ids this user may see -- the several-at-once form
     of document_visible_to."""
+    ids = {int(i) for i in doc_ids}
     if module == "bird_sale":
         from broiler.models import BirdSale
         from broiler.views import _scope_rows
 
-        return set(_scope_rows(user, BirdSale.objects.filter(pk__in=list(doc_ids)))
-                   .values_list("pk", flat=True))
-    return {int(i) for i in doc_ids}
+        ids = set(_scope_rows(user, BirdSale.objects.filter(pk__in=ids))
+                  .values_list("pk", flat=True))
+    return _ids_in_reach(module, ids, user)
 
 
-def location_choices():
+def location_choices(user=None):
     """The Branch/Location filter's options, as [(group label, [(key, name)])].
 
     Three masters, kept apart rather than merged: Warehouse, Branch (what a
@@ -1254,17 +1307,19 @@ def location_choices():
     from broiler.models import Branch, BroilerFarm
     from hatchery_master.models import Hatchery
     from inventory.models import Warehouse
+    from user.services.scoping import branches_for, farms_for, warehouses_for
 
     groups = [("Warehouses", [(f"w:{i}", n) for i, n in
-                              Warehouse.objects.order_by("name")
+                              warehouses_for(user, Warehouse.objects.order_by("name"))
                               .values_list("id", "name")])]
 
     # Only the branches that actually have a farm: a branch with none can
     # never match a row, and an option that always returns nothing reads as
     # a broken filter.
-    farm_branches = set(BroilerFarm.objects.filter(branch__isnull=False)
+    farm_branches = set(farms_for(user).filter(branch__isnull=False)
                         .values_list("branch_id", flat=True))
-    branches = [(f"b:{b.pk}", str(b)) for b in Branch.objects.order_by("branch_name")
+    branches = [(f"b:{b.pk}", str(b))
+                for b in branches_for(user, Branch.objects.order_by("branch_name"))
                 if b.pk in farm_branches]
     if branches:
         groups.append(("Branches (farms)", branches))

@@ -146,6 +146,10 @@ MIDDLEWARE = [
     # so replaying the offline outbox on reconnect cannot file a day twice.
     # Only touches /api/ requests that carry an Idempotency-Key.
     "api.middleware.IdempotencyMiddleware",
+    # Undoes a limited user's save that would put a record outside their
+    # branches, farms, lines or warehouses. Innermost, so that the duplicate
+    # guard above sees the refusal and not the save that was undone.
+    "user.middleware.PlaceGuardMiddleware",
 ]
 
 ROOT_URLCONF = "Hitech_BIMS.urls"

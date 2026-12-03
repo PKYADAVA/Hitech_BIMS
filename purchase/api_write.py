@@ -23,6 +23,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from api.permissions import MODEL_TABS, DocumentPermission
 from api.viewsets import V1ViewMixin
 
 from . import views as web
@@ -173,7 +174,9 @@ def _make_write_view(spec):
     model, loader = spec[0], spec[6]
 
     class _WriteView(V1ViewMixin, APIView):
-        permission_classes = [IsAuthenticated]
+        permission_classes = [IsAuthenticated, DocumentPermission]
+        tab_code = MODEL_TABS[f"{model._meta.app_label}.{model.__name__}"]
+        record_model = model
 
         def get(self, request, pk):
             instance = model.objects.filter(pk=pk).first()

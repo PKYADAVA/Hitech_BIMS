@@ -19,7 +19,11 @@ Superusers and Admin access-type groups bypass, as everywhere else.
 
 ``None`` from any of the ``allowed_*`` helpers means "no limit". An empty set
 means a real limit that happens to permit nothing, which is not the same thing
-and must not be collapsed into it.
+and must not be collapsed into it.  Line is the one exception, see
+:func:`allowed_ids`.
+
+A Line limit narrows farms.  ``BroilerFarm.line`` holds the line's name as text,
+so a farm is on a line when both the name and the branch match.
 """
 from django.db.models import Q
 
@@ -60,7 +64,8 @@ def employee_profile_for(user):
 
 
 def _employee_allowed_ids(profile, scope):
-    """What one employee profile permits for ``scope``, or None for no limit.
+    """What one employee profile permits for ``scope``, one of
+    ``EMPLOYEE_SCOPES``, or None for no limit.
 
     Two dimensions cascade rather than standing alone. "All farms" means all
     farms *of the branches in scope*, and warehouses likewise — that is what
@@ -68,12 +73,6 @@ def _employee_allowed_ids(profile, scope):
     follows without listing any of it. Only when branches are unrestricted too
     does "all" mean every row in the table.
     """
-    if scope not in EMPLOYEE_SCOPES:
-        # A dimension this page does not cover — lines, customer and supplier
-        # groups. The profile replaces the group scope, and it says nothing
-        # about these, so they are unrestricted rather than empty.
-        return None
-
     all_flag, field = EMPLOYEE_SCOPES[scope]
     if not getattr(profile, all_flag):
         return set(getattr(profile, field).values_list("id", flat=True))
@@ -125,24 +124,43 @@ def allowed_ids(user, scope):
     if is_unscoped(user):
         return None
 
-    # An employee's own profile replaces the group scope rather than narrowing
-    # or widening it. Two people can share a role and not a territory, and no
-    # arrangement of groups says that without inventing a group per person —
-    # so where an administrator has answered for the person, that is the
-    # answer. Groups still decide which tabs and which actions.
-    profile = employee_profile_for(user)
-    if profile is not None:
-        return _employee_allowed_ids(profile, scope)
+    # An employee's own profile replaces the group scope for what it covers:
+    # branches, farms and warehouses. Two people can share a role and not a
+    # territory, and no arrangement of groups says that without inventing a
+    # group per person — so where an administrator has answered for the person,
+    # that is the answer. It has no boxes for lines or customer and supplier
+    # groups, so the role's limits on those still apply. Groups still decide
+    # which tabs and which actions.
+    if scope in EMPLOYEE_SCOPES:
+        profile = employee_profile_for(user)
+        if profile is not None:
+            return _employee_allowed_ids(profile, scope)
 
     all_flag, field = SCOPES[scope]
-    profiles = GroupAccessProfile.objects.filter(group__in=user.groups.all())
+    profiles = list(GroupAccessProfile.objects.filter(group__in=user.groups.all()))
+    if not profiles:
+        return None                          # no role says anything: no limit
 
     ids = set()
     for profile in profiles:
         if getattr(profile, all_flag):
             return None                      # one group with "All" opens it up
         ids.update(getattr(profile, field).values_list("id", flat=True))
+    # "Not all lines" with no line chosen is no limit. Line did nothing for a
+    # long time, so roles may be saved that way by accident, and reading it
+    # literally would hide every farm from them.
+    if scope == "lines" and not ids:
+        return None
     return ids
+
+
+def _ids_for(user, scope):
+    """What to filter records by. For farms that is the farm limit *and* the
+    branch limit: a record filed under a farm belongs to the farm's branch, and
+    filtering on the Farm box alone showed a branch-limited user every farm's
+    stock movements. ``farms_for`` and ``farm_ids_for`` work this out, so they
+    read the raw limits themselves."""
+    return farm_ids_for(user) if scope == "farms" else allowed_ids(user, scope)
 
 
 def scope_queryset(user, qs, scope, field="id"):
@@ -152,7 +170,7 @@ def scope_queryset(user, qs, scope, field="id"):
     same call filters a list of branches (``id``) and a list of farms by their
     branch (``branch_id``).
     """
-    ids = allowed_ids(user, scope)
+    ids = _ids_for(user, scope)
     if ids is None:
         return qs
     return qs.filter(**{f"{field}__in": ids})
@@ -177,7 +195,7 @@ def scope_or_null(user, qs, scope, field):
     the user should be denied it, and dropping such rows would quietly change
     report totals rather than restrict access.
     """
-    ids = allowed_ids(user, scope)
+    ids = _ids_for(user, scope)
     if ids is None:
         return qs
     return qs.filter(Q(**{f"{field}__in": ids}) | Q(**{f"{field}__isnull": True}))
@@ -198,7 +216,7 @@ def scope_any(user, qs, **scope_fields):
     # One allowed_ids call per dimension, applied to each of its fields.
     limits = {}
     for scope, fields in scope_fields.items():
-        ids = allowed_ids(user, scope)
+        ids = _ids_for(user, scope)
         if ids is None:
             continue                       # this dimension is unrestricted
         for field in _as_list(fields):
@@ -228,8 +246,19 @@ def branches_for(user, qs=None):
                           "branches")
 
 
+def _farms_on_lines(line_ids):
+    """The farms on these lines, as a filter: same name and same branch."""
+    from broiler.models import BroilerLine
+
+    match = Q(pk__in=[])
+    for branch_id, name in (BroilerLine.objects.filter(id__in=line_ids)
+                            .values_list("branch_id", "description")):
+        match |= Q(branch_id=branch_id, line__iexact=name.strip())
+    return match
+
+
 def farms_for(user, qs=None):
-    """Farms, narrowed by the farm scope *and* by the branch scope.
+    """Farms, narrowed by the farm, line and branch scopes.
 
     A user limited to Akbarpur branch should not see another branch's farms even
     if nobody listed farms explicitly — the branch limit already implies it.
@@ -237,7 +266,12 @@ def farms_for(user, qs=None):
     from broiler.models import BroilerFarm
 
     qs = qs if qs is not None else BroilerFarm.objects.all()
-    qs = scope_queryset(user, qs, "farms")
+    named = allowed_ids(user, "farms")           # the Farm box itself
+    if named is not None:
+        qs = qs.filter(id__in=named)
+    lines = allowed_ids(user, "lines")
+    if lines is not None:
+        qs = qs.filter(_farms_on_lines(lines))
     return scope_queryset(user, qs, "branches", "branch_id")
 
 
@@ -247,26 +281,47 @@ def warehouses_for(user, qs=None):
                           "sectors")
 
 
+def warehouse_choices(user, record=None):
+    """The locations a form or a report filter offers, by name.
+
+    The ones the user is limited to, plus any the record on screen already
+    names: a record that is theirs to read may carry another office, and a
+    picker without it would show that box empty.
+    """
+    from inventory.models import Warehouse
+
+    every = Warehouse.objects.order_by("name")
+    ids = allowed_ids(user, "sectors")
+    if ids is None:
+        return every
+    if record is not None:
+        from .record_reach import RECORDS, places_of
+        lines = RECORDS.get(record._meta.label, {}).get("lines", ())
+        ids = ids | {pk for kind, pk in places_of(record, lines) if kind == "warehouse"}
+    return every.filter(id__in=ids)
+
+
 def farm_ids_for(user):
     """Allowed farm ids, or ``None`` when the user is not limited to any.
 
-    ``farms_for`` narrows by the farm scope *and* by the branch scope, so this
-    cannot be read off ``allowed_ids(user, "farms")`` alone — a user limited
-    only by branch has no explicit farm list but still may not see every farm.
+    ``farms_for`` narrows by the farm, line and branch scopes, so this cannot
+    be read off ``allowed_ids(user, "farms")`` alone — a user limited only by
+    branch has no explicit farm list but still may not see every farm.
     The ``None`` is what keeps "no limit" distinct from "a limit that happens
     to permit nothing".
     """
     if is_unscoped(user):
         return None
-    if allowed_ids(user, "farms") is None and allowed_ids(user, "branches") is None:
+    if all(allowed_ids(user, scope) is None
+           for scope in ("farms", "lines", "branches")):
         return None
     return set(farms_for(user).values_list("id", flat=True))
 
 
 def lines_for(user, qs=None):
     from broiler.models import BroilerLine
-    return scope_queryset(user, qs if qs is not None else BroilerLine.objects.all(),
-                          "lines")
+    qs = qs if qs is not None else BroilerLine.objects.all()
+    return scope_multi(user, qs, lines="id", branches="branch_id")
 
 
 def supervisors_for(user, qs=None):

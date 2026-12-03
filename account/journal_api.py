@@ -26,6 +26,7 @@ from account.api_views import _audit, _company, _get_account, _parse_body, MAX_P
 from account.models import FinancialYear, Voucher
 from account.services import journal
 from user.access import user_can
+from user.services.record_reach import records_in_reach
 
 
 def _serialize_voucher(voucher, with_lines=False, edit_count=0):
@@ -125,6 +126,7 @@ class VoucherListCreateAPI(View):
         company = _company(request)
         qs = journal.journal_entries(Voucher.objects.filter(company=company)).select_related(
             "financial_year", "created_by", "sector")
+        qs = records_in_reach(request.user, qs)
         for param, field in [
             ("type", "voucher_type"),
             ("status", "status"),

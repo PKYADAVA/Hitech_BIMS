@@ -34,6 +34,8 @@ urlpatterns = [
     path('assign_permission_temp/', views.assign_groups, name='assign_groups'),
     path('manage_groups/', views.manage_groups, name='user_groups'),
     path('delete_group/', views.delete_group, name='delete_group'),
+    # The Organisation tab of a role: which records its users may see.
+    path('role-data-scope/', views.role_data_scope, name='role_data_scope'),
     path('get-assigned-groups/', views.get_assigned_groups, name='get_assigned_groups'),
     path('api/global-search/', views.global_search_api, name='global_search_api'),
     path('api/dashboard-widgets/', views.dashboard_widgets_api, name='dashboard_widgets_api'),

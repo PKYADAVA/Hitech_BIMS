@@ -19,26 +19,108 @@ entry here for it to appear in the permission matrix and be enforced.
 
 # The action columns shown in the matrix (screenshot: View/Add/Edit/Delete/
 # Print/Update/Favorite). Each becomes a boolean column on GroupTabPermission.
-ACTIONS = ["view", "add", "edit", "delete", "print", "save", "update", "favorite"]
+ACTIONS = ["view", "add", "edit", "delete", "print", "upload", "whatsapp", "sms",
+           "save", "update", "favorite"]
+#: Column headings that capitalising the name would get wrong.
+ACTION_LABELS = {"whatsapp": "WhatsApp", "sms": "SMS"}
 
-# Columns that are stored but that nothing consults. "update" cannot ever be the
-# deciding factor because _ACTION_SUFFIX maps an ``*_update`` url to *edit*;
-# "save" has no meaning distinct from add/edit; "favorite" has no feature behind
-# it. The editor marks these so nobody trusts a tick that does nothing — the
-# honest options are to wire them up or drop them, not to keep rendering them
-# as if they worked.
-UNENFORCED_ACTIONS = ["save", "update", "favorite"]
+# Columns that are stored but that nothing consults: "favorite" has no feature
+# behind it. The editor marks it so nobody trusts a tick that does nothing.
+UNENFORCED_ACTIONS = ["favorite"]
 
-# Access-Settings switches that are stored and never read, and why. Dashboard
-# used to be on this list and is now enforced; these four cannot be until the
-# feature behind each exists:
-#   is_superuser        — access_type = Admin already does this; a second,
-#                         quieter way to grant everything is worse than none.
-#   login_type          — there is no OTP flow to select.
-#   sale_multiple_edit  — there is no bulk edit or delete in Sales; the
-#   sale_multiple_delete  group-delete endpoints belong to Broiler daily entry.
-UNENFORCED_FLAGS = ["is_superuser", "login_type",
-                    "sale_multiple_edit", "sale_multiple_delete"]
+#: Stored but no longer drawn in the matrix: a tick nothing reads is a column
+#: that misleads. The saved values are left as they are (the role screen does
+#: not rewrite them), and a row still counts as granting access if one of them
+#: is the only box ticked, as it always did.
+HIDDEN_COLUMNS = frozenset({"favorite"})
+
+# Save commits a new entry and Update commits a change to a saved one. Both
+# columns are nullable, and an unset one follows the right it commits: every role
+# saved before they meant anything stored a value nothing had read, and reading
+# those now would have stopped people saving. The editor writes True or False.
+# Upload is nullable for the same reason: unset, whoever could add or edit could
+# also attach, and still can.
+FOLLOWS = {"save": ("add",), "update": ("edit",), "upload": ("add", "edit")}
+
+#: The Send buttons on registers, a column per channel. Each listed screen has
+#: its own tick; unset, it follows Add on that channel's Transaction Send screen,
+#: which is what governed every register before. ``screens`` maps the tab to the
+#: document module its Send button posts.
+#:
+#: To give a register an SMS button: list it under "sms" here, and show the
+#: button when ``user_can(request.user, <tab>, "sms")``. The matrix column, the
+#: fallback and the server check on sending come with it.
+SEND_COLUMNS = {
+    "whatsapp": {
+        "sender_tab": "whatsapp_transaction",
+        "screens": {
+            "bird_sale_list": "bird_sale",
+            "bird_sale_receipt_list": "bird_receipt",
+            "chick_sale_list": "sales",
+            "chick_sale_receipt_list": "chick_receipt",
+            "delivery_challan_list": "dispatch",
+        },
+    },
+    "sms": {"sender_tab": "sms_transaction", "screens": {}},
+}
+
+#: Screens that take files: attachments, photos, documents and bulk imports.
+#: The Upload tick is offered on these.
+UPLOAD_TABS = frozenset("""
+    bird_sale_list bird_sale_receipt_list branch_farm branch_template broiler_disease
+    broiler_line chick_sale_list chick_sale_receipt_list chicks_placement_list
+    chicks_purchase_list coa
+    company_profile credit_note_list customer customer_credit_note_list
+    customer_debit_note_list daily_entry_list daily_entry_single_list debit_note_list
+    delivery_challan_list egg_grading_list egg_purchase_list employee_attendance
+    employee_leave_details employee_list farm_location_capture_list
+    farmer_farm_setup_request_list farmer_gc_payment farmer_group gc_settlement
+    general_purchase_list hatch_entry_list hatchery_list hatchery_master_list supplier
+    inventory_adjustment_list
+    item_price_list items medicine_entry_list medicine_transfer_list payment_list
+    petty_expense_list sales_invoice_list sales_price_master sales_receipt_list
+    send_notification stock_issue_list stock_receive_list stock_transfer_list
+    supervisor_template bank_cash transfer_charge_list tray_set_list vouchers
+""".split()) | frozenset(
+    "layer_%s_list" % key for key in (
+        "daily_record feed_consumption weight_record health_event egg_collection "
+        "egg_grading egg_inspection egg_packing egg_transfer stock_verification "
+        "chick_receipt placement bird_transfer flock_closure flock_expense egg_sale "
+        "egg_sale_return customer_receipt bird_sale sales_order egg_dispatch farm"
+    ).split())
+
+#: Attachment addresses that no screen claims. Their views check Add and Edit;
+#: a file sent to one needs Upload as well.
+_ATTACHMENT_URLS = {
+    "daily_entry_attachments": ("daily_entry_list", "daily_entry_single_list"),
+    "medicine_entry_attachments": ("medicine_entry_list",),
+    "bird_sale_photos": ("bird_sale_list",),
+    "bird_sale_receipt_attachments": ("bird_sale_receipt_list",),
+    "farmer_farm_setup_request_attachments": ("farmer_farm_setup_request_list",),
+    "farmer_gc_payment_attachments": ("farmer_gc_payment",),
+    "gc_settlement_attachments": ("gc_settlement",),
+    "hatchery_attachments": ("hatchery_list",),
+    "company_profile_logo": ("company_profile",),
+}
+for _name in ("egg_purchase", "egg_grading", "tray_set", "hatch_entry", "chick_sale",
+              "chick_sale_receipt", "delivery_challan", "stock_transfer",
+              "medicine_transfer", "inventory_adjustment", "stock_issue",
+              "stock_receive", "general_purchase", "chicks_purchase", "payment",
+              "debit_note", "credit_note", "sales_invoice", "sales_receipt",
+              "customer_debit_note", "customer_credit_note"):
+    _ATTACHMENT_URLS["%s_attachments" % _name] = ("%s_list" % _name,)
+# A chicks placement is a stock transfer, and its register attaches through the
+# Stock Transfer address: either screen's Upload tick covers it.
+_ATTACHMENT_URLS["stock_transfer_attachments"] = (
+    "stock_transfer_list", "chicks_placement_list")
+
+#: What each kind of write asks for, all of it.
+WRITE_RIGHTS = {
+    "create": ("add", "save"),
+    "change": ("edit", "update"),
+    "delete": ("delete",),
+}
+
 
 # Module (navbar dropdown) -> list of sections; each section -> list of tabs.
 # tab = (code / url-name, human label). `extra_urls` (optional 3rd item) lists
@@ -533,7 +615,7 @@ MODULE_REGISTRY = [
                 "label": "User Management",
                 "tabs": [
                     ("create_user", "Create User"),
-                    ("user_groups", "User Access Groups"),
+                    ("user_groups", "User Access Groups", ("role_data_scope",)),
                     ("dashboard_access", "Dashboard Access",
                      ("dashboard_access_form", "dashboard_access_preview")),
                     ("mobile_access", "Mobile Access",
@@ -569,9 +651,12 @@ MODULE_REGISTRY = [
                 "label": "Transactions",
                 "tabs": [
                     ("sms_transaction", "SMS Transaction", ("sms_transaction_source",)),
+                    # The two lookups behind a register's Send button are not listed
+                    # here: they answer to may_send_document (a register's own
+                    # WhatsApp tick, or Add on this screen), and holding this screen's
+                    # View as well made the button fail for a role that had only the tick.
                     ("whatsapp_transaction", "WhatsApp Transaction",
-                     ("whatsapp_transaction_source", "whatsapp_transaction_document",
-                      "whatsapp_transaction_documents")),
+                     ("whatsapp_transaction_source",)),
                     ("notification_transaction", "Transaction Messaging"),
                     ("whatsapp_conversations", "WhatsApp Conversations"),
                 ],
@@ -724,6 +809,22 @@ for _nav, _s, _code, _l, _extra in iter_tabs():
     URLNAME_TO_TAB[_code] = _code
     for _u in _extra:
         URLNAME_TO_TAB[_u] = _code
+
+#: Asking for a change to a locked record is what someone without Edit does, so
+#: the address needs the screen's View right and no more: opening the form and
+#: sending the proposal.  Until these were named, any login could do both on any
+#: record its limits reached, whatever its role gave on the screen.
+REQUEST_CHANGE_URLS = {
+    _base + "_request_change": _base + "_list"
+    for _base in (
+        "bird_sale", "bird_sale_receipt", "chick_sale", "chick_sale_receipt",
+        "chicks_purchase", "credit_note", "customer_credit_note",
+        "customer_debit_note", "daily_entry", "daily_entry_single", "debit_note",
+        "delivery_challan", "egg_grading", "egg_purchase",
+        "farm_location_capture", "general_purchase", "hatch_entry", "hatchery",
+        "payment", "sales_invoice", "sales_receipt", "tray_set")
+}
+URLNAME_TO_TAB.update(REQUEST_CHANGE_URLS)
 
 
 #: Endpoints that two tabs share. Daily Entry and Single Batch Daily Entry are
@@ -1004,6 +1105,15 @@ _ACTION_URL_OVERRIDES = {
 _ACTION_BASE_TO_TAB.update(_layer_registry.ACTION_BASES)
 _ACTION_URL_OVERRIDES.update(_layer_registry.URL_OVERRIDES)
 
+# Message templates. Their url names are singular and the tabs plural, so
+# neither rule reached them and any signed-in user could change them. The list
+# address is here too: the same view creates a template when posted to.
+for _channel in ("sms", "whatsapp"):
+    _tab = "%s_templates" % _channel
+    _ACTION_BASE_TO_TAB["%s_template" % _channel] = _tab
+    _ACTION_URL_OVERRIDES["%s_template_list" % _channel] = (_tab, "view")
+    _ACTION_URL_OVERRIDES["%s_template_toggle_active" % _channel] = (_tab, "edit")
+
 
 # Suffixes an endpoint name carries when it is the data behind a tab, and the
 # right each implies. Reads take the tab's view right; the two toggles and the
@@ -1100,6 +1210,28 @@ def _user_is_unrestricted(user):
     ).exists()
 
 
+def is_admin_role(group_id):
+    """Whether this role is an Admin role, which skips the whole matrix."""
+    from .models import GroupAccessProfile
+
+    text = str(group_id or "")
+    return text.isdigit() and GroupAccessProfile.objects.filter(
+        group_id=int(text), access_type="admin").exists()
+
+
+def admin_role_ids():
+    from .models import GroupAccessProfile
+
+    return set(GroupAccessProfile.objects.filter(access_type="admin")
+               .values_list("group_id", flat=True))
+
+
+def is_protected_account(user):
+    """A superuser, or anyone holding an Admin role."""
+    return user.is_superuser or user.groups.filter(
+        access_profile__access_type="admin").exists()
+
+
 def user_has_any_matrix_config(user):
     """True if the matrix has been applied to any of the user's groups.
 
@@ -1132,6 +1264,74 @@ def _any_action_q():
     for a in ACTIONS:
         q |= Q(**{f"can_{a}": True})
     return q
+
+
+def action_q(action):
+    """Q matching a permission row that grants *action*."""
+    from django.db.models import Q
+
+    q = Q(**{f"can_{action}": True})
+    for followed in FOLLOWS.get(action, ()):
+        q |= Q(**{f"can_{action}__isnull": True, f"can_{followed}": True})
+    return q
+
+
+def row_grants(row, action, rows=()):
+    """Whether one saved permission row grants *action*; for the editors.
+
+    *rows* is every row of the same role or person: an unset Send tick follows
+    the Transaction Send row among them.
+    """
+    value = getattr(row, f"can_{action}")
+    if value is None and action in FOLLOWS:
+        value = any(getattr(row, f"can_{followed}") for followed in FOLLOWS[action])
+    elif value is None and action in SEND_COLUMNS:
+        column = SEND_COLUMNS[action]
+        value = row.tab_code in column["screens"] and any(
+            other.tab_code == column["sender_tab"] and other.can_add for other in rows)
+    return bool(value)
+
+
+def action_applies(tab_code, action):
+    """Whether the matrix offers this box on this screen."""
+    if action in SEND_COLUMNS:
+        return tab_code in SEND_COLUMNS[action]["screens"]
+    if action == "upload":
+        return tab_code in UPLOAD_TABS
+    return True
+
+
+def matrix_columns():
+    """The columns to draw: a Send channel appears once a screen is listed."""
+    return [a for a in ACTIONS
+            if a not in HIDDEN_COLUMNS
+            and (a not in SEND_COLUMNS or SEND_COLUMNS[a]["screens"])]
+
+
+def _may_send_from(user, tab_code, channel):
+    """A register's Send tick: its own answer, else its Transaction Send."""
+    column = SEND_COLUMNS[channel]
+    if tab_code not in column["screens"]:
+        return False
+    rows = _tab_permission_qs(user)
+    if rows.filter(**{"tab_code": tab_code, f"can_{channel}": True}).exists():
+        return True
+    # Role by role: one that unticked this register does not lend its
+    # Transaction Send right to it, while another role's still counts.
+    owner = "user_id" if uses_individual_permissions(user) else "group_id"
+    refused = rows.filter(**{"tab_code": tab_code, f"can_{channel}": False})
+    return (rows.filter(tab_code=column["sender_tab"], can_add=True)
+            .exclude(**{f"{owner}__in": refused.values(owner)}).exists())
+
+
+def may_send_document(user, module, channel="whatsapp"):
+    """Whether *user* may send this kind of document on this channel: Add on
+    Transaction Send sends any, a register's own tick sends its own."""
+    column = SEND_COLUMNS[channel]
+    if user_can(user, column["sender_tab"], "add"):
+        return True
+    return any(user_can(user, tab, channel)
+               for tab, name in column["screens"].items() if name == module)
 
 
 def uses_individual_permissions(user):
@@ -1212,15 +1412,199 @@ def user_can(user, tab_code, action="view"):
         return True
     if action not in ACTIONS:
         action = "view"
+    if action in SEND_COLUMNS:
+        return _may_send_from(user, tab_code, action)
     qs = _tab_permission_qs(user, tab_code=tab_code)
     if action == "view":
         return qs.filter(_any_action_q()).exists()
-    return qs.filter(**{f"can_{action}": True}).exists()
+    return qs.filter(action_q(action)).exists()
 
 
 def tab_action_perms(user, tab_code):
     """Dict of ``{action: bool}`` for *tab_code* — used to hide/show page buttons."""
     return {a: user_can(user, tab_code, a) for a in ACTIONS}
+
+
+# ---------------------------------------------------------------------------
+# What a write is, and what it needs
+# ---------------------------------------------------------------------------
+
+UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+#: Sent as a POST, but only works something out or reads a file back.
+READ_BY_POST = frozenset({
+    "farm_route_calculate", "items_import_data", "item_price_list_revise_data",
+    "item_price_list_upload_data", "transfer_charge_allocate_preview",
+    "layer_narration_preview",
+})
+
+#: Writes that ask for no more than the right to open the screen: either that is
+#: what the screen is for, or the view holds them to a rule of its own.
+SELF_RULED_WRITES = frozenset({
+    # Field work: recording where you are is using the page.
+    "route_check_in", "route_check_out", "route_start_trip",
+    "self_attendance_check_in", "self_attendance_check_out",
+    # Asking for a change is what someone without Edit does.
+    "change_request_api_list",
+})
+
+
+def _is_self_ruled(url_name):
+    if url_name in SELF_RULED_WRITES or url_name in REQUEST_CHANGE_URLS:
+        return True
+    # Layer documents have their own workflow rights (submit, approve, post)
+    # and check the attachment rights themselves.
+    return (url_name.startswith("layer_")
+            and url_name.endswith(("_action", "_attachments")))
+
+
+#: Forms whose name does not say what a POST to them does.
+_PAGE_OPERATIONS = {
+    "assign_groups": "change", "employee_access": "change",
+    "role_data_scope": "change",
+    "dashboard_access_form": "change", "mobile_access_form": "change",
+    "env_default_thresholds": "change", "env_tapo_account": "change",
+    "sms_settings_test": "change", "whatsapp_settings_test": "change",
+    "payroll": "change", "payroll_run_all": "change",
+    "employee_leave_details": "change", "save_attendance": "change",
+    # One settings record, or a set that is replaced as a whole.
+    "sms_settings": "change", "whatsapp_settings": "change",
+    "breed_standard_save": "change", "organization_centre_mapping_save": "change",
+    # Cancelling one of these removes it, and the view asks for Delete.
+    "api_voucher_cancel": "delete", "api_petty_expense_cancel": "delete",
+}
+
+#: Addresses that change data and that no screen claims, so the matrix let any
+#: signed-in user through: ``url name -> (screen, operation)``.  Only *changing*
+#: is held to the screen's right.  Reading stays as it was, because several of
+#: these also answer the dropdowns of other screens.  ``operation`` is None to
+#: let the url name and method say what is being done.
+#:
+#: An address that changes data and is not here, or mapped to a screen some other
+#: way, is open to any login.  user/tests/test_unmapped_writes.py lists what is
+#: still open on purpose.
+UNMAPPED_WRITES = {
+    # The list address of a master also takes the save of a new row.
+    "category_list": ("item_category", None),
+    "item_list": ("items", None),
+    "uom_list": ("unit_of_measurement", None),
+    "vendor_group_list": ("vendor_groups", None),
+    "financial_year_list": ("fin_year", None),
+    "sales_price_list": ("sales_price_master", None),
+    "chart-of-accounts_update": ("coa", None),
+    "chart-of-accounts_delete": ("coa", None),
+    "broiler_batches_create": ("broiler_batch", None),
+    "feed_phase_master_duplicate": ("feed_phase_master_list", None),
+    "gc_settlement_recalculate": ("gc_settlement", None),
+    # Typing in the other costs and revenues on the P&L page changes figures.
+    "production_pl_entry_save": ("production_pl_report", "change"),
+    "route_save_as_template": ("farm_map_planner", None),
+    "attendance": ("employee_attendance", None),
+    # Sending the file needs Upload as well, which is asked first.
+    "company_profile_logo": ("company_profile", "change"),
+    # A set of mappings that is replaced as a whole.
+    "warehouse_mapping_save_branch": ("warehouse_mapping", "change"),
+    "warehouse_mapping_save_hatchery": ("warehouse_mapping", "change"),
+    "warehouse_mapping_save_office_hatchery": ("warehouse_mapping", "change"),
+    "farm_location_capture_clear": ("farm_location_capture_list", "change"),
+    "env_alert_acknowledge": ("env_alert_list", "change"),
+    "env_alert_clear_all": ("env_alert_list", "delete"),
+    "env_hub_regenerate_token": ("env_hub_list", "change"),
+}
+
+#: Words in a url name that say what posting to it does.
+_WRITE_WORDS = {
+    "delete": "delete", "remove": "delete",
+    "add": "create", "create": "create", "new": "create",
+    "duplicate": "create", "import": "create", "upload": "create",
+    "send": "create",
+    "edit": "change", "update": "change", "approve": "change",
+    "reject": "change", "toggle": "change", "lock": "change",
+    "cancel": "change", "post": "change", "bulk": "change",
+    "recalculate": "change", "relieve": "change", "complete": "change",
+    "dismiss": "change", "undo": "change", "retry": "change",
+    "refresh": "change", "revise": "change",
+}
+
+
+def write_operation(url_name, method, has_record_id=False):
+    """``"create"``, ``"change"`` or ``"delete"``, or None when nothing more
+    than opening the screen is asked for.
+
+    The method answers when it can. A POST is read from the url name, last word
+    first (``item_price_list_bulk_create`` creates), and failing that from
+    whether it names a record: without one it is a new entry.
+    """
+    if method not in UNSAFE_METHODS:
+        return None
+    url_name = url_name or ""
+    if url_name in READ_BY_POST or _is_self_ruled(url_name):
+        return None
+    if method == "DELETE":
+        return "delete"
+    if method in ("PUT", "PATCH"):
+        return "change"
+    if url_name in _PAGE_OPERATIONS:
+        return _PAGE_OPERATIONS[url_name]
+    for word in reversed(url_name.split("_")):
+        if word in _WRITE_WORDS:
+            return _WRITE_WORDS[word]
+    return "change" if has_record_id else "create"
+
+
+def missing_write_right(user, tab_code, operation):
+    """The first right *operation* needs and *user* lacks on the tab, or None."""
+    for action in WRITE_RIGHTS[operation]:
+        if not user_can(user, tab_code, action):
+            return action
+    return None
+
+
+def upload_tabs_for(url_name, tab=None):
+    """The screens whose Upload tick covers a file sent to this address, or ().
+
+    *tab* is what the middleware resolved the address to, if anything. Field
+    work and change requests keep their own rule.
+    """
+    if url_name in SELF_RULED_WRITES:
+        return ()
+    if url_name in _ATTACHMENT_URLS:
+        return _ATTACHMENT_URLS[url_name]
+    if url_name in SHARED_TAB_URLS:
+        return SHARED_TAB_URLS[url_name]
+    return (tab,) if tab in UPLOAD_TABS else ()
+
+
+#: Stock Transfer addresses the Chicks Placement screen also lives on: a
+#: placement is saved as a stock transfer. Holding the right on that second
+#: screen opens the address, **for placements only** -- the view is told
+#: through ``request.limited_to`` and must hold itself to that. Do not add an
+#: address here without doing so.
+LIMITED_ACCESS = {
+    url_name: "chicks_placement_list"
+    for url_name in (
+        "stock_transfer_api_list", "stock_transfer_api",
+        "stock_transfer_farm_batches", "stock_transfer_item_lookup",
+        "stock_transfer_stock_lookup",
+    )
+}
+
+
+#: Addresses that hand over a printable page or a file. They need Print, as
+#: ``?export=`` on a report already does.
+PRINT_URLS = {
+    "gc_settlement_print": "gc_settlement",
+    "organization_centre_export_excel": "organization_centre",
+    "api_coa_export": "coa",
+}
+
+#: Pages of their own, outside the site's layout, that carry a Print button.
+#: They can be read without Print; they cannot be printed.
+PRINT_PAGE_TABS = {
+    "voucher_transaction_history": "vouchers",
+    "petty_expense_transaction_history": "petty_expense_list",
+    "stock_transfer_transaction_history": "stock_transfer_list",
+}
 
 
 #: tab code -> (nav label, section label, tab label), for the breadcrumb.
@@ -1328,26 +1712,106 @@ def _allowed_view_tabs_by_matrix(user):
     )
 
 
-def allowed_nav_groups(user):
+# ---------------------------------------------------------------------------
+# Hiding a module, a section or a tab from the menu
+# ---------------------------------------------------------------------------
+
+def menu_key(kind, ident):
+    """The stored name of a menu entry: ``nav:broiler`` (a module in the top
+    bar), ``sec:broiler_master`` (a section of it) or ``tab:broiler_farm_list``."""
+    return f"{kind}:{ident}"
+
+
+def _menu_key_tabs():
+    keys = {}
+    for nav, codes in NAV_GROUPS.items():
+        keys[menu_key("nav", nav)] = codes
+    for sec, codes in SECTION_GROUPS.items():
+        keys[menu_key("sec", sec)] = codes
+    for code in ALL_TAB_CODES:
+        keys[menu_key("tab", code)] = {code}
+    return keys
+
+
+MENU_KEY_TABS = _menu_key_tabs()
+
+
+def clean_menu_keys(keys):
+    """Only keys that name something in the menu, in a stable order."""
+    return sorted({k for k in (keys or ()) if k in MENU_KEY_TABS})
+
+
+def menu_tabs_for_keys(keys):
+    """Every tab code the given menu keys cover."""
+    tabs = set()
+    for key in keys or ():
+        tabs |= MENU_KEY_TABS.get(key, set())
+    return tabs
+
+
+def menu_hidden_tabs(user, viewable):
+    """The viewable tabs this person's menu leaves out.
+
+    Hiding is for the menu only; ``allowed_view_tabs`` and every right stay as
+    they were. Someone who is unrestricted (a superuser, an Admin role) always
+    sees everything listed, so an administrator can still find what they hid.
+    A person with their own matrix uses their own list; anyone else, their
+    roles'. A tab with several roles behind it is left out only when every role
+    that grants it hides it, so one role cannot hide what another gives.
+    """
+    if not user or not getattr(user, "is_authenticated", False) or not viewable:
+        return set()
+    if _user_is_unrestricted(user):
+        return set()
+    from .models import GroupAccessProfile, GroupTabPermission, UserProfile
+
+    if uses_individual_permissions(user):
+        listed = (UserProfile.objects.filter(user=user)
+                  .values_list("menu_hidden", flat=True).first())
+        return menu_tabs_for_keys(listed) & set(viewable)
+
+    group_ids = list(user.groups.values_list("id", flat=True))
+    hides = {gid: menu_tabs_for_keys(keys)
+             for gid, keys in GroupAccessProfile.objects
+             .filter(group_id__in=group_ids).values_list("group_id", "menu_hidden")
+             if keys}
+    if not hides:
+        return set()
+    granted = {}
+    for gid, code in (GroupTabPermission.objects.filter(group_id__in=group_ids)
+                      .filter(_any_action_q()).values_list("group_id", "tab_code")):
+        granted.setdefault(code, set()).add(gid)
+    return {code for code in viewable
+            if granted.get(code)
+            and all(code in hides.get(gid, ()) for gid in granted[code])}
+
+
+def menu_view_tabs(user, viewable=None):
+    """The tabs the menu lists: those viewable, less those hidden from it."""
+    viewable = allowed_view_tabs(user) if viewable is None else viewable
+    return set(viewable) - menu_hidden_tabs(user, viewable)
+
+
+def allowed_nav_groups(user, viewable=None):
     """Set of top-level navbar keys that have at least one viewable tab."""
-    viewable = allowed_view_tabs(user)
+    viewable = allowed_view_tabs(user) if viewable is None else viewable
     return {nav for nav, codes in NAV_GROUPS.items() if codes & viewable}
 
 
-def allowed_section_groups(user):
+def allowed_section_groups(user, viewable=None):
     """Set of section-keys that have at least one viewable tab — used to
     hide individual section links (Master/Transactions/Reports/…) inside a
     navbar dropdown the user only partially has access to."""
-    viewable = allowed_view_tabs(user)
+    viewable = allowed_view_tabs(user) if viewable is None else viewable
     return {key for key, codes in SECTION_GROUPS.items() if codes & viewable}
 
 
-def section_landing_urls(user):
+def section_landing_urls(user, viewable=None):
     """Map section-key -> URL of the first tab in that section the user can
     view, so section navbar links never land on a page the user can't open."""
     from django.urls import reverse, NoReverseMatch
 
-    viewable = allowed_view_tabs(user)
+    viewable = allowed_view_tabs(user) if viewable is None else viewable
     urls = {}
     for key, codes in SECTION_TABS.items():
         for code in codes:

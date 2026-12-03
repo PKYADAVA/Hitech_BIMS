@@ -250,7 +250,7 @@ class PrintRightTests(TestCase):
     def test_the_editor_marks_the_columns_that_still_do_nothing(self):
         from user.access import UNENFORCED_ACTIONS
 
-        self.assertEqual(UNENFORCED_ACTIONS, ["save", "update", "favorite"])
+        self.assertEqual(UNENFORCED_ACTIONS, ["favorite"])
         self.assertNotIn("print", UNENFORCED_ACTIONS)
 
         boss = get_user_model().objects.create_superuser("pr_boss", "pb@x.com",
@@ -258,7 +258,7 @@ class PrintRightTests(TestCase):
         self.client.force_login(boss)
         html = self.client.get(reverse("user_groups"),
                                {"group": self.group.id}).content.decode()
-        self.assertIn("nothing reads them yet", html)
+        self.assertIn("nothing reads it yet", html)
 
 
 class MappedFromAuditTests(TestCase):

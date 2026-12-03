@@ -67,7 +67,7 @@
                     </td>
                     <td>
                       <div class="d-flex gap-1 justify-content-center">
-                        {% if page_perms.edit %}
+                        {% if page_perms.edit and user.id not in locked_user_ids %}
                         <button type="button" class="btn btn-outline-warning btn-sm edit-user-btn"
                             data-id="{{ user.id }}"
                             data-username="{{ user.username }}"
@@ -127,7 +127,7 @@
                           </button>
                         </form>
                         {% endif %}
-                        {% if page_perms.delete %}
+                        {% if page_perms.delete and user.id not in locked_user_ids %}
                         <button type="button" class="btn btn-outline-danger btn-sm delete-user-btn"
                             data-id="{{ user.id }}"
                             data-username="{{ user.username }}"
@@ -208,10 +208,12 @@
                         <label for="confirm_password" class="form-label">Confirm Password</label>
                         <input type="password" name="confirm_password" id="confirm_password" class="form-control" required>
                     </div>
+                    {% if request.user.is_superuser %}
                     <div class="form-check mb-3">
                         <input type="checkbox" name="is_superuser" id="is_superuser" class="form-check-input">
                         <label for="is_superuser" class="form-check-label">Is Superuser</label>
                     </div>
+                    {% endif %}
                     <div class="d-flex justify-content-end gap-2 mt-3">
                         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
                         <button type="submit" class="btn btn-primary">Create User</button>
@@ -270,10 +272,12 @@
                         </select>
                         <div class="form-text">Only employees not already linked to another account can be chosen.</div>
                     </div>
+                    {% if request.user.is_superuser %}
                     <div class="form-check mb-3">
                         <input type="checkbox" id="edit_is_superuser" class="form-check-input">
                         <label for="edit_is_superuser" class="form-check-label">Is Superuser</label>
                     </div>
+                    {% endif %}
                     <div class="d-flex justify-content-end gap-2 mt-3">
                         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
                         <button type="submit" class="btn btn-primary">Update</button>

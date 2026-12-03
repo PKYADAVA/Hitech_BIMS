@@ -26,12 +26,13 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from api.permissions import DocumentPermission
 from api.viewsets import V1ViewMixin
 from inventory.api_write import _delegate, _make_write_view, _s
 
 from . import views as web
-from .models import (BirdSaleReceipt, BroilerBatch, DailyEntry, FarmLocationCapture,
-                     MedicineVaccineEntry)
+from .models import (BirdSaleReceipt, BroilerBatch, DailyEntry, FarmerFarmSetupRequest,
+                     FarmLocationCapture, MedicineVaccineEntry)
 
 
 def _load_medicine_entry(o) -> dict:
@@ -117,7 +118,9 @@ class BroilerBatchWriteView(V1ViewMixin, APIView):
     breed and shed — the farm is fixed at creation.
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "broiler_batch"
+    record_model = BroilerBatch
 
     def get(self, request, pk):
         obj = (BroilerBatch.objects.select_related("broiler_farm")
@@ -167,7 +170,9 @@ class FarmLocationCaptureWriteView(V1ViewMixin, APIView):
     ever runs (same reasoning as ``FarmerFarmSetupRequestWriteView`` below).
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "farm_location_capture_list"
+    record_model = FarmLocationCapture
     parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     @transaction.atomic
@@ -259,7 +264,11 @@ class FarmCaptureFillView(V1ViewMixin, APIView):
     view above — JSON still has to parse then, or DRF answers 415.
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "farm_location_capture_list"
+    record_model = FarmLocationCapture
+    # Filling a blank is adding. The web view writes only what is missing.
+    add_completes = True
     parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def post(self, request, pk):
@@ -280,7 +289,12 @@ class FarmerFarmSetupRequestWriteView(V1ViewMixin, APIView):
     still has to parse then, or DRF answers 415 before the view ever runs.
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "farmer_farm_setup_request_list"
+    record_model = FarmerFarmSetupRequest
+    # Whoever may add may finish a draft, as the app offers. The web view
+    # refuses a post to anything but a draft.
+    add_completes = True
     parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def post(self, request, pk=None):
@@ -299,7 +313,9 @@ class FarmCaptureClearView(V1ViewMixin, APIView):
     visit without losing the visit itself.
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "farm_location_capture_list"
+    record_model = FarmLocationCapture
 
     def post(self, request, pk):
         return _web_result(
@@ -314,7 +330,9 @@ class FarmerFarmSetupRequestClearLocationView(V1ViewMixin, APIView):
     draft-only + submitter/reviewer rule lives in one place.
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "farmer_farm_setup_request_list"
+    record_model = FarmerFarmSetupRequest
 
     def post(self, request, pk):
         return _web_result(
@@ -331,7 +349,8 @@ class DailyEntryGroupDeleteView(V1ViewMixin, APIView):
     once leaves no later row anywhere still chained to it.
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "daily_entry_list"
 
     def delete(self, request):
         from django.db import transaction

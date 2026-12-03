@@ -175,7 +175,7 @@
   </div>
 
   <div class="dr-actions d-flex gap-2 mb-4 justify-content-center">
-    <button class="btn btn-primary" type="submit"><i class="fas fa-check me-1"></i>{% if edit_id %}Save{% else %}Submit{% endif %}</button>
+    <button data-right="commit" class="btn btn-primary" type="submit"><i class="fas fa-check me-1"></i>{% if edit_id %}Save{% else %}Submit{% endif %}</button>
     <a href="{% url 'daily_entry_list' %}" class="btn btn-outline-danger"><i class="fas fa-xmark me-1"></i>Cancel</a>
   </div>
 </form>

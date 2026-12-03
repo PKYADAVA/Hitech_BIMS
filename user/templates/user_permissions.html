@@ -70,18 +70,22 @@
       </div>
 
       <div class="wa-scroll">
-        <table class="wa-matrix" data-access-tree>
+        <table class="wa-matrix" data-access-tree data-at-pairs="add:save,edit:update" data-at-follows="upload:add|edit">
 {% include 'user/_wa_matrix_table.html' %}
       </div>
 
       {% if unenforced_actions %}
       <p class="wa-inert-note">
         <span class="wa-inert">*</span>
-        {{ unenforced_actions|join:", "|capfirst }} are saved against the user but
-        nothing reads them yet — ticking or clearing them changes no behaviour.
-        View, Add, Edit, Delete and Print are enforced.
+        {{ unenforced_actions|join:", "|capfirst }} is saved against the user but
+        nothing reads it yet — ticking or clearing it changes no behaviour.
       </p>
       {% endif %}
+      <p class="wa-inert-note">
+        A new entry needs <b>Add</b> and <b>Save</b>; changing a saved one needs
+        <b>Edit</b> and <b>Update</b>. Ticking Add or Edit ticks its partner, which
+        you can clear. <b>Print</b> covers printing and exporting. Attaching a file also needs <b>Upload</b>. A register's <b>WhatsApp</b> tick sends its own documents; Add on WhatsApp Transaction Send sends any.
+      </p>
 
       <div class="d-flex gap-2 mt-3">
         <button type="submit" class="btn btn-primary">

@@ -29,6 +29,7 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from calendar import monthrange
+from user.services.scoping import warehouse_choices
 from hr.models import (
     Attendance,
     Department,
@@ -49,6 +50,7 @@ from hr.services import payroll_posting, salary_structure
 from hr.validation import validate_employee_data
 from inventory.models import Warehouse
 from Hitech_BIMS.entry_dates import date_from_query
+from user.services.record_reach import records_in_reach
 
 # Configure logger
 logger = logging.getLogger(__name__)
@@ -2421,7 +2423,7 @@ def supervisor_trip_report(request):
         # the dropdown cannot promise a name the report will never show.
         "employees": Employee.objects.filter(
             id__in=in_scope.values_list("employee_id", flat=True)).order_by("full_name"),
-        "branches": Warehouse.objects.order_by("name"),
+        "branches": warehouse_choices(request.user),
         "statuses": [c[0] for c in SupervisorTrip.STATUS_CHOICES],
     })
 
@@ -2474,14 +2476,14 @@ def _employee_payment_list_dict(p):
     }
 
 
-def _employee_payment_form_context(p=None):
+def _employee_payment_form_context(user, p=None):
     from account.services.bank_cash import active_payment_modes, payment_mode_map
     from hr.models import EmployeePayment
     return {
         "payment": p,
         "next_payment_no": EmployeePayment._next_payment_no() if not p else None,
         "employees": Employee.objects.exclude(relieve=True).order_by("full_name"),
-        "locations": Warehouse.objects.order_by("name"),
+        "locations": warehouse_choices(user, p),
         "accounts": _employee_pay_accounts(),
         "today": timezone.localdate().isoformat(),
         "payment_modes": active_payment_modes("payment"),
@@ -2549,7 +2551,7 @@ def create_employee_payment(request):
             messages.error(request, " ".join(e.messages) if hasattr(e, "messages") else str(e))
 
     return render(request, "employee_payment_form.html",
-                  _employee_payment_form_context())
+                  _employee_payment_form_context(request.user))
 
 
 @login_required(login_url="login")
@@ -2576,7 +2578,7 @@ def edit_employee_payment(request, id):
             messages.error(request, " ".join(e.messages) if hasattr(e, "messages") else str(e))
 
     return render(request, "employee_payment_form.html",
-                  _employee_payment_form_context(instance))
+                  _employee_payment_form_context(request.user, instance))
 
 
 @login_required(login_url="login")
@@ -2604,6 +2606,7 @@ def employee_payment_api_list(request):
 
     qs = EmployeePayment.objects.prefetch_related(
         "lines__pay_account", "lines__employee").select_related("location")
+    qs = records_in_reach(request.user, qs)
     if from_date:
         qs = qs.filter(date__gte=date_from_query(from_date))
     if to_date:
@@ -2630,14 +2633,14 @@ def _employee_advance_list_dict(a):
     }
 
 
-def _employee_advance_form_context(a=None):
+def _employee_advance_form_context(user, a=None):
     from account.services.bank_cash import active_payment_modes, payment_mode_map
     from hr.models import EmployeeAdvance
     return {
         "advance": a,
         "next_advance_no": EmployeeAdvance._next_advance_no() if not a else None,
         "employees": Employee.objects.exclude(relieve=True).order_by("full_name"),
-        "locations": Warehouse.objects.order_by("name"),
+        "locations": warehouse_choices(user, a),
         "accounts": _employee_pay_accounts(),
         "today": timezone.localdate().isoformat(),
         "payment_modes": active_payment_modes("payment"),
@@ -2698,7 +2701,7 @@ def create_employee_advance(request):
             messages.error(request, " ".join(e.messages) if hasattr(e, "messages") else str(e))
 
     return render(request, "employee_advance_form.html",
-                  _employee_advance_form_context())
+                  _employee_advance_form_context(request.user))
 
 
 @login_required(login_url="login")
@@ -2729,7 +2732,7 @@ def edit_employee_advance(request, id):
             messages.error(request, " ".join(e.messages) if hasattr(e, "messages") else str(e))
 
     return render(request, "employee_advance_form.html",
-                  _employee_advance_form_context(instance))
+                  _employee_advance_form_context(request.user, instance))
 
 
 @login_required(login_url="login")
@@ -2761,7 +2764,8 @@ def employee_advance_api_list(request):
     from_date = (request.GET.get("from_date") or "").strip()
     to_date = (request.GET.get("to_date") or "").strip()
 
-    qs = EmployeeAdvance.objects.select_related("employee", "location")
+    qs = records_in_reach(
+        request.user, EmployeeAdvance.objects.select_related("employee", "location"))
     if from_date:
         qs = qs.filter(date__gte=date_from_query(from_date))
     if to_date:

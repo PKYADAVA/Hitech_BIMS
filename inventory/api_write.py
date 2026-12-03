@@ -15,12 +15,12 @@ import json
 
 from django.http import Http404 as DjangoHttp404
 from django.urls import path
-from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from api.permissions import MatrixPermission
+from api.permissions import MODEL_TABS, DocumentPermission, MatrixPermission
 from api.viewsets import V1ViewMixin
 
 from . import views as web
@@ -152,14 +152,24 @@ def _make_write_view(web_api_cls, model, loader):
     """A mobile create/update/delete view delegating to one web document API,
     plus a GET that returns an existing record in the mobile form's field shape."""
 
+    label = f"{model._meta.app_label}.{model.__name__}"
+
     class _WriteView(V1ViewMixin, APIView):
-        permission_classes = [IsAuthenticated]
+        permission_classes = [IsAuthenticated, DocumentPermission]
+        tab_code = MODEL_TABS[label]
+        record_model = model
+        # The phone's Chicks Placement screen saves through Stock Transfer.
+        limited_tab_code = ("chicks_placement_list"
+                            if label == "inventory.StockTransfer" else None)
 
         def get(self, request, pk):
             obj = (model.objects.prefetch_related("items").filter(pk=pk).first()
                    if hasattr(model, "items") else model.objects.filter(pk=pk).first())
             if not obj:
                 raise NotFound(f"{model.__name__} not found.")
+            if (getattr(request, "limited_to", None) == "chicks_placement_list"
+                    and not web._placement_in_reach(request.user, obj)):
+                raise PermissionDenied(web.PLACEMENT_ONLY)
             return Response(loader(obj))
 
         def post(self, request):

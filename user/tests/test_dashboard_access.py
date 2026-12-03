@@ -745,21 +745,17 @@ class DashboardFlagTests(TestCase):
         self.client.force_login(boss)
         self.assertEqual(self.client.get(reverse("dashboard")).status_code, 200)
 
-    def test_the_editor_marks_the_flags_that_still_do_nothing(self):
-        from user.access import UNENFORCED_FLAGS
-
-        self.assertNotIn("dashboard", UNENFORCED_FLAGS)
-        self.assertEqual(sorted(UNENFORCED_FLAGS),
-                         ["is_superuser", "login_type",
-                          "sale_multiple_delete", "sale_multiple_edit"])
-
+    def test_the_editor_no_longer_offers_switches_that_do_nothing(self):
         boss = get_user_model().objects.create_superuser("df_boss2", "dfb2@x.com",
                                                           "Str0ngPass!")
         self.client.force_login(boss)
         html = self.client.get(reverse("user_groups"),
                                {"group": self.group.id}).content.decode()
-        self.assertIn("nothing reads them yet", html)
-        self.assertIn("Dashboard is enforced", html)
+        self.assertIn('name="access_type"', html)
+        for gone in ("is_superuser", "login_type", "sale_multiple_edit",
+                     "sale_multiple_delete", "dashboard", "all_branches"):
+            with self.subTest(field=gone):
+                self.assertNotIn('name="%s"' % gone, html)
 
 
 class RegistryGrowthTests(TestCase):

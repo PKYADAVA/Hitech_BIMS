@@ -14,6 +14,11 @@ class UserProfile(models.Model):
     #: default, so no existing account changes until someone turns it on.
     individual_permissions = models.BooleanField(default=False)
 
+    #: Menu entries this person does not want listed, as keys from
+    #: ``user.access.menu_key``. Hides the entry only: the rights are the ones
+    #: their own matrix gives. Used while ``individual_permissions`` is on.
+    menu_hidden = models.JSONField(default=list, blank=True)
+
     #: Which chrome this person gets: the top navbar or the left sidebar.
     #: A personal preference rather than a deployment one, so two people on the
     #: same server can disagree. Defaults to the top navbar, which is what
@@ -61,8 +66,14 @@ class GroupTabPermission(models.Model):
     can_edit = models.BooleanField(default=False)
     can_delete = models.BooleanField(default=False)
     can_print = models.BooleanField(default=False)
-    can_save = models.BooleanField(default=False)
-    can_update = models.BooleanField(default=False)
+    # Unset follows Add / Edit. See user.access.FOLLOWS.
+    can_save = models.BooleanField(null=True, blank=True, default=None)
+    can_update = models.BooleanField(null=True, blank=True, default=None)
+    # Unset Upload follows Add or Edit; an unset Send tick follows Transaction
+    # Send. See user.access.FOLLOWS and SEND_COLUMNS.
+    can_upload = models.BooleanField(null=True, blank=True, default=None)
+    can_whatsapp = models.BooleanField(null=True, blank=True, default=None)
+    can_sms = models.BooleanField(null=True, blank=True, default=None)
     can_favorite = models.BooleanField(default=False)
 
     class Meta:
@@ -107,8 +118,14 @@ class UserTabPermission(models.Model):
     can_edit = models.BooleanField(default=False)
     can_delete = models.BooleanField(default=False)
     can_print = models.BooleanField(default=False)
-    can_save = models.BooleanField(default=False)
-    can_update = models.BooleanField(default=False)
+    # Unset follows Add / Edit. See user.access.FOLLOWS.
+    can_save = models.BooleanField(null=True, blank=True, default=None)
+    can_update = models.BooleanField(null=True, blank=True, default=None)
+    # Unset Upload follows Add or Edit; an unset Send tick follows Transaction
+    # Send. See user.access.FOLLOWS and SEND_COLUMNS.
+    can_upload = models.BooleanField(null=True, blank=True, default=None)
+    can_whatsapp = models.BooleanField(null=True, blank=True, default=None)
+    can_sms = models.BooleanField(null=True, blank=True, default=None)
     can_favorite = models.BooleanField(default=False)
 
     class Meta:
@@ -128,6 +145,11 @@ class GroupAccessProfile(models.Model):
     *all* records of that type and the specific M2M selection is ignored;
     when False, access is limited to the selected records.
     """
+
+    #: Menu entries this role's people do not see listed (a module, a section
+    #: or a tab), as keys from ``user.access.menu_key``. The rights are not
+    #: touched: a hidden tab still opens from a link, a bookmark or a search.
+    menu_hidden = models.JSONField(default=list, blank=True)
 
     ACCESS_TYPE_CHOICES = [("admin", "Admin"), ("sub_admin", "Sub-Admin")]
     LOGIN_TYPE_CHOICES = [("password", "Password"), ("otp", "OTP")]
@@ -389,6 +411,10 @@ class GroupMobileTabPermission(models.Model):
     can_add = models.BooleanField(default=False)
     can_edit = models.BooleanField(default=False)
     can_delete = models.BooleanField(default=False)
+    # Empty follows this screen's Add or Edit, so ticks saved before the
+    # column existed keep doing what they did. Only screens that send files
+    # show it: see services.mobile_access.PHONE_UPLOAD_TABS.
+    can_upload = models.BooleanField(null=True, blank=True, default=None)
 
     class Meta:
         verbose_name = "Mobile screen permission"
