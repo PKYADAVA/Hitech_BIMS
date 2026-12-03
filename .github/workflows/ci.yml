@@ -33,7 +33,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:15
+        image: postgres:18
         env:
           POSTGRES_DB: hitech_bims_test
           POSTGRES_USER: postgres
@@ -54,6 +54,22 @@ jobs:
         with:
           python-version: "3.11"
           cache: "pip"
+
+      # Production runs PostgreSQL 18, so the tests run against 18 as well. The Data
+      # Backup tests take a real pg_dump and restore it into the same server; the
+      # dump tool has to be the server's major version, because a newer one writes
+      # settings (transaction_timeout) an older server refuses, and an older one
+      # refuses to dump a newer server. PG_BIN_DIR is how the app finds the tools.
+      - name: PostgreSQL 18 client tools
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-18
+          /usr/lib/postgresql/18/bin/pg_dump --version
+          echo "PG_BIN_DIR=/usr/lib/postgresql/18/bin" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: |
