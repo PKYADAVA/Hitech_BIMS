@@ -96,6 +96,50 @@ def hen_day_parts(flock, day, shed=None, shed_ids=None):
     return eggs, birds
 
 
+def hen_day_parts_many(flock_ids, keys, shed_ids=None):
+    """``hen_day_parts`` for many ``(flock id, day)`` pairs at once: ``{(flock id, day): (eggs laid, average live
+    birds)}``, the same figures asked of the database four times in all instead of several times for each pair.
+    The eggs are every posted collection of the flock on the day (in ``shed_ids`` when given); the birds are the
+    mean of each shed's opening and closing birds, over the sheds the flock has ever had birds in."""
+    from bisect import bisect_left, bisect_right
+    from collections import defaultdict
+    fields = LayerEggCollection.GRADEABLE + LayerEggCollection.WASTAGE
+    flock_ids = list(flock_ids)
+    collections = LayerEggCollection.objects.filter(flock_id__in=flock_ids, status=WorkflowDocument.POSTED)
+    if shed_ids is not None:
+        collections = collections.filter(shed_id__in=shed_ids)
+    eggs = defaultdict(int)
+    for row in (collections.values("flock_id", "date").order_by("flock_id", "date")
+                .annotate(**{f"s_{f}": Sum(f) for f in fields})):
+        eggs[row["flock_id"], row["date"]] += sum(row[f"s_{f}"] or 0 for f in fields)
+    sheds = defaultdict(set)                                         # flock -> sheds it has had birds in
+    running = {}                                                     # (flock, shed) -> (days, running totals)
+    by_day = defaultdict(dict)
+    for row in (LayerBirdLedger.objects.filter(flock_id__in=flock_ids).values("flock_id", "shed_id", "date")
+                .order_by("flock_id", "shed_id", "date").annotate(t=Sum("quantity"))):
+        by_day[row["flock_id"], row["shed_id"]][row["date"]] = row["t"]
+        sheds[row["flock_id"]].add(row["shed_id"])
+    for key, days in by_day.items():
+        ordered = sorted(days)
+        totals, held = [], 0
+        for day in ordered:
+            held += days[day]
+            totals.append(held)
+        running[key] = (ordered, totals)
+    out = {}
+    for flock_id, day in keys:
+        mine = sheds[flock_id] if shed_ids is None else [s for s in sheds[flock_id] if s in shed_ids]
+        birds = 0
+        for shed_id in mine:
+            ordered, totals = running[flock_id, shed_id]
+            before, upto = bisect_left(ordered, day), bisect_right(ordered, day)
+            opening = totals[before - 1] if before else 0
+            closing = totals[upto - 1] if upto else 0
+            birds += (Decimal(opening) + Decimal(closing)) / 2
+        out[flock_id, day] = (eggs.get((flock_id, day), 0), birds)
+    return out
+
+
 def hen_housed(flock, as_of=None, days=7):
     """Hen-housed production.
 

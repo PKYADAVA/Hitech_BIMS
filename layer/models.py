@@ -1302,8 +1302,9 @@ class RearingDocument(NarratedDocument):
     def birds_in_shed(self, upto_date=None, before=False):
         """This flock's birds in this shed from the ledger: up to and including
         ``upto_date`` (default the record date), or strictly before it."""
-        if upto_date is None and not before:
-            known = getattr(self, "_birds_on_day", None)         # worked out for a whole page of records at once
+        if upto_date is None:
+            # worked out for a whole page of records at once (services.day_context.warm_birds)
+            known = getattr(self, "_birds_before_day" if before else "_birds_on_day", None)
             if known is not None:
                 return known
         qs = LayerBirdLedger.objects.filter(flock_id=self.flock_id, shed_id=self.shed_id)

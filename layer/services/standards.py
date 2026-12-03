@@ -36,6 +36,27 @@ def standard_for(breed, as_of=None):
     return max(candidates, key=lambda s: (_in_force_from(s), s.version))
 
 
+class StandardsInForce:
+    """``standard_for`` for many breeds and days, reading each breed's standards from the database once.
+
+    ``on(breed, day)`` gives what ``standard_for(breed, day)`` gives. A report that goes through hundreds of days
+    asks for the same few standards again and again; this asks once per breed."""
+
+    def __init__(self):
+        self._by_breed = {}
+
+    def on(self, breed, day):
+        key = breed.pk if breed is not None else None
+        if key not in self._by_breed:
+            self._by_breed[key] = [(_in_force_from(s), s) for s in LayerProductionStandard.objects
+                                   .filter(breed=breed).exclude(status=LayerProductionStandard.DRAFT)]
+        day = day or _date.today()
+        candidates = [(start, s) for start, s in self._by_breed[key] if start <= day]
+        if not candidates:
+            return None
+        return max(candidates, key=lambda pair: (pair[0], pair[1].version))[1]
+
+
 def line_for(standard, age_weeks):
     """The standard's row for ``age_weeks``, or the nearest earlier one within
     ``MAX_WEEK_GAP`` weeks. None when there is nothing close enough."""

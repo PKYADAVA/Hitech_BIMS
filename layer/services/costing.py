@@ -63,6 +63,25 @@ def net_stock_amount(doc):
     return issued - reversed_
 
 
+def net_stock_amounts(docs):
+    """``{document id: net_stock_amount(document)}`` for documents of one kind, asking the database once for all of
+    them instead of once for each."""
+    docs = list(docs)
+    if not docs:
+        return {}
+    from django.contrib.contenttypes.models import ContentType
+    out = {d.pk: ZERO for d in docs}
+    links = LayerStockLink.objects.filter(
+        source_content_type=ContentType.objects.get_for_model(type(docs[0])),
+        source_object_id__in=list(out)).select_related("reverses")
+    for link in links:
+        if link.kind == LayerStockLink.ISSUE:
+            out[link.source_object_id] += link.amount
+        elif link.kind == LayerStockLink.REVERSAL and link.reverses is not None                 and link.reverses.kind == LayerStockLink.ISSUE:
+            out[link.source_object_id] -= link.amount
+    return out
+
+
 def _in_range(qs, start, end):
     if start:
         qs = qs.filter(date__gte=start)
@@ -134,16 +153,20 @@ def _own_entries(flock, start=None, end=None):
     for r in _in_range(LayerChickReceipt.objects.filter(flock=flock, status=POSTED), start, end):
         out.append({"date": r.date, "kind": "Chicks", "doc": r.receipt_no,
                     "label": f"{formats.number(r.qty_received)} chicks at {formats.number(r.rate)}", "amount": r.amount})
-    for d in _in_range(LayerFeedConsumption.objects.filter(flock=flock, status=POSTED).select_related("item"),
-                       start, end):
+    feed = list(_in_range(LayerFeedConsumption.objects.filter(flock=flock, status=POSTED).select_related("item"),
+                          start, end))
+    issued = net_stock_amounts(feed)
+    for d in feed:
         out.append({"date": d.date, "kind": "Feed", "doc": d.consumption_no,
                     "label": f"{d.quantity_kg} kg {d.item.description or d.item.item_code}",
-                    "amount": net_stock_amount(d)})
-    for d in _in_range(LayerHealthEvent.objects.filter(flock=flock, status=POSTED).select_related("item"),
-                       start, end):
+                    "amount": issued[d.pk]})
+    events = list(_in_range(LayerHealthEvent.objects.filter(flock=flock, status=POSTED).select_related("item"),
+                            start, end))
+    issued = net_stock_amounts(events)
+    for d in events:
         out.append({"date": d.date, "kind": "Medicine", "doc": d.event_no,
                     "label": f"{d.get_kind_display()}: {d.item.description or d.item.item_code}",
-                    "amount": net_stock_amount(d)})
+                    "amount": issued[d.pk]})
     for e in _in_range(LayerFlockExpense.objects.filter(flock=flock, status=POSTED).select_related("category"),
                        start, end):
         out.append({"date": e.date, "kind": "Other", "doc": e.expense_no,
@@ -175,6 +198,26 @@ def collecting_farm_ids(flock):
                       .values_list("shed__farm_id", flat=True)))
 
 
+def _running(rows):
+    """``(sorted days, eggs up to and including each)`` for ``(day, eggs)`` pairs."""
+    days = defaultdict(int)
+    for day, eggs in rows:
+        days[day] += eggs
+    ordered = sorted(days)
+    totals, held = [], 0
+    for day in ordered:
+        held += days[day]
+        totals.append(held)
+    return ordered, totals
+
+
+def _up_to(running, day):
+    from bisect import bisect_right
+    ordered, totals = running
+    at = bisect_right(ordered, day)
+    return totals[at - 1] if at else 0
+
+
 def egg_revenue(flock, end=None):
     """The flock's allocated share of egg sales, net of returns: for each farm it collected on, that farm's
     sales shared among the flocks by the eggs each had collected THERE up to the sale date."""
@@ -184,10 +227,14 @@ def egg_revenue(flock, end=None):
         collections = defaultdict(list)               # flock_id -> [(date, gradeable)]
         for c in LayerEggCollection.objects.filter(shed__farm_id=farm_id, status=POSTED):
             collections[c.flock_id].append((c.date, c.gradeable))
+        # eggs collected up to and including each day, for this flock and for every flock on the farm: running totals
+        # read by bisect, rather than every collection added up again for every sale
+        mine_by_day = _running(collections.get(flock.pk, ()))
+        farm_by_day = _running([row for rows in collections.values() for row in rows])
         sales = LayerEggSale.objects.filter(farm_id=farm_id, status=POSTED)
         for sale in (sales.filter(date__lte=end) if end else sales):
-            mine = sum(g for d, g in collections.get(flock.pk, ()) if d <= sale.date)
-            farm = sum(g for rows in collections.values() for d, g in rows if d <= sale.date)
+            mine = _up_to(mine_by_day, sale.date)
+            farm = _up_to(farm_by_day, sale.date)
             if farm:
                 total += (sale.net_revenue - returned[sale.pk]) * mine / farm
     return _q(total)

@@ -6,6 +6,7 @@ grams per bird they come to, beside the breed standard and the feeding schedule,
 Read-only: nothing here saves. The bird figures are sums of the bird ledger, with the entry's own rows left out:
 a posted entry being corrected is then counted as posting will count it, after its old rows are reversed.
 """
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 
 from decimal import Decimal
@@ -116,8 +117,20 @@ def warm_birds(records):
     if not records:
         return
     days = _birds(records)
+    running = {}                                              # (flock, shed) -> (sorted dates, running totals)
+    for key, by_day in days.items():
+        dates = sorted(by_day)
+        totals, held = [], 0
+        for day in dates:
+            held += by_day[day]
+            totals.append(held)
+        running[key] = (dates, totals)
     for r in records:
-        r._birds_on_day = sum(birds for day, birds in days.get((r.flock_id, r.shed_id), {}).items() if day <= r.date)
+        dates, totals = running.get((r.flock_id, r.shed_id), ((), ()))
+        up_to = bisect_right(dates, r.date)                   # days up to and including the record's own
+        before = bisect_left(dates, r.date)                   # days strictly before it: the opening birds
+        r._birds_on_day = totals[up_to - 1] if up_to else 0
+        r._birds_before_day = totals[before - 1] if before else 0
 
 
 def _own_birds(records):

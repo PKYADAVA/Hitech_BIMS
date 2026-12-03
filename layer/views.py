@@ -81,7 +81,8 @@ from layer.services import figures
 from layer.services import posting
 from layer.services import eggs as egg_svc
 from layer.services import rearing
-from layer.services.standards import FEED_TOLERANCE_PCT, beyond_feed_tolerance, line_for, standard_for, variance_pct
+from layer.services.standards import (FEED_TOLERANCE_PCT, StandardsInForce, beyond_feed_tolerance, line_for,
+                                      standard_for, variance_pct)
 from layer.registry import MULTI
 from layer.services import standards as std_svc
 from layer.models import PERMISSION_TYPES, STANDARD_DOC
@@ -1321,11 +1322,28 @@ def _split_total(rows):
     return rows, None
 
 
-def _report(request, tab, title, headers, rows, filters_ctx, criteria, cards=None, method="", mark=None):
+def _by_flock(headers, rows):
+    """A report that lists one line per day for several flocks reads better with each flock's days together than
+    with the flocks interleaved day by day. Only the order changes: the lines, their figures and the closing
+    Total row are the same, and within a flock the days keep their order. One flock (or none) is left as it is."""
+    if "Flock" not in headers:
+        return rows
+    at = headers.index("Flock")
+    lines, total = _split_total(rows)
+    if len({line[at] for line in lines if len(line) > at}) < 2:
+        return rows
+    ordered = sorted(lines, key=lambda line: str(line[at]).casefold())          # stable: days keep their order
+    return ordered + ([total] if total is not None else [])
+
+
+def _report(request, tab, title, headers, rows, filters_ctx, criteria, cards=None, method="", mark=None,
+            by_flock=False):
     """``cards``: the totals shown above the table on screen, where the closing row alone does not say enough.
     ``mark(row)``: ``{column: how to show that cell}`` on screen - ``{"badge": classes}``, or words under a
     figure ``{"note": words, "tone": class, "order": number it sorts as}``. Exports and the phone are not marked.
     ``method``: how the figures are worked out - folded away on screen, printed under the heading elsewhere."""
+    if by_flock:
+        rows = _by_flock(headers, rows)
     kind = (request.GET.get("export") or "").lower()
     told = _heading_line(criteria, method)
     if kind == "excel":
@@ -1546,7 +1564,9 @@ def mortality_report(request):
         held[0] += died
         held[1] += cut
 
-    for r in qs.order_by("date", "id"):
+    shown = list(qs.order_by("date", "id"))
+    day_context.warm_birds(shown)                     # the opening and closing birds of every row, in one query
+    for r in shown:
         records.append(r)
         counted(r.flock.name, r.mortality, r.culls)
         pct = r.mortality_pct
@@ -1578,7 +1598,7 @@ def mortality_report(request):
                    rows, _rearing_ctx(request), crit, cards=cards,
                    method="Dead + culled % of birds at start: all the dead and culled birds shown, over the birds "
                           "in each flock and shed before its first record in these rows, plus the birds that "
-                          "arrived by the last. Each row's own % is of that day's opening birds.")
+                          "arrived by the last. Each row's own % is of that day's opening birds.", by_flock=True)
 
 
 def _feed_mark(difference):
@@ -1594,9 +1614,17 @@ def feed_report(request):
     qs, crit = _doc_report_filters(request, qs)
     rows, total = [], Decimal("0")
     marks = {}                                           # id(row) -> the words under a figure past the tolerance
-    for r in qs.order_by("date", "id"):
-        std = standard_for(r.flock.breed, r.date)
-        line = line_for(std, r.flock.age_weeks(r.date))
+    shown = list(qs.order_by("date", "id"))
+    day_context.warm_birds(shown)                        # the birds behind every row, in one query
+    standards, lines, starts = StandardsInForce(), {}, {}     # asked once each, not once for every row
+    for r in shown:
+        std = standards.on(r.flock.breed, r.date)
+        if r.flock_id not in starts:
+            starts[r.flock_id] = r.flock.age_base_date()
+        weeks = None if starts[r.flock_id] is None else max((r.date - starts[r.flock_id]).days, 0) // 7
+        if (id(std), weeks) not in lines:
+            lines[id(std), weeks] = line_for(std, weeks)
+        line = lines[id(std), weeks]
         target = line.feed_g_per_bird_day if line else None
         gpb = r.grams_per_bird
         var = variance_pct(gpb, target)
@@ -1613,7 +1641,7 @@ def feed_report(request):
                    ["Date", "Flock", "Shed", "Feed", "Kg", "Birds", "g / bird", "Standard g / bird", "Against standard"],
                    rows, _rearing_ctx(request), crit, mark=lambda r: marks.get(id(r), {}),
                    method=f"A difference of more than {FEED_TOLERANCE_PCT.normalize():f}% from the standard is pointed "
-                          "out on screen only; Excel, PDF and the phone are not marked.")
+                          "out on screen only; Excel, PDF and the phone are not marked.", by_flock=True)
 
 
 @login_required
@@ -1636,7 +1664,7 @@ def weight_report(request):
                    ["Date", "Flock", "Shed", "Age (wks)", "Sample", "Avg (g)", "Standard (g)",
                     "Against standard", "Uniformity %", "Flag"], rows, _rearing_ctx(request), crit,
                    method="Flag: 'Below tolerance' means the average weight is under the breed's standard weight "
-                          "for that age by more than the weight tolerance set in the standard.")
+                          "for that age by more than the weight tolerance set in the standard.", by_flock=True)
 
 
 @login_required
@@ -1683,18 +1711,35 @@ def egg_production_report(request):
     rows, tot_eggs = [], 0
     laid_in_all, birds_in_all = Decimal("0"), Decimal("0")
     my_sheds = _sheds_in_view(request)               # hen-day over the same sheds as the eggs counted
+    parts = egg_svc.hen_day_parts_many({k[0] for k in keys}, keys, shed_ids=my_sheds)
+    fields = LayerEggCollection.GRADEABLE + LayerEggCollection.WASTAGE
+    shown = {}                                       # what the report's own filters leave, per flock and day
+    for row in (qs.values("flock_id", "date").order_by("flock_id", "date")
+                .annotate(rounds=Count("id"), **{f"s_{f}": Sum(f) for f in fields})):
+        got = {f: row[f"s_{f}"] or 0 for f in fields}
+        gradeable = sum(got[f] for f in LayerEggCollection.GRADEABLE)
+        wastage = sum(got[f] for f in LayerEggCollection.WASTAGE)
+        shown[row["flock_id"], row["date"]] = {"rounds": row["rounds"], "gradeable": gradeable,
+                                               "wastage": wastage, "total": gradeable + wastage}
+    standards, lines, starts = StandardsInForce(), {}, {}   # asked once each, not once for every flock-day
     for flock_id, day in keys:
         flock = flocks[flock_id]
-        counts = egg_svc.egg_counts(qs.filter(flock=flock, date=day))
-        laid, birds = egg_svc.hen_day_parts(flock, day, shed_ids=my_sheds)
+        counts = shown[flock_id, day]
+        laid, birds = parts[flock_id, day]
         hd = egg_svc.percent(laid, birds)
         if birds:
             laid_in_all += laid
             birds_in_all += birds
-        line = line_for(standard_for(flock.breed, day), flock.age_weeks(day))
+        standard = standards.on(flock.breed, day)
+        if flock_id not in starts:
+            starts[flock_id] = flock.age_base_date()
+        weeks = None if starts[flock_id] is None else max((day - starts[flock_id]).days, 0) // 7
+        if (id(standard), weeks) not in lines:
+            lines[id(standard), weeks] = line_for(standard, weeks)
+        line = lines[id(standard), weeks]
         std = line.hen_day_pct if line else None
         var = variance_pct(hd, std)
-        rows.append([day.strftime("%d-%b-%Y"), flock.name, flock.age_weeks(day), qs.filter(flock=flock, date=day).count(),
+        rows.append([day.strftime("%d-%b-%Y"), flock.name, weeks, counts["rounds"],
                      counts["total"], counts["gradeable"], counts["wastage"],
                      f"{hd}%" if hd is not None else "-", f"{std}%" if std is not None else "-",
                      f"{var:+}%" if var is not None else "-"])
@@ -1709,7 +1754,7 @@ def egg_production_report(request):
                    ["Date", "Flock", "Age (wks)", "Rounds", "Eggs laid", "For grading", "Wasted",
                     "Hen-day", "Standard", "Against standard"], rows, _rearing_ctx(request), crit,
                    cards=cards, method="Average hen-day is all the eggs on these rows divided by the birds on "
-                                       "those flock-days added together. A day with no collection is not counted.")
+                                       "those flock-days added together. A day with no collection is not counted.", by_flock=True)
 
 
 @login_required
@@ -1738,7 +1783,7 @@ def egg_wastage_report(request):
                    ["Date", "Flock", "Shed", "Round"] + names + ["Total", "% of laid"],
                    rows, _rearing_ctx(request), crit, cards=cards,
                    method="Of all eggs laid: the eggs wasted as a share of every egg collected within these "
-                          "filters, collections with no waste included.")
+                          "filters, collections with no waste included.", by_flock=True)
 
 
 @login_required
