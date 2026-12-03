@@ -78,7 +78,9 @@ class NumberTests(SimpleTestCase):
                 ["Total", "", formats.money(Decimal("390000")), formats.number(Decimal("6.1879")), "", ""]]
         sheet = load_workbook(BytesIO(excel_response("T", list("ABCDEF"), rows).content)).active
         first, total = list(sheet.iter_rows(min_row=sheet.max_row - 1))
-        self.assertEqual([c.value for c in first], ["1,000", "700.00", 700, 1200, "-", "95%"])
+        # text that merely looks like a number stays text; a printed percentage is the number, shown the same way
+        self.assertEqual([c.value for c in first], ["1,000", "700.00", 700, 1200, "-", 0.95])
+        self.assertEqual(first[5].number_format, "0%")
         self.assertEqual([c.data_type for c in first[2:4]], ["n", "n"])
         self.assertEqual((first[2].number_format, first[3].number_format),
                          ("#,##0.00", "+#,##0;-#,##0;#,##0"))

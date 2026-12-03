@@ -6,6 +6,9 @@ this is the Layer module's single small helper, used by every Layer report.
 What people type (names, remarks, reasons) is data in these files, never instructions: in Excel it stays
 text even when it starts with "=", and in a PDF a "<" is printed, not read as formatting.
 """
+import re
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from xml.sax.saxutils import escape
 
@@ -13,6 +16,34 @@ from django.http import HttpResponse
 from django.utils import timezone
 
 from layer import formats
+
+
+#: A percentage and a date as the Layer screens print them. In a workbook they are the number and the date
+#: themselves, so a column of them can be summed, sorted and averaged; the cell still shows the same text.
+_PERCENT = re.compile(r"^([+-]?\d+(?:\.\d+)?)%$")
+_DAY = re.compile(r"^\d{2}-[A-Z][a-z]{2}-\d{4}$")
+
+
+def _typed(value):
+    """``(what goes into the cell, its number format or None)``. Anything that is not exactly a printed
+    percentage or date stays as it is."""
+    if isinstance(value, formats.Figure):
+        return value.value, value.excel_format
+    if isinstance(value, str):
+        percent = _PERCENT.match(value)
+        if percent:
+            try:
+                places = len(percent.group(1).partition(".")[2])
+                shape = "0" + ("." + "0" * places if places else "") + "%"
+                return Decimal(percent.group(1)) / 100, (f"+{shape};-{shape};{shape}" if value.startswith("+") else shape)
+            except InvalidOperation:
+                pass
+        if _DAY.match(value):
+            try:
+                return datetime.strptime(value, "%d-%b-%Y"), "dd-mmm-yyyy"
+            except ValueError:
+                pass
+    return _cell_value(value), None
 
 
 def _cell_value(value):
@@ -53,10 +84,11 @@ def excel_response(title, headers, rows, criteria="", filename=None):
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
     for at, row in enumerate(rows, start=header_row + 1):
         # a figure the report formatted goes in as the number itself, shown with the same decimal places
-        ws.append([_cell_value(c) for c in row])
-        for column, c in enumerate(row, start=1):
-            if isinstance(c, formats.Figure):
-                ws.cell(row=at, column=column).number_format = c.excel_format
+        typed = [_typed(c) for c in row]
+        ws.append([value for value, _shape in typed])
+        for column, (_value, shape) in enumerate(typed, start=1):
+            if shape:
+                ws.cell(row=at, column=column).number_format = shape
     for i, header in enumerate(headers, start=1):
         width = max([len(str(header))] + [len(str(r[i - 1])) for r in rows if i - 1 < len(r)] + [8])
         ws.column_dimensions[get_column_letter(i)].width = min(width + 2, 50)

@@ -830,6 +830,8 @@ def _doc_views(key, cfg):
         if "register" in cfg:
             columns, cells = cfg["register"](request.user, pg)
         else:
+            if cfg.get("warm"):
+                cfg["warm"](pg)
             columns, cells = [(h, False) for h in cfg["headers"]], [cfg["cells"](o) for o in pg]
         rows = [{"obj": o, "cells": shown, "files": files.get(o.pk, []), "locked": o.pk not in mine,
                  "amend": may_amend and o.status == WorkflowDocument.POSTED,
@@ -1042,7 +1044,7 @@ DOCS["daily_record"] = dict(
     headers=["Record No", "Date", "Flock", "Shed", "Dead", "Culled", "Closing birds"],
     cells=lambda o: [o.record_no, _date(o), o.flock.name, o.shed.name, o.mortality, o.culls,
                      o.closing_birds],
-    register=day_context.register,
+    register=day_context.register, warm=day_context.warm_birds,
     number="record_no", select=("flock", "shed"),
     detail_rows=lambda o: [
         ("Flock", f"{o.flock.name} ({o.flock.breed.name})"), ("Shed", f"{o.shed.farm.name} / {o.shed.name}"),
@@ -1061,7 +1063,7 @@ DOCS["feed_consumption"] = dict(
     cells=lambda o: [o.consumption_no, _date(o), o.flock.name, o.shed.name,
                      o.item.description or o.item.item_code, o.quantity_kg,
                      o.grams_per_bird if o.grams_per_bird is not None else "-"],
-    number="consumption_no", select=("flock", "shed", "item"),
+    number="consumption_no", select=("flock", "shed", "item"), warm=day_context.warm_birds,
     detail_rows=lambda o: [
         ("Flock", f"{o.flock.name} ({o.flock.breed.name})"), ("Shed", f"{o.shed.farm.name} / {o.shed.name}"),
         ("Feed item", f"{o.item.item_code} - {o.item.description}"), ("Quantity (kg)", o.quantity_kg),

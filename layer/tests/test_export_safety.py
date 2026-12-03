@@ -8,7 +8,7 @@ from django.urls import reverse
 from openpyxl import load_workbook
 from reportlab import platypus
 
-from layer import exports
+from layer import exports, formats
 from layer.tests.factories import post, sales_world
 from layer.tests.test_commercial import make_sale
 
@@ -85,3 +85,36 @@ class RealScreenTests(TestCase):
         for url in (report, reverse("layer_egg_sale_detail", args=[sale.pk])):
             answer = self.client.get(url, {"export": "pdf"})
             self.assertEqual((answer.status_code, answer.content[:5]), (200, b"%PDF-"), url)
+
+
+class PercentAndDateCellTests(SimpleTestCase):
+    """A report's percentages and dates reach the workbook as the number and the date, showing the same text."""
+
+    def cells(self, *row):
+        sheet = sheet_of(exports.excel_response("T", [f"c{i}" for i in range(len(row))], [list(row)]))
+        found = [c for c in sheet[sheet.max_row]]
+        return found
+
+    def test_a_percentage_is_a_number_shown_with_its_own_decimals(self):
+        from decimal import Decimal
+        plain, signed, whole = self.cells("12.5%", "+3.25%", "-1%")
+        self.assertEqual((float(plain.value), plain.number_format), (0.125, "0.0%"))
+        self.assertEqual(round(float(signed.value), 4), 0.0325)
+        self.assertEqual(signed.number_format, "+0.00%;-0.00%;0.00%")
+        self.assertEqual((float(whole.value), whole.number_format), (-0.01, "0%"))
+
+    def test_a_printed_date_is_a_real_date_shown_the_same_way(self):
+        from datetime import datetime
+        cell = self.cells("10-Mar-2026")[0]
+        self.assertEqual(cell.value, datetime(2026, 3, 10))
+        self.assertEqual(cell.number_format, "dd-mmm-yyyy")
+
+    def test_what_only_resembles_one_stays_text(self):
+        for text in ("100% pure", "10-Mar-26", "99-Foo-2026", "31-Feb-2026", "5 %", "=1%", "%", "1.2.3%"):
+            with self.subTest(text=text):
+                self.assertEqual(self.cells(text)[0].value, text)
+
+    def test_a_figure_still_goes_in_as_its_number(self):
+        cell = self.cells(formats.Figure("1,23,456.50"))[0]
+        self.assertEqual(float(cell.value), 123456.5)
+        self.assertEqual(cell.number_format, "#,##0.00")

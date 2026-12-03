@@ -342,7 +342,9 @@ touched; any change to shared files would be asked about first.
   summary and the phone's dashboard, flock and record pages (`layer/formats.py`, `layer_format` filters).
   Eggs and birds are whole, money has two places, rates and weighed quantities lose trailing zeros. The
   registers' Copy, CSV and Excel send plain numbers, and a report's Excel file holds every formatted figure
-  as a number (`formats.Figure`). Percentages and dates in it are still text.
+  as a number (`formats.Figure`). Percentages and dates in it were still text; done 2026-12-02 in
+  `exports._typed`: a cell that is exactly a printed percentage ("12.5%", "+3.25%") or date ("10-Mar-2026")
+  goes in as the number or date and shows the same text (anything that only resembles one stays text).
 - Download faults in Layer's own export code, found on 29-Nov-2026 and fixed: text starting with "=" was
   saved as a formula in report Excel files (and sent unguarded by the registers' Copy and CSV); a "<" in
   a name or remark stopped a PDF download or changed how it looked; a control character in pasted text
@@ -547,6 +549,17 @@ touched; any change to shared files would be asked about first.
   answers from the same code as the website (`views.preview_answer`), using the phone's own rights. The app asks
   700 ms after typing stops and keeps the last answer when there is no signal. Nothing is saved.
   Not assessed: Sync status (needs a real phone).
+- Checked in a browser on 2-Dec-2026 (a copy of the local database; light and dark theme; 1366 wide): an empty
+  Daily Record save (the "Not saved" banner and the two missing boxes marked), the correction form of a posted
+  record (reason box, the day's figures, narration, "Save correction"), a record page, a register, the
+  Mortality report and the Dashboard. No script errors, and the dark theme reads cleanly. Still not checked:
+  pages as a restricted user sees them and a real phone.
+- Speed with many records, first check (2-Dec-2026, `layer/tests/test_query_counts.py`): a page must not ask the
+  database more questions for each extra row. The website's Daily Record, Mortality, Flock Register, Egg
+  Collection and Egg Sale pages already passed. Found and fixed: the phone's Daily Record list and both the
+  website's and the phone's Feed Consumption list asked the bird ledger once per row (about one query per
+  row, 57 for a page of 25 feed records); each page now works the birds out for all its rows in one query
+  (`day_context.warm_birds`), giving the same figures. Other registers are not yet covered by the test.
 
 ## 9. Decisions needed
 

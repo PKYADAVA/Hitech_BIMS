@@ -108,6 +108,18 @@ def _birds(records):
     return days
 
 
+def warm_birds(records):
+    """Work out, in one query, the birds each record's shed held up to and including its day, so a list of
+    records does not ask the ledger once for each. It is the figure ``birds_in_shed()`` gives, and what the
+    closing birds and the grams per bird are worked from."""
+    records = list(records)
+    if not records:
+        return
+    days = _birds(records)
+    for r in records:
+        r._birds_on_day = sum(birds for day, birds in days.get((r.flock_id, r.shed_id), {}).items() if day <= r.date)
+
+
 def _own_birds(records):
     """What each entry itself has on the ledger for its flock, shed and day."""
     rows = (LayerBirdLedger.objects

@@ -270,6 +270,7 @@ class PhonePermissionTests(PhoneBase):
         """Each phone address Layer serves, with something real filled in."""
         record = LayerDailyRecord.objects.create(date=date(2026, 3, 12), flock=self.flock, shed=self.shed)
         fill = {"layer-doc": ["daily_record", record.pk], "layer-doc-action": ["daily_record", record.pk],
+                "layer-doc-context": ["daily_record"],
                 "layer-docs": ["daily_record"], "layer-options": ["docs", "daily_record", "shed"],
                 "layer-attachments": ["docs", "daily_record", record.pk], "layer-master": ["farm"],
                 "layer-master-detail": ["farm", self.farm.pk], "layer-master-action": ["standard", 1],

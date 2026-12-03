@@ -680,11 +680,15 @@ def _pages(request):
     return page
 
 
-def _paged(qs, request, make):
+def _paged(qs, request, make, warm=None):
+    """One page of rows. ``warm(records)`` works out in bulk what each row would otherwise ask for one by one."""
     page = _pages(request)
     total = qs.count()
     start = (page - 1) * PAGE_SIZE
-    return {"results": [make(o) for o in qs[start:start + PAGE_SIZE]],
+    records = list(qs[start:start + PAGE_SIZE])
+    if warm:
+        warm(records)
+    return {"results": [make(o) for o in records],
             "_pagination": {"page": page, "page_size": PAGE_SIZE, "total": total,
                             "has_next": start + PAGE_SIZE < total}}
 
@@ -697,7 +701,7 @@ class DocListView(V1ViewMixin, APIView):
         cfg = _doc_cfg(key, request.user)
         _require(request.user, cfg["tab"], "view")
         qs, _f = _views().doc_filter(cfg, _scoped(cfg, request.user), request.query_params)
-        return Response(_paged(qs, request, lambda o: _row(cfg, o)))
+        return Response(_paged(qs, request, lambda o: _row(cfg, o), cfg.get("warm")))
 
     def post(self, request, key):
         cfg = _doc_cfg(key, request.user)
