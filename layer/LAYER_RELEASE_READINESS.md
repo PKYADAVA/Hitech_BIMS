@@ -8,10 +8,10 @@ of the excluded features was added.
 | Item | State |
 |---|---|
 | Production (origin/main) | Everything built before this validation is on main, including the Layer module, Data Backup, the send-order changes and the save guard test fix. The CI change (PostgreSQL 18 with matching pg_dump) is the latest commit |
-| Uncommitted in the working copy | The report speed-ups (section 3), the by-flock ordering (section 2), the download tests, the speed-up equivalence tests, the device test sheet and this document. See the file list in section 8 |
+| Release commit | 584925c2 (local, on top of origin/main): the report speed-ups (section 3), the by-flock ordering (section 2), the download tests, the speed-up equivalence tests, the device test sheet, the 0.3.3 version bump and this document. File list in section 8 |
 | Committed but not on main | 3ddf0ad5, tests for pages as a view-only user sees them (on the merge branch) |
 | Stash | One: the checkout's old permission-matrix drafts, also saved in `f:\tmp\checkout_uncommitted_backup_20261203` |
-| Pushed or deployed by this validation | Nothing |
+| Pushed or deployed by this validation | Nothing. The release commit is not on main |
 
 ## 2. Reports (19)
 
@@ -83,7 +83,7 @@ The probe measures one user on a quiet database; it is not a load test.
 | New APK or over-the-air update? | **A new APK is required once.** A phone can receive over-the-air updates only if its installed build contains the update library, and 0.3.2 does not. After that build is installed, later JavaScript changes can go over the air |
 | Server compatibility | The new server fields (`figure`, `totals`, `group`, `only_with`, `context`) are optional hints; an older app ignores them. A phone still on 0.3.2 keeps working and simply does not show the new figures, strips or groups |
 | New app on the server | The new app asks for `layer/docs/<key>/context`, which production now has |
-| Status | **Not built and not distributed.** Plan: bump `version` to 0.3.3 and `versionCode` to 9 in both `app.json` and `android/app/build.gradle`, build the release APK against `https://hitechfarms.co.in/api/v1`, check the bundle inside the APK, and sideload it to a test phone. Registering it in the server's APK update would push it to every phone, so that is held until the device sheet is complete |
+| Status | **Built and checked, not distributed, not tested on a device.** 0.3.3 (versionCode 9) was built on 3-Dec-2026 against `https://hitechfarms.co.in/api/v1` (BUILD SUCCESSFUL). The bundle inside holds the production address and no local-network address, the new Layer screens, and the update library; the app config reads 0.3.3 / 9. Saved as `mobile/dist-apk/hitech-bims-v0.3.3-vc9-20261203-160407.apk` (82.5 MB, not committed). To use it: sideload to a test phone and run the device sheet. Registering it in the server's APK update would push it to every phone, so that is held until the device sheet is complete and the owner agrees |
 | Phones have received the changes | **No** |
 
 ## 6. Accounting controls
@@ -101,18 +101,19 @@ Unchanged and not added: posting a flock closure, splitting costs between farms,
 valuing live birds, several bills for one dispatch, dropping the second key for changing posted entries, and an
 approve-a-request flow for them.
 
-## 8. Files changed by this validation (uncommitted)
+## 8. Files changed by this validation
 
 - `layer/views.py`: by-flock ordering; warm bird counts and standards in the mortality, feed and egg production reports.
 - `layer/models.py`: the opening birds read from the page's warm figure when it has one.
 - `layer/services/day_context.py`, `eggs.py`, `standards.py`, `costing.py`: the many-at-once helpers.
 - `layer/tests/test_report_exports.py`, `test_report_speedups.py`: new.
 - `mobile/LAYER_DEVICE_TEST.md`: new.
+- `mobile/app.json`: version 0.3.3, versionCode 9.
 - `layer/LAYER_RELEASE_READINESS.md`: this document.
 
 ## 9. Outstanding
 
-1. Build the 0.3.3 APK and run the device sheet on a real phone. Only then can phone testing be called complete.
+1. Run the device sheet on a real phone with the 0.3.3 APK (already built). Only then can phone testing be called complete.
 2. Distribute the APK, and check what is live with the update list; decide whether to register it in the server's
    APK update.
 3. Production: set `BACKUP_PASSPHRASE` and `USE_SPACES=True` for Data Backup; confirm pg_dump 18 exists on the server.
@@ -120,5 +121,5 @@ approve-a-request flow for them.
 5. The accountant's approval before cost posting is turned on.
 6. Rotate the SMS key. The local `.env` holds a live gateway key.
 7. Live restricted-user check of the User Permissions page, and giving user-management rights where needed.
-8. Commit the files in section 8 as the release commit, after the full Layer run and the full ERP run on that commit,
-   and then your decision on pushing.
+8. Your decision on pushing 584925c2 to main (a push is a production deploy). The full ERP run on that commit was still
+   in progress when this was written; push only after it ends green.
