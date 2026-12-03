@@ -650,7 +650,18 @@ $(function () {
   // some) and have a number to send to, across every page.
   function selectedIndexes() {
     const listed = new Set(visibleRows().map(r => rows.indexOf(r)));
-    return [...picked].filter(i => listed.has(i) && rows[i] && rows[i].mobile).sort((a, b) => a - b);
+    return [...picked].filter(i => listed.has(i) && rows[i] && rows[i].mobile).sort(oldestFirst);
+  }
+
+  // The grid lists the newest document first, but messages go out in the order the
+  // documents were dated: oldest date first, then by transaction number within the
+  // day (INV-9 before INV-10). The grid itself keeps its order -- only the sending
+  // (and the preview of what will be sent) follows this one.
+  function oldestFirst(a, b) {
+    const x = rows[a], y = rows[b];
+    if (x.date !== y.date) return x.date < y.date ? -1 : 1;
+    const byNo = String(x.doc_no || "").localeCompare(String(y.doc_no || ""), undefined, { numeric: true, sensitivity: "base" });
+    return byNo || b - a;                              // same number (or none): the grid's order, read from the bottom up
   }
 
   // The header box says what the page showing says -- all, some or none ticked --
