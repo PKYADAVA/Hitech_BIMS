@@ -36,7 +36,8 @@ function jqueryStub() {
   Object.assign($, {
     // DataTables and Select2 defaults are configured at load; the shapes have
     // to exist for that to run, but nothing here reads them back.
-    fn: { dataTable: { defaults: {} }, select2: { defaults: { set: () => {} } } },
+    fn: { dataTable: { defaults: {}, ext: { type: { detect: [], order: {} } } },
+          select2: { defaults: { set: () => {} } } },
     extend: () => ({}),
     ajax: () => chain, ajaxSetup: () => {},
     get: () => chain, post: () => chain, getJSON: () => chain,
@@ -69,7 +70,9 @@ describe("the save guard", () => {
       const record = { url, init, headers: (init && init.headers) || null };
       let settle;
       record.promise = new Promise((resolve, reject) => {
-        settle = { resolve, reject };
+        // A real answer always carries headers; main.js reads one of them (the
+        // entries-paused flag), so the fake answer has to have them too.
+        settle = { resolve: (r) => resolve({ headers: { get: () => null }, ...r }), reject };
       });
       record.settle = settle;
       calls.push(record);
