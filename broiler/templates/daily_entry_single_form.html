@@ -1091,5 +1091,19 @@ if (EDIT_ID) {
 } else {
   row();
 }
+
+// Duplicate alert: the same farm and batch already carry a day record for this date.
+DupAlert.watch({
+  key: 'daily_entry',
+  table: get('row-table'),
+  form: get('single-batch-form'),
+  rows: entryRows,
+  exclude: EDIT_ID,
+  params: tr => {
+    const batch = get('batch').value;
+    if (!batch) return null;
+    return {date: tr.querySelector('.date').value, farm: get('farm').value, batch: batch};
+  },
+});
 </script>
 {% endblock %}

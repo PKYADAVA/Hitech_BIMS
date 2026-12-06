@@ -615,5 +615,18 @@ $(function () {
   $("#si-payment-view").text($("[name='payment_terms']").val().trim() || "Not specified");
   $("#si-vehicle-view").text($("[name='vehicle_no']").val().trim() || "Not specified");
 });
+
+(function () {
+  const q = s => document.querySelector(s);
+  const v = s => { const e = q(s); return e ? e.value : ''; };
+  const n = s => { const e = q(s); if (!e) return ''; const x = parseFloat(String(e.value !== undefined && e.value !== '' ? e.value : e.textContent).replace(/,/g, '')); return x > 0 ? x : ''; };
+  // Duplicate alert: the same customer, day and invoice total, or a Reference / E-way Bill No already used.
+  DupAlert.watch({
+    key: 'sales_invoice', single: true,
+    table: q('#si-form .card'), form: q('#si-form'),
+    rows: () => [q('#si-form')],
+    params: () => ({date: v('[name=date]'), customer: v('#customer'), amount: n('#t-grand'), reference_no: v('[name=reference_no]').trim(), eway_bill_no: v('[name=eway_bill_no]').trim()}),
+  });
+})();
 </script>
 {% endblock %}

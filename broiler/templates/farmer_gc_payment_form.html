@@ -328,5 +328,17 @@ get('gcp-form').addEventListener('submit', e => {
 });
 
 (existingLines.length ? existingLines : [{}]).forEach(lineRow);
+
+(function () {
+  const q = s => document.querySelector(s);
+  const v = s => { const e = q(s); return e ? e.value : ''; };
+  const n = s => { const e = q(s); if (!e) return ''; const x = parseFloat(String(e.value !== undefined && e.value !== '' ? e.value : e.textContent).replace(/,/g, '')); return x > 0 ? x : ''; };
+  // Duplicate alert: the same farm, day and amount, or a Reference No already used.
+  DupAlert.watch({
+    key: 'gc_payment',
+    table: q('#gcp-form table'), form: q('#gcp-form'),
+    params: tr => ({date: v('#date'), farm: tr.querySelector('.farm').value, amount: parseFloat(tr.querySelector('.amount').value) || '', reference_no: tr.querySelector('.reference-no').value.trim()}),
+  });
+})();
 </script>
 {% endblock %}

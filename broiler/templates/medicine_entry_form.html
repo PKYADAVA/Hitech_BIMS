@@ -338,5 +338,18 @@ get('medicine-entry-form').addEventListener('submit', function (e) {
 });
 
 row();
+
+// Duplicate alert: the same medicine already given to this farm and batch on this date.
+DupAlert.watch({
+  key: 'medicine_entry',
+  table: get('row-table'),
+  form: get('medicine-entry-form'),
+  params: tr => {
+    const batch = tr.querySelector('.batch').value;
+    if (!batch) return null;
+    return {date: tr.querySelector('.date').value, farm: tr.querySelector('.farm').value,
+            batch: batch, item: tr.querySelector('.item').value};
+  },
+});
 </script>
 {% endblock %}

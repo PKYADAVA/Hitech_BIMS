@@ -357,5 +357,25 @@ if (editId) {
 } else {
   row();
 }
+
+// Duplicate alert: the same medicine and quantity already moved on this date between these places.
+DupAlert.watch({
+  key: 'medicine_transfer',
+  table: get('row-table'),
+  form: get('medicine-transfer-form'),
+  exclude: editId,
+  params: tr => {
+    const from = parseLocation(get('from-location').value);
+    const to = parseLocation(get('to-location').value);
+    const qty = parseFloat(tr.querySelector('.quantity').value) || 0;
+    const p = {date: get('date').value, item: tr.querySelector('.item').value,
+               quantity: qty > 0 ? qty : ''};
+    // The challan number belongs to the whole document: ask it once, on row 1.
+    if (tr === get('row-table').tBodies[0].rows[0]) p.dc_no = get('dc-no').value.trim();
+    if (from) p['from_' + from.type] = from.id;
+    if (to) p['to_' + to.type] = to.id;
+    return p;
+  },
+});
 </script>
 {% endblock %}

@@ -9,6 +9,7 @@ from django.conf.urls.static import static
 
 from .admin_import_template import admin_import_template
 from .app_download import app_download
+from .duplicate_check import duplicate_check
 from api.tasks import purge_idempotency
 
 # Define URL patterns
@@ -22,6 +23,8 @@ urlpatterns = [
     # Routine cleanup an outside clock calls, beside /tasks/alert-scan/ and
     # guarded by the same token. See api/tasks.py.
     path("tasks/purge-idempotency/", purge_idempotency, name="purge_idempotency"),
+    # Duplicate-entry alert the Add pages ask as a row is filled in.
+    path("duplicate-check/<str:key>/", duplicate_check, name="duplicate_check"),
     path("", include("user.urls")),
     path("", include("broiler.urls")),
     path("", include("hatchery.urls")),

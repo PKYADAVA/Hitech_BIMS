@@ -726,5 +726,18 @@ document.addEventListener('click', function (e) {
   });
 });
 {% endif %}
+
+(function () {
+  const q = s => document.querySelector(s);
+  const v = s => { const e = q(s); return e ? e.value : ''; };
+  const n = s => { const e = q(s); if (!e) return ''; const x = parseFloat(String(e.value !== undefined && e.value !== '' ? e.value : e.textContent).replace(/,/g, '')); return x > 0 ? x : ''; };
+  // Duplicate alert: the same supplier, day and net amount, or a Bill No that supplier already used.
+  DupAlert.watch({
+    key: 'chicks_purchase', single: true,
+    table: q('#chicks-purchase-form .card'), form: q('#chicks-purchase-form'),
+    rows: () => [q('#chicks-purchase-form')],
+    params: () => ({date: v('[name=date]'), supplier: v('[name=supplier]'), amount: n('#net_amount_preview'), bill_no: v('[name=bill_no]').trim()}),
+  });
+})();
 </script>
 {% endblock %}

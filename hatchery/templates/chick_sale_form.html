@@ -548,5 +548,18 @@ get('chick-sale-form').onsubmit=async e=>{
     itemRow();
   }
 })();
+
+(function () {
+  const q = s => document.querySelector(s);
+  const v = s => { const e = q(s); return e ? e.value : ''; };
+  const n = s => { const e = q(s); if (!e) return ''; const x = parseFloat(String(e.value !== undefined && e.value !== '' ? e.value : e.textContent).replace(/,/g, '')); return x > 0 ? x : ''; };
+  // Duplicate alert: the same customer, day and bill amount.
+  DupAlert.watch({
+    key: 'chick_sale', single: true,
+    table: q('#chick-sale-form .card'), form: q('#chick-sale-form'),
+    rows: () => [q('#chick-sale-form')],
+    params: () => ({date: v('#date'), customer: v('#customer'), amount: n('#final_amount')}),
+  });
+})();
 </script>
 {% endblock %}

@@ -1130,5 +1130,19 @@ if (EDIT_ID) {
   if (value('supervisor')) { currentFarmOptions = farmOptionsFor(value('supervisor')); }
   row();
 }
+
+// Duplicate alert: the same farm and batch already carry a day record for this date.
+DupAlert.watch({
+  key: 'daily_entry',
+  table: get('row-table'),
+  form: get('daily-entry-form'),
+  rows: entryRows,
+  exclude: EDIT_ID,
+  params: tr => {
+    const batch = tr.querySelector('.batch').value;
+    if (!batch) return null;   // the date is only the flock's own once the batch is known
+    return {date: tr.querySelector('.date').value, farm: tr.querySelector('.farm').value, batch: batch};
+  },
+});
 </script>
 {% endblock %}
