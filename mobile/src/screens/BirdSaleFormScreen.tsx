@@ -18,6 +18,7 @@ import { FormField } from "@/config/forms";
 import { reverseGeocode } from "@/domain/reverseGeocode";
 import { ModuleStackParams } from "@/navigation/types";
 import { queryClient } from "@/query/queryClient";
+import { usePermissionsStore } from "@/store/permissionsStore";
 import { makeStyles, radius, spacing, type, useTheme, withAlpha } from "@/theme";
 import { isEmpty, localDay } from "@/utils/format";
 import { submitEditProposal } from "@/net/proposeEdit";
@@ -162,6 +163,8 @@ export function BirdSaleFormScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { mode, row, propose } = route.params;
   const editing = mode === "edit";
+  /** No Upload right: the server refuses every photo, so none are asked for. */
+  const canUpload = usePermissionsStore((s) => s.canUpload)(RESOURCE_KEY);
 
   const [saleType, setSaleType] = useState<SaleType>(
     (row?.sale_type as SaleType) || "customer"
@@ -471,7 +474,7 @@ export function BirdSaleFormScreen({ route, navigation }: Props) {
    * (see `stampAll`), so there is nothing for the user to have forgotten.
    */
   const missingEvidence = (b: SaleBlock): string[] =>
-    PHOTO_KINDS.filter(({ kind }) => !b.photos[kind].length).map((p) => p.label);
+    !canUpload ? [] : PHOTO_KINDS.filter(({ kind }) => !b.photos[kind].length).map((p) => p.label);
 
   /** The fix taken during submit, before the state holding it has re-rendered. */
   const pendingPoint = React.useRef<{ latitude: string; longitude: string; place: string } | null>(null);
@@ -647,6 +650,7 @@ export function BirdSaleFormScreen({ route, navigation }: Props) {
             onFarm={(v) => onFarmChange(b.key, v)}
             onCustomer={(v) => onCustomerChange(b.key, v)}
             onLocate={() => takeLocation(b.key)}
+            canAttach={canUpload}
             onAddPhoto={(kind, gallery) => addPhoto(b.key, kind, gallery)}
             onDropPhoto={(kind, uri) => dropPhoto(b.key, kind, uri)}
           />
@@ -799,13 +803,14 @@ function Readonly({
 }
 
 function SaleBlockView({
-  block: b, index, total, saleType,
+  block: b, index, total, saleType, canAttach,
   onRemove, onValue, onFarm, onCustomer, onLocate, onAddPhoto, onDropPhoto,
 }: {
   block: SaleBlock;
   index: number;
   total: number;
   saleType: SaleType;
+  canAttach: boolean;
   onRemove: () => void;
   onValue: (name: string, v: string) => void;
   onFarm: (v: string) => void;
@@ -943,25 +948,33 @@ function SaleBlockView({
           </View>
         </Pressable>
 
-        <Text style={[styles.fieldLabel, styles.photoHead]}>Photos</Text>
-        <View style={styles.photoRow}>
-          {PHOTO_KINDS.map(({ kind, label }) => (
-            <PhotoSlot
-              key={kind}
-              label={label}
-              uris={b.photos[kind]}
-              onAdd={() => onAddPhoto(kind)}
-              onDrop={(u) => onDropPhoto(kind, u)}
-            />
-          ))}
-          <PhotoSlot
-            label="Add More"
-            uris={b.photos.other}
-            addMore
-            onAdd={() => onAddPhoto("other", true)}
-            onDrop={(u) => onDropPhoto("other", u)}
-          />
-        </View>
+        {canAttach ? (
+          <>
+            <Text style={[styles.fieldLabel, styles.photoHead]}>Photos</Text>
+            <View style={styles.photoRow}>
+              {PHOTO_KINDS.map(({ kind, label }) => (
+                <PhotoSlot
+                  key={kind}
+                  label={label}
+                  uris={b.photos[kind]}
+                  onAdd={() => onAddPhoto(kind)}
+                  onDrop={(u) => onDropPhoto(kind, u)}
+                />
+              ))}
+              <PhotoSlot
+                label="Add More"
+                uris={b.photos.other}
+                addMore
+                onAdd={() => onAddPhoto("other", true)}
+                onDrop={(u) => onDropPhoto("other", u)}
+              />
+            </View>
+          </>
+        ) : (
+          <Text style={[styles.fieldLabel, styles.photoHead]}>
+            Photos: your role cannot attach files to a lifting.
+          </Text>
+        )}
       </Section>
 
       <Section n={4} icon="note-text-outline" title="REMARKS" note="(Optional)">

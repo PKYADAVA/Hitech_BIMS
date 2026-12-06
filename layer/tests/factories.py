@@ -24,6 +24,15 @@ def plain_user(name="clerk", groups=()):
     return u
 
 
+def phone_login(client, user):
+    """Sign a test client in the way the phone does: a token, no session.  A request carrying one is served
+    as the phone, so Mobile Access decides it (see user.services.phone_mode)."""
+    from rest_framework_simplejwt.tokens import AccessToken
+
+    client.logout()
+    client.defaults["HTTP_AUTHORIZATION"] = "Bearer %s" % AccessToken.for_user(user)
+
+
 def make_branch(name=None):
     """A Layer branch with a name no other call has used (branch names are unique)."""
     return LayerBranch.objects.create(name=name or f"Akbarpur Layer Branch {next(_n)}")

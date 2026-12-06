@@ -284,9 +284,11 @@ class AppReportTests(TestCase):
         group = Group.objects.create(name="PhoneLimited")
         for _key, tab in PHONE_SCREENS:
             GroupTabPermission.objects.create(group=group, tab_code=tab, can_view=True)
-        # Mobile Access is per-module and fails open: a module with no row is
-        # unaffected. Switching one *off* is what narrows.
-        GroupMobileAccess.objects.create(group=group, module_key="hatchery", enabled=False)
+        # The page saves a row for every module; one of them is switched off.
+        from user.services.mobile_access import ALL_KEYS
+        for index, key in enumerate(ALL_KEYS):
+            GroupMobileAccess.objects.create(group=group, module_key=key,
+                                             enabled=key != "hatchery", position=index)
         member = User.objects.create_user("phoned", "ph@x.com", "Str0ngPass!")
         member.groups.add(group)
 

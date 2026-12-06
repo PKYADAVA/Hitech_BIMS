@@ -336,10 +336,11 @@ class PhoneUploadColumnTests(PhoneTestCase):
         self.tick()
         self.assertNotEqual(self.attach(), 403)
 
-    def test_ticked_there_does_not_give_what_the_web_withholds(self):
+    def test_ticked_there_gives_it_whatever_the_web_says(self):
+        """The phone decides on its own: the web's Upload being off does not shut the phone."""
         self.grant(self.TAB, "view", "add", can_upload=False)
         self.tick(can_upload=True)
-        self.assertEqual(self.attach(), 403)
+        self.assertNotEqual(self.attach(), 403)
 
     def test_only_screens_that_send_files_offer_it(self):
         from user.services.mobile_access import (PHONE_UPLOAD_TABS,

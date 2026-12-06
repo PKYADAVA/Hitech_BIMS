@@ -44,7 +44,10 @@ class CopyFromTests(TestCase):
                                {"group": self.target.id, **params}).content.decode()
 
     def test_the_form_offers_the_other_groups(self):
-        self.assertIn("Copy from", self.html())
+        html = self.html()
+        self.assertIn("Start from", html)
+        self.assertIn("The phone settings of Source Group", html)
+        self.assertIn("Its Web Access ticks", html)
 
     def test_copying_shows_the_source_configuration(self):
         html = self.html(copy_from=self.source.id)
@@ -57,12 +60,22 @@ class CopyFromTests(TestCase):
         self.assertFalse(
             GroupMobileTabPermission.objects.filter(group=self.target).exists())
 
-    def test_a_screen_the_target_cannot_reach_is_disabled(self):
-        """Copying must not be a way round the web matrix."""
+    def test_a_screen_the_target_has_no_web_access_to_is_copied_as_it_is(self):
+        """The phone decides on its own, so a copy is not held to the target's Web Access."""
         html = self.html(copy_from=self.source.id)
         marker = f'name="p_{OTHER}_view"'
         row = html[html.index(marker) - 400:html.index(marker) + 200]
-        self.assertIn("disabled", row)
+        self.assertNotIn("disabled", row)
+        self.assertIn("checked", row)
+
+    def test_starting_from_web_access_ticks_what_the_web_gives_and_saves_nothing(self):
+        html = self.html(copy_from="web")
+        self.assertIn("Web Access ticks", html)
+        marker = f'name="p_{TAB}_edit"'
+        self.assertIn("checked", html[html.index(marker) - 300:html.index(marker) + 260])
+        marker = f'name="p_{OTHER}_view"'
+        self.assertNotIn("checked", html[html.index(marker) - 300:html.index(marker) + 260])
+        self.assertFalse(GroupMobileTabPermission.objects.filter(group=self.target).exists())
 
     def test_copying_from_itself_is_ignored(self):
         self.assertNotIn("Showing “Target Group”",
@@ -113,14 +126,10 @@ class ApplyToManyTests(TestCase):
                 self.assertTrue(perms[TAB]["add"])
 
 
-    def test_it_cannot_grant_beyond_a_target_s_web_matrix(self):
-        """The rule the whole feature rests on, applied through the shortcut.
-
-        The copied row really does say add=on for Narrow — Mobile Access stores
-        what the form said. It still cannot add, because the web matrix is
-        checked first and never asked this page's opinion.
-        """
+    def test_the_phone_gets_what_was_saved_and_the_website_is_untouched(self):
+        """Applied through the shortcut, the phone follows the page and the web stays as it was."""
         from user.access import user_can
+        from user.services.phone_mode import phone_mode
 
         self.save(also=[self.narrow], on_broiler="on")
         self.assertTrue(group_screen_perms(self.narrow)[TAB]["add"])
@@ -130,7 +139,9 @@ class ApplyToManyTests(TestCase):
         member = get_user_model().objects.get(pk=member.pk)
 
         self.assertTrue(user_can(member, TAB, "view"))
-        self.assertFalse(user_can(member, TAB, "add"))
+        self.assertFalse(user_can(member, TAB, "add"))        # the website: Narrow may only view
+        with phone_mode():
+            self.assertTrue(user_can(member, TAB, "add"))     # the phone: what the page said
 
     def test_the_message_names_the_extra_groups(self):
         from django.contrib.messages import get_messages
@@ -155,10 +166,10 @@ class ApplyToManyTests(TestCase):
 
 
 class StaleTickDisplayTests(TestCase):
-    """A saved tick the web matrix no longer grants shows as off.
+    """A saved tick stays as saved, whatever Web Access says now.
 
-    It is not in effect either way — a disabled box does not submit — so
-    rendering it ticked claimed access the group did not have.
+    The phone follows this page on its own, so a tick the web does not grant is
+    still in effect and must still show as ticked, and live.
     """
 
     def setUp(self):
@@ -172,13 +183,13 @@ class StaleTickDisplayTests(TestCase):
             group=self.group, tab_code=TAB, can_view=True, can_edit=True)
         self.client.force_login(self.admin)
 
-    def test_the_revoked_action_renders_unchecked_and_disabled(self):
+    def test_an_action_the_web_does_not_grant_stays_ticked_and_live(self):
         html = self.client.get(reverse("mobile_access_form"),
                                {"group": self.group.id}).content.decode()
         marker = f'name="p_{TAB}_edit"'
         row = html[html.index(marker) - 300:html.index(marker) + 260]
-        self.assertIn("disabled", row)
-        self.assertNotIn("checked", row)
+        self.assertNotIn("disabled", row)
+        self.assertIn("checked", row)
 
     def test_the_action_still_granted_stays_checked(self):
         html = self.client.get(reverse("mobile_access_form"),

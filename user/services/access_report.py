@@ -47,14 +47,20 @@ def web_access(user):
     return out
 
 
-def phone_access(user, web):
-    """The same for the phone: the web right, and then Mobile Access."""
+def phone_access(user, web=None):
+    """The same for the phone: what Mobile Access gives, asked the way the phone's requests ask it.
+
+    A group set up on that page decides alone, whatever Web Access says; one that is not follows the
+    web.  *web* is kept for callers that still pass it."""
+    from user.services.phone_mode import phone_mode
+
     out = {}
-    for tab in sorted(governed_tabs()):
-        held = [a for a in MOBILE_ACTIONS
-                if a in web.get(tab, ()) and mobile_can(user, tab, a)]
-        if held:
-            out[tab] = held
+    with phone_mode():
+        for tab in sorted(governed_tabs()):
+            held = [a for a in MOBILE_ACTIONS
+                    if user_can(user, tab, a) and mobile_can(user, tab, a)]
+            if held:
+                out[tab] = held
     return out
 
 

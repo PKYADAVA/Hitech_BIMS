@@ -15,6 +15,7 @@ import { ModuleStackParams } from "@/navigation/types";
 import { submitEditProposal } from "@/net/proposeEdit";
 import { writeThrough } from "@/net/writeThrough";
 import { notify } from "@/ui/confirm";
+import { mayAttach } from "@/ui/uploadGuard";
 import { queryClient } from "@/query/queryClient";
 import { makeStyles, radius, shadow, spacing, type, useTheme } from "@/theme";
 import { localDay } from "@/utils/format";
@@ -375,6 +376,7 @@ export function FarmCaptureFormScreen({ navigation, route }: Props) {
    * verified by someone who never went.
    */
   const attach = (add: (uri: string) => void, cameraOnly?: boolean) => () => {
+    if (!mayAttach("broiler-farm-location-capture")) return;
     const take = async (source: () => Promise<{ uri: string } | null>) => {
       try {
         const picked = await source();

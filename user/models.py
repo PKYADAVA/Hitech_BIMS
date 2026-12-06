@@ -347,18 +347,18 @@ class GroupMobileAccess(models.Model):
 
     The phone used to show whatever the web tab matrix allowed — there was no
     way to give someone a screen at their desk but keep it off their phone.
-    This is that second switch, and like ``GroupDashboardWidget`` it is
-    **subtractive only**: a module appears on the phone when the tab matrix
-    allows it *and* it is enabled here. Turning one on cannot grant access the
-    matrix withholds, so this page can never widen anyone's reach.
+    This began as a second switch that could only narrow the web matrix. It is
+    now the phone's own setting: once a group has rows here, a module appears
+    on the phone when it is enabled here, whatever the web matrix says (see
+    ``services.mobile_access.phone_verdict``).
 
     ``position`` orders the modules on the mobile home hub, low first. A user
     in several groups sees the union of what those groups enable, at the
     earliest position any of them gives it — the same way the tab matrix
     combines groups.
 
-    A group with no rows here is unconfigured and sees every module its tabs
-    allow, so existing groups keep working until someone sets this up.
+    A group with no rows here has not been set up and still follows its web
+    matrix, so existing groups keep working until someone sets this up.
     """
 
     group = models.ForeignKey(
@@ -395,9 +395,9 @@ class GroupMobileTabPermission(models.Model):
     printing on a phone. Rendering a column that controls nothing is the one
     mistake this table exists to avoid repeating.
 
-    Subtractive, like everything else on this page: an action is permitted only
-    when the web matrix grants it *and* it is ticked here. A group with no rows
-    is unconfigured and keeps whatever the web matrix allows.
+    Once a group has rows, an action is permitted on the phone when it is ticked
+    here, whatever the web matrix says. A group with no rows has not been set up
+    and keeps whatever the web matrix allows.
     """
 
     group = models.ForeignKey(

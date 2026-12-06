@@ -1396,6 +1396,28 @@ def module_screen_rights(user, tab_code=None):
 def user_can(user, tab_code, action="view"):
     """Return True if *user* may perform *action* on the tab *tab_code*.
 
+    On the website that is the Web Access matrix.  For a request from the phone app it is the group's
+    Mobile Access instead, on its own, wherever the phone has a screen for the tab and the group has
+    been set up; see ``user.services.phone_mode`` and ``mobile_access.phone_verdict``.
+    """
+    if _user_is_unrestricted(user):
+        return True
+    if not user or not user.is_authenticated:
+        return False
+    from .services.phone_mode import in_phone_mode
+
+    if in_phone_mode():
+        from .services.mobile_access import phone_verdict
+
+        verdict = phone_verdict(user, tab_code, action)
+        if verdict is not None:
+            return verdict
+    return web_user_can(user, tab_code, action)
+
+
+def web_user_can(user, tab_code, action="view"):
+    """The Web Access matrix's answer, whoever is asking.
+
     ``view`` means "can reach the page" and is granted when the group has *any*
     permission on the tab — giving, say, only Add implies access to the page so
     the user can actually use that Add. Other actions check their own flag.
@@ -1694,6 +1716,12 @@ def allowed_view_tabs(user):
         ruled, held = module_screen_rights(user)
         if ruled:
             tabs = (tabs - ruled) | {code for code, rights in held.items() if rights}
+        from .services.phone_mode import in_phone_mode
+
+        if in_phone_mode():
+            from .services.mobile_access import phone_view_tabs
+
+            tabs = phone_view_tabs(user, tabs)
     return tabs
 
 

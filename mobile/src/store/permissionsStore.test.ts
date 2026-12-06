@@ -138,6 +138,36 @@ describe("per-screen actions", () => {
   });
 });
 
+describe("attaching files", () => {
+  const load = async (tab_actions: api.Permissions["tab_actions"]) => {
+    fetchPermissions.mockResolvedValue(payload({ tabs: Object.keys(tab_actions), tab_actions }));
+    await store().load();
+  };
+
+  it("is refused on a screen whose Upload is off, even with Add on", async () => {
+    await load({ daily_entry_list: { view: true, add: true, edit: true, delete: false, upload: false } });
+    expect(store().canResource("broiler-daily-entries", "broiler", "add")).toBe(true);
+    expect(store().canUpload("broiler-daily-entries")).toBe(false);
+  });
+
+  it("is allowed where Upload is on", async () => {
+    await load({ bird_sale_list: { view: true, add: true, edit: true, delete: false, upload: true } });
+    expect(store().canUpload("broiler-bird-sales")).toBe(true);
+  });
+
+  it("leaves the answer to the server when the flag was not sent", async () => {
+    await load({ daily_entry_list: { view: true, add: true, edit: true, delete: false } });
+    expect(store().canUpload("broiler-daily-entries")).toBe(true);
+    expect(store().canUpload("not-a-resource")).toBe(true);
+  });
+
+  it("is always allowed for a superuser", async () => {
+    fetchPermissions.mockResolvedValue(payload({ unrestricted: true }));
+    await store().load();
+    expect(store().canUpload("broiler-daily-entries")).toBe(true);
+  });
+});
+
 describe("home hub order", () => {
   it("uses the order the server sent, not alphabetical", async () => {
     fetchPermissions.mockResolvedValue(

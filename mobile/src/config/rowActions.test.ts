@@ -34,6 +34,11 @@ describe("extraRowActions", () => {
     expect(actions.map((a) => a.key)).toEqual(["upload"]);
   });
 
+  it("withholds Upload when the Upload right is off, whatever Add says", () => {
+    expect(extraRowActions("broiler-bird-sales", sale, nav, { ...all, upload: false })).toEqual([]);
+    expect(extraRowActions("broiler-bird-sales", sale, nav, { ...all, upload: true })).toHaveLength(1);
+  });
+
   it("opens the photo screen with the sale it was pressed on", () => {
     const seen: { screen: string; row: Row }[] = [];
     const spy: RowActionNavigate = (screen, params) =>

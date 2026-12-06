@@ -1,18 +1,18 @@
-"""Mobile Access — which modules of the phone app a group may open.
+"""Mobile Access — what each group may open and do in the phone app.
 
 The mobile client asks ``/api/v1/auth/permissions`` what it is allowed to show
-and gates its home hub on the answer. Until this module existed that answer was
-computed purely from the web tab matrix, so a group could not be given a screen
-on the desktop and denied it on the phone: the two were the same permission.
+and gates its home hub on the answer. Until this page existed that answer was
+computed purely from the web tab matrix; it then became a second switch that
+could only narrow it (web matrix AND Mobile Access).
 
-This adds the second switch, and it only ever **narrows**. The effective set is
-
-    web matrix  AND  Mobile Access
-
-so enabling a module here cannot grant what the matrix withholds — the worst a
-mistake on that page can do is hide something. That asymmetry is deliberate: an
-access page that can only take away is safe to hand to an administrator, and it
-means this file never has to be audited as a privilege-granting path.
+It now stands on its own. Once a group has been set up on the Mobile Access page,
+its ticks alone decide what its members may do from the phone, in either direction:
+a screen can be given on the phone without the web, or kept off the phone with the
+web. The web matrix still answers for a group that has not been set up (so nothing
+changes until someone does), for a screen the phone has no row for, and for an
+action this page does not govern (print, WhatsApp...). Somebody on personal
+permissions stays held to those as well.  ``phone_verdict`` is the one place that
+says so, and ``user.access.user_can`` asks it for every request from the phone.
 
 Keys match ``MODULE_NAV`` in ``mobile/src/api/permissions.ts`` — the phone's
 module keys — and each maps to the nav group of the same name in
@@ -626,11 +626,11 @@ def _build_decided_screens(user):
 
 
 def mobile_can(user, tab_code, action="view"):
-    """The whole Mobile Access verdict for one screen and action.
+    """The module switch and screen row of Mobile Access for one screen and action.
 
-    Three gates, all of which must agree, and none of which can grant on its
-    own — the web matrix is checked by the caller, then the module switch, then
-    the screen row. Unconfigured at either level means "no opinion", not "no".
+    For a request from the phone ``user_can`` already answers from the same switch and row
+    (``phone_verdict``), so the API's second ask agrees with its first.  Asked on its own, this
+    never grants anything: unconfigured at either level means "no opinion", which is a yes here.
 
     An action outside ``MOBILE_ACTIONS`` (print, save, favorite…) is not
     something this page claims to govern, so it passes through.
@@ -654,6 +654,90 @@ def mobile_can(user, tab_code, action="view"):
     if tab_code not in decided_screens(user):
         return True             # added to the registry since the last save
     return bool(perms.get(tab_code, {}).get(action, False))
+
+
+def phone_configured(user):
+    """Whether any of the user's groups has been set up on the Mobile Access page.
+
+    Until one has, the phone follows the Web Access matrix, as it did before this page existed.
+    """
+    return mobile_preferences(user) is not None or screen_perms(user) is not None
+
+
+def _own_matrix_caps(user):
+    """``(on personal permissions, screens a module rules person by person)``.
+
+    Mobile Access is set per group.  Someone switched to personal permissions on the web, or given
+    their own settings for a module's screens, was narrowed one person at a time, and the phone
+    gives them no personal setting of its own yet, so what was set for them still caps the phone.
+    """
+    from user.access import module_screen_rights, uses_individual_permissions
+
+    individual = uses_individual_permissions(user)
+    return individual, (set() if individual else module_screen_rights(user)[0])
+
+
+def phone_verdict(user, tab_code, action="view", caps=None):
+    """The phone's own answer for one screen and action: ``True``, ``False``, or ``None``.
+
+    ``None`` means Mobile Access has no say, and the caller falls back to the Web Access matrix: the
+    user has no group set up on the Mobile Access page; the tab has no screen on the phone; the
+    action is one the page does not govern (print, WhatsApp…); or the registry gained the screen
+    after the group was last saved.
+
+    Otherwise the group's Mobile Access alone decides, whatever Web Access says either way.  The
+    one exception is somebody on personal permissions, who stays held to those too.
+    Save and Update, which the web keeps as separate ticks, follow Add and Edit.
+    """
+    from user.access import _user_is_unrestricted, web_user_can
+
+    if not getattr(user, "is_authenticated", False) or _user_is_unrestricted(user):
+        return None
+    if tab_code not in governed_tabs():
+        return None
+    mapped = {"save": "add", "update": "edit"}.get(action, action)
+    if mapped not in MOBILE_ACTIONS:
+        return None
+    if not phone_configured(user):
+        return None
+
+    if not tab_is_mobile_allowed(user, tab_code):
+        return False
+    perms = screen_perms(user)
+    if perms is None or tab_code not in decided_screens(user):
+        return None
+    if tab_code in view_only_tabs() and mapped != "view":
+        return None
+    verdict = bool(perms.get(tab_code, {}).get(mapped, False))
+    if not verdict:
+        return False
+
+    individual, ruled = caps if caps is not None else _own_matrix_caps(user)
+    if individual or tab_code in ruled:
+        return bool(web_user_can(user, tab_code, mapped))
+    return True
+
+
+def phone_view_tabs(user, web_tabs):
+    """The tabs the phone may open: ``web_tabs`` with the phone's own screens decided by Mobile Access.
+
+    A tab with no screen on the phone keeps its web answer; a screen of the phone is in the set when
+    the group's Mobile Access gives it View.
+    """
+    from user.access import _user_is_unrestricted
+
+    if _user_is_unrestricted(user) or not phone_configured(user):
+        return set(web_tabs)
+    caps = _own_matrix_caps(user)
+    governed = governed_tabs()
+    out = set(web_tabs) - governed
+    for tab in governed:
+        verdict = phone_verdict(user, tab, "view", caps=caps)
+        if verdict is None:
+            verdict = tab in web_tabs
+        if verdict:
+            out.add(tab)
+    return out
 
 
 def tab_is_mobile_allowed(user, tab_code):
@@ -775,11 +859,20 @@ def modules_for_group(group, prefs_override=None):
     )
     configured = GroupTabPermission.objects.filter(group=group).exists()
     prefs = group_preferences(group) if prefs_override is None else prefs_override
+    saved = group_screen_perms(group)
+
+    def reachable(code):
+        """Whether the phone gets this tab: this page's answer where it has one, the web's where not."""
+        if saved is not None and code in saved and code in governed_tabs():
+            return bool(saved[code].get("view"))
+        return (not configured) or code in viewable
 
     rows = []
     for index, (key, title, nav, icon, colour) in enumerate(MOBILE_MODULES):
-        # No matrix rows at all → unrestricted, same rule as allowed_view_tabs.
-        by_matrix = (not configured) or bool(NAV_GROUPS.get(nav, set()) & viewable)
+        # No matrix rows at all → unrestricted, same rule as allowed_view_tabs. A screen set up on this
+        # page counts for what it says, whatever the web says.
+        by_matrix = any(reachable(code) for code in NAV_GROUPS.get(nav, set())) or (
+            not configured and not NAV_GROUPS.get(nav))
         by_mobile = prefs is None or key in prefs
         rows.append({
             "key": key,
@@ -798,7 +891,7 @@ def modules_for_group(group, prefs_override=None):
     # Each module carries the screens that would appear inside it, so the
     # preview answers "and what can they do in there?" rather than stopping at
     # the hub — the question the matrix actually decides.
-    screens = group_screen_perms(group)
+    screens = saved
     for row in rows:
         inside = next((s for k, _t, s in screens_by_module() if k == row["key"]), [])
         row["screens"] = [
@@ -807,7 +900,10 @@ def modules_for_group(group, prefs_override=None):
                 "actions": [
                     a for a in screen["actions"]
                     if (screens is None or screens.get(screen["tab"], {}).get(a))
-                    and (not configured or screen["tab"] in viewable)
+                    and (
+                        # Set up here: the saved tick is the answer. Otherwise the web matrix is.
+                        (screens is not None and screen["tab"] in screens)
+                        or not configured or screen["tab"] in viewable)
                 ],
             }
             for screen in inside

@@ -14,7 +14,7 @@ from layer import phone_pages, views
 from layer.models import (LayerBirdLedger, LayerDailyRecord, LayerEntryLocation, LayerExpenseCategory, LayerFarm,
                           LayerFarmAccess, LayerShedAccess, WorkflowDocument)
 from layer.registry import LOCATION_DOCS, MODULE
-from layer.tests.factories import plain_user, sales_world
+from layer.tests.factories import phone_login, plain_user, sales_world
 from user.models import GroupMobileAccess, GroupTabPermission
 
 BASE = "/api/v1/layer"
@@ -53,7 +53,7 @@ class PhoneBase(TestCase):
             GroupTabPermission.objects.create(group=group, tab_code=tab,
                                               **{f"can_{r}": True for r in rights.split()})
         user = plain_user(name, [group])
-        self.client.force_login(user)
+        phone_login(self.client, user)
         cache.clear()
         return user, group
 
