@@ -16,7 +16,7 @@ from layer import api as layer_api
 from layer.models import (LayerBirdLedger, LayerBranchAccess, LayerDailyRecord, LayerDocumentLog,
                           LayerWorkflowPermission, WorkflowDocument)
 from layer.tests.factories import housed_world, make_branch, plain_user, post
-from user.models import GroupMobileAccess, GroupTabPermission
+from user.models import GroupMobileAccess, GroupMobileTabPermission, GroupTabPermission
 
 BASE = "/api/v1/layer"
 RECORD = {"date": "2026-03-10", "mortality": 5, "culls": 2}
@@ -194,6 +194,29 @@ class PermissionTests(ApiBase):
         # Switching Layer on gives it back; the web matrix still decides what is inside.
         GroupMobileAccess.objects.create(group=self.group, module_key="layer", enabled=True, position=1)
         cache.clear()
+        self.assertEqual(self.client.get(f"{BASE}/docs/daily_record/").status_code, 200)
+
+    def test_a_screen_row_on_the_mobile_access_page_narrows_that_layer_screen(self):
+        GroupTabPermission.objects.filter(group=self.group).update(can_add=True, can_edit=True)
+        GroupMobileTabPermission.objects.create(group=self.group, tab_code="layer_daily_record_list",
+                                                can_view=True, can_add=False, can_edit=True, can_delete=False)
+        cache.clear()
+        self.assertEqual(self.items()["daily_record"]["actions"], {"add": False, "edit": True, "delete": False})
+        self.assertEqual(self.client.get(f"{BASE}/docs/daily_record/").status_code, 200)
+        self.assertEqual(jpost(self.client, f"{BASE}/docs/daily_record/", self.record_body()).status_code, 403)
+        self.assertFalse(LayerDailyRecord.objects.exists())
+        # Untick View and the screen is gone from the menu and closed on the server.
+        GroupMobileTabPermission.objects.filter(group=self.group).update(can_view=False)
+        cache.clear()
+        self.assertEqual(self.items(), {})
+        self.assertEqual(self.client.get(f"{BASE}/docs/daily_record/").status_code, 403)
+
+    def test_a_group_saved_before_layer_had_rows_keeps_its_layer_screens(self):
+        GroupTabPermission.objects.filter(group=self.group).update(can_add=True)
+        # Configured for the phone, but only a Broiler screen has a row: Layer was never offered to it.
+        GroupMobileTabPermission.objects.create(group=self.group, tab_code="daily_entry_list", can_view=True)
+        cache.clear()
+        self.assertEqual(self.items()["daily_record"]["actions"]["add"], True)
         self.assertEqual(self.client.get(f"{BASE}/docs/daily_record/").status_code, 200)
 
     def test_branch_scope_hides_documents_of_other_units(self):

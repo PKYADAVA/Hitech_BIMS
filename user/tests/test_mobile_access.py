@@ -646,12 +646,13 @@ class MobileModuleRegistryTests(TestCase):
 
     def test_every_screen_lands_in_exactly_one_module(self):
         from user.services.mobile_access import (PHONE_REPORTS, PHONE_SCREENS,
-                                                 screens_by_module)
+                                                 _layer_screens, screens_by_module)
 
         placed = [s["tab"] for _k, _t, screens in screens_by_module() for s in screens]
         self.assertEqual(len(placed), len(set(placed)))
         self.assertEqual(set(placed),
-                         {tab for _k, tab in PHONE_SCREENS + PHONE_REPORTS})
+                         {tab for _k, tab in PHONE_SCREENS + PHONE_REPORTS}
+                         | {tab for tab, _kind in _layer_screens()})
 
     def test_only_the_four_enforceable_actions_are_offered(self):
         """print/save/update/favorite are already listed as ticks nothing
@@ -776,7 +777,7 @@ class MobileScreenMatrixTests(TestCase):
 
     def test_saving_the_matrix_stores_one_row_per_screen(self):
         from user.models import GroupMobileTabPermission
-        from user.services.mobile_access import GOVERNED_TABS
+        from user.services.mobile_access import governed_tabs
 
         self.client.force_login(self.admin)
         data = {"group": self.group.id, "p_daily_entry_list_view": "on",
@@ -786,7 +787,7 @@ class MobileScreenMatrixTests(TestCase):
 
         rows = {r.tab_code: r for r in
                 GroupMobileTabPermission.objects.filter(group=self.group)}
-        self.assertEqual(len(rows), len(GOVERNED_TABS))
+        self.assertEqual(len(rows), len(governed_tabs()))
         self.assertTrue(rows["daily_entry_list"].can_add)
         self.assertFalse(rows["daily_entry_list"].can_edit)
         self.assertFalse(rows["bird_sale_list"].can_view)
@@ -895,12 +896,12 @@ class UnbuiltScreenTests(TestCase):
                                {"group": self.group.id}).content.decode()
 
     def test_an_unbuilt_tab_never_appears_in_governed(self):
-        from user.services.mobile_access import GOVERNED_TABS, unbuilt_by_module
+        from user.services.mobile_access import governed_tabs, unbuilt_by_module
 
         for _key, rows in unbuilt_by_module().items():
             for row in rows:
                 with self.subTest(tab=row["tab"]):
-                    self.assertNotIn(row["tab"], GOVERNED_TABS)
+                    self.assertNotIn(row["tab"], governed_tabs())
 
     def test_the_page_names_the_unbuilt_screens(self):
         html = self.html()
@@ -933,7 +934,7 @@ class UnbuiltScreenTests(TestCase):
         """No tab of a phone module may fall between the two lists — that gap
         is what made Inventory invisible for a day."""
         from user.access import NAV_GROUPS
-        from user.services.mobile_access import (GOVERNED_TABS, MOBILE_MODULES,
+        from user.services.mobile_access import (MOBILE_MODULES, governed_tabs,
                                                  unbuilt_by_module)
 
         unbuilt = unbuilt_by_module()
@@ -941,7 +942,7 @@ class UnbuiltScreenTests(TestCase):
             listed = {r["tab"] for r in unbuilt[key]}
             for tab in NAV_GROUPS.get(nav, set()):
                 with self.subTest(tab=tab):
-                    self.assertTrue(tab in GOVERNED_TABS or tab in listed)
+                    self.assertTrue(tab in governed_tabs() or tab in listed)
 
 
 class MobileOrderTests(TestCase):
@@ -1162,3 +1163,77 @@ class ModuleColourTests(TestCase):
             with self.subTest(module=key):
                 self.assertIn(key, accents, "no accent for this module in the app")
                 self.assertEqual(colour, accents[key])
+
+
+class MobileLayerScreenTests(TestCase):
+    """Layer's screens have rows on the Mobile Access page, listed from the server's own manifest sources."""
+
+    def setUp(self):
+        cache.clear()
+        User = get_user_model()
+        self.admin = User.objects.create_superuser("ml_admin", "ml@x.com", "Str0ngPass!")
+        self.group = Group.objects.create(name="Layer Phone Staff")
+        for tab in ("layer_daily_record_list", "layer_flock_list", "layer_dashboard"):
+            GroupTabPermission.objects.create(group=self.group, tab_code=tab, can_view=True, can_add=True,
+                                              can_edit=True, can_delete=True)
+
+    def layer_rows(self):
+        from user.services.mobile_access import screens_by_module
+
+        return {s["tab"]: s for key, _t, screens in screens_by_module() if key == "layer" for s in screens}
+
+    def test_layer_screens_are_listed_with_the_actions_they_have(self):
+        rows = self.layer_rows()
+        self.assertGreater(len(rows), 20)
+        self.assertEqual(rows["layer_daily_record_list"]["actions"], ["view", "add", "edit", "delete"])
+        self.assertEqual(rows["layer_dashboard"]["actions"], ["view"])
+        reports = [r for r in rows.values() if r["kind"] == "report"]
+        self.assertTrue(reports)
+        for row in reports:
+            self.assertEqual(row["actions"], ["view"], row["tab"])
+
+    def test_they_are_not_in_the_list_the_app_carries(self):
+        """That list is mirrored into the app's code; Layer must never need an app rebuild."""
+        from user.services.mobile_access import RESOURCE_TABS, REPORT_TABS
+
+        for tab in self.layer_rows():
+            self.assertNotIn(tab, RESOURCE_TABS.values())
+            self.assertNotIn(tab, REPORT_TABS.values())
+
+    def test_every_phone_screen_layer_offers_is_governed_and_nothing_else_is(self):
+        from layer.api import phone_tabs
+        from user.services.mobile_access import governed_tabs
+
+        offered = {tab for tab, _kind in phone_tabs()}
+        self.assertEqual(set(self.layer_rows()), offered)
+        self.assertTrue(offered <= governed_tabs())
+
+    def test_the_editor_shows_them_and_saving_stores_them(self):
+        from user.models import GroupMobileTabPermission
+
+        self.client.force_login(self.admin)
+        html = self.client.get(reverse("mobile_access_form"), {"group": self.group.id}).content.decode()
+        self.assertIn('name="p_layer_daily_record_list_add"', html)
+        self.assertNotIn('name="p_layer_dashboard_add"', html)
+
+        self.client.post(reverse("mobile_access_form"), {
+            "group": self.group.id, "p_layer_daily_record_list_view": "on", "p_layer_daily_record_list_add": "on"})
+        row = GroupMobileTabPermission.objects.get(group=self.group, tab_code="layer_daily_record_list")
+        self.assertTrue(row.can_view)
+        self.assertTrue(row.can_add)
+        self.assertFalse(row.can_edit)
+        self.assertFalse(GroupMobileTabPermission.objects.get(group=self.group, tab_code="layer_flock_list").can_view)
+
+    def test_a_saved_row_decides_for_a_member(self):
+        from user.models import GroupMobileTabPermission
+        from user.services.mobile_access import mobile_can
+
+        member = get_user_model().objects.create_user("ml_member", "mm@x.com", "Str0ngPass!")
+        member.groups.add(self.group)
+        GroupMobileTabPermission.objects.create(group=self.group, tab_code="layer_daily_record_list",
+                                                can_view=True, can_add=False)
+        cache.clear()
+        self.assertTrue(mobile_can(member, "layer_daily_record_list", "view"))
+        self.assertFalse(mobile_can(member, "layer_daily_record_list", "add"))
+        # A Layer tab this group has no row for was never offered to it: no opinion, not a refusal.
+        self.assertTrue(mobile_can(member, "layer_flock_list", "view"))

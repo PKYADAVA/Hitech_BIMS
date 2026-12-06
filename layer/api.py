@@ -449,6 +449,18 @@ def _report_items():
     return []
 
 
+def phone_tabs():
+    """``[(tab, kind)]`` for every Layer tab the phone shows, in menu order: ``kind`` is doc, master, report or
+    dashboard. The same sources ``build_manifest`` draws from, without a user, so the Mobile Access page can list
+    Layer's screens from the server's own description of them instead of from a copy that needs an app rebuild."""
+    v = _views()
+    kinds = {cfg["tab"]: "doc" for cfg in v.DOCS.values()}
+    kinds.update({cfg["tab"]: "master" for cfg in _master_configs().values()})
+    kinds.update({tab: "report" for tab, *_ in _report_items()})
+    kinds["layer_dashboard"] = "dashboard"
+    return [(tab, kinds[tab]) for section in MODULE["sections"] for tab, *_ in section["tabs"] if tab in kinds]
+
+
 def _multi_rules(kind, key, fields):
     """How the app offers "several at once" on this tab, as the web's table does; None if it does not."""
     spec = MULTI.get(key)

@@ -14,7 +14,7 @@ from django.contrib.auth.models import User
 from user.access import (ACTIONS, ALL_TAB_CODES, SEND_COLUMNS, UPLOAD_TABS,
                          _user_is_unrestricted, uses_individual_permissions,
                          user_can, user_sees_dashboard)
-from user.services.mobile_access import GOVERNED_TABS, MOBILE_ACTIONS, mobile_can
+from user.services.mobile_access import MOBILE_ACTIONS, governed_tabs, mobile_can
 from user.services.scoping import (SCOPES, allowed_ids, employee_profile_for,
                                    farm_ids_for, is_unscoped)
 
@@ -50,7 +50,7 @@ def web_access(user):
 def phone_access(user, web):
     """The same for the phone: the web right, and then Mobile Access."""
     out = {}
-    for tab in sorted(GOVERNED_TABS):
+    for tab in sorted(governed_tabs()):
         held = [a for a in MOBILE_ACTIONS
                 if a in web.get(tab, ()) and mobile_can(user, tab, a)]
         if held:

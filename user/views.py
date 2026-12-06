@@ -329,7 +329,7 @@ def mobile_access(request):
     behaved before this page existed.
     """
     from .models import GroupMobileAccess, GroupMobileTabPermission
-    from .services.mobile_access import (GOVERNED_TABS, all_modules,
+    from .services.mobile_access import (all_modules, governed_tabs,
                                          superuser_only_members)
 
     titles = {key: title for key, title, *_ in all_modules()}
@@ -349,7 +349,7 @@ def mobile_access(request):
             "total": total,
             "names": ", ".join(titles.get(r.module_key, r.module_key) for r in on) or "None",
             "screens_on": sum(1 for r in screens if r.can_view),
-            "screens_total": len(GOVERNED_TABS),
+            "screens_total": len(governed_tabs()),
             # A group of nothing but superusers is configured and inert.
             "inert": bool(members) and members == supers,
         })

@@ -21,6 +21,8 @@ module keys — and each maps to the nav group of the same name in
 """
 from __future__ import annotations
 
+import functools
+
 #: ``(key, title, nav, icon, colour)`` for every module the phone can show.
 #:
 #: ``key``    — the mobile module key (matches MODULE_NAV in the RN app)
@@ -37,8 +39,9 @@ MOBILE_MODULES = [
     # Layer sits after Hatchery, as on the web. Its screens are described by the server
     # (layer/api.py manifest), so they are deliberately NOT in PHONE_SCREENS: that list is
     # mirrored into the app's code, and a screen listed there would need an app rebuild every
-    # time Layer changes. The module switch is the phone-side control; the web matrix still
-    # governs each tab.
+    # time Layer changes. The module switch is the phone-side control; its screens also get rows
+    # on the Mobile Access page, read from the server's manifest sources (layer.api.phone_tabs),
+    # and the web matrix still governs each tab.
     ("layer",     "Layer",      "layer",         "fa-solid fa-egg",           "#ca8a04"),
     ("inventory", "Inventory",  "inventory",     "fa-solid fa-boxes-stacked", "#0891b2"),
     ("sales",     "Sales",      "sales",         "fa-solid fa-cart-shopping", "#16a34a"),
@@ -260,6 +263,29 @@ REPORT_TABS = dict(PHONE_REPORTS)
 GOVERNED_TABS = set(SCREEN_TABS) | set(REPORT_TAB_LIST)
 
 
+@functools.lru_cache(maxsize=1)
+def _layer_screens():
+    """``((tab, kind), …)`` for Layer's phone screens, read from the server's own manifest sources.
+
+    Layer is deliberately not in ``PHONE_SCREENS``: that list is mirrored into the app's code, and a screen
+    added there would need an app rebuild every time Layer changes. The phone renders Layer from a manifest the
+    server writes, and the Layer API already asks ``mobile_can`` for every screen, so listing the same screens
+    here is all it takes for Mobile Access to govern them. Lazy: ``layer.api`` imports a great deal."""
+    from layer.api import phone_tabs
+
+    return tuple(phone_tabs())
+
+
+def governed_tabs():
+    """Every tab Mobile Access has an opinion about: the app's screens and reports, and Layer's screens."""
+    return GOVERNED_TABS | {tab for tab, _kind in _layer_screens()}
+
+
+def view_only_tabs():
+    """Tabs with one meaningful action: the reports, Layer's reports, and Layer's dashboard."""
+    return set(REPORT_TABS.values()) | {tab for tab, kind in _layer_screens() if kind in ("report", "dashboard")}
+
+
 def _tab_labels():
     """``{tab_code: label}`` from the web registry — the single title source."""
     from user.access import iter_tabs
@@ -351,6 +377,17 @@ def screens_by_module():
                 "kind": kind,
                 "actions": ["view"] if kind == "report" else screen_actions(tab),
             })
+    # Layer: described by the server, so the rows below follow whatever its manifest offers.
+    for tab, kind in _layer_screens():
+        nav = navs.get(tab)
+        if nav is None or tab not in labels:
+            continue
+        view_only = kind in ("report", "dashboard")
+        by_nav.setdefault(nav, []).append({
+            "key": tab, "tab": tab, "title": labels[tab],
+            "kind": "report" if kind == "report" else "screen",
+            "actions": ["view"] if view_only else screen_actions(tab),
+        })
 
     out = []
     for key, title, nav, _icon, _colour in MOBILE_MODULES:
@@ -610,9 +647,9 @@ def mobile_can(user, tab_code, action="view"):
     perms = screen_perms(user)
     if perms is None:
         return True
-    if tab_code not in GOVERNED_TABS:
+    if tab_code not in governed_tabs():
         return True             # no phone surface owns it — not ours to refuse
-    if tab_code in REPORT_TABS.values() and action != "view":
+    if tab_code in view_only_tabs() and action != "view":
         return True             # a report has only one meaningful action
     if tab_code not in decided_screens(user):
         return True             # added to the registry since the last save
@@ -700,7 +737,7 @@ def unbuilt_by_module():
         rows = [
             {"tab": tab, "title": labels.get(tab, tab)}
             for tab in sorted(NAV_GROUPS.get(nav, set()))
-            if tab not in GOVERNED_TABS and tab in labels
+            if tab not in governed_tabs() and tab in labels
         ]
         out[key] = sorted(rows, key=lambda r: r["title"])
     return out
