@@ -821,5 +821,18 @@ document.addEventListener('click', function (e) {
   });
 });
 {% endif %}
+
+(function () {
+  const q = s => document.querySelector(s);
+  const v = s => { const e = q(s); return e ? e.value : ''; };
+  const n = s => { const e = q(s); if (!e) return ''; const x = parseFloat(String(e.value !== undefined && e.value !== '' ? e.value : e.textContent).replace(/,/g, '')); return x > 0 ? x : ''; };
+  // Duplicate alert: the same supplier, day and net amount, or a Bill No that supplier already used.
+  DupAlert.watch({
+    key: 'general_purchase', single: true,
+    table: q('#general-purchase-form .card'), form: q('#general-purchase-form'),
+    rows: () => [q('#general-purchase-form')],
+    params: () => ({date: v('#date'), supplier: v('#supplier'), amount: n('#net_amount_preview'), bill_no: v('[name=bill_no]').trim()}),
+  });
+})();
 </script>
 {% endblock %}

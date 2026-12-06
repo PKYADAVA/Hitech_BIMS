@@ -253,5 +253,22 @@ if (editId) {
 } else {
   row();
 }
+
+// Duplicate alert: the same item and quantity already received at this place on this date.
+DupAlert.watch({
+  key: 'stock_receive',
+  table: get('row-table'),
+  form: get('stock-receive-form'),
+  exclude: editId,
+  params: tr => {
+    const loc = parseLocation(tr.querySelector('.location').value);
+    const qty = parseFloat(tr.querySelector('.quantity').value) || 0;
+    if (!loc) return null;
+    const p = {date: get('date').value, item: tr.querySelector('.item').value,
+               quantity: qty > 0 ? qty : ''};
+    p[loc.type] = loc.id;
+    return p;
+  },
+});
 </script>
 {% endblock %}

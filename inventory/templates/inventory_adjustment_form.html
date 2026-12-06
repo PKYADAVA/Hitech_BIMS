@@ -303,5 +303,23 @@ if (editId) {
 } else {
   row();
 }
+
+// Duplicate alert: the same item and quantity already adjusted at this place on this date.
+DupAlert.watch({
+  key: 'inventory_adjustment',
+  table: get('row-table'),
+  form: get('inventory-adjustment-form'),
+  exclude: editId,
+  params: tr => {
+    const loc = parseLocation(get('location').value);
+    const qty = parseFloat(tr.querySelector('.quantity').value) || 0;
+    const p = {date: get('date').value, item: tr.querySelector('.item').value,
+               quantity: qty > 0 ? qty : ''};
+    // The bill number belongs to the whole document: ask it once, on row 1.
+    if (tr === get('row-table').tBodies[0].rows[0]) p.bill_no = get('bill-no').value.trim();
+    if (loc) p[loc.type] = loc.id;
+    return p;
+  },
+});
 </script>
 {% endblock %}
