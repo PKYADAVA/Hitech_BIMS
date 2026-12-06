@@ -44,20 +44,20 @@
                  font-weight:600; font-size:1.02rem; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
     .wa-scroll { max-height:max(360px, calc(100vh - 250px)); overflow:auto; border:1px solid var(--wa-border); border-top:0; border-radius:0 0 10px 10px; }
     /* min-width keeps the 9 columns tappable; the container scrolls horizontally on small screens. */
-    .wa-matrix { width:100%; min-width:900px; border-collapse:collapse; table-layout:fixed; }
-    .wa-matrix th, .wa-matrix td { padding:8px 4px; border-bottom:1px solid #f1eef7; }
-    .wa-matrix thead th { background:var(--wa-purple-soft); color:var(--wa-purple); position:sticky; top:0; z-index:1; font-size:.82rem; }
+    .wa-matrix { width:100%; min-width:780px; border-collapse:collapse; table-layout:fixed; }
+    .wa-matrix th, .wa-matrix td { padding:3px 4px; border-bottom:1px solid #f1eef7; }
+    .wa-matrix thead th { background:var(--wa-purple-soft); color:var(--wa-purple); position:sticky; top:0; z-index:1; font-size:.8rem; line-height:1.2; }
     .wa-matrix th.link-cell, .wa-matrix td.link-cell { text-align:left; width:auto; }
     .wa-matrix th.act-col, .wa-matrix td.act-col { text-align:center; width:7%; }
     .wa-inert { color:#b45309; font-weight:700; cursor:help; }
     .wa-inert-note { font-size:.75rem; color:#8494ab; margin:8px 2px 0; }
-    .wa-cat-row td { background:#f7f1ff; font-weight:700; font-size:.92rem; }
+    .wa-cat-row td { background:#f7f1ff; font-weight:700; font-size:.88rem; }
     .wa-mod-row td { background:#fcfaff; font-weight:600; }
-    .wa-tab-row td.link-cell { font-weight:400; }
+    .wa-tab-row td.link-cell { font-weight:400; font-size:.85rem; }
     .wa-tab-row:hover td { background:#faf7ff; }
     /* Bigger, higher-contrast checkboxes so ticks are easy to see and hit. */
     .wa-matrix .form-check-input { margin:0; float:none; vertical-align:middle; cursor:pointer;
-        width:19px; height:19px; border:1.6px solid #b7add1; border-radius:5px; background-color:#fff; }
+        width:17px; height:17px; border:1.6px solid #b7add1; border-radius:5px; background-color:#fff; }
     .wa-matrix .form-check-input:hover { border-color:var(--wa-purple); box-shadow:0 0 0 2px rgba(111,66,193,.12); }
     .wa-matrix .form-check-input:focus { border-color:var(--wa-purple); box-shadow:0 0 0 .2rem rgba(111,66,193,.25); }
     .wa-matrix .form-check-input:checked,
@@ -66,8 +66,8 @@
     /* The category / module / tab "is this reachable" boxes. They are all
        .at-all now (access_tree.js drives them from data-scope-*), so size them
        by where they sit rather than by three separate class names. */
-    .wa-matrix .at-all { width:18px; height:18px; }
-    .wa-matrix thead th input { margin-top:4px; width:18px; height:18px; }
+    .wa-matrix .at-all { width:17px; height:17px; }
+    .wa-matrix thead th input { margin-top:2px; width:17px; height:17px; }
     /* Tree node: indentation is driven by the level, chevron + icon + label. */
     .wa-node { display:flex; align-items:center; gap:6px; white-space:nowrap; }
     .wa-lvl0 { padding-left:2px; }
@@ -81,6 +81,17 @@
     .wa-mod-row .wa-ficon { color:#c8922a; }
     .wa-tab-row .wa-ficon { color:#9aa4b2; }
     .wa-spacer { display:inline-block; width:14px; flex:0 0 auto; }
+    /* Hide-in-menu eye beside a name: a real checkbox (still named menu_hide) made invisible and drawn as an eye. */
+    .wa-eye { position:relative; margin-left:auto; margin-right:8px; flex:0 0 auto; display:inline-flex; align-items:center;
+              justify-content:center; width:26px; height:22px; border-radius:6px; color:#8a63c9; font-size:.8rem; cursor:pointer; }
+    .wa-eye:hover { background:var(--wa-purple-soft); }
+    .wa-matrix .wa-eye input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+    .wa-eye .fa-eye-slash { display:none; }
+    .wa-eye input:checked ~ .fa-eye { display:none; }
+    .wa-eye input:checked ~ .fa-eye-slash { display:inline; color:#b45309; }
+    .wa-eye:has(input:checked) { background:#fdf1e3; }
+    .wa-eye:has(input:focus-visible) { outline:2px solid var(--wa-purple); }
+    .wa-node:has(.wa-eye input:checked) .wa-name { opacity:.55; }
     .wa-treebar { display:flex; gap:10px; align-items:center; padding:8px 2px; }
     .wa-treebar a { font-size:.85rem; cursor:pointer; text-decoration:none; color:var(--wa-purple); }
 
@@ -160,7 +171,6 @@
                     {% for action in actions %}
                     <th class="ds-num act-col">{% if action == "whatsapp" %}WhatsApp{% elif action == "sms" %}SMS{% else %}{{ action|capfirst }}{% endif %}{% if action in unenforced_actions %}<sup class="wa-inert" title="Stored, but nothing checks this yet">*</sup>{% endif %}<br><input type="checkbox" class="form-check-input at-all" data-action="{{ action }}" title="Select all {{ action }}"></th>
                     {% endfor %}
-                    <th class="ds-num act-col" title="Leaves the entry out of the menu. The permissions stay as ticked.">Hide in menu</th>
                 </tr>
             </thead>
             <tbody>
@@ -171,13 +181,13 @@
                             <span class="wa-toggle at-toggle" data-at-folder="c-{{ section.cid }}"><i class="fas fa-chevron-down wa-caret"></i></span>
                             <i class="fas fa-folder-open wa-ficon"></i>
                             <input type="checkbox" class="form-check-input at-all" data-at-mode="any" data-scope-cat="{{ section.cid }}">
-                            <span>{{ section.category }}</span>
+                            <span class="wa-name">{{ section.category }}</span>
+                            <label class="wa-eye" title="Hide from the menu. The permissions stay as ticked."><input type="checkbox" name="menu_hide" value="{{ section.key }}" {% if section.hidden %}checked{% endif %} aria-label="Hide {{ section.category }} from the menu"><i class="fas fa-eye" aria-hidden="true"></i><i class="fas fa-eye-slash" aria-hidden="true"></i></label>
                         </span>
                     </td>
                     {% for action in actions %}
                     <td class="act-col"><input type="checkbox" class="form-check-input at-all" data-scope-cat="{{ section.cid }}" data-action="{{ action }}"></td>
                     {% endfor %}
-                    <td class="act-col wa-hide-cell"><input type="checkbox" class="form-check-input" name="menu_hide" value="{{ section.key }}" {% if section.hidden %}checked{% endif %} title="Hide from the menu. The permissions stay as ticked."></td>
                 </tr>
                 {% for module in section.modules %}
                 <tr class="wa-mod-row child-of-c-{{ section.cid }}" data-cat="{{ section.cid }}" data-mod="{{ module.mid }}">
@@ -186,13 +196,13 @@
                             <span class="wa-toggle at-toggle" data-at-folder="m-{{ module.mid }}"><i class="fas fa-chevron-down wa-caret"></i></span>
                             <i class="fas fa-folder-open wa-ficon"></i>
                             <input type="checkbox" class="form-check-input at-all" data-at-mode="any" data-scope-mod="{{ module.mid }}">
-                            <span>{{ module.label }}</span>
+                            <span class="wa-name">{{ module.label }}</span>
+                            <label class="wa-eye" title="Hide from the menu. The permissions stay as ticked."><input type="checkbox" name="menu_hide" value="{{ module.key }}" {% if module.hidden %}checked{% endif %} aria-label="Hide {{ module.label }} from the menu"><i class="fas fa-eye" aria-hidden="true"></i><i class="fas fa-eye-slash" aria-hidden="true"></i></label>
                         </span>
                     </td>
                     {% for action in actions %}
                     <td class="act-col"><input type="checkbox" class="form-check-input at-all" data-scope-mod="{{ module.mid }}" data-action="{{ action }}"></td>
                     {% endfor %}
-                    <td class="act-col wa-hide-cell"><input type="checkbox" class="form-check-input" name="menu_hide" value="{{ module.key }}" {% if module.hidden %}checked{% endif %} title="Hide from the menu. The permissions stay as ticked."></td>
                 </tr>
                 {% for tab in module.tabs %}
                 <tr class="wa-tab-row child-of-c-{{ section.cid }} child-of-m-{{ module.mid }}" data-cat="{{ section.cid }}" data-mod="{{ module.mid }}">
@@ -201,13 +211,13 @@
                             <span class="wa-spacer"></span>
                             <i class="fas fa-file-lines wa-ficon"></i>
                             <input type="checkbox" class="form-check-input at-all" data-at-mode="any" data-scope-tab="{{ tab.code }}" title="Select all permissions for this tab">
-                            <span>{{ tab.label }}</span>
+                            <span class="wa-name">{{ tab.label }}</span>
+                            <label class="wa-eye" title="Hide from the menu. The permissions stay as ticked."><input type="checkbox" name="menu_hide" value="{{ tab.key }}" {% if tab.hidden %}checked{% endif %} aria-label="Hide {{ tab.label }} from the menu"><i class="fas fa-eye" aria-hidden="true"></i><i class="fas fa-eye-slash" aria-hidden="true"></i></label>
                         </span>
                     </td>
                     {% for cell in tab.cells %}
                     <td class="act-col">{% if cell.applies %}<input type="checkbox" class="form-check-input wa-cell at-cell" name="perm_{{ tab.code }}_{{ cell.action }}" data-action="{{ cell.action }}" data-scope-cat="{{ section.cid }}" data-scope-mod="{{ module.mid }}" data-scope-tab="{{ tab.code }}" {% if cell.checked %}checked{% endif %}>{% endif %}</td>
                     {% endfor %}
-                    <td class="act-col wa-hide-cell"><input type="checkbox" class="form-check-input" name="menu_hide" value="{{ tab.key }}" {% if tab.hidden %}checked{% endif %} title="Hide from the menu. The permissions stay as ticked."></td>
                 </tr>
                 {% endfor %}
                 {% endfor %}

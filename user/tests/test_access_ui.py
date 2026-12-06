@@ -201,3 +201,40 @@ class AccessEditorUiTests(StaticLiveServerTestCase):
         self.assertNotEqual(
             self.page.locator(".da-row").first.get_attribute("data-key"), first_key)
 
+
+    # ---- hide in menu: the eye beside a name -----------------------------------
+
+    def test_the_eye_beside_a_name_hides_it_from_the_menu_and_saves(self):
+        """There is no Hide in menu column any more: an eye beside each name
+        toggles the same menu_hide box, and Update saves it."""
+        from user.access import menu_key
+        from user.models import GroupAccessProfile
+        self.open(f"/manage_groups/?group={self.group.id}")
+        self.assertEqual(self.page.locator("th", has_text="Hide in menu").count(), 0)
+
+        row = self.page.locator(".wa-tab-row", has=self.page.locator("[data-scope-tab='daily_entry_list']")).first
+        eye = row.locator(".wa-eye")
+        box = eye.locator("input")
+        self.assertFalse(box.is_checked())
+        self.assertTrue(eye.locator(".fa-eye").is_visible())
+        self.assertFalse(eye.locator(".fa-eye-slash").is_visible())
+
+        eye.click()
+        self.assertTrue(box.is_checked())
+        self.assertFalse(eye.locator(".fa-eye").is_visible())
+        self.assertTrue(eye.locator(".fa-eye-slash").is_visible())
+        shots = os.environ.get("ACCESS_UI_SHOTS")
+        if shots:
+            row.scroll_into_view_if_needed()
+            self.page.locator(".wa-header").scroll_into_view_if_needed()
+            self.page.screenshot(path=os.path.join(shots, "group_matrix.png"))
+
+        self.page.locator("button[type=submit]", has_text="Update Group").click()
+        self.page.wait_for_load_state("networkidle")
+        hidden = GroupAccessProfile.objects.get(group=self.group).menu_hidden
+        self.assertEqual(hidden, [menu_key("tab", "daily_entry_list")])
+        # reopened: still shown hidden, and its permissions are untouched
+        self.open(f"/manage_groups/?group={self.group.id}")
+        self.assertTrue(self.page.locator(".wa-tab-row", has=self.page.locator("[data-scope-tab='daily_entry_list']"))
+                        .first.locator(".wa-eye input").is_checked())
+        self.assertTrue(GroupTabPermission.objects.get(group=self.group, tab_code="daily_entry_list").can_view)
