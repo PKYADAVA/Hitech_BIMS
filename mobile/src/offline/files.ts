@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 
 import { mimeFromName } from "@/capture";
+import { toHex } from "@/offline/evidence";
 import { OfflineFile } from "@/offline/types";
 
 /**
@@ -48,9 +49,11 @@ export async function persistForOffline(
   const name = givenName || uri.split("/").pop()?.split("?")[0] || `${field}.jpg`;
   const type = givenType || mimeFromName(name);
 
+  const captured_at = new Date().toISOString();
+
   if (Platform.OS === "web") {
     const blob = await (await fetch(uri)).blob();
-    return { field, uri: await toDataUrl(blob), name, type };
+    return { field, uri: await toDataUrl(blob), name, type, size: blob.size, captured_at };
   }
 
   const { File } = await import("expo-file-system");
@@ -60,7 +63,27 @@ export async function persistForOffline(
   const safe = name.replace(/[\\/:*?"<>|]/g, "_");
   const target = new File(dir, `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safe}`);
   new File(uri).copy(target);
-  return { field, uri: target.uri, name, type };
+  // Hashed from the durable copy, which is the file that will actually be sent.
+  const evidence = await fingerprint(target.uri);
+  return { field, uri: target.uri, name, type, captured_at, ...evidence };
+}
+
+/**
+ * SHA-256 and size of a local file, or an empty object if either cannot be
+ * read. Never throws: a photo without a checksum is still a photo worth
+ * sending, and evidence must never be the reason a save fails.
+ */
+export async function fingerprint(uri: string): Promise<{ sha256?: string; size?: number }> {
+  if (Platform.OS === "web" || !uri.startsWith("file:")) return {};
+  try {
+    const { File } = await import("expo-file-system");
+    const Crypto = await import("expo-crypto");
+    const bytes = await new File(uri).bytes();
+    const digest = await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, bytes);
+    return { sha256: toHex(digest), size: bytes.length };
+  } catch {
+    return {};
+  }
 }
 
 /** Read a blob back as a data: uri, the only durable form the browser has. */

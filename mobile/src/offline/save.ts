@@ -2,7 +2,8 @@ import { onlineManager } from "@tanstack/react-query";
 import { Platform } from "react-native";
 
 import { http } from "@/api/client";
-import { persistForOffline } from "./files";
+import { EVIDENCE_HEADER, FileEvidence, buildEvidenceHeader } from "./evidence";
+import { fingerprint, persistForOffline } from "./files";
 import { currentDeviceId, newLocalId, nextOfflineNumber } from "./identity";
 import { currentQueueUser, insertEntry } from "./queue";
 import { OfflineEntry, PRIORITY, SyncMethod } from "./types";
@@ -192,9 +193,12 @@ async function sendNow(spec: SaveSpec, localId: string): Promise<unknown> {
       if (value === undefined || value === null) continue;
       form.append(field, String(value));
     }
+    const evidence: FileEvidence[] = [];
     for (const file of spec.body!.files!) {
       const { field, uri } = file;
       const name = file.name || uri.split("/").pop()?.split("?")[0] || `${field}.jpg`;
+      // Checksum for the ERP to keep with the transaction; empty if unreadable.
+      evidence.push({ field, name, captured_at: new Date().toISOString(), ...(await fingerprint(uri)) });
       if (Platform.OS === "web") {
         form.append(field, await (await fetch(uri)).blob(), name);
       } else {
@@ -204,6 +208,8 @@ async function sendNow(spec: SaveSpec, localId: string): Promise<unknown> {
     }
     body = form;
     headers["Content-Type"] = Platform.OS === "web" ? undefined : "multipart/form-data";
+    const evidenceHeader = buildEvidenceHeader(evidence);
+    if (evidenceHeader) headers[EVIDENCE_HEADER] = evidenceHeader;
   }
   const method = spec.method.toLowerCase() as "post" | "put" | "patch";
   return (await http[method](spec.path, body, { headers })).data?.data;

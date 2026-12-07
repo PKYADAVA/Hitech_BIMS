@@ -1,4 +1,6 @@
+import json
 import logging
+import re
 
 from django.db import DatabaseError, IntegrityError, transaction
 from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
@@ -14,8 +16,49 @@ HEADER = "HTTP_IDEMPOTENCY_KEY"
 OFFLINE_NO_HEADER = "HTTP_X_OFFLINE_NO"
 OFFLINE_AT_HEADER = "HTTP_X_OFFLINE_CREATED_AT"
 DEVICE_HEADER = "HTTP_X_DEVICE_ID"
+# Checksums of the photos that travel with the write (see _parse_evidence).
+EVIDENCE_HEADER = "HTTP_X_EVIDENCE"
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 API_PREFIX = "/api/"
+
+_HEX64 = re.compile(r"^[0-9a-f]{64}$")
+_MAX_EVIDENCE_HEADER = 4000
+_MAX_EVIDENCE_FILES = 12
+
+
+def _parse_evidence(raw):
+    """The photo checksums the phone reported, cleaned, or None.
+
+    The header is written by the phone, so nothing in it is trusted: it is size
+    capped, must be a JSON list, and only well-formed entries are kept, with
+    every string clipped. Never fatal — a write whose evidence cannot be read
+    is still a write the ERP wants, so a bad header just records nothing.
+    """
+    if not raw or len(raw) > _MAX_EVIDENCE_HEADER:
+        return None
+    try:
+        items = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(items, list):
+        return None
+    kept = []
+    for item in items[:_MAX_EVIDENCE_FILES]:
+        if not isinstance(item, dict):
+            continue
+        digest = item.get("h")
+        if not isinstance(digest, str) or not _HEX64.match(digest):
+            continue
+        size = item.get("s")
+        kept.append({
+            "field": str(item.get("f", ""))[:100],
+            "name": str(item.get("n", ""))[:200],
+            "sha256": digest,
+            "size": size if isinstance(size, int) and not isinstance(size, bool)
+            and 0 <= size < 10**10 else None,
+            "captured_at": str(item.get("t", ""))[:40],
+        })
+    return kept or None
 
 
 def _parse_when(value):
@@ -160,7 +203,8 @@ class IdempotencyMiddleware:
                     offline_no=request.META.get(OFFLINE_NO_HEADER, "")[:32],
                     device_id=request.META.get(DEVICE_HEADER, "")[:120],
                     device_created_at=_parse_when(request.META.get(OFFLINE_AT_HEADER)),
-                    server_received_at=timezone.now())
+                    server_received_at=timezone.now(),
+                    evidence=_parse_evidence(request.META.get(EVIDENCE_HEADER)))
         except IntegrityError:
             # The key is already held. This is the mechanism, not a fault.
             return self._already_seen(key, user)

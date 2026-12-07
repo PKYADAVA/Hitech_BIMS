@@ -27,6 +27,8 @@ OPEN_TO_ANY_LOGIN = {
     # Signing in, and the phone looking after itself.
     "LoginView", "LogoutView", "RefreshView", "ChangePasswordView",
     "SyncHeartbeatView", "DeviceRegisterView", "DeviceTestView",
+    # The phone reporting its own errors (scrubbed, capped per user, read-only for admins).
+    "MobileEventsView",
     # Field work on one's own day: using the screen is what these are for, and
     # the views hold them to the person's own route and trip.
     "CheckInView", "CheckOutView", "StartTripView", "SupervisorTripWriteView",

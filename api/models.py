@@ -59,6 +59,12 @@ class IdempotencyRecord(models.Model):
     # destination would send the browser nowhere. The phone's writes answer in
     # JSON and leave this empty.
     location = models.CharField(max_length=500, blank=True, default="")
+    # Tamper-evidence for the photos that came with this write: one entry per
+    # photo, {field, name, sha256, size, captured_at}, as the phone reported them
+    # at capture. Null when the phone sent none (an older build, or a write with
+    # no photos). This is what the PHONE claims; the server has not yet hashed
+    # the received file to compare, so a match is not proven here.
+    evidence = models.JSONField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -146,3 +152,62 @@ class DeviceSyncState(models.Model):
     def is_silent(self):
         """The phone itself has stopped reporting — no coverage, or not in use."""
         return bool(self.last_seen_at and self.last_seen_at < _hours_ago(self.SILENT_AFTER_HOURS))
+
+
+class MobileEvent(models.Model):
+    """One thing that went wrong, or was slow, on a phone.
+
+    Crashes and failures on a handset in a shed are invisible to the office
+    unless the handset says so. The app records errors, failed or slow requests,
+    sync and upload failures and its start-up time, scrubs them on the device
+    (no passwords, tokens or money), and sends them in small batches. This is
+    where they land, for an administrator to read.
+
+    A report, not a record of business: nothing here is used by any transaction,
+    and it is safe to purge (see ``purge_mobile_events``). The phone is trusted
+    for nothing — ``detail`` is scrubbed again on arrival, and every text field
+    is clipped.
+    """
+
+    EVENT_TYPES = [
+        ("js_error", "App error"),
+        ("api_error", "Server request failed"),
+        ("slow_request", "Slow request"),
+        ("sync_failure", "Sync failure"),
+        ("upload_failure", "Upload failure"),
+        ("startup", "App start-up"),
+    ]
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                             on_delete=models.SET_NULL, related_name="mobile_events")
+    device_id = models.CharField(max_length=120, blank=True)
+    event_type = models.CharField(max_length=20, choices=EVENT_TYPES)
+    message = models.CharField(max_length=500, blank=True)
+    detail = models.JSONField(null=True, blank=True)
+    count = models.PositiveIntegerField(
+        default=1, help_text=_("How many identical events this one stands for"))
+
+    # What was true of the build and the handset.
+    app_version = models.CharField(max_length=40, blank=True)
+    ota_update_id = models.CharField(max_length=80, blank=True)
+    runtime_version = models.CharField(max_length=40, blank=True)
+    os = models.CharField(max_length=20, blank=True)
+    os_version = models.CharField(max_length=40, blank=True)
+    device_model = models.CharField(max_length=120, blank=True)
+
+    occurred_at = models.DateTimeField(null=True, blank=True,
+                                       help_text=_("When it happened on the device"))
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Mobile Event")
+        verbose_name_plural = _("Mobile Events")
+        ordering = ["-received_at"]
+        indexes = [
+            models.Index(fields=["received_at"]),
+            models.Index(fields=["event_type", "received_at"]),
+            models.Index(fields=["device_id"]),
+        ]
+
+    def __str__(self):
+        return f"{self.event_type}: {self.message[:60]}"
