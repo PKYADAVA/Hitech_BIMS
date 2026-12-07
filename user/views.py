@@ -2218,6 +2218,15 @@ MOBILE_REPORT_URL_NAMES = [
     "supervisor_trip_report",
 ]
 
+# The web pages the phone has no screen of its own for (Mobile Access's WEB_SCREENS) open the same
+# way. They are added here rather than listed twice, so a page cannot be offered without being
+# allowed, or allowed without being offered. user.api.MobileReportLinkView also asks whether the
+# user may view the page's tab before it mints the link.
+from user.services.mobile_access import WEB_SCREEN_URLS as _WEB_SCREEN_URLS  # noqa: E402
+
+MOBILE_REPORT_URL_NAMES += [name for name in _WEB_SCREEN_URLS.values()
+                            if name not in MOBILE_REPORT_URL_NAMES]
+
 
 def _is_allowed_report_path(path):
     for name in MOBILE_REPORT_URL_NAMES:

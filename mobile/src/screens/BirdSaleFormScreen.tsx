@@ -631,9 +631,37 @@ export function BirdSaleFormScreen({ route, navigation }: Props) {
 
   /* ---------------------------------------------------------------- render */
 
+  // Cancel and Submit stay on screen: the form is long enough that a footer
+  // scrolled to the bottom is a footer nobody finds. It goes inside the
+  // keyboard-avoiding view so the keyboard lifts it instead of covering it.
+  const footerBar = (
+    <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, spacing.sm) }]}>
+      <Pressable
+        style={styles.cancelBtn}
+        onPress={() => navigation.goBack()}
+        accessibilityRole="button"
+      >
+        <AppIcon name="close" size={18} color={colors.danger} />
+        <Text style={styles.cancelText}>Cancel</Text>
+      </Pressable>
+      <Pressable
+        style={[styles.submitBtn, saving && styles.submitBusy]}
+        onPress={submit}
+        disabled={saving}
+        accessibilityRole="button"
+      >
+        <AppIcon name="check" size={18} color="#fff" />
+        <Text style={styles.submitText}>
+          {saving ? (propose ? "Sending…" : "Saving…")
+                  : propose ? "Send for approval" : "Submit"}
+        </Text>
+      </Pressable>
+    </View>
+  );
+
   return (
     <View style={styles.screen}>
-      <KeyboardAwareScrollView contentContainerStyle={styles.content}>
+      <KeyboardAwareScrollView contentContainerStyle={styles.content} footer={footerBar}>
         {formError ? <Text style={styles.formError}>{formError}</Text> : null}
 
         <SaleTypePicker value={saleType} onChange={setSaleType} disabled={editing} />
@@ -669,31 +697,6 @@ export function BirdSaleFormScreen({ route, navigation }: Props) {
           </View>
         ) : null}
       </KeyboardAwareScrollView>
-
-      {/* Cancel and Submit stay on screen: the form is long enough that a
-          footer scrolled to the bottom is a footer nobody finds. */}
-      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, spacing.sm) }]}>
-        <Pressable
-          style={styles.cancelBtn}
-          onPress={() => navigation.goBack()}
-          accessibilityRole="button"
-        >
-          <AppIcon name="close" size={18} color={colors.danger} />
-          <Text style={styles.cancelText}>Cancel</Text>
-        </Pressable>
-        <Pressable
-          style={[styles.submitBtn, saving && styles.submitBusy]}
-          onPress={submit}
-          disabled={saving}
-          accessibilityRole="button"
-        >
-          <AppIcon name="check" size={18} color="#fff" />
-          <Text style={styles.submitText}>
-            {saving ? (propose ? "Sending…" : "Saving…")
-                    : propose ? "Send for approval" : "Submit"}
-          </Text>
-        </Pressable>
-      </View>
     </View>
   );
 }

@@ -154,15 +154,19 @@ class MobileAccessTests(TestCase):
         Gating them here would deny a request this page never claimed to
         govern, so they pass through even with every switch off."""
         from user.access import NAV_GROUPS
-        from user.services.mobile_access import NAV_MODULE, tab_is_mobile_allowed
+        from user.services.mobile_access import (NAV_MODULE, SCREEN_TABS, WEB_SCREEN_TABS,
+                                                 tab_is_mobile_allowed)
 
         ungated = sorted(set(NAV_GROUPS) - set(NAV_MODULE))
         self.assertTrue(ungated, "expected at least one nav with no phone module")
+        # The Alerts pages the phone shows (in its browser, or natively like Alert Configuration)
+        # sit under Users instead (WEB_HOME_NAV), so they follow that module and are no longer
+        # left alone.
 
         self.configure(**{k: False for k in ALL_KEYS})
         member = get_user_model().objects.get(pk=self.member.pk)
         for nav in ungated:
-            for tab in sorted(NAV_GROUPS[nav]):
+            for tab in sorted(NAV_GROUPS[nav] - WEB_SCREEN_TABS - set(SCREEN_TABS)):
                 with self.subTest(tab=tab):
                     self.assertTrue(tab_is_mobile_allowed(member, tab))
 
@@ -627,12 +631,14 @@ class MobileModuleRegistryTests(TestCase):
     def test_reports_land_in_their_own_section(self):
         from user.services.mobile_access import screen_tree
 
+        # View-only on the phone, but filed under Attendance by the web and the app alike.
+        elsewhere = {"team_attendance": "Attendance", "daily_attendance": "Attendance"}
         for key, _title, groups in screen_tree():
             for label, rows in groups:
                 for row in rows:
                     if row["kind"] == "report":
                         with self.subTest(module=key, tab=row["tab"]):
-                            self.assertEqual(label, "Reports")
+                            self.assertEqual(label, elsewhere.get(row["tab"], "Reports"))
 
     def test_a_report_row_offers_view_only(self):
         """Add/Edit/Delete on a report would be three boxes deciding nothing."""
@@ -647,13 +653,15 @@ class MobileModuleRegistryTests(TestCase):
 
     def test_every_screen_lands_in_exactly_one_module(self):
         from user.services.mobile_access import (PHONE_REPORTS, PHONE_SCREENS,
-                                                 _layer_screens, screens_by_module)
+                                                 WEB_SCREEN_TABS, _layer_screens,
+                                                 screens_by_module)
 
         placed = [s["tab"] for _k, _t, screens in screens_by_module() for s in screens]
         self.assertEqual(len(placed), len(set(placed)))
         self.assertEqual(set(placed),
                          {tab for _k, tab in PHONE_SCREENS + PHONE_REPORTS}
-                         | {tab for tab, _kind in _layer_screens()})
+                         | {tab for tab, _kind in _layer_screens()}
+                         | set(WEB_SCREEN_TABS))
 
     def test_only_the_four_enforceable_actions_are_offered(self):
         """print/save/update/favorite are already listed as ticks nothing
@@ -903,8 +911,8 @@ class UnbuiltScreenTests(TestCase):
         User = get_user_model()
         self.admin = User.objects.create_superuser("ub_admin", "u2@x.com", "Str0ngPass!")
         self.group = Group.objects.create(name="Unbuilt Group")
-        # Two attendance tabs the phone has no screen for, plus one it does.
-        for tab in ("daily_attendance", "mark_attendance", "leave_employee"):
+        # Two tabs the phone has no screen for, plus one it does.
+        for tab in ("leave_type", "payment_mode", "leave_employee"):
             GroupTabPermission.objects.create(group=self.group, tab_code=tab,
                                               can_view=True)
         self.client.force_login(self.admin)
@@ -924,13 +932,13 @@ class UnbuiltScreenTests(TestCase):
     def test_the_page_names_the_unbuilt_screens(self):
         html = self.html()
         self.assertIn("not built in the app yet", html)
-        self.assertIn("Daily Attendance", html)
-        self.assertIn("Mark Attendance", html)
+        self.assertIn("Leave Type", html)
+        self.assertIn("Payment Mode Master", html)
 
     def test_it_renders_no_checkbox_for_them(self):
         """The whole reason they were left out — a box that decides nothing."""
         html = self.html()
-        for tab in ("daily_attendance", "mark_attendance"):
+        for tab in ("leave_type", "payment_mode"):
             for action in ("view", "add", "edit", "delete"):
                 with self.subTest(tab=tab, action=action):
                     self.assertNotIn(f'name="p_{tab}_{action}"', html)

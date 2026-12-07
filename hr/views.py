@@ -1835,13 +1835,15 @@ def _hhmm(minutes):
     return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
 
-def _attendance_rows(request):
+def _attendance_rows(params):
     """Active employees (optionally filtered) joined with their Attendance for
-    the requested date. Returns (rows, filters, option-lists)."""
-    department_id = (request.GET.get("department") or "").strip()
-    branch_id = (request.GET.get("branch") or "").strip()
-    shift_id = (request.GET.get("shift") or "").strip()
-    date_str = (request.GET.get("date") or "").strip()
+    the requested date. Returns (rows, filters, option-lists).
+
+    ``params`` is the query string: the web pages and the phone report share this."""
+    department_id = (params.get("department") or "").strip()
+    branch_id = (params.get("branch") or "").strip()
+    shift_id = (params.get("shift") or "").strip()
+    date_str = (params.get("date") or "").strip()
     on_date = parse_date(date_str) if date_str else timezone.localdate()
 
     employees = (Employee.objects.filter(relieve=False)
@@ -2072,11 +2074,18 @@ def team_attendance(request):
     link (report_to is free text), so branch is the only reliable grouping
     available without a schema change; access itself is still gated by the
     team_attendance tab permission, same as any other tab."""
+    data = team_attendance_data(request.user)
+    return render(request, "team_attendance.html", data or {"no_branch": True})
+
+
+def team_attendance_data(user):
+    """Today's status for the viewer's branch, or None when their login has no
+    employee or branch. Shared with the phone report."""
     from tracking.models import EmployeeGpsAttendance
 
-    employee = getattr(request.user, "employee", None)
+    employee = getattr(user, "employee", None)
     if employee is None or not employee.branch_name:
-        return render(request, "team_attendance.html", {"no_branch": True})
+        return None
 
     today = timezone.localdate()
     teammates = list(Employee.objects.filter(
@@ -2102,11 +2111,11 @@ def team_attendance(request):
             **row,
         })
 
-    return render(request, "team_attendance.html", {
+    return {
         "branch_name": employee.branch_name,
         "today": today,
         "rows": rows,
-    })
+    }
 
 
 @login_required
@@ -2261,7 +2270,7 @@ def self_attendance_check_out(request):
 @login_required
 def daily_attendance(request):
     """HR > Attendance > Daily Attendance — dashboard for a date."""
-    rows, filters, options, on_date = _attendance_rows(request)
+    rows, filters, options, on_date = _attendance_rows(request.GET)
     return render(request, "daily_attendance.html", {
         "rows": rows, "filters": filters, "kpi": _attendance_kpis(rows),
         "on_date": on_date, **options,
@@ -2284,27 +2293,20 @@ def daily_attendance_delete(request, pk):
 @login_required
 def mark_attendance(request):
     """HR > Attendance > Mark Attendance — editable grid."""
-    rows, filters, options, on_date = _attendance_rows(request)
+    rows, filters, options, on_date = _attendance_rows(request.GET)
     return render(request, "mark_attendance.html", {
         "rows": rows, "filters": filters, "kpi": _attendance_kpis(rows),
         "on_date": on_date, **options,
     })
 
 
-@login_required
 @transaction.atomic
-def save_attendance(request):
-    """Upsert one Attendance row per employee for a date (from the grid)."""
-    if request.method != "POST":
-        return JsonResponse({"error": "Invalid request method."}, status=400)
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
+def save_attendance_rows(on_date, rows):
+    """Upsert the marked rows for one date; returns how many were written.
 
-    on_date = parse_date(data.get("date") or "") or timezone.localdate()
+    The web grid and the phone's Mark Attendance both save through here."""
     saved = 0
-    for row in data.get("rows", []):
+    for row in rows:
         emp_id = row.get("employee_id")
         status = row.get("status") or ""
         if not emp_id or not status:
@@ -2333,6 +2335,22 @@ def save_attendance(request):
             },
         )
         saved += 1
+    return saved
+
+
+@login_required
+@transaction.atomic
+def save_attendance(request):
+    """Upsert one Attendance row per employee for a date (from the grid)."""
+    if request.method != "POST":
+        return JsonResponse({"error": "Invalid request method."}, status=400)
+    try:
+        data = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    on_date = parse_date(data.get("date") or "") or timezone.localdate()
+    saved = save_attendance_rows(on_date, data.get("rows", []))
     return JsonResponse({"message": f"Attendance saved for {saved} employee(s).", "saved": saved})
 
 
@@ -2794,10 +2812,14 @@ def _wants_excel(request):
 
 def _report_month(request):
     """The month a report is looking at, defaulting to the current one."""
+    return _month_of(request.GET)
+
+
+def _month_of(params):
     today = timezone.localdate()
     try:
-        year = int(request.GET.get("year") or today.year)
-        month = int(request.GET.get("month") or today.month)
+        year = int(params.get("year") or today.year)
+        month = int(params.get("month") or today.month)
     except (TypeError, ValueError):
         year, month = today.year, today.month
     if not 1 <= month <= 12:
@@ -2807,15 +2829,19 @@ def _report_month(request):
 
 def _report_employees(request):
     """Employees in scope, filtered by the report's own pickers."""
+    return _employees_for(request.GET)
+
+
+def _employees_for(params):
     from hr.services import reports as rpt
 
-    include_relieved = request.GET.get("include_relieved") == "1"
+    include_relieved = params.get("include_relieved") == "1"
     qs = rpt.active_employees(include_relieved=include_relieved)
     for param, field in (("department", "department_id"),
                          ("designation", "designation_id"),
                          ("warehouse", "warehouse_id"),
                          ("employee", "id")):
-        value = (request.GET.get(param) or "").strip()
+        value = (params.get(param) or "").strip()
         if value.isdigit():
             qs = qs.filter(**{field: int(value)})
     return qs

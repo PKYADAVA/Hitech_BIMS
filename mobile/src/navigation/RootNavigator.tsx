@@ -31,6 +31,7 @@ import { VoucherDetailScreen } from "@/screens/VoucherDetailScreen";
 import { VoucherFormScreen } from "@/screens/VoucherFormScreen";
 import { VoucherListScreen } from "@/screens/VoucherListScreen";
 import { PettyExpenseListScreen } from "@/screens/PettyExpenseListScreen";
+import { MarkAttendanceScreen } from "@/screens/MarkAttendanceScreen";
 import { HatchSettingFormScreen } from "@/screens/HatchSettingFormScreen";
 import { FarmerFarmSetupRequestFormScreen } from "@/screens/FarmerFarmSetupRequestFormScreen";
 import { FormScreen } from "@/screens/FormScreen";
@@ -229,6 +230,8 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
       <ModuleStack.Screen name="BirdSaleReceiptForm" component={BirdSaleReceiptFormScreen} />
       <ModuleStack.Screen name="DailyEntryGrid" component={DailyEntryGridScreen} />
       <ModuleStack.Screen name="MedicineEntryForm" component={MedicineEntryFormScreen} />
+      <ModuleStack.Screen name="MarkAttendance" component={MarkAttendanceScreen}
+        options={{ title: "Mark Attendance" }} />
       <ModuleStack.Screen name="PettyExpenseList" component={PettyExpenseListScreen}
         options={{ title: "Petty Expenses" }} />
       <ModuleStack.Screen name="VoucherList" component={VoucherListScreen}

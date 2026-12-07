@@ -15,6 +15,7 @@ from rest_framework.routers import DefaultRouter
 from account.api import register as register_account
 from account.api_write import write_urls as account_write_urls
 from account.models import ChartOfAccount
+from api.serializers import serializer_factory
 from inventory.api import (FarmBatchListView, StockTransferItemLookupView,
                            StockTransferStockLookupView)
 from broiler.api import (
@@ -35,6 +36,8 @@ from broiler.api import register as register_broiler
 from broiler.api_write import write_urls as broiler_write_urls
 from broiler.api_route import route_urls as broiler_route_urls
 from hatchery.api import ChangeRequestCreateView, ChangeRequestReviewView, TraySettingLookupView
+from alerthub.mobile_api import register as register_alert_rules
+from environmental_monitoring.api import register as register_environmental
 from hatchery.api import register as register_hatchery
 from hatchery.api_write import write_urls as hatchery_write_urls
 from inventory.api import register as register_inventory
@@ -45,6 +48,7 @@ from layer.api import layer_urls
 from hr.api_write import write_urls as hr_write_urls
 from purchase.api import register as register_purchase
 from purchase.api_write import write_urls as purchase_write_urls
+from picklist.api import PicklistFieldConfigView
 from sales.api import CustomerBalanceView
 from user.api import (AppVersionView, DashboardWidgetsView, MobileReportLinkView,
                       RoleMobileModuleView, RoleModuleView, RolesAccessView, RoleView,
@@ -64,7 +68,8 @@ from notification.api import (
     SmsTransactionPreviewView,
     SmsTransactionSendView,
 )
-from notification.models import SmsMessage, SmsSettings, SmsTemplate
+from notification.models import (SmsMessage, SmsSettings, SmsTemplate, WhatsappMessage,
+                                 WhatsappTemplate)
 from purchase.models import Supplier
 from sales.models import Customer
 
@@ -80,6 +85,14 @@ from .health import HealthView, ReadyView
 from .reports import (
     BatchSummaryReportView,
     ChickSaleReportView,
+    CustomerListReportView,
+    CustomerReceiptReportView,
+    FarmerLedgerReportView,
+    FarmerReconciliationReportView,
+    PettyCashStatementReportView,
+    PettyExpenseReportView,
+    TransferChargesReportView,
+    SupplierListReportView,
     ChicksPlacementReportView,
     DayRecordReportView,
     DeliveryChallanReportView,
@@ -89,6 +102,9 @@ from .reports import (
     IncubationReportView,
     LiftingReportView,
     LiveFlockReportView,
+    DailyAttendanceReportView,
+    TeamAttendanceReportView,
+    AttendanceRegisterReportView,
     MortalityTrendReportView,
 )
 from .monitoring import MobileEventsView
@@ -101,12 +117,23 @@ app_name = "api"
 router = DefaultRouter()
 register_broiler(router)
 register_hatchery(router)
+register_environmental(router)
+register_alert_rules(router)
 register_account(router)
 register_inventory(router)
 register_sales(router)
 register_purchase(router)
 register_hr(router)
 register_user(router)
+
+
+def _only_bank_cash(queryset, value):
+    """Narrow the accounts list to the Bank/Cash master ledgers (the web's own
+    ``bank_cash_accounts()``), when the caller passes ``bank_cash=1``."""
+    if value.lower() not in ("1", "true", "yes"):
+        return queryset
+    from account.services.bank_cash import bank_cash_accounts
+    return queryset.filter(id__in=bank_cash_accounts().values("id"))
 
 
 def register_shared(router: DefaultRouter) -> None:
@@ -120,7 +147,11 @@ def register_shared(router: DefaultRouter) -> None:
     register_model(router, "suppliers", Supplier, read_only=True,
                    search_fields=["code", "name"], ordering=["name"])
     register_model(router, "accounts", ChartOfAccount, read_only=True,
-                   search_fields=["code", "description"], ordering=["code"])
+                   search_fields=["code", "description"], ordering=["code"],
+                   # ?bank_cash=1 -> only the Bank/Cash master ledgers, which is
+                   # all the web offers for a Pay / Receipt Account. Without it a
+                   # clerk could post a receipt into a group head like "Assets".
+                   extra_filters={"bank_cash": _only_bank_cash})
 
 
 def register_sms(router: DefaultRouter) -> None:
@@ -134,6 +165,17 @@ def register_sms(router: DefaultRouter) -> None:
                    search_fields=["party_name", "mobile", "document_no"], cursor=True)
     # Gateway settings — editable; api_key is write-only (never returned on read).
     register_model(router, "sms/settings", SmsSettings, serializer=SmsSettingsSerializer)
+
+    # WhatsApp: read-only on the phone. A template's wording is owned by Meta and its send
+    # mapping is managed on the web page; the history is a log. The gateway's raw reply and
+    # the request context are left out of the log -- the phone only needs who, what, status.
+    register_model(router, "whatsapp/templates", WhatsappTemplate, read_only=True,
+                   search_fields=["key", "name", "module", "transaction", "template_name"],
+                   ordering=["module", "name"])
+    register_model(router, "whatsapp/messages", WhatsappMessage, read_only=True,
+                   serializer=serializer_factory(
+                       WhatsappMessage, exclude=["gateway_response", "api_request", "ip_address"]),
+                   search_fields=["party_name", "mobile", "document_no", "template_name"], cursor=True)
 
 
 register_shared(router)
@@ -217,6 +259,18 @@ urlpatterns = [
     path("reports/incubation", IncubationReportView.as_view(), name="report-incubation"),
     path("reports/delivery-challan", DeliveryChallanReportView.as_view(), name="report-delivery-challan"),
     path("reports/chick-sale", ChickSaleReportView.as_view(), name="report-chick-sale"),
+    path("reports/customer-list", CustomerListReportView.as_view(), name="report-customer-list"),
+    path("reports/supplier-list", SupplierListReportView.as_view(), name="report-supplier-list"),
+    path("reports/customer-receipt", CustomerReceiptReportView.as_view(), name="report-customer-receipt"),
+    path("reports/farmer-ledger", FarmerLedgerReportView.as_view(), name="report-farmer-ledger"),
+    path("reports/farmer-reconciliation", FarmerReconciliationReportView.as_view(),
+         name="report-farmer-reconciliation"),
+    path("reports/transfer-charges", TransferChargesReportView.as_view(), name="report-transfer-charges"),
+    path("reports/petty-expense", PettyExpenseReportView.as_view(), name="report-petty-expense"),
+    path("reports/petty-cash", PettyCashStatementReportView.as_view(), name="report-petty-cash"),
+    path("reports/team-attendance", TeamAttendanceReportView.as_view(), name="report-team-attendance"),
+    path("reports/daily-attendance", DailyAttendanceReportView.as_view(), name="report-daily-attendance"),
+    path("reports/attendance-register", AttendanceRegisterReportView.as_view(), name="report-attendance-register"),
     # SMS actions (not plain CRUD) — declared before the router so they win.
     path("sms/templates/<int:pk>/send", SmsTemplateSendView.as_view(), name="sms-template-send"),
     path("sms/messages/<int:pk>/retry", SmsMessageRetryView.as_view(), name="sms-message-retry"),
@@ -237,6 +291,8 @@ urlpatterns = [
          ChangeRequestReviewView.as_view(), name="change-request-review"),
     path("hatchery/change-requests/create",
          ChangeRequestCreateView.as_view(), name="change-request-create"),
+    # Admin-defined drop-down choices for the fields the web binds to a pick list.
+    path("picklists/field-config", PicklistFieldConfigView.as_view(), name="picklist-field-config"),
     # Access management (admin): role module toggles + user role assignment.
     path("user/users/create", UserCreateView.as_view(), name="user-create"),
     path("user/access/roles", RolesAccessView.as_view(), name="access-roles"),

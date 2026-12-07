@@ -119,6 +119,14 @@ export function FormControl({
     );
   }
 
+  if (field.filter && field.type === "date") {
+    return <DateControl filterLabel={field.label} value={value} onChange={onChange} />;
+  }
+
+  if (field.filter && field.type === "select") {
+    return <SelectControl field={field} value={value} fallbackLabel={fallbackLabel} onChange={onChange} />;
+  }
+
   if (field.type === "date") {
     return (
       <FieldShell label={field.label} required={field.required} error={error}>
@@ -191,17 +199,50 @@ export function FormControl({
   );
 }
 
-function DateControl({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+/** A filter's trigger: a small label over its value, short enough to sit two across. */
+function FilterBox({ label, text, onPress }: { label: string; text: string; onPress: () => void }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  return (
+    <Pressable
+      style={styles.filterBox}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}: ${text}`}
+    >
+      <View style={styles.filterText}>
+        <Text style={styles.filterLabel} numberOfLines={1}>{label}</Text>
+        <Text style={styles.filterValue} numberOfLines={1}>{text}</Text>
+      </View>
+      <AppIcon name="chevron-down" size={18} color={colors.textFaint} />
+    </Pressable>
+  );
+}
+
+function DateControl({
+  value,
+  onChange,
+  filterLabel,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  /** The label to carry, when drawn as a filter box. */
+  filterLabel?: string;
+}) {
   const styles = useStyles();
   const [show, setShow] = useState(false);
 
   return (
     <>
-      <Pressable style={styles.input} onPress={() => setShow(true)}>
-        <Text style={value ? styles.inputText : styles.placeholder}>
-          {value ? formatDate(value) : "Select date"}
-        </Text>
-      </Pressable>
+      {filterLabel ? (
+        <FilterBox label={filterLabel} text={value ? formatDate(value) : "Any"} onPress={() => setShow(true)} />
+      ) : (
+        <Pressable style={styles.input} onPress={() => setShow(true)}>
+          <Text style={value ? styles.inputText : styles.placeholder}>
+            {value ? formatDate(value) : "Select date"}
+          </Text>
+        </Pressable>
+      )}
       {show ? (
         <DatePicker
           value={value}
@@ -267,7 +308,7 @@ function SelectControl({
 
   const selectedLabel =
     options.find((o) => o.value === value)?.label ||
-    (value ? fallbackLabel || `#${value}` : "");
+    (value ? fallbackLabel || (field.binding ? value : `#${value}`) : "");
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -279,16 +320,20 @@ function SelectControl({
       {/* Greyed rather than hidden while it waits on an earlier field: the
           form should show what it is going to ask for, and the placeholder
           says what has to happen first. */}
-      <Pressable
-        style={[styles.input, field.disabled && styles.inputDisabled]}
-        disabled={field.disabled}
-        onPress={() => setOpen(true)}
-      >
-        <Text style={selectedLabel ? styles.inputText : styles.placeholder} numberOfLines={1}>
-          {selectedLabel || field.placeholder || `Select ${field.label.toLowerCase()}`}
-        </Text>
-        <AppIcon name="chevron-down" size={20} color={colors.textFaint} />
-      </Pressable>
+      {field.filter ? (
+        <FilterBox label={field.label} text={selectedLabel || field.placeholder || "All"} onPress={() => setOpen(true)} />
+      ) : (
+        <Pressable
+          style={[styles.input, field.disabled && styles.inputDisabled]}
+          disabled={field.disabled}
+          onPress={() => setOpen(true)}
+        >
+          <Text style={selectedLabel ? styles.inputText : styles.placeholder} numberOfLines={1}>
+            {selectedLabel || field.placeholder || `Select ${field.label.toLowerCase()}`}
+          </Text>
+          <AppIcon name="chevron-down" size={20} color={colors.textFaint} />
+        </Pressable>
+      )}
 
       <Modal visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
         <SafeAreaView style={styles.modal} edges={["top", "bottom"]}>
@@ -315,7 +360,7 @@ function SelectControl({
                     setOpen(false);
                   }}
                 >
-                  <Text style={styles.optionClear}>— None —</Text>
+                  <Text style={styles.optionClear}>{field.clearLabel ?? "— None —"}</Text>
                 </Pressable>
               ) : null
             }
@@ -545,6 +590,22 @@ const useStyles = makeStyles((colors) => ({
   readonlyText: { ...type.body, color: colors.textMuted, flex: 1 },
   inputText: { ...type.body, color: colors.text, flex: 1 },
   placeholder: { ...type.body, color: colors.textFaint, flex: 1 },
+  filterBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    minHeight: 46,
+    paddingLeft: spacing.md,
+    paddingRight: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+  },
+  filterText: { flex: 1, minWidth: 0 },
+  filterLabel: { ...type.caption, fontSize: 11, lineHeight: 14, color: colors.textMuted },
+  filterValue: { ...type.label, lineHeight: 18, color: colors.text },
   caret: { color: colors.textMuted, fontSize: 14, marginLeft: spacing.sm },
   switchRow: {
     flexDirection: "row",

@@ -8,16 +8,25 @@ Each returns the same generic shape so one mobile screen renders any report::
 """
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 from django.db.models import Count, Sum
-from django.utils import timezone
-from rest_framework.permissions import IsAuthenticated
+from django.utils import formats, timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from api.viewsets import V1ViewMixin
-from broiler.models import BirdSale, BroilerBatch, DailyEntry
+from account import petty_api
+from account.models import BankCashMaster
+from account.services import petty_expense
+from api.permissions import ReportPermission
+from api.viewsets import V1ViewMixin, scope_api_queryset
+from broiler.models import BirdSale, Branch, BroilerBatch, BroilerFarm, DailyEntry
+from broiler.views_farmer_ledger import _ledger, _reconciliation, _visible_farmers
+from Hitech_BIMS.entry_dates import date_from_query
+from hr.models import Department, Designation, Employee
+from hr.services import reports as hr_reports
+from hr.views import (_attendance_kpis, _attendance_rows, _employees_for, _month_of,
+                      team_attendance_data)
 from hatchery.models import (
     ChickSale,
     DeliveryChallan,
@@ -26,7 +35,14 @@ from hatchery.models import (
     HatchEntry,
     TraySetting,
 )
-from inventory.models import StockTransfer
+from inventory.models import StockTransfer, Warehouse
+from inventory.views import _charge_type_options, transfer_charges_data
+from purchase.models import Supplier
+from purchase.templatetags.purchase_extras import indian_currency
+from sales.models import Customer, CustomerGroup
+from sales.views import customer_receipt_data
+from user.services.party_list import party_list_data
+from user.services.scoping import branches_for, customers_for, farms_for, suppliers_for
 
 
 def _f(x) -> float:
@@ -39,16 +55,752 @@ def _i(x) -> int:
     return int(float(x or 0))
 
 
-class LiveFlockReportView(V1ViewMixin, APIView):
+class ReportView(V1ViewMixin, APIView):
+    """A report is read only with its own tab right, and over the user's own data.
+
+    ``tab_code`` is the web report's tab; ``scoped`` applies the same branch,
+    farm and warehouse limits the phone's lists of the same records do.
+    """
+
+    permission_classes = [ReportPermission]
+    tab_code = ""
+
+    def scoped(self, queryset):
+        return scope_api_queryset(self.request.user, queryset)
+
+
+class PartyListReportView(ReportView):
+    """A party master as a report: the web page's own filters, rows and totals.
+
+    The answer describes its filters so the phone's report screen can draw them,
+    and says its cells are ``formatted`` already (the web's dd-mm-yyyy dates and
+    grouped amounts must not be read again on the phone).
+    """
+
+    group_label = ""
+    group_field = ""
+
+    def party_queryset(self):
+        raise NotImplementedError
+
+    def group_choices(self):
+        raise NotImplementedError
+
+    def get(self, request):
+        queryset = self.party_queryset()
+        data = party_list_data(request.query_params, model=queryset.model,
+                               queryset=queryset, group_field=self.group_field)
+        columns, totals = data["columns"], data["totals"]
+
+        # The name heads each card; the rest follow in the master's own order.
+        order = sorted(range(len(columns)), key=lambda i: columns[i]["name"] != "name")
+        rows = [{columns[i]["name"]: row["cells"][i] for i in order if row["cells"][i] != ""}
+                for row in data["rows"]]
+        return Response({
+            "generated": str(timezone.localdate()),
+            "formatted": True,
+            "labels": {c["name"]: c["label"] for c in columns},
+            "filters": [
+                {"name": "q", "label": "Search", "type": "search", "value": data["q"],
+                 "placeholder": "Name, code, GSTIN or mobile"},
+                {"name": "group", "label": self.group_label, "type": "select", "value": data["group"],
+                 "options": [{"value": v, "label": label} for v, label in self.group_choices()]},
+                {"name": "gst", "label": "GSTIN", "type": "select", "value": data["gst"],
+                 "options": [{"value": "with", "label": "With GSTIN"},
+                             {"value": "without", "label": "Without GSTIN"}]},
+            ],
+            "totals": {
+                "Listed": totals["count"],
+                "With GSTIN": totals["with_gstin"],
+                "Credit Limit": f"{totals['credit_limit']:,.2f}",
+                "Opening": f"{totals['opening']:,.2f}",
+            },
+            "rows": rows,
+        })
+
+
+class CustomerListReportView(PartyListReportView):
+    """GET /reports/customer-list — Sales > Reports > Customer List."""
+
+    tab_code = "customer_list_report"
+    group_label = "Customer Group"
+    group_field = "customer_group_id"
+
+    def party_queryset(self):
+        return customers_for(self.request.user,
+                             Customer.objects.select_related("customer_group").order_by("name"))
+
+    def group_choices(self):
+        return [(str(g.id), g.description or g.code)
+                for g in CustomerGroup.objects.order_by("description", "code")]
+
+
+class SupplierListReportView(PartyListReportView):
+    """GET /reports/supplier-list — Purchase > Reports > Supplier List."""
+
+    tab_code = "supplier_list_report"
+    group_label = "Supplier Group"
+    group_field = "supplier_group"
+
+    def party_queryset(self):
+        return suppliers_for(self.request.user, Supplier.objects.order_by("name"))
+
+    def group_choices(self):
+        return [(g, g) for g in Supplier.objects
+                .exclude(supplier_group__isnull=True).exclude(supplier_group="")
+                .values_list("supplier_group", flat=True).distinct().order_by("supplier_group")]
+
+
+def _choices(pairs):
+    return [{"value": str(value), "label": label} for value, label in pairs]
+
+
+class CustomerReceiptReportView(ReportView):
+    """GET /reports/customer-receipt — Sales > Reports > Customer Receipt Report.
+
+    The web page's own rows, filters and totals; a receipt's proof files ride
+    along as ``_files`` so the phone can open them.
+    """
+
+    tab_code = "customer_receipt_report"
+
+    def get(self, request):
+        data = customer_receipt_data(request.user, request.query_params)
+
+        def day(value):
+            return value.strftime("%d-%m-%Y") if value else ""
+
+        def moment(value):
+            if not value:
+                return ""
+            return formats.date_format(timezone.localtime(value), "d-m-Y h:i A")
+
+        rows = []
+        for r in data["rows"]:
+            account = r["account"]
+            row = {
+                "customer": r["party_name"],
+                "date": day(r["date"]),
+                "receipt_no": r["receipt_no"],
+                "amount": indian_currency(r["amount"]),
+                "source": r["source"],
+                "mode": r["mode"],
+                "payment_method": f"{account.code} - {account.description}" if account else "",
+                "balance": f"{indian_currency(r['balance'])} {r['balance_cr_dr']}",
+                "dc_no": r["dc_no"],
+                "location": r["location"],
+                "remarks": r["remarks"],
+                "added_by": r["added_by"],
+                "added_time": moment(r["added_time"]),
+            }
+            row = {key: value for key, value in row.items() if value not in ("", None)}
+            if r["attachments"]:
+                row["_files"] = [{"name": a["caption"] or a["name"], "url": a["url"]}
+                                 for a in r["attachments"]]
+            rows.append(row)
+
+        def select(name, label, options, value, **extra):
+            return {"name": name, "label": label, "type": "select", "value": value,
+                    "options": _choices(options), **extra}
+
+        return Response({
+            "generated": str(timezone.localdate()),
+            "formatted": True,
+            "labels": {"receipt_no": "Receipt No.", "dc_no": "DC No.",
+                       "payment_method": "Payment Method"},
+            "filters": [
+                {"name": "from_date", "label": "From Date", "type": "date",
+                 "value": data["from_date"]},
+                {"name": "to_date", "label": "To Date", "type": "date",
+                 "value": data["to_date"]},
+                select("customer", "Customer", [(c.id, c.name) for c in data["customers"]],
+                       data["customer"]),
+                select("source", "Source",
+                       [("sales", "Sales Receipt"), ("bird_sale", "Bird Sale Receipt"),
+                        ("chick_sale", "Chick Sale Receipt")],
+                       data["source"]),
+                select("customer_group", "Group",
+                       [(g["id"], g["name"]) for g in data["customer_groups"]],
+                       data["group"], more=True),
+                select("mode", "Mode", data["modes"], data["mode"], more=True),
+                select("account", "Payment Method",
+                       [(a.id, f"{a.code} - {a.description}") for a in data["accounts"]],
+                       data["account"], more=True),
+                select("location", "Location", [(w.id, w.name) for w in data["locations"]],
+                       data["location"], more=True),
+                select("added_by", "Added Employee",
+                       [(u.id, u.get_full_name() or u.username) for u in data["added_by_users"]],
+                       data["added_by"], more=True),
+            ],
+            "totals": {
+                "Total Receipts": data["total_count"],
+                "Total Amount": indian_currency(data["total_amount"]),
+                "Bank / Transfer": indian_currency(data["bank_amount"]),
+                "Cash Receipts": indian_currency(data["cash_amount"]),
+                "Avg Receipt Amount": indian_currency(data["avg_amount"]),
+            },
+            "rows": rows,
+        })
+
+
+class FarmerLedgerReportView(ReportView):
+    """GET /reports/farmer-ledger — one farmer's running account, month by month."""
+
+    tab_code = "farmer_ledger_report"
+
+    def get(self, request):
+        farmer_id = (request.query_params.get("farmer") or "").strip()
+        from_date = (request.query_params.get("from_date") or "").strip()
+        to_date = (request.query_params.get("to_date") or "").strip()
+        farmers = _visible_farmers(request.user)
+        # An id outside the user's farms resolves to nobody, as on the web page.
+        farmer = farmers.filter(id=farmer_id).first() if farmer_id.isdigit() else None
+
+        body = {
+            "generated": str(timezone.localdate()),
+            "formatted": True,
+            "labels": {"detail": "Detail", "balance": "Balance"},
+            "filters": [
+                {"name": "farmer", "label": "Farmer", "type": "select",
+                 "value": str(farmer.id) if farmer else "", "placeholder": "Choose",
+                 "options": _choices((f.id, f.farmer_name) for f in farmers)},
+                {"name": "from_date", "label": "From", "type": "date", "value": from_date},
+                {"name": "to_date", "label": "To", "type": "date", "value": to_date},
+            ],
+            "totals": {},
+            "rows": [],
+            "empty": "Choose a farmer to see their account.",
+        }
+        if farmer is None:
+            return Response(body)
+
+        data = _ledger(request.user, farmer,
+                       date_from_query(from_date), date_from_query(to_date))
+        rows = []
+        for group in data["groups"]:
+            rows.append({"entry": f"{group['label']} — month total",
+                         "debit": indian_currency(group["debit"]),
+                         "credit": indian_currency(group["credit"])})
+            for r in group["rows"]:
+                row = {
+                    "entry": r["particulars"],
+                    "date": r["date"].strftime("%d-%m-%Y") if r["date"] else "",
+                    "voucher": r["voucher"],
+                    "farm": r["farm"],
+                    "debit": indian_currency(r["debit"]) if r["debit"] else "",
+                    "credit": indian_currency(r["credit"]) if r["credit"] else "",
+                    "balance": indian_currency(r["balance"]),
+                    "detail": r["detail"],
+                }
+                rows.append({k: v for k, v in row.items() if v not in ("", None)})
+        totals = data["totals"]
+        body.update({
+            "totals": {
+                "Opening": indian_currency(data["opening"]),
+                f"Growing charges ({totals['settlements']})": indian_currency(totals["credit"]),
+                f"Paid ({totals['payments']})": indian_currency(totals["debit"]),
+                "Still owed": indian_currency(data["closing"]),
+            },
+            "rows": rows,
+            "empty": "Nothing on this account in that date range.",
+        })
+        return Response(body)
+
+
+class FarmerReconciliationReportView(ReportView):
+    """GET /reports/farmer-reconciliation — records beside the posted accounts."""
+
+    tab_code = "farmer_reconciliation_report"
+
+    def get(self, request):
+        data = _reconciliation(request.user, request.query_params)
+        rows = []
+        for r in data["rows"]:
+            ledger = r["ledger"]
+            difference = r["difference"]
+            rows.append({
+                "farmer": r["farmer"].farmer_name,
+                "status": f"Out by {indian_currency(difference)}" if difference else "Agrees",
+                "from_the_records": indian_currency(r["operational"]),
+                "on_the_accounts": indian_currency(r["posted"]),
+                "settlements": str(r["settlements"]),
+                "payments": str(r["payments"]),
+                "ledger_account": f"{ledger.code} — {ledger.description}" if ledger else "no ledger",
+            })
+        totals = data["totals"]
+        return Response({
+            "generated": str(timezone.localdate()),
+            "formatted": True,
+            "note": (
+                "While posting is switched off, every balance shows as a difference: the "
+                "records are right and the accounts are simply empty."
+                if data["payable"] else
+                "Farmer Payable is not in the chart of accounts, so there is nothing to "
+                "reconcile against. Ask your administrator."
+            ),
+            "filters": [
+                {"name": "as_on", "label": "As on", "type": "date", "value": data["as_on"]},
+                {"name": "only_diff", "label": "Show", "type": "select",
+                 "value": "1" if data["only_diff"] else "",
+                 "options": [{"value": "1", "label": "Only rows that disagree"}]},
+            ],
+            "totals": {
+                "From the records": indian_currency(totals["operational"]),
+                "On the accounts": indian_currency(totals["posted"]),
+                "Difference": indian_currency(totals["difference"]),
+                "Farmers out": data["out_by"],
+            },
+            "rows": rows,
+            "empty": "Every farmer agrees." if data["only_diff"] else "No farmers to reconcile.",
+        })
+
+
+def _select(name, label, options, value, **extra):
+    return {"name": name, "label": label, "type": "select", "value": value,
+            "options": _choices(options), **extra}
+
+
+def _day(value):
+    """A date or ISO date string as the web prints it."""
+    if not value:
+        return ""
+    if isinstance(value, str):
+        value = date.fromisoformat(value)
+    return value.strftime("%d-%m-%Y")
+
+
+def _month(value):
+    """"2026-12" as "December 2026"."""
+    return date.fromisoformat(f"{value}-01").strftime("%B %Y")
+
+
+def _filled(row):
+    return {key: value for key, value in row.items() if value not in ("", None)}
+
+
+def _this_month(params):
+    """The page's own opening range: the first of this month to today."""
+    get = {key: params.get(key) for key in params}
+    if not get.get("from") and not get.get("to"):
+        today = timezone.localdate()
+        get["from"], get["to"] = today.replace(day=1).isoformat(), today.isoformat()
+    return get
+
+
+def _range_filters(get):
+    return [
+        {"name": "from", "label": "Date From", "type": "date", "value": get.get("from") or ""},
+        {"name": "to", "label": "Date To", "type": "date", "value": get.get("to") or ""},
+    ]
+
+
+class TransferChargesReportView(ReportView):
+    """GET /reports/transfer-charges — posted charges: the register or a breakdown."""
+
+    tab_code = "transfer_charges_report"
+    BREAKDOWNS = {
+        "monthly_trend": "By month",
+        "by_charge_type": "By charge type",
+        "by_farm": "By farm",
+        "by_vehicle": "By vehicle",
+        "by_branch": "By branch",
+    }
+
+    def get(self, request):
+        params = request.query_params
+        data = transfer_charges_data(request.user, params)
+        view = params.get("view") if params.get("view") in self.BREAKDOWNS else ""
+        if view:
+            rows = [{"name": _month(r["month"]) if view == "monthly_trend" else r["name"],
+                     "amount": indian_currency(r["amount"])} for r in data[view]]
+        else:
+            rows = [_filled({
+                "transfer_no": r["dc_no"] or "—",
+                "date": _day(r["date"]),
+                "total_charges": indian_currency(r["total_charges"]),
+                "from": r["from_location"],
+                "to_farm": r["to_farms"],
+                "vehicle": r["vehicle_no"],
+                "transport": indian_currency(r["transport"]),
+                "loading": indian_currency(r["loading"]),
+                "unloading": indian_currency(r["unloading"]),
+                "other": indian_currency(r["other"]),
+            }) for r in reversed(data["detail"])]
+
+        def value(name):
+            return params.get(name) or ""
+
+        kpis = data["kpis"]
+        return Response({
+            "generated": str(timezone.localdate()),
+            "formatted": True,
+            "labels": {"transfer_no": "Transfer No."},
+            "filters": [
+                {"name": "from_date", "label": "Date From", "type": "date", "value": value("from_date")},
+                {"name": "to_date", "label": "Date To", "type": "date", "value": value("to_date")},
+                _select("view", "Show", self.BREAKDOWNS.items(), view, placeholder="Register"),
+                {"name": "transfer_no", "label": "Transfer No.", "type": "search",
+                 "value": value("transfer_no"), "placeholder": "Transfer No."},
+                _select("branch", "Branch",
+                        [(b.id, b.branch_name) for b in branches_for(
+                            request.user, Branch.objects.order_by("branch_name"))],
+                        value("branch"), more=True),
+                _select("farm", "Destination Farm",
+                        [(f.id, f.farm_name) for f in farms_for(
+                            request.user, BroilerFarm.objects.order_by("farm_name"))],
+                        value("farm"), more=True),
+                _select("charge_type", "Charge Type",
+                        [(c["id"], c["name"]) for c in _charge_type_options()],
+                        value("charge_type"), more=True),
+                _select("charge_scope", "Charge Scope",
+                        [("Common", "Common / Fixed"), ("Farm-wise", "Farm-wise")],
+                        value("charge_scope"), more=True),
+                {"name": "vehicle", "label": "Vehicle No.", "type": "search",
+                 "value": value("vehicle"), "placeholder": "Vehicle No.", "more": True},
+            ],
+            "totals": {
+                "Total Transfer Charges": indian_currency(kpis["total_charges"]),
+                "Transport": indian_currency(kpis["transport"]),
+                "Loading": indian_currency(kpis["loading"]),
+                "Unloading": indian_currency(kpis["unloading"]),
+                "Other": indian_currency(kpis["other"]),
+            },
+            "rows": rows,
+            "empty": "No posted transfer charges match these filters.",
+        })
+
+
+class PettyExpenseReportView(ReportView):
+    """GET /reports/petty-expense — the page's register, or its summary one way."""
+
+    tab_code = "petty_expense_report"
+
+    def get(self, request):
+        get = _this_month(request.query_params)
+        view = "summary" if get.get("view") == "summary" else ""
+        group_by = get.get("group_by") or "category"
+        data = petty_expense.report(petty_api._report_expenses(request, get), group_by=group_by)
+
+        if view:
+            summary = data["main"]
+            rows = [{
+                "group": _month(r["label"]) if summary["group_by"] == "month" else r["label"],
+                "amount": indian_currency(r["amount"]),
+                "share": f"{r['share']}%",
+                "expenses": str(r["expenses"]),
+                "lines": str(r["lines"]),
+            } for r in summary["rows"]]
+        else:
+            rows = []
+            for r in data["rows"]:
+                row = _filled({
+                    "paid_to": r["paid_to"] or r["expense_no"] or "—",
+                    "date": _day(r["date"]),
+                    "amount": indian_currency(r["amount"]),
+                    "status": r["status"],
+                    "expense_no": r["expense_no"],
+                    "category": r["category"],
+                    "sub_category": r["sub_category"],
+                    "description": r["description"],
+                    "branch": r["branch"],
+                    "farm": r["farm"],
+                    "shed": r["shed"],
+                    "batch": r["batch"],
+                    "mode": r["mode"],
+                    "paid_from": r["paid_from"],
+                    "box_balance": (indian_currency(r["balance"])
+                                    if r["balance"] is not None else ""),
+                    "voucher_no": r["voucher_no"],
+                    "narration": r["narration"],
+                })
+                if r["bills"]:
+                    row["_files"] = [{"name": b["name"], "url": b["url"]} for b in r["bills"]]
+                rows.append(row)
+
+        masters = petty_api._masters(request.user)
+        branch = str(get.get("branch") or "")
+        farm = str(get.get("farm") or "")
+
+        def value(name):
+            return get.get(name) or ""
+
+        filters = _range_filters(get) + [
+            _select("view", "Show", [("summary", "Summary")], view, placeholder="Entries"),
+        ]
+        if view:
+            filters.append(_select(
+                "group_by", "Group by",
+                [(k, v) for k, v in petty_expense.SUMMARY_GROUPS.items() if k != "category"],
+                "" if group_by == "category" else group_by, placeholder="Category"))
+        filters += [
+            _select("branch", "Branch",
+                    [(b["id"], b["branch_name"]) for b in masters["branches"]], branch),
+            _select("farm", "Farm / Location",
+                    [(f["id"], f["farm_name"]) for f in masters["farms"]
+                     if not branch or str(f["branch_id"]) == branch], farm),
+            _select("shed", "Shed / Unit",
+                    [(s["id"], s["label"]) for s in masters["sheds"]
+                     if not farm or str(s["farm_id"]) == farm], value("shed"), more=True),
+            _select("account", "Sub Category",
+                    [(i["id"], i["name"]) for c in masters["categories"] for i in c["items"]],
+                    value("account"), more=True),
+            _select("centre", "Cost Centre",
+                    [(c["id"], c["name"]) for c in masters["centres"]], value("centre"), more=True),
+            _select("paid_from", "Paid From",
+                    [(a["id"], a["label"]) for a in masters["paid_from"]],
+                    value("paid_from"), more=True),
+            _select("mode", "Payment Mode",
+                    [(m["id"], m["name"]) for m in masters["modes"]], value("mode"), more=True),
+            _select("status", "Status",
+                    [(s, s) for s in ("Posted", "Draft", "Cancelled")], value("status"), more=True),
+            {"name": "paid_to", "label": "Paid To", "type": "search", "value": value("paid_to"),
+             "placeholder": "Paid To", "more": True},
+        ]
+
+        kpi = data["kpi"]
+        return Response({
+            "generated": str(timezone.localdate()),
+            "formatted": True,
+            "labels": {"expense_no": "Expense No.", "voucher_no": "Voucher",
+                       "box_balance": "Box balance that day", "mode": "Payment Mode"},
+            "filters": filters,
+            "totals": {
+                f"Total Expenses ({kpi['count']} posted)": indian_currency(kpi["total"]),
+                f"Today ({kpi['today_count']})": indian_currency(kpi["today"]),
+                f"Farm Wise ({kpi['farms']})": indian_currency(kpi["farm_total"]),
+                "Petty Cash Balance": indian_currency(
+                    round(sum(b["balance"] or 0 for b in kpi["boxes"]), 2)),
+            },
+            "rows": rows,
+            "empty": "No petty expenses match these filters.",
+        })
+
+
+class PettyCashStatementReportView(ReportView):
+    """GET /reports/petty-cash — one cash box: opening, movements, running balance."""
+
+    tab_code = "petty_cash_statement"
+
+    def get(self, request):
+        get = _this_month(request.query_params)
+        # Only the cash boxes the page offers: never a bank account by its number.
+        boxes = petty_expense.paid_from_accounts(user=request.user)
+        offered = {str(b["id"]): b for b in boxes}
+        chosen = str(get.get("box") or (boxes[0]["id"] if boxes else ""))
+        by_day = get.get("group") == "day"
+
+        filters = [
+            _select("box", "Cash box", [(b["id"], b["label"]) for b in boxes],
+                    chosen if chosen in offered else "", placeholder="Choose"),
+            _select("group", "Show", [("day", "One line per day")],
+                    "day" if by_day else "", placeholder="Every entry"),
+        ] + _range_filters(get)
+        body = {
+            "generated": str(timezone.localdate()),
+            "formatted": True,
+            "labels": {"voucher_no": "Voucher", "in": "In", "out": "Out"},
+            "filters": filters,
+            "totals": {},
+            "rows": [],
+            "empty": "Choose a cash box." if boxes else "No cash box has been set up.",
+        }
+        if chosen not in offered:
+            return Response(body)
+
+        box = BankCashMaster.objects.get(pk=chosen)
+        movement = petty_expense.statement(
+            box, date_from=date_from_query(get.get("from") or ""),
+            date_to=date_from_query(get.get("to") or ""), by_day=by_day)
+        body.update({
+            "totals": {
+                "Opening": indian_currency(movement["opening"]),
+                "Received": indian_currency(movement["received"]),
+                "Spent": indian_currency(movement["spent"]),
+                "Closing": indian_currency(movement["closing"]),
+            },
+            "rows": [_filled({
+                "particulars": r["particulars"] or r["voucher_no"] or "—",
+                "date": _day(r["date"]),
+                "in": indian_currency(r["debit"]) if r["debit"] else "",
+                "out": indian_currency(r["credit"]) if r["credit"] else "",
+                "balance": indian_currency(r["balance"]),
+                "voucher_no": r["voucher_no"],
+            }) for r in movement["rows"]],
+            "empty": "No movement in this box in that date range.",
+        })
+        return Response(body)
+
+
+class DailyAttendanceReportView(ReportView):
+    """GET /reports/daily-attendance — everyone's attendance for one date."""
+
+    tab_code = "daily_attendance"
+
+    def get(self, request):
+        data, filters, options, on_date = _attendance_rows(request.query_params)
+        rows = [_filled({
+            "employee": r["employee"].full_name,
+            "status": r["status"] or "Not marked",
+            "code": r["emp_code"],
+            "check_in": r["check_in"].strftime("%I:%M %p") if r["check_in"] else "",
+            "check_out": r["check_out"].strftime("%I:%M %p") if r["check_out"] else "",
+            "working_hours": r["working_hours"] if r["working_hours"] != "00:00" else "",
+            "designation": r["designation"],
+            "department": r["department"],
+            "shift": r["shift"].name if r["shift"] else "",
+            "source": r["source"],
+            "remarks": r["remarks"],
+        }) for r in data]
+        kpi = _attendance_kpis(data)
+        return Response({
+            "generated": str(timezone.localdate()),
+            "formatted": True,
+            "filters": [
+                {"name": "date", "label": "Date", "type": "date", "value": filters["date"]},
+                _select("department", "Department",
+                        [(d.id, d.name) for d in options["departments"]], filters["department"]),
+                _select("branch", "Branch", [(w.id, w.name) for w in options["branches"]],
+                        filters["branch"]),
+                _select("shift", "Shift", [(s.id, s.name) for s in options["shifts"]],
+                        filters["shift"]),
+            ],
+            "totals": {
+                "Employees": kpi["total"],
+                "Present": kpi["present"],
+                "Absent": kpi["absent"],
+                "On Leave": kpi["on_leave"],
+                "Half Day": kpi["half_day"],
+                "Overtime": kpi["ot"],
+            },
+            "rows": rows,
+            "empty": "No employees match these filters.",
+        })
+
+
+class TeamAttendanceReportView(ReportView):
+    """GET /reports/team-attendance — today, for the viewer's own branch."""
+
+    tab_code = "team_attendance"
+
+    def get(self, request):
+        data = team_attendance_data(request.user)
+        body = {
+            "generated": str(timezone.localdate()),
+            "formatted": True,
+            "filters": [],
+            "totals": {},
+            "rows": [],
+        }
+        if data is None:
+            body["empty"] = ("Your login is not linked to an employee with a branch, "
+                             "so there is no team to show. Ask HR.")
+            return Response(body)
+
+        rows = [_filled({
+            "employee": f"{r['employee'].full_name}{' (you)' if r['is_me'] else ''}",
+            "status": r["status"],
+            "check_in": r["check_in_display"].replace("-", ""),
+            "check_out": r["check_out_display"] if r["check_out_display"] != "-" else "",
+            "hours": r["hours_display"] if r["hours_display"] != "-" else "",
+            "designation": r["employee"].designation.title if r["employee"].designation_id else "",
+            "waiting_approval": r["pending_reason"] if r["approval_pending"] else "",
+        }) for r in data["rows"]]
+        absent = sum(1 for r in data["rows"] if r["status"] == "Absent")
+        body.update({
+            "note": f"{data['branch_name']} — today.",
+            "totals": {"Team": len(rows), "Checked in": len(rows) - absent, "Absent": absent},
+            "rows": rows,
+            "empty": "Nobody is listed in this branch.",
+        })
+        return Response(body)
+
+
+class AttendanceRegisterReportView(ReportView):
+    """GET /reports/attendance-register — a month, one card per employee.
+
+    The web page is an employee-by-day grid, which cannot be read on a phone, so
+    each card names the days against each mark instead.
+    """
+
+    tab_code = "hr_attendance_report"
+    MARKS = (("P", "present_on"), ("H", "half_day_on"), ("F", "first_half_on"),
+             ("S", "second_half_on"), ("A", "absent_on"), ("L", "leave_on"))
+
+    def get(self, request):
+        params = request.query_params
+        year, month = _month_of(params)
+        days, data = hr_reports.attendance_register(year, month, list(_employees_for(params)))
+
+        rows = []
+        for r in data:
+            row = {
+                "employee": r["employee"].full_name,
+                "present_days": f"{r['present_days']:g}",
+                "leave_days": f"{r['leave_days']:g}",
+                "worked_hours": f"{r['worked_hours']:g}",
+                "ot_hours": f"{r['ot_hours']:g}",
+            }
+            for mark, key in self.MARKS:
+                row[key] = ", ".join(str(slot["day"]) for slot, cell in zip(days, r["cells"])
+                                     if cell["code"] == mark)
+            rows.append(_filled(row))
+
+        today = timezone.localdate()
+
+        def value(name):
+            return params.get(name) or ""
+
+        return Response({
+            "generated": str(today),
+            "formatted": True,
+            "labels": {"ot_hours": "Overtime Hours"},
+            "filters": [
+                _select("month", "Month",
+                        [(i, date(2000, i, 1).strftime("%B")) for i in range(1, 13)],
+                        str(month), placeholder="This month"),
+                _select("year", "Year",
+                        [(y, str(y)) for y in range(today.year - 5, today.year + 1)],
+                        str(year), placeholder="This year"),
+                _select("department", "Department",
+                        [(d.id, d.name) for d in
+                         Department.objects.filter(is_active=True).order_by("name")],
+                        value("department")),
+                _select("employee", "Employee",
+                        [(e.id, e.full_name) for e in
+                         Employee.objects.exclude(relieve=True).order_by("full_name")],
+                        value("employee")),
+                _select("designation", "Designation",
+                        [(d.id, d.title) for d in Designation.objects.order_by("title")],
+                        value("designation"), more=True),
+                _select("warehouse", "Warehouse",
+                        [(w.id, w.name) for w in Warehouse.objects.order_by("name")],
+                        value("warehouse"), more=True),
+                _select("include_relieved", "Relieved staff", [("1", "Include relieved")],
+                        value("include_relieved"), placeholder="Leave out", more=True),
+            ],
+            "totals": {
+                "Employees": len(rows),
+                "Present days": f"{sum(r['present_days'] for r in data):g}",
+                "Leave days": f"{sum(r['leave_days'] for r in data):g}",
+                "Worked hours": f"{round(sum(r['worked_hours'] for r in data), 1):g}",
+                "Overtime hours": f"{round(sum(r['ot_hours'] for r in data), 1):g}",
+            },
+            "note": f"{date(year, month, 1):%B %Y}. Day numbers are listed against each mark.",
+            "rows": rows,
+            "empty": "No employees match these filters.",
+        })
+
+
+class LiveFlockReportView(ReportView):
     """GET /reports/live-flock — one row per open batch with running aggregates."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "live_flock_summary_report"
 
     def get(self, request):
         today = timezone.localdate()
         # Select only the columns we need (avoids depending on every model column
         # being migrated locally, e.g. a newly-added FK not yet migrated).
-        batches = BroilerBatch.objects.filter(is_closed=False).values(
+        batches = self.scoped(BroilerBatch.objects.all()).filter(is_closed=False).values(
             "id", "batch_name", "lot_no", "start_date",
             "broiler_farm__farm_name", "broiler_farm__farm_code",
         )
@@ -89,14 +841,14 @@ class LiveFlockReportView(V1ViewMixin, APIView):
         return Response({"generated": str(today), "totals": totals, "rows": rows})
 
 
-class HatchPerformanceReportView(V1ViewMixin, APIView):
+class HatchPerformanceReportView(ReportView):
     """GET /reports/hatch-performance — recent hatches with egg→chick yield."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "hatchery_report"
 
     def get(self, request):
         qs = (
-            HatchEntry.objects.order_by("-hatch_date", "-id")
+            self.scoped(HatchEntry.objects.all()).order_by("-hatch_date", "-id")
             .values("transaction_no", "hatch_date", "eggs_total", "chicks_total")[:100]
         )
         rows = []
@@ -124,16 +876,16 @@ class HatchPerformanceReportView(V1ViewMixin, APIView):
         return Response({"generated": str(timezone.localdate()), "totals": totals, "rows": rows})
 
 
-class MortalityTrendReportView(V1ViewMixin, APIView):
+class MortalityTrendReportView(ReportView):
     """GET /reports/mortality-trend — daily mortality/culls across all batches (30d)."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "day_record_report"
 
     def get(self, request):
         today = timezone.localdate()
         start = today - timedelta(days=29)
         agg = (
-            DailyEntry.objects.filter(date__gte=start)
+            self.scoped(DailyEntry.objects.all()).filter(date__gte=start)
             .values("date")
             .annotate(m=Sum("mortality"), c=Sum("culls"), n=Count("id"))
             .order_by("-date")
@@ -155,14 +907,14 @@ class MortalityTrendReportView(V1ViewMixin, APIView):
         return Response({"generated": str(today), "totals": totals, "rows": rows})
 
 
-class EggIntakeReportView(V1ViewMixin, APIView):
+class EggIntakeReportView(ReportView):
     """GET /reports/egg-intake — recent egg purchases with received quantity."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "egg_purchase_report"
 
     def get(self, request):
         purchases = list(
-            EggPurchase.objects.order_by("-date", "-id")
+            self.scoped(EggPurchase.objects.all()).order_by("-date", "-id")
             .values("id", "transaction_no", "date", "supplier__name")[:100]
         )
         rows = []
@@ -188,16 +940,16 @@ class EggIntakeReportView(V1ViewMixin, APIView):
 # --------------------------------------------------------------------------- #
 # Broiler — mobile snapshots of the web Reports tab (recent rows + totals).    #
 # --------------------------------------------------------------------------- #
-class BatchSummaryReportView(V1ViewMixin, APIView):
+class BatchSummaryReportView(ReportView):
     """GET /reports/batch-summary — every batch (open + closed) with running
     mortality/culls/feed and latest body weight (web: Batch History Report)."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "broiler_batch_report"
 
     def get(self, request):
         today = timezone.localdate()
         batches = list(
-            BroilerBatch.objects.order_by("-start_date", "-id").values(
+            self.scoped(BroilerBatch.objects.all()).order_by("-start_date", "-id").values(
                 "id", "batch_name", "start_date", "is_closed",
                 "broiler_farm__farm_name", "broiler_farm__farm_code",
             )[:100]
@@ -231,15 +983,15 @@ class BatchSummaryReportView(V1ViewMixin, APIView):
         return Response({"generated": str(today), "totals": totals, "rows": rows})
 
 
-class ChicksPlacementReportView(V1ViewMixin, APIView):
+class ChicksPlacementReportView(ReportView):
     """GET /reports/chicks-placement — chick placements (warehouse→farm stock
     transfers of a chicks-category item) with ordered/received/loss + amount."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "chicks_placement_report"
 
     def get(self, request):
         qs = (
-            StockTransfer.objects
+            self.scoped(StockTransfer.objects.all())
             .filter(to_location_type="farm", item__category__name__icontains="chick")
             .select_related("to_farm", "to_batch", "source_hatchery", "source_supplier")
             .order_by("-date", "-id")[:100]
@@ -268,15 +1020,15 @@ class ChicksPlacementReportView(V1ViewMixin, APIView):
         return Response({"generated": str(timezone.localdate()), "totals": totals, "rows": rows})
 
 
-class FeedDispatchReportView(V1ViewMixin, APIView):
+class FeedDispatchReportView(ReportView):
     """GET /reports/feed-dispatch — recent feed-item stock movements (dispatch/
     return) with bag quantity (web: Feed Dispatch & Stock Report, simplified)."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "feed_dispatch_stock_report"
 
     def get(self, request):
         qs = (
-            StockTransfer.objects
+            self.scoped(StockTransfer.objects.all())
             .filter(item__category__name__icontains="feed")
             .select_related("from_warehouse", "to_farm", "to_warehouse", "item")
             .order_by("-date", "-id")[:100]
@@ -302,19 +1054,19 @@ class FeedDispatchReportView(V1ViewMixin, APIView):
         return Response({"generated": str(timezone.localdate()), "totals": totals, "rows": rows})
 
 
-class DayRecordReportView(V1ViewMixin, APIView):
+class DayRecordReportView(ReportView):
     """GET /reports/day-record — one row per daily entry on the most recent day
     that has entries: mortality/culls/feed consumed/body weight per farm+batch."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "day_record_report"
 
     def get(self, request):
         sel_date = (
-            DailyEntry.objects.order_by("-date").values_list("date", flat=True).first()
+            self.scoped(DailyEntry.objects.all()).order_by("-date").values_list("date", flat=True).first()
             or timezone.localdate()
         )
         entries = list(
-            DailyEntry.objects.filter(date=sel_date).values(
+            self.scoped(DailyEntry.objects.all()).filter(date=sel_date).values(
                 "farm__farm_name", "farm__farm_code", "batch__batch_name",
                 "mortality", "culls", "feed_1_qty", "feed_2_qty", "avg_weight_gms",
             ).order_by("farm__farm_code")
@@ -338,15 +1090,15 @@ class DayRecordReportView(V1ViewMixin, APIView):
         return Response({"generated": str(sel_date), "totals": totals, "rows": rows})
 
 
-class LiftingReportView(V1ViewMixin, APIView):
+class LiftingReportView(ReportView):
     """GET /reports/lifting — register of recent bird sales (liftings): party,
     birds, weight, rate and amount (web: Lifting Report, simplified)."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "lifting_report"
 
     def get(self, request):
         qs = (
-            BirdSale.objects.select_related("customer", "farmer")
+            self.scoped(BirdSale.objects.all()).select_related("customer", "farmer")
             .order_by("-date", "-id")[:100]
         )
         rows, t_birds, t_wt, t_amt = [], 0, 0.0, 0.0
@@ -384,15 +1136,15 @@ class LiftingReportView(V1ViewMixin, APIView):
 # --------------------------------------------------------------------------- #
 # Hatchery — mobile snapshots of the web Reports tab.                          #
 # --------------------------------------------------------------------------- #
-class IncubationReportView(V1ViewMixin, APIView):
+class IncubationReportView(ReportView):
     """GET /reports/incubation — grading → tray setting → hatch outcome, one row
     per tray setting (eggs set, saleable chicks, hatch %, net cost)."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "incubation_report"
 
     def get(self, request):
         qs = (
-            TraySetting.objects
+            self.scoped(TraySetting.objects.all())
             .select_related("hatchery", "grading__supplier", "grading__item")
             .order_by("-setting_date", "-id")[:100]
         )
@@ -426,15 +1178,15 @@ class IncubationReportView(V1ViewMixin, APIView):
         return Response({"generated": str(timezone.localdate()), "totals": totals, "rows": rows})
 
 
-class DeliveryChallanReportView(V1ViewMixin, APIView):
+class DeliveryChallanReportView(ReportView):
     """GET /reports/delivery-challan — recent chick delivery challans with units,
     quantity, tax and amount."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "delivery_challan_report"
 
     def get(self, request):
         qs = (
-            DeliveryChallan.objects.select_related("customer")
+            self.scoped(DeliveryChallan.objects.all()).select_related("customer")
             .prefetch_related("items", "chick_sales")
             .order_by("-date", "-id")[:100]
         )
@@ -460,15 +1212,15 @@ class DeliveryChallanReportView(V1ViewMixin, APIView):
         return Response({"generated": str(timezone.localdate()), "totals": totals, "rows": rows})
 
 
-class ChickSaleReportView(V1ViewMixin, APIView):
+class ChickSaleReportView(ReportView):
     """GET /reports/chick-sale — chick sale invoices with quantities, rate,
     freight and final amount."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "chick_sale_report"
 
     def get(self, request):
         qs = (
-            ChickSale.objects.select_related("customer")
+            self.scoped(ChickSale.objects.all()).select_related("customer")
             .prefetch_related("items")
             .order_by("-date", "-id")[:100]
         )

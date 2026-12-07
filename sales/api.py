@@ -19,6 +19,8 @@ from api.viewsets import V1ViewMixin, register_model
 
 from .models import (
     Customer,
+    CustomerCreditNote,
+    CustomerDebitNote,
     CustomerGroup,
     CustomerShippingAddress,
     SalesInvoice,
@@ -88,3 +90,9 @@ def register(router) -> None:
     # --- Receipts (read-only list; created via the /sales/receipts/save API) --
     register_model(router, "sales/receipts", SalesReceipt, read_only=True,
                    search_fields=["receipt_no", "reference_no"], cursor=True)
+
+    # --- Customer debit / credit notes (read-only: each moves the customer's ledger) --
+    register_model(router, "sales/customer-debit-notes", CustomerDebitNote, read_only=True,
+                   search_fields=["note_no", "against_bill", "customer__name"], ordering=["-date", "-id"])
+    register_model(router, "sales/customer-credit-notes", CustomerCreditNote, read_only=True,
+                   search_fields=["note_no", "against_bill", "customer__name"], ordering=["-date", "-id"])

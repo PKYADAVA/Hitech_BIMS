@@ -39,9 +39,19 @@ export type FieldType =
   | "geo";
 
 export interface FormField {
+  /** What the empty choice of a select is called — "All" on a report filter. */
+  clearLabel?: string;
   name: string;
   label: string;
   type: FieldType;
+  /**
+   * "app_label.Model.field" of a field the web binds to an admin-defined pick list. When the server
+   * says the binding is a pick list this field is drawn as a drop-down of those choices; otherwise
+   * it stays as declared. See config/picklists.ts.
+   */
+  binding?: string;
+  /** Value a NEW record starts with (the model's own default). Edits keep the saved value. */
+  defaultValue?: string;
   required?: boolean;
   optionsPath?: string;
   optionLabelKeys?: string[];
@@ -90,6 +100,8 @@ export interface FormField {
    * evidence of what was in the shed today.
    */
   compact?: boolean;
+  /** A date or select drawn as a short box with its label inside, for a filter grid. */
+  filter?: boolean;
   /**
    * Lay consecutive fields sharing this key out on one row, as columns.
    *
@@ -244,7 +256,7 @@ const calc = (name: string, label: string): FormField => ({
 
 /* Concise field builders. */
 const text = (name: string, label: string, required = false): FormField => ({ name, label, type: "text", required });
-const area = (name: string, label: string): FormField => ({ name, label, type: "textarea" });
+const area = (name: string, label: string, required = false): FormField => ({ name, label, type: "textarea", required });
 const num = (name: string, label: string, required = false): FormField => ({ name, label, type: "number", required });
 const dec = (name: string, label: string, required = false): FormField => ({ name, label, type: "decimal", required });
 const date = (name: string, label: string, required = false): FormField => ({ name, label, type: "date", required });
@@ -263,26 +275,43 @@ const sel = (
   required = false
 ): FormField => ({ name, label, type: "select", optionsPath, optionLabelKeys, required });
 
+/** A fixed set of choices ([value, label] pairs). */
+const pick = (
+  name: string,
+  label: string,
+  choices: [string, string][],
+  required = false
+): FormField => ({
+  name, label, type: "select", required,
+  options: choices.map(([value, text]) => ({ value, label: text })),
+});
+/** Mark a field as one the web binds to an admin-defined pick list ("app.Model.field"). */
+const bind = (f: FormField, binding: string): FormField => ({ ...f, binding });
+
 // Reusable picker sources.
 const SUPERVISOR = (r = false) => sel("supervisor", "Supervisor", "/broiler/supervisors/", ["name"], r);
 const FARM = (r = false) => sel("farm", "Farm", "/broiler/farms/", ["farm_name", "farm_code"], r);
 const BATCH = (r = false) => sel("batch", "Batch", "/broiler/batches/", ["batch_name", "lot_no"], r);
-const FARMER = () => sel("farmer", "Farmer", "/broiler/farmers/", ["farmer_name"]);
+const FARMER = (r = false) => sel("farmer", "Farmer", "/broiler/farmers/", ["farmer_name"], r);
 const ITEM = (name: string, label: string, r = false) => sel(name, label, "/items/", ["description", "item_code"], r);
 /** A Daily Entry's Feed columns take feed, not the whole Item master — which
  *  offered Day Old Chicks as something to feed a flock. */
 const FEED_ITEM = (name: string, label: string) =>
   sel(name, label, "/broiler/feed-items", ["description", "item_code"]);
-const CUSTOMER = () => sel("customer", "Customer", "/customers/", ["name", "code"]);
-const SUPPLIER = () => sel("supplier", "Supplier", "/suppliers/", ["name", "code"]);
-const WAREHOUSE = (name: string, label: string) => sel(name, label, "/warehouses/", ["name", "code"]);
-const ACCOUNT = (name: string, label: string) => sel(name, label, "/accounts/", ["description", "code"]);
+const CUSTOMER = (r = false) => sel("customer", "Customer", "/customers/", ["name", "code"], r);
+const SUPPLIER = (r = false) => sel("supplier", "Supplier", "/suppliers/", ["name", "code"], r);
+const WAREHOUSE = (name: string, label: string, r = false) =>
+  sel(name, label, "/warehouses/", ["name", "code"], r);
+const ACCOUNT = (name: string, label: string, r = false) =>
+  sel(name, label, "/accounts/", ["description", "code"], r);
 const REGION = (r = false) => sel("region", "Region", "/broiler/regions/", ["code", "description"], r);
 const BRANCH = (r = false) => sel("branch", "Branch", "/broiler/branches/", ["branch_name", "code"], r);
 const BREED = (r = false) => sel("breed", "Breed", "/broiler/breeds/", ["code", "description"], r);
-const FARMER_GROUP = () => sel("farmer_group", "Farmer Group", "/broiler/farmer-groups/", ["code", "description"]);
+const FARMER_GROUP = (r = false) =>
+  sel("farmer_group", "Farmer Group", "/broiler/farmer-groups/", ["code", "description"], r);
 const HATCHERY = (r = false) => sel("hatchery", "Hatchery", "/hatchery/hatcheries/", ["hatchery_name"], r);
-const active = () => bool("is_active", "Active");
+// The models default to active, so a new record starts switched on (the web does the same).
+const active = (): FormField => ({ ...bool("is_active", "Active"), defaultValue: "true" });
 
 export const FORMS: Record<string, FormSchema> = {
   /* ------------------------------- Broiler ------------------------------ */
@@ -292,7 +321,7 @@ export const FORMS: Record<string, FormSchema> = {
       // the autofill below. The web form does not let this be picked either —
       // a hand-typed day is how entries land on the wrong date or repeat one.
       { ...date("date", "Date", true), readOnly: true },
-      SUPERVISOR(),
+      SUPERVISOR(true),
       FARM(true),
       BATCH(true),
       num("age_days", "Age (days)"),
@@ -390,7 +419,7 @@ export const FORMS: Record<string, FormSchema> = {
     // what was given, then the note. Supervisor leads because it is the one
     // field that governs the whole entry rather than describing it.
     fields: [
-      SUPERVISOR(),
+      SUPERVISOR(true),
       // Where: farm and its batch, read together.
       { ...FARM(true), group: "where" },
       { ...BATCH(true), group: "where" },
@@ -437,7 +466,7 @@ export const FORMS: Record<string, FormSchema> = {
       text("sale_type", "Sale Type"),
       CUSTOMER(),
       FARMER(),
-      FARM(),
+      FARM(true),
       BATCH(),
       num("birds", "Birds"),
       dec("net_weight", "Net Weight"),
@@ -468,23 +497,28 @@ export const FORMS: Record<string, FormSchema> = {
   "hatchery-egg-purchases": {
     fields: [
       date("date", "Date", true),
-      SUPPLIER(),
-      WAREHOUSE("warehouse", "Warehouse"),
+      SUPPLIER(true),
+      WAREHOUSE("warehouse", "Warehouse", true),
       text("dc_no", "DC No."),
       text("vehicle", "Vehicle"),
       text("driver", "Driver"),
-      text("freight_type", "Freight Type"),
-      text("payment_mode", "Payment Status"),
+      bind(pick("freight_type", "Freight Type", [["Include", "Include"], ["Exclude", "Exclude"]]), "hatchery.EggPurchase.freight_type"),
+      ACCOUNT("freight_account", "Freight Account"),
+      bind(text("payment_mode", "Payment Status"), "hatchery.EggPurchase.payment_mode"),
+      ACCOUNT("pay_account", "Payment Account"),
       dec("freight_amount", "Freight Amount"),
+      bool("tcs_applicable", "TCS applicable"),
+      dec("tcs_percent", "TCS %"),
       area("remarks", "Remarks"),
     ],
   },
   "hatchery-egg-gradings": {
     fields: [
       date("date", "Date", true),
-      WAREHOUSE("storage_location", "Storage Location"),
-      SUPPLIER(),
-      ITEM("item", "Item"),
+      WAREHOUSE("storage_location", "Storage Location", true),
+      SUPPLIER(true),
+      ITEM("item", "Item", true),
+      sel("purchase_invoice", "Purchase Invoice", "/hatchery/egg-purchases/", ["transaction_no"], true),
       dec("quantity", "Quantity"),
       dec("broken_eggs", "Broken Eggs"),
       dec("damage_eggs", "Damage Eggs"),
@@ -533,35 +567,49 @@ export const FORMS: Record<string, FormSchema> = {
     fields: [
       date("date", "Date", true),
       text("bill_no", "Bill No."),
-      CUSTOMER(),
-      WAREHOUSE("warehouse", "Warehouse"),
+      CUSTOMER(true),
+      sel("delivery_challan", "Delivery Challan", "/hatchery/delivery-challans/", ["challan_no"]),
+      WAREHOUSE("warehouse", "Warehouse", true),
+      area("shipping_address", "Shipping Address"),
       text("vehicle", "Vehicle"),
       text("driver", "Driver"),
-      text("payment_mode", "Payment Status"),
+      bind(pick("freight_type", "Freight Type", [["Paid by Customer", "Paid by Customer"], ["Include in Bill", "Include in Bill"]]), "hatchery.ChickSale.freight_type"),
+      ACCOUNT("freight_account", "Freight Account"),
+      bind(text("payment_mode", "Payment"), "hatchery.ChickSale.payment_mode"),
+      ACCOUNT("pay_account", "Pay Account"),
       dec("freight_amount", "Freight Amount"),
       dec("final_amount", "Final Amount"),
+      area("terms", "Terms"),
       area("remarks", "Remarks"),
     ],
   },
   "hatchery-delivery-challans": {
     fields: [
       date("date", "Date", true),
-      CUSTOMER(),
+      CUSTOMER(true),
+      WAREHOUSE("warehouse", "Stock Point"),
       text("place_of_supply", "Place of Supply"),
-      text("transport_mode", "Transport Mode"),
+      area("shipping_address", "Shipping Address"),
+      bind(text("transport_mode", "Transport Mode"), "hatchery.DeliveryChallan.transport_mode"),
+      text("transporter_name", "Transporter Name"),
+      text("transport_document_no", "Transport Document No."),
+      date("transport_document_date", "Transport Document Date"),
       text("vehicle_no", "Vehicle No."),
       text("driver_name", "Driver Name"),
       text("driver_mobile", "Driver Mobile"),
       text("eway_bill_no", "E-way Bill No."),
+      date("eway_bill_date", "E-Way Bill Date"),
+      dec("overall_discount", "Overall Discount"),
+      bool("print_price_details", "Print price and amount details"),
       area("terms", "Terms"),
     ],
   },
   "hatchery-expenses": {
     fields: [
       date("date", "Date", true),
-      sel("hatchery", "Hatchery", "/hatchery/hatcheries/", ["hatchery_name"]),
+      sel("hatchery", "Hatchery", "/hatchery/hatcheries/", ["hatchery_name"], true),
       text("stage", "Stage"),
-      sel("expense_type", "Expense Type", "/hatchery/expense-types/", ["name"]),
+      sel("expense_type", "Expense Type", "/hatchery/expense-types/", ["name"], true),
       dec("amount", "Amount", true),
     ],
   },
@@ -636,29 +684,48 @@ export const FORMS: Record<string, FormSchema> = {
   },
 
   /* ------------------------- Broiler master data ------------------------ */
-  "broiler-regions": { fields: [text("code", "Code", true), text("description", "Description"), active()] },
+  "broiler-regions": { fields: [text("code", "Code", true), text("description", "Description", true), active()] },
   "broiler-branches": {
-    fields: [text("code", "Code", true), text("branch_name", "Branch Name", true), REGION(), text("prefix", "Prefix"), active()],
+    fields: [text("code", "Code", true), text("branch_name", "Branch Name", true), REGION(true), text("prefix", "Prefix", true), active()],
   },
   "broiler-lines": {
-    fields: [text("code", "Code", true), text("description", "Description"), REGION(), BRANCH(), active()],
+    fields: [text("code", "Code", true), text("description", "Description", true), REGION(true), BRANCH(true), active()],
   },
   "broiler-supervisors": {
-    fields: [text("name", "Name", true), text("phone_no", "Phone"), text("email", "Email"), BRANCH(), area("address", "Address")],
+    fields: [text("name", "Name", true), text("phone_no", "Phone"), text("email", "Email"), BRANCH(true), area("address", "Address")],
   },
-  "broiler-farmer-groups": { fields: [text("code", "Code", true), text("description", "Description"), active()] },
+  "broiler-farmer-groups": {
+    fields: [
+      text("code", "Code", true),
+      text("description", "Description", true),
+      ACCOUNT("pay_account", "Payable Account", true),
+      ACCOUNT("advance_account", "Advance Account", true),
+      active(),
+    ],
+  },
   "broiler-farmers": {
     fields: [
       text("farmer_name", "Farmer Name", true),
       text("mobile_no", "Mobile"),
+      text("mobile_2", "Mobile No 2"),
       text("phone_no", "Phone"),
       FARMER_GROUP(),
+      pick("status", "Status", [["active", "Active"], ["inactive", "Inactive"]]),
+      photo("farmer_photo", "Farmer Photo"),
+      text("national_id", "National ID"),
       text("pan_no", "PAN"),
+      photo("pan_upload", "PAN Upload"),
       text("aadhar_no", "Aadhar"),
+      photo("aadhar_upload_front", "Aadhar Front"),
+      photo("aadhar_upload_back", "Aadhar Back"),
+      text("usc", "USC"),
+      text("service_no", "Service No."),
+      dec("tds_percent", "TDS %"),
       text("account_holder_name", "A/C Holder"),
       text("acc_no", "Account No."),
       text("ifsc_code", "IFSC"),
       text("bank_name", "Bank"),
+      text("bank_branch", "Bank Branch"),
       area("address", "Address"),
     ],
   },
@@ -666,18 +733,35 @@ export const FORMS: Record<string, FormSchema> = {
     fields: [
       text("farm_code", "Farm Code", true),
       text("farm_name", "Farm Name", true),
-      BRANCH(),
-      SUPERVISOR(),
-      sel("farmer", "Farmer", "/broiler/farmers/", ["farmer_name"]),
-      text("region", "Region"),
-      text("line", "Line"),
+      BRANCH(true),
+      SUPERVISOR(true),
+      sel("farmer", "Farmer", "/broiler/farmers/", ["farmer_name"], true),
+      text("region", "Region", true),
+      text("line", "Line", true),
       num("farm_capacity", "Capacity"),
+      text("farm_sqft", "Farm Sq.ft"),
       text("farm_type", "Farm Type"),
       text("state", "State"),
       text("district", "District"),
       text("area", "Area"),
       text("farm_pincode", "Pincode"),
       area("farm_address", "Address"),
+      geo("farm_geo", "Farm Location", ["farm_latitude", "farm_longitude"]),
+      bool("location_verified", "Location verified"),
+      pick("visit_priority", "Visit Priority", [["normal", "Normal"], ["high", "High"], ["critical", "Critical"]]),
+      date("agreement_start_date", "Agreement Start Date"),
+      date("agreement_end_date", "Agreement End Date"),
+      num("agreement_months", "Agreement Months"),
+      photo("agreement_copy", "Agreement Copy"),
+      photo("other_documents", "Other Documents"),
+      text("cheque_1_no", "Security Cheque 1"),
+      photo("cheque_1_file", "Security Cheque 1 Image"),
+      text("cheque_2_no", "Security Cheque 2"),
+      photo("cheque_2_file", "Security Cheque 2 Image"),
+      text("cheque_3_no", "Security Cheque 3"),
+      photo("cheque_3_file", "Security Cheque 3 Image"),
+      text("cheque_4_no", "Security Cheque 4"),
+      photo("cheque_4_file", "Security Cheque 4 Image"),
       area("remarks", "Remarks"),
     ],
   },
@@ -710,7 +794,7 @@ export const FORMS: Record<string, FormSchema> = {
   // form; and Start Date, End Date and Closed, none of which the ERP's form
   // has — `is_closed` is set by a growing-charge settlement, so a phone ticking
   // it would close a flock without settling it.
-  "broiler-breeds": { fields: [text("code", "Code", true), text("description", "Description"), active()] },
+  "broiler-breeds": { fields: [text("code", "Code", true), text("description", "Description", true), active()] },
   "broiler-breed-standards": {
     fields: [
       text("code", "Code"),
@@ -729,19 +813,53 @@ export const FORMS: Record<string, FormSchema> = {
       text("disease_code", "Disease Code", true),
       text("disease_name", "Disease Name", true),
       sel("batch", "Batch", "/broiler/batches/", ["batch_name", "lot_no"]),
-      area("symptoms", "Symptoms"),
-      area("diagnosis", "Diagnosis"),
+      area("symptoms", "Symptoms", true),
+      area("diagnosis", "Diagnosis", true),
       date("diagnosed_date", "Diagnosed Date"),
+    ],
+  },
+  "broiler-bird-categories": {
+    fields: [text("name", "Category Name", true), active()],
+  },
+  "broiler-feed-phases": {
+    fields: [
+      text("program", "Program", true),
+      sel("bird_category", "Bird Category", "/broiler/bird-categories/", ["name"]),
+      BREED(),
+      date("effective_from", "Effective From"),
+      date("effective_to", "Effective To"),
+      pick("status", "Status", [["active", "Active"], ["inactive", "Inactive"]]),
+      area("description", "Description"),
+    ],
+  },
+  "broiler-feed-phase-lines": {
+    fields: [
+      num("from_age", "From Age (days)", true),
+      num("to_age", "To Age (days) — blank means & above"),
+      { ...FEED_ITEM("feed_item", "Feed Item"), required: true },
+      sel("category", "Category", "/inventory/item-categories/", ["code", "name"]),
+      text("phase_code", "Phase Code"),
+      dec("max_feed_qty", "Max Feed Qty"),
+      num("priority", "Priority"),
+      pick("status", "Status", [["active", "Active"], ["inactive", "Inactive"]]),
+    ],
+  },
+  "hr-salary-components": {
+    fields: [
+      text("name", "Name", true),
+      { ...pick("component_type", "Type", [["Earning", "Earning"], ["Deduction", "Deduction"]], true), defaultValue: "Earning" },
+      { ...pick("calculation", "Calculation", [["Fixed", "Fixed Amount"], ["Percent of Basic", "Percent of Basic"]], true), defaultValue: "Fixed" },
+      active(),
     ],
   },
   "broiler-growing-charges": {
     fields: [
       text("scheme_code", "Scheme Code", true),
-      text("schema_name", "Scheme Name"),
-      REGION(),
+      text("schema_name", "Scheme Name", true),
+      REGION(true),
       BRANCH(),
-      date("from_date", "From Date"),
-      date("to_date", "To Date"),
+      date("from_date", "From Date", true),
+      date("to_date", "To Date", true),
       dec("chick_cost", "Chick Cost"),
       dec("feed_cost", "Feed Cost"),
       dec("medicine_cost", "Medicine Cost"),
@@ -760,12 +878,12 @@ export const FORMS: Record<string, FormSchema> = {
   "hatchery-tray-settings": {
     fields: [
       text("setting_no", "Setting No.", true),
-      HATCHERY(),
-      date("setting_date", "Setting Date"),
+      HATCHERY(true),
+      date("setting_date", "Setting Date", true),
       date("transfer_date", "Transfer Date"),
-      date("hatch_date", "Hatch Date"),
+      date("hatch_date", "Hatch Date", true),
       text("loaded_by", "Loaded By"),
-      sel("grading", "Egg Grading", "/hatchery/egg-gradings/", ["transaction_no"]),
+      sel("grading", "Egg Grading", "/hatchery/egg-gradings/", ["transaction_no"], true),
     ],
     // Setting Date → Transfer (+18) and Hatch (+21) dates (web tray_set_form).
     autofill: {
@@ -779,7 +897,7 @@ export const FORMS: Record<string, FormSchema> = {
   "hatchery-hatcheries": {
     fields: [
       text("hatchery_name", "Hatchery Name", true),
-      text("operation_type", "Operation Type"),
+      text("operation_type", "Operation Type", true),
       text("owner_name", "Owner Name"),
       text("contact", "Contact"),
       text("email", "Email"),
@@ -789,10 +907,10 @@ export const FORMS: Record<string, FormSchema> = {
     ],
   },
   "hatchery-setters": {
-    fields: [HATCHERY(true), text("setter_no", "Setter No.", true), num("capacity", "Capacity"), active()],
+    fields: [HATCHERY(true), text("setter_no", "Setter No.", true), num("capacity", "Capacity", true), active()],
   },
   "hatchery-hatchers": {
-    fields: [HATCHERY(true), text("hatcher_no", "Hatcher No.", true), num("capacity", "Capacity"), active()],
+    fields: [HATCHERY(true), text("hatcher_no", "Hatcher No.", true), num("capacity", "Capacity", true), active()],
   },
   "hatchery-expense-types": { fields: [text("name", "Name", true), active()] },
 
@@ -802,7 +920,7 @@ export const FORMS: Record<string, FormSchema> = {
       text("key", "Key", true),
       text("name", "Name", true),
       { name: "body", label: "Message Body", type: "textarea", required: true },
-      text("module", "Module"),
+      text("module", "Module", true),
       text("transaction", "Transaction"),
       text("category", "Category"),
       text("sms_type", "SMS Type"),
@@ -876,18 +994,34 @@ export const FORMS: Record<string, FormSchema> = {
     fields: [
       text("code", "Code"),
       text("name", "Name", true),
-      text("mobile", "Mobile"),
+      text("mobile", "Mobile", true),
       text("phone", "Phone"),
       text("email", "Email"),
+      text("mobile_2", "Mobile No 2"),
+      text("aadhar", "Aadhar"),
+      bind(text("contact_type", "Party Type", true), "sales.Customer.contact_type"),
+      bind(text("party_category", "Party Category", true), "sales.Customer.party_category"),
       sel("customer_group", "Customer Group", "/sales/customer-groups/", ["code", "description"]),
       text("gstin", "GSTIN"),
       text("pan_tin", "PAN / TIN"),
       text("place", "Place"),
-      text("state", "State"),
-      area("address", "Address"),
+      bind(text("state", "State of Supply"), "sales.Customer.state"),
+      area("address", "Address", true),
       dec("credit_limit", "Credit Limit"),
       num("credit_period", "Credit Period (days)"),
       dec("opening_balance", "Opening Balance"),
+      pick("to_pay_to_receive", "To Pay / To Receive", [["To Pay", "To Pay"], ["To Receive", "To Receive"]]),
+      date("as_on_date", "As on Date"),
+      text("country", "Country"),
+      text("currency", "Currency"),
+      text("account_no", "Account No"),
+      text("ifsc_code", "IFSC Code"),
+      area("bank_details", "Bank Details"),
+      area("terms", "Terms"),
+      date("agreement_start_date", "Agreement Start Date"),
+      num("agreement_months", "Agreement Months"),
+      photo("agreement_copy", "Agreement Copy"),
+      photo("other_documents", "Other Documents"),
       text("note", "Note"),
     ],
   },
@@ -897,16 +1031,6 @@ export const FORMS: Record<string, FormSchema> = {
       ITEM("item", "Item"),
       dec("price", "Price", true),
       date("date", "Date", true),
-    ],
-  },
-  "sales-shipping-addresses": {
-    fields: [
-      CUSTOMER(),
-      text("label", "Label", true),
-      area("address", "Address"),
-      text("contact_person", "Contact Person"),
-      text("mobile", "Mobile"),
-      bool("is_default", "Default address"),
     ],
   },
 
@@ -926,19 +1050,33 @@ export const FORMS: Record<string, FormSchema> = {
       text("name", "Name", true),
       text("mobile", "Mobile"),
       text("email", "Email"),
-      text("supplier_group", "Supplier Group"),
+      text("mobile_2", "Mobile No 2"),
+      text("aadhar", "Aadhar"),
+      bind(text("contact_type", "Party Type", true), "purchase.Supplier.contact_type"),
+      bind(text("party_category", "Party Category", true), "purchase.Supplier.party_category"),
+      bind(text("supplier_group", "Supplier Group"), "purchase.Supplier.supplier_group"),
       text("gstin", "GSTIN"),
       text("pan", "PAN"),
       text("place", "Place"),
-      text("state", "State"),
+      bind(text("state", "State of Supply"), "purchase.Supplier.state"),
       area("address", "Address"),
       dec("credit_limit", "Credit Limit"),
+      num("credit_term", "Credit Period (days)"),
       dec("opening_balance", "Opening Balance"),
+      pick("to_pay_to_receive", "To Pay / To Receive", [["To Pay", "To Pay"], ["To Receive", "To Receive"]]),
+      date("as_on_date", "As on Date"),
+      text("country", "Country"),
+      text("currency", "Currency"),
+      text("account_no", "Account No"),
+      text("ifsc_code", "IFSC Code"),
+      area("bank_details", "Bank Details"),
+      area("terms", "Terms"),
+      date("agreement_start_date", "Agreement Start Date"),
+      num("agreement_months", "Agreement Months"),
+      photo("agreement_copy", "Agreement Copy"),
+      photo("other_documents", "Other Documents"),
       text("note", "Note"),
     ],
-  },
-  "purchase-credit-terms": {
-    fields: [text("term", "Term", true)],
   },
   "purchase-tax-masters": {
     fields: [
@@ -949,21 +1087,11 @@ export const FORMS: Record<string, FormSchema> = {
       text("coa", "COA"),
     ],
   },
-  "purchase-shipping-addresses": {
-    fields: [
-      SUPPLIER(),
-      text("label", "Label", true),
-      area("address", "Address"),
-      text("contact_person", "Contact Person"),
-      text("mobile", "Mobile"),
-      bool("is_default", "Default address"),
-    ],
-  },
   "purchase-debit-notes": {
     fields: [
       text("note_no", "Note No.", true),
       date("date", "Date", true),
-      SUPPLIER(),
+      SUPPLIER(true),
       text("against_bill", "Against Bill"),
       text("reason", "Reason"),
       dec("amount", "Amount", true),
@@ -975,7 +1103,7 @@ export const FORMS: Record<string, FormSchema> = {
     fields: [
       text("note_no", "Note No.", true),
       date("date", "Date", true),
-      SUPPLIER(),
+      SUPPLIER(true),
       text("against_bill", "Against Bill"),
       text("reason", "Reason"),
       dec("amount", "Amount", true),
@@ -985,23 +1113,12 @@ export const FORMS: Record<string, FormSchema> = {
   },
 
   /* -------------------------------- HR ---------------------------------- */
-  "hr-departments": {
-    fields: [text("code", "Code", true), text("name", "Name", true), active()],
-  },
   "hr-designations": {
     fields: [
       text("code", "Code", true),
       text("title", "Title", true),
       text("description", "Description"),
       dec("base_salary", "Base Salary"),
-    ],
-  },
-  "hr-shifts": {
-    fields: [
-      text("name", "Name", true),
-      text("start_time", "Start Time (HH:MM)"),
-      text("end_time", "End Time (HH:MM)"),
-      active(),
     ],
   },
   "hr-groups": {

@@ -828,9 +828,9 @@ def petty_expense_detach(request, id, attachment_id):
     return JsonResponse({"removed": attachment_id})
 
 
-def _filtered(request, qs):
+def _filtered(request, qs, get=None):
     """Apply the filters the report and the register share."""
-    get = request.GET
+    get = request.GET if get is None else get
     date_from = parse_date(get.get("from") or "")
     date_to = parse_date(get.get("to") or "")
     if date_from:
@@ -864,18 +864,24 @@ def petty_expense_report(request):
     })
 
 
+def _report_expenses(request, get):
+    """The expenses the report is about, for the page and the phone alike."""
+    expenses = _filtered(request, _visible(request), get)
+    if get.get("status"):
+        expenses = expenses.filter(status=get["status"])
+    if get.get("paid_to"):
+        expenses = expenses.filter(paid_to_name__icontains=get["paid_to"])
+    if get.get("shed"):
+        expenses = expenses.filter(shed_id=get["shed"])
+    return expenses
+
+
 @login_required
 def petty_expense_report_rows(request):
     """The figures, the trend, the register and the summaries, of one set."""
-    expenses = _filtered(request, _visible(request))
-    if request.GET.get("status"):
-        expenses = expenses.filter(status=request.GET["status"])
-    if request.GET.get("paid_to"):
-        expenses = expenses.filter(paid_to_name__icontains=request.GET["paid_to"])
-    if request.GET.get("shed"):
-        expenses = expenses.filter(shed_id=request.GET["shed"])
     return JsonResponse(service.report(
-        expenses, group_by=request.GET.get("group_by") or "category"))
+        _report_expenses(request, request.GET),
+        group_by=request.GET.get("group_by") or "category"))
 
 
 @login_required

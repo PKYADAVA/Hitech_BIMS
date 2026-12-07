@@ -1006,10 +1006,51 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
   const farmNameOf = (r: GridRow): string =>
     String(farmField.options?.find((o) => o.value === r.values.farm)?.label ?? "");
 
+  // Sticky footer: the round's running totals, and the two ways out. It sits
+  // inside the keyboard-avoiding view so the keyboard lifts it, not covers it.
+  const footerBar = (
+    <View style={[styles.footer, { paddingBottom: spacing.md + insets.bottom }]}>
+      <Text style={styles.footerSummary} numberOfLines={1}>
+        {editing ? null : (
+          <>
+            <Text style={styles.footerStrong}>{summary.rows}</Text>
+            {summary.rows === 1 ? " farm  ·  " : " farms  ·  "}
+          </>
+        )}
+        {"Feed "}
+        <Text style={styles.footerStrong}>{summary.feed.toFixed(1)} kg</Text>
+        {"  ·  Mort "}
+        <Text style={styles.footerStrong}>{summary.mortality}</Text>
+        {"  ·  Culls "}
+        <Text style={styles.footerStrong}>{summary.culls}</Text>
+        {summary.latestWeight ? `  ·  Wt ${summary.latestWeight} g` : ""}
+      </Text>
+      <View style={styles.footerActions}>
+        <View style={styles.footerCancel}>
+          <Button title="Cancel" variant="ghost" onPress={() => navigation.goBack()} />
+        </View>
+        <View style={styles.footerSubmit}>
+          <Button
+            title={
+              saving
+                ? "Saving…"
+                : editing
+                ? "Save Changes"
+                : "Submit Day Record"
+            }
+            onPress={onSave}
+            loading={saving}
+          />
+        </View>
+      </View>
+    </View>
+  );
+
   return (
     <View style={styles.screen}>
       <KeyboardAwareScrollView
         style={styles.screen}
+        footer={footerBar}
         contentContainerStyle={[styles.content, { paddingBottom: spacing.xxl * 3 }]}
       >
         {formError ? <Text style={styles.formError}>{formError}</Text> : null}
@@ -1268,43 +1309,6 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
 
         {editing ? null : <Button title="Add another farm" variant="ghost" onPress={addRow} />}
       </KeyboardAwareScrollView>
-
-      {/* Sticky footer: the round's running totals, and the two ways out. */}
-      <View style={[styles.footer, { paddingBottom: spacing.md + insets.bottom }]}>
-        <Text style={styles.footerSummary} numberOfLines={1}>
-          {editing ? null : (
-            <>
-              <Text style={styles.footerStrong}>{summary.rows}</Text>
-              {summary.rows === 1 ? " farm  ·  " : " farms  ·  "}
-            </>
-          )}
-          {"Feed "}
-          <Text style={styles.footerStrong}>{summary.feed.toFixed(1)} kg</Text>
-          {"  ·  Mort "}
-          <Text style={styles.footerStrong}>{summary.mortality}</Text>
-          {"  ·  Culls "}
-          <Text style={styles.footerStrong}>{summary.culls}</Text>
-          {summary.latestWeight ? `  ·  Wt ${summary.latestWeight} g` : ""}
-        </Text>
-        <View style={styles.footerActions}>
-          <View style={styles.footerCancel}>
-            <Button title="Cancel" variant="ghost" onPress={() => navigation.goBack()} />
-          </View>
-          <View style={styles.footerSubmit}>
-            <Button
-              title={
-                saving
-                  ? "Saving…"
-                  : editing
-                  ? "Save Changes"
-                  : "Submit Day Record"
-              }
-              onPress={onSave}
-              loading={saving}
-            />
-          </View>
-        </View>
-      </View>
     </View>
   );
 }

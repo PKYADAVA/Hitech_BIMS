@@ -218,15 +218,14 @@ def _excel(farmer, data, from_date, to_date):
 # Built before posting goes live rather than after, so the day it is switched on
 # there is already something to check it against.
 # ---------------------------------------------------------------------------
-@login_required(login_url="login")
-def farmer_reconciliation_report(request):
+def _reconciliation(user, params):
     """Every farmer's operational balance beside their posted account balance."""
     from account.models import ChartOfAccount, CompanyProfile
     from account.services import journal
 
-    as_on = (request.GET.get("as_on") or "").strip()
+    as_on = (params.get("as_on") or "").strip()
     upto = parse_date(as_on) if as_on else None
-    only_diff = (request.GET.get("only_diff") or "") == "1"
+    only_diff = (params.get("only_diff") or "") == "1"
 
     company = CompanyProfile.get_solo()
     payable = ChartOfAccount.objects.filter(company=company,
@@ -234,8 +233,8 @@ def farmer_reconciliation_report(request):
 
     rows, totals = [], {"operational": Decimal("0"), "posted": Decimal("0"),
                         "difference": Decimal("0")}
-    for farmer in _visible_farmers(request.user):
-        data = _ledger(request.user, farmer, None, upto)
+    for farmer in _visible_farmers(user):
+        data = _ledger(user, farmer, None, upto)
         operational = data["closing"]
 
         ledger = None
@@ -265,11 +264,18 @@ def farmer_reconciliation_report(request):
         totals["posted"] += posted
         totals["difference"] += difference
 
-    return render(request, "farmer_reconciliation_report.html", {
+    return {
         "rows": rows,
         "totals": totals,
         "as_on": as_on,
         "only_diff": only_diff,
         "payable": payable,
         "out_by": sum(1 for r in rows if r["difference"]),
-    })
+    }
+
+
+@login_required(login_url="login")
+def farmer_reconciliation_report(request):
+    """Broiler > Reports > Farmer Reconciliation."""
+    return render(request, "farmer_reconciliation_report.html",
+                  _reconciliation(request.user, request.GET))

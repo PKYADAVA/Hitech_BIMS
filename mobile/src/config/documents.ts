@@ -155,6 +155,12 @@ const fDate = (): DocField => ({ name: "date", label: "Date", type: "date", requ
 const fAccount = (name = "chart_of_account", label = "Account", required = false): DocField => ({
   name, label, type: "select", optionsPath: ACCOUNT_PATH, optionLabelKeys: ["description", "code"], required,
 });
+// Pay / Receipt Account: the web offers only the Bank/Cash master ledgers, never
+// a group head such as "Assets" -- so the phone asks the server for the same short list.
+const fBankCash = (name: string, label: string, required = false): DocField => ({
+  name, label, type: "select", optionsPath: "/accounts/?bank_cash=1",
+  optionLabelKeys: ["description", "code"], required,
+});
 const fSupplier = (required = false): DocField => ({
   name: "supplier", label: "Supplier", type: "select",
   optionsPath: "/suppliers/", optionLabelKeys: ["name", "code"], required,
@@ -162,6 +168,23 @@ const fSupplier = (required = false): DocField => ({
 const fWarehouse = (name: string, label: string, required = false): DocField => ({
   name, label, type: "select", optionsPath: WAREHOUSE_PATH, optionLabelKeys: ["name", "code"], required,
 });
+const fEmployee = (required = false): DocField => ({
+  name: "employee", label: "Employee", type: "select",
+  optionsPath: "/hr/employees/?relieve=false", optionLabelKeys: ["full_name"], required,
+});
+const fCustomer = (required = false): DocField => ({
+  name: "customer", label: "Customer", type: "select",
+  optionsPath: "/customers/", optionLabelKeys: ["name", "code"], required,
+});
+/** The five payment modes the money screens offer. */
+const PAY_MODES: { value: string; label: string }[] = [
+  { value: "Cash", label: "Cash" },
+  { value: "Bank Transfer", label: "Bank Transfer" },
+  { value: "Cheque", label: "Cheque" },
+  { value: "UPI", label: "UPI" },
+  { value: "Card", label: "Card" },
+];
+const fMode = (): DocField => ({ name: "mode", label: "Mode", type: "toggle", options: PAY_MODES });
 // Three states now, so a toggle no longer covers it. The values are the ones
 // the server stores: "Extra" and "Included in Bill" were retired, and a form
 // still posting either is rejected rather than quietly filed under a freight
@@ -762,7 +785,7 @@ export const DOCUMENTS: Record<string, DocConfig> = {
           { value: "Card", label: "Card" },
         ],
       },
-      fAccount("pay_account", "Pay Account", true),
+      fBankCash("pay_account", "Pay Account", true),
       fDec("amount", "Amount", true),
       fDec("bank_charges", "Bank Charges"),
       fText("reference_no", "Reference No."),
@@ -855,7 +878,7 @@ export const DOCUMENTS: Record<string, DocConfig> = {
           { value: "Card", label: "Card" },
         ],
       },
-      fAccount("receipt_account", "Receipt Account", true),
+      fBankCash("receipt_account", "Receipt Account", true),
       fDec("amount", "Amount", true),
       fText("reference_no", "Reference No."),
       fText("remarks", "Remarks"),
@@ -917,6 +940,250 @@ export const DOCUMENTS: Record<string, DocConfig> = {
         }),
     }),
   },
+  // Employee Payment — a voucher paying one or more employees. The web books it to the ledger
+  // inside the same save when payroll posting is on; the server does the same.
+  "hr-employee-payments": {
+    resourceKey: "hr-employee-payments",
+    title: "Employee Payment",
+    savePath: "/hr/employee-payments/save",
+    itemTitle: "Payment Lines",
+    header: [fDate(), fWarehouse("location", "Location", true), fText("narration", "Narration")],
+    itemFields: [
+      fEmployee(true),
+      fMode(),
+      fBankCash("pay_account", "Pay Account", true),
+      fDec("amount", "Amount", true),
+      fDec("bank_charges", "Bank Charges"),
+      fText("reference_no", "Reference No."),
+      fText("remarks", "Remarks"),
+    ],
+    build: (h, items) => ({
+      date: h.date,
+      location: h.location || null,
+      narration: h.narration || "",
+      lines: items
+        .filter((it) => has(it.employee) && has(it.pay_account) && has(it.amount))
+        .map((it) => ({
+          employee: it.employee,
+          mode: it.mode || "Cash",
+          pay_account: it.pay_account,
+          amount: it.amount || "0",
+          bank_charges: it.bank_charges || "0",
+          reference_no: it.reference_no || "",
+          remarks: it.remarks || "",
+        })),
+    }),
+  },
+
+  // Employee Advance — money handed over ahead of wages; each row is its own advance.
+  "hr-employee-advances": {
+    resourceKey: "hr-employee-advances",
+    title: "Employee Advance",
+    savePath: "/hr/employee-advances/save",
+    itemTitle: "Advances",
+    header: [fDate(), fWarehouse("location", "Location", true)],
+    itemFields: [
+      fEmployee(true),
+      fMode(),
+      fBankCash("pay_account", "Pay Account", true),
+      fDec("amount", "Amount", true),
+      fText("reference_no", "Reference No."),
+      fText("remarks", "Remarks"),
+    ],
+    build: (h, items) => ({
+      rows: items
+        .filter((it) => has(it.employee))
+        .map((it) => ({
+          date: h.date,
+          location: h.location || null,
+          employee: it.employee,
+          mode: it.mode || "Cash",
+          pay_account: it.pay_account || null,
+          amount: it.amount || "0",
+          reference_no: it.reference_no || "",
+          remarks: it.remarks || "",
+        })),
+    }),
+    // Edit changes one advance — flat, not `{rows:[…]}`.
+    buildEdit: (h, items) => {
+      const it = items[0] ?? {};
+      return {
+        date: h.date,
+        location: h.location || null,
+        employee: it.employee,
+        mode: it.mode || "Cash",
+        pay_account: it.pay_account || null,
+        amount: it.amount || "0",
+        reference_no: it.reference_no || "",
+        remarks: it.remarks || "",
+      };
+    },
+  },
+
+  // Customer Debit / Credit Notes — the web's grid: one note per row, saved together.
+  ...(Object.fromEntries(
+    [
+      ["sales-customer-debit-notes", "Customer Debit Note", "customer-debit-notes"],
+      ["sales-customer-credit-notes", "Customer Credit Note", "customer-credit-notes"],
+    ].map(([key, title, slug]): [string, DocConfig] => [
+      key,
+      {
+        resourceKey: key,
+        title,
+        savePath: `/sales/${slug}/save`,
+        itemTitle: "Notes",
+        header: [fDate(), fWarehouse("sector", "Sector (Office / Branch)")],
+        itemFields: [
+          fCustomer(true),
+          fText("against_bill", "Against Bill"),
+          fAccount("account", "Account"),
+          fDec("amount", "Amount", true),
+          fText("remarks", "Remarks"),
+        ],
+        build: (h, items) => ({
+          rows: items
+            .filter((it) => has(it.customer) || has(it.amount))
+            .map((it) => ({
+              date: h.date,
+              sector: h.sector || null,
+              customer: it.customer || null,
+              against_bill: it.against_bill || "",
+              account: it.account || null,
+              amount: it.amount || "0",
+              remarks: it.remarks || "",
+            })),
+        }),
+        buildEdit: (h, items) => {
+          const it = items[0] ?? {};
+          return {
+            date: h.date,
+            sector: h.sector || null,
+            customer: it.customer || null,
+            against_bill: it.against_bill || "",
+            account: it.account || null,
+            amount: it.amount || "0",
+            remarks: it.remarks || "",
+          };
+        },
+      },
+    ])
+  )),
+
+  // Chick Receipt — money received from a chick customer; each row is its own receipt.
+  "hatchery-chick-sale-receipts": {
+    resourceKey: "hatchery-chick-sale-receipts",
+    title: "Chick Receipt",
+    savePath: "/hatchery/chick-sale-receipts/save",
+    itemTitle: "Receipts",
+    header: [fDate(), fWarehouse("location", "Location", true)],
+    itemFields: [
+      fCustomer(true),
+      fMode(),
+      fBankCash("receipt_account", "Receipt Account", true),
+      fDec("amount", "Amount", true),
+      fText("reference_no", "Reference No."),
+      fText("remarks", "Remarks"),
+    ],
+    build: (h, items) => ({
+      rows: items
+        .filter((it) => has(it.customer))
+        .map((it) => ({
+          date: h.date,
+          location: h.location || null,
+          customer: it.customer,
+          mode: it.mode || "Cash",
+          receipt_account: it.receipt_account || null,
+          amount: it.amount || "0",
+          reference_no: it.reference_no || "",
+          remarks: it.remarks || "",
+        })),
+    }),
+    buildEdit: (h, items) => {
+      const it = items[0] ?? {};
+      return {
+        date: h.date,
+        location: h.location || null,
+        customer: it.customer,
+        mode: it.mode || "Cash",
+        receipt_account: it.receipt_account || null,
+        amount: it.amount || "0",
+        reference_no: it.reference_no || "",
+        remarks: it.remarks || "",
+      };
+    },
+  },
+
+  // GC Payment — money paid to a farmer against their growing charge. The web saves each row as a
+  // payment of its own (its own number) and books it; the server runs that same save.
+  "broiler-gc-payments": {
+    resourceKey: "broiler-gc-payments",
+    title: "GC Payment",
+    savePath: "/broiler/gc-payments/save",
+    itemTitle: "Payments",
+    header: [fDate()],
+    itemFields: [
+      { name: "farm", label: "Farm", type: "select", optionsPath: FARM_PATH,
+        optionLabelKeys: ["farm_name", "farm_code"], required: true, placeholder: "Select Farm" },
+      { name: "batch", label: "Batch", type: "select", placeholder: "Select Batch",
+        dynamicOptions: {
+          on: "farm",
+          emptyHint: "Select a farm first",
+          load: async (farmId) => (await farmBatches(farmId)).map((b) => ({
+            value: String(b.id),
+            label: b.is_active ? `${b.batch_name} (Active)` : b.batch_name,
+          })),
+        } },
+      {
+        name: "pay_type", label: "Pay Type", type: "toggle",
+        options: [
+          { value: "GC Pay", label: "GC Pay" },
+          { value: "Advance Pay", label: "Advance Pay" },
+          { value: "Additional Pay", label: "Additional Pay" },
+        ],
+      },
+      fMode(),
+      fBankCash("pay_account", "Pay Account", true),
+      fDec("amount", "Amount", true),
+      fDec("bank_charges", "Bank Charges"),
+      fText("reference_no", "Reference No."),
+      fText("remarks", "Remarks"),
+    ],
+    build: (h, items) => ({
+      date: h.date,
+      lines: items
+        .filter((it) => has(it.farm) && has(it.pay_account) && has(it.amount))
+        .map((it) => ({
+          farm: it.farm,
+          batch: it.batch || null,
+          pay_type: it.pay_type || "GC Pay",
+          mode: it.mode || "Cash",
+          pay_account: it.pay_account,
+          amount: it.amount || "0",
+          bank_charges: it.bank_charges || "0",
+          reference_no: it.reference_no || "",
+          remarks: it.remarks || "",
+        })),
+    }),
+    // Editing a payment changes its one line; extra rows would become payments of their own.
+    buildEdit: (h, items) => {
+      const it = items[0] ?? {};
+      return {
+        date: h.date,
+        lines: [{
+          farm: it.farm,
+          batch: it.batch || null,
+          pay_type: it.pay_type || "GC Pay",
+          mode: it.mode || "Cash",
+          pay_account: it.pay_account,
+          amount: it.amount || "0",
+          bank_charges: it.bank_charges || "0",
+          reference_no: it.reference_no || "",
+          remarks: it.remarks || "",
+        }],
+      };
+    },
+  },
+
 };
 
 export const WAREHOUSE_OPTIONS_PATH = WAREHOUSE_PATH;

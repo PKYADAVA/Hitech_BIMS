@@ -62,6 +62,7 @@ export type ModuleStackParams = {
   /** Writing an entry. `id` reopens a draft on the same screen. */
   VoucherForm: { id?: number } | undefined;
   PettyExpenseList: undefined;
+  MarkAttendance: undefined;
   /**
    * The entry screen. `id` opens a saved expense instead of a blank one;
    * `copy` opens the same spend again as a new one.

@@ -20,6 +20,7 @@ from .models import (
     ChangeRequest,
     ChickSale,
     ChickSaleItem,
+    ChickSaleReceipt,
     DeliveryChallan,
     DeliveryChallanItem,
     EggGrading,
@@ -71,6 +72,10 @@ def register(router) -> None:
     register_model(router, "hatchery/hatch-entries", HatchEntry, cursor=True)
     register_model(router, "hatchery/chick-sales", ChickSale, cursor=True)
     register_model(router, "hatchery/expenses", HatcheryExpense, cursor=True)
+    # Money received from a chick customer — read-only: the web books it against the customer's ledger.
+    register_model(router, "hatchery/chick-sale-receipts", ChickSaleReceipt, read_only=True,
+                   search_fields=["receipt_no", "reference_no", "customer__name"],
+                   ordering=["-date", "-id"], cursor=True)
 
     # --- Line items (CRUD; filter by parent via ?<fk>=<id>) -------------
     register_model(router, "hatchery/egg-purchase-items", EggPurchaseItem)

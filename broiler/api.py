@@ -24,6 +24,7 @@ from rest_framework.views import APIView
 
 from api.serializers import serializer_factory
 from api.viewsets import V1ViewMixin, register_model
+from api.vouchers import PrefetchLines, voucher_serializer
 
 from .models import (
     Branch,
@@ -43,6 +44,8 @@ from .models import (
     FarmerFarmSetupRequest,
     FarmLocationCapture,
     Farmer,
+    FarmerGCPayment,
+    FarmerGCPaymentLine,
     FarmerGroup,
     GrowingChargeScheme,
     GrowingChargeSettlement,
@@ -978,6 +981,10 @@ def register(router) -> None:
     register_model(router, "broiler/diseases", BroilerDisease,
                    search_fields=["disease_code", "disease_name"], ordering=["disease_name"])
 
+    # Bird Category and Feed Phase Master (+ phases): see api_masters.
+    from .api_masters import register_masters
+    register_masters(router)
+
     # --- Transactions (full CRUD, cursor-paginated feeds) ---------------
     register_model(router, "broiler/daily-entries", DailyEntry,
                    serializer=DailyEntrySerializer, cursor=True,
@@ -1017,3 +1024,8 @@ def register(router) -> None:
     # --- Growing-charge settlement / batch closing (read-only) ----------
     register_model(router, "broiler/gc-settlements", GrowingChargeSettlement, read_only=True,
                    search_fields=["settlement_code"], ordering=["-id"])
+    # Money paid to farmers against their growing charges: a voucher with one line per farmer.
+    register_model(router, "broiler/gc-payments", FarmerGCPayment, read_only=True,
+                   serializer=voucher_serializer(FarmerGCPayment), mixins=(PrefetchLines,),
+                   search_fields=["payment_no", "narration"], ordering=["-date", "-id"])
+    register_model(router, "broiler/gc-payment-lines", FarmerGCPaymentLine, read_only=True)

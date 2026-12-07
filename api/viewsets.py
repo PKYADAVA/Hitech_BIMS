@@ -135,6 +135,28 @@ class BaseModelViewSet(V1ViewMixin, AutoQuerysetMixin, viewsets.ModelViewSet):
     ordering = ["-id"]
 
 
+class ProtectedDeleteMixin:
+    """Deleting a record other records depend on is refused in words, not with a server error.
+
+    A master that something points at (a salary component on a salary structure, a bird category on a
+    feed program) is protected at the database. The web turns that into a message; without this the
+    phone would show "Internal server error". ``protected_message`` names the consequence in the
+    resource's own terms, and ``{count}`` is filled in with how many rows hold it.
+    """
+
+    protected_message = "This record is in use elsewhere and cannot be deleted. Deactivate it instead."
+
+    def perform_destroy(self, instance):
+        from django.db.models import ProtectedError, RestrictedError
+        from rest_framework.exceptions import ValidationError
+
+        try:
+            super().perform_destroy(instance)
+        except (ProtectedError, RestrictedError) as exc:
+            holders = getattr(exc, "protected_objects", None) or getattr(exc, "restricted_objects", None) or []
+            raise ValidationError(self.protected_message.format(count=len(holders))) from None
+
+
 class BaseReadOnlyViewSet(V1ViewMixin, AutoQuerysetMixin, viewsets.ReadOnlyModelViewSet):
     """List + retrieve only — for master/reference data used as mobile pickers."""
 
@@ -239,6 +261,18 @@ API_SCOPES = {
     # why it maps to the sectors scope and not to branches.
     "sales.SalesInvoice": {"mode": "any", "sectors": "branch_id"},
     "sales.SalesReceipt": {"mode": "any", "sectors": "location_id"},
+    # sales/views.py::_customer_note_api — the customer's group, and the note's own office.
+    # `nulls`: a customer with no group, or a note with no sector, is unrestricted on the web.
+    "sales.CustomerDebitNote": {"customer_groups": "customer__customer_group_id",
+                                "sectors": "sector_id", "nulls": "keep"},
+    "sales.CustomerCreditNote": {"customer_groups": "customer__customer_group_id",
+                                 "sectors": "sector_id", "nulls": "keep"},
+    # hr/views.py — records_in_reach on the voucher's location (a warehouse).
+    "hr.EmployeePayment": {"mode": "any", "sectors": "location_id"},
+    "hr.EmployeeAdvance": {"mode": "any", "sectors": "location_id"},
+    "hatchery.ChickSaleReceipt": {"mode": "any", "sectors": "location_id"},
+    # broiler/views_gc_payment.py scopes the register by the farms on its lines.
+    "broiler.FarmerGCPayment": {"mode": "any", "farms": "lines__farm_id"},
 
     # Purchase — purchase/views.py. The two purchase headers keep their
     # location on the lines, like stock issues and receives do.
@@ -288,6 +322,10 @@ UNSCOPED_API_MODELS = {
         "already so before this guard could see it"),
     "notification.SmsTemplate": "Company-wide message templates",
     "notification.SmsSettings": "One gateway configuration for the company",
+    "notification.WhatsappTemplate": "Company-wide message templates",
+    "notification.WhatsappMessage": (
+        "REVIEW: same as SmsMessage -- a log carrying party name and mobile number, "
+        "unscoped like the web WhatsApp History page"),
     "notification.SmsMessage": (
         "REVIEW: a log of messages sent, carrying party name and mobile "
         "number. Unscoped as found; worth deciding whether a branch login "
@@ -302,10 +340,14 @@ UNSCOPED_API_MODELS = {
     "account.OrganizationCentre": "Master data",
     "account.TermsConditions": "Master data",
     "broiler.Breed": "Master data",
+    "broiler.BirdCategory": "Master data",
+    "broiler.FeedPhaseMaster": "Master data; the web does not scope feed programs",
+    "broiler.FeedPhaseLine": "Reached through FeedPhaseMaster",
     "broiler.BreedStandard": "Master data",
     "broiler.FarmerGroup": "Master data",
     "broiler.Region": "Above branch — scoping it would hide the tree",
     "hr.Department": "Master data",
+    "hr.SalaryComponent": "Master data; what an employee gets is their salary structure",
     "hr.Designation": "Master data",
     "hr.Shift": "Master data",
     "inventory.Item": "Catalogue, not stock — quantities are scoped, items are not",
@@ -334,6 +376,12 @@ UNSCOPED_API_MODELS = {
     "purchase.ChicksPurchaseItem": "Reached through ChicksPurchase",
     "purchase.GeneralPurchaseItem": "Reached through GeneralPurchase",
     "purchase.SupplierPaymentLine": "Reached through SupplierPayment",
+    "hr.EmployeePaymentLine": "Reached through EmployeePayment",
+    "broiler.FarmerGCPaymentLine": "Reached through FarmerGCPayment",
+    "environmental_monitoring.Hub": "The web Hubs, Sensors and Alerts pages show every row; hardware is not tied to a sector",
+    "environmental_monitoring.Sensor": "The web Hubs, Sensors and Alerts pages show every row; hardware is not tied to a sector",
+    "environmental_monitoring.Alert": "The web Hubs, Sensors and Alerts pages show every row; hardware is not tied to a sector",
+    "alerthub.AlertRule": "Company-wide alert configuration; the web Alert Configuration page lists every rule",
     "sales.SalesInvoiceItem": "Reached through SalesInvoice",
 
     # Not yet scoped, and each needs its web view checked first. Listed so the

@@ -4,10 +4,11 @@ import { Pressable, RefreshControl, ScrollView, Text, useWindowDimensions, View 
 
 import { REPORT_TABS, RESOURCE_TABS } from "@/api/permissions";
 import { AppIcon } from "@/components/AppIcon";
-import { RAIL_W, pickSection, railLayout } from "@/components/sectionRail";
+import { RAIL_W, pickSection, railLabelSize, railLayout } from "@/components/sectionRail";
 import { Card, IconCircle } from "@/components/ui";
 import { MODULES, ModuleKey, RESOURCES } from "@/config/catalog";
 import { openReport } from "@/navigation/openReport";
+import { mergeWebScreens, webScreensFor } from "@/config/webScreens";
 import { ModuleStackParams } from "@/navigation/types";
 import { Overview, useOverview } from "@/api/stats";
 import { usePermissionsStore } from "@/store/permissionsStore";
@@ -102,6 +103,7 @@ export function ModuleHubScreen({ navigation, moduleKey }: Props) {
   const mod = MODULES[moduleKey];
   const { width } = useWindowDimensions();
   const canTab = usePermissionsStore((s) => s.canTab);
+  const webScreens = usePermissionsStore((s) => s.webScreens);
   const { data: ov, refetch, isFetching } = useOverview();
   const [picked, setPicked] = useState("");
 
@@ -144,19 +146,37 @@ export function ModuleHubScreen({ navigation, moduleKey }: Props) {
       }),
     });
   }
-  if (reports.length > 0) {
-    sections.push({
-      key: "Reports",
-      label: "Reports",
-      icon: "chart-bar",
-      tiles: reports.map((rep) => ({
-        key: rep.key,
-        title: rep.title,
-        icon: rep.icon,
-        onPress: () => openReport(navigation.navigate as (s: string, p: unknown) => void, rep),
-      })),
+  // A report sits under "Reports" unless it names another section, e.g. Daily Attendance
+  // belongs with the attendance screens.
+  for (const rep of reports) {
+    const label = rep.section ?? "Reports";
+    let home = sections.find((s) => s.label === label);
+    if (!home) {
+      home = { key: label, label, icon: rep.section ? rep.icon : "chart-bar", tiles: [] };
+      sections.push(home);
+    }
+    home.tiles.push({
+      key: rep.key,
+      title: rep.title,
+      icon: rep.icon,
+      onPress: () => openReport(navigation.navigate as (s: string, p: unknown) => void, rep),
     });
   }
+  // Web pages with no screen of their own on the phone: the server lists them, already narrowed to
+  // this user, and they open in the in-app browser. They join the section of the same name, or get
+  // one of their own ahead of Tools.
+  const extraSections = mergeWebScreens<HubTile, HubSection>(
+    sections,
+    webScreensFor(webScreens, moduleKey),
+    (w) => ({
+      key: `web-${w.tab}`,
+      title: w.title,
+      icon: w.icon,
+      onPress: () => navigation.navigate("ReportWebView", { title: w.title, webReportName: w.url_name }),
+    }),
+    (w, tiles) => ({ key: w.section, label: w.section, icon: tiles[0].icon, tiles }),
+  );
+  sections.push(...extraSections);
   if (mod.tools && mod.tools.length > 0) {
     sections.push({
       key: "Tools",
@@ -196,8 +216,8 @@ export function ModuleHubScreen({ navigation, moduleKey }: Props) {
                   <View style={[styles.railIcon, { backgroundColor: withAlpha(mod.color, on ? 0.22 : 0.1) }]}>
                     <AppIcon emoji={s.icon} size={18} color={mod.color} />
                   </View>
-                  <Text style={[styles.railText, on && { color: mod.color }]} numberOfLines={2}
-                    adjustsFontSizeToFit minimumFontScale={0.75}>{s.label}</Text>
+                  <Text style={[styles.railText, { fontSize: railLabelSize(s.label) }, on && { color: mod.color }]}
+                    numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75}>{s.label}</Text>
                 </Pressable>
               );
             })}

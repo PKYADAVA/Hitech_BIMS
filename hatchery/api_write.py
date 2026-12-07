@@ -14,7 +14,7 @@ from django.urls import path
 from inventory.api_write import _make_write_view, _s
 
 from . import views as web
-from .models import EggPurchase, HatchSetting
+from .models import ChickSaleReceipt, EggPurchase, HatchSetting
 
 
 def _load_egg_purchase(o) -> dict:
@@ -114,6 +114,22 @@ def _load_hatch_setting(o) -> dict:
 HatchSettingWriteView = _make_write_view(web.HatchSettingAPI, HatchSetting, _load_hatch_setting)
 
 
+def _load_chick_receipt(o) -> dict:
+    """A saved receipt in the shape the phone's form fields use."""
+    return {
+        "header": {"date": _s(o.date), "location": _s(o.location_id)},
+        "items": [{
+            "customer": _s(o.customer_id), "mode": o.mode or "Cash",
+            "receipt_account": _s(o.receipt_account_id), "amount": _s(o.amount),
+            "reference_no": o.reference_no or "", "remarks": o.remarks or "",
+        }],
+    }
+
+
+# The web's ChickSaleReceiptAPI is already JSON ({"rows": [...]} to create, a flat body to update).
+ChickSaleReceiptWriteView = _make_write_view(web.ChickSaleReceiptAPI, ChickSaleReceipt, _load_chick_receipt)
+
+
 def write_urls() -> list:
     """URL patterns for the hatchery document write endpoints."""
     return [
@@ -125,4 +141,8 @@ def write_urls() -> list:
              name="hatchery-hatch-settings-save-new"),
         path("hatchery/hatch-settings/save/<int:pk>", HatchSettingWriteView.as_view(),
              name="hatchery-hatch-settings-save"),
+        path("hatchery/chick-sale-receipts/save", ChickSaleReceiptWriteView.as_view(),
+             name="hatchery-chick-sale-receipts-save-new"),
+        path("hatchery/chick-sale-receipts/save/<int:pk>", ChickSaleReceiptWriteView.as_view(),
+             name="hatchery-chick-sale-receipts-save"),
     ]

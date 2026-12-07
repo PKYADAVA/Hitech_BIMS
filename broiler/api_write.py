@@ -31,8 +31,10 @@ from api.viewsets import V1ViewMixin
 from inventory.api_write import _delegate, _make_write_view, _s
 
 from . import views as web
+from . import views_gc_payment as gc_web
 from .models import (BirdSaleReceipt, BroilerBatch, DailyEntry, FarmerFarmSetupRequest,
-                     FarmLocationCapture, MedicineVaccineEntry)
+                     FarmerGCPayment, FarmLocationCapture, MedicineVaccineEntry)
+from .services import gc_posting
 
 
 def _load_medicine_entry(o) -> dict:
@@ -382,6 +384,90 @@ class DailyEntryGroupDeleteView(V1ViewMixin, APIView):
         return Response({"message": f"Deleted {count} entries"})
 
 
+# --- Farmer GC Payment -------------------------------------------------------
+#
+# Money paid to a farmer against their growing charge. The web's own ``_save`` writes each row as a
+# payment of its own (so a farmer can be told one number that means only theirs), fills the narration
+# and books the payment with ``gc_posting`` inside the same transaction. This calls that function
+# unchanged; a delete cancels the booking first, as the web's does.
+
+class _ShimRequest:
+    """Stand-in for the request ``views_gc_payment._save`` reads: ``.POST`` and ``.user``."""
+
+    def __init__(self, post: dict, user):
+        self.POST = post
+        self.FILES = {}
+        self.user = user
+        self.method = "POST"
+
+
+def _load_gc_payment(o) -> dict:
+    return {
+        "header": {"date": _s(o.date)},
+        "items": [{
+            "farm": _s(ln.farm_id), "batch": _s(ln.batch_id), "pay_type": ln.pay_type or "GC Pay",
+            "mode": ln.mode or "Cash", "pay_account": _s(ln.pay_account_id),
+            "gc_amount": _s(ln.gc_amount), "amount": _s(ln.amount),
+            "bank_charges": _s(ln.bank_charges), "reference_no": ln.reference_no or "",
+            "remarks": ln.remarks or "",
+            "narration": ("" if o.narration == o.compose_narration() else o.narration),
+        } for ln in o.lines.all()],
+    }
+
+
+def _write_gc_payment(request, payment) -> Response:
+    import json
+
+    data = request.data.dict() if hasattr(request.data, "dict") else dict(request.data)
+    lines = data.pop("lines", None)
+    if lines is None:
+        lines = data.pop("items", None)
+    if isinstance(lines, str):
+        try:
+            lines = json.loads(lines)
+        except json.JSONDecodeError:
+            lines = []
+    post = {k: ("" if v is None else v) for k, v in data.items()}
+    post["lines_json"] = json.dumps(lines or [])
+    try:
+        saved = gc_web._save(_ShimRequest(post, request.user), payment)
+    except DjangoValidationError as exc:
+        raise ValidationError(" ".join(exc.messages) if hasattr(exc, "messages") else str(exc))
+    return Response({"ids": [p.id for p in saved], "payment_nos": [p.payment_no for p in saved],
+                     "message": "GC payment saved."}, status=201)
+
+
+class GCPaymentWriteView(V1ViewMixin, APIView):
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "farmer_gc_payment"
+    record_model = FarmerGCPayment
+
+    def get(self, request, pk):
+        instance = FarmerGCPayment.objects.prefetch_related("lines").filter(pk=pk).first()
+        if not instance:
+            raise NotFound("GC payment not found.")
+        return Response(_load_gc_payment(instance))
+
+    def post(self, request):
+        return _write_gc_payment(request, FarmerGCPayment())
+
+    def put(self, request, pk):
+        instance = FarmerGCPayment.objects.filter(pk=pk).first()
+        if not instance:
+            raise NotFound("GC payment not found.")
+        return _write_gc_payment(request, instance)
+
+    def delete(self, request, pk):
+        instance = FarmerGCPayment.objects.filter(pk=pk).first()
+        if not instance:
+            raise NotFound("GC payment not found.")
+        with transaction.atomic():
+            # Unpost before deleting: the voucher is found through a link to this record.
+            gc_posting.reverse_if_posted(instance, user=request.user, reason="Payment deleted")
+            instance.delete()
+        return Response({"deleted": True})
+
+
 def write_urls() -> list:
     """URL patterns for the broiler document write endpoints."""
     return [
@@ -389,6 +475,10 @@ def write_urls() -> list:
              name="broiler-receipts-save-new"),
         path("broiler/bird-sale-receipts/save/<int:pk>", BirdSaleReceiptWriteView.as_view(),
              name="broiler-receipts-save"),
+        path("broiler/gc-payments/save", GCPaymentWriteView.as_view(),
+             name="broiler-gc-payments-save-new"),
+        path("broiler/gc-payments/save/<int:pk>", GCPaymentWriteView.as_view(),
+             name="broiler-gc-payments-save"),
         path("broiler/location-captures/save",
              FarmLocationCaptureWriteView.as_view(), name="broiler-captures-save-new"),
         path("broiler/location-captures/<int:pk>/fill",

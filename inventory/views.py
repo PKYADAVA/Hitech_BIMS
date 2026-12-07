@@ -4884,22 +4884,21 @@ def transfer_charge_attachment_delete(request, id, attachment_id):
     return JsonResponse({"message": "Attachment removed"})
 
 
-@login_required
-def transfer_charges_report_data(request):
+def transfer_charges_data(user, params):
     """Everything the report page needs — KPIs, the breakdown views, and the
     detailed table — from one filtered queryset so every figure on the page
     reconciles with every other."""
-    qs = _scope_transfer_charge(request.user, TransferChargeHeader.objects.filter(
+    qs = _scope_transfer_charge(user, TransferChargeHeader.objects.filter(
         status=TransferChargeHeader.STATUS_POSTED).select_related("cost_centre"))
 
-    from_date = (request.GET.get("from_date") or "").strip()
-    to_date = (request.GET.get("to_date") or "").strip()
-    charge_type_id = (request.GET.get("charge_type") or "").strip()
-    charge_scope = (request.GET.get("charge_scope") or "").strip()
-    farm_id = (request.GET.get("farm") or "").strip()
-    branch_id = (request.GET.get("branch") or "").strip()
-    vehicle = (request.GET.get("vehicle") or "").strip()
-    dc_no = (request.GET.get("transfer_no") or "").strip()
+    from_date = (params.get("from_date") or "").strip()
+    to_date = (params.get("to_date") or "").strip()
+    charge_type_id = (params.get("charge_type") or "").strip()
+    charge_scope = (params.get("charge_scope") or "").strip()
+    farm_id = (params.get("farm") or "").strip()
+    branch_id = (params.get("branch") or "").strip()
+    vehicle = (params.get("vehicle") or "").strip()
+    dc_no = (params.get("transfer_no") or "").strip()
 
     if from_date:
         qs = qs.filter(charge_date__gte=date_from_query(from_date))
@@ -4960,7 +4959,7 @@ def transfer_charges_report_data(request):
             "unloading": h.total_unloading, "other": h.total_other, "total_charges": h.total_charges,
         })
 
-    return JsonResponse({
+    return {
         "kpis": kpis,
         "monthly_trend": [{"month": k, "amount": v} for k, v in sorted(monthly.items())],
         "by_charge_type": [{"name": k, "amount": v} for k, v in sorted(by_charge_type.items())],
@@ -4968,4 +4967,10 @@ def transfer_charges_report_data(request):
         "by_vehicle": [{"name": k, "amount": v} for k, v in sorted(by_vehicle.items())],
         "by_branch": [{"name": k, "amount": v} for k, v in sorted(by_branch.items())],
         "detail": detail,
-    })
+    }
+
+
+@login_required
+def transfer_charges_report_data(request):
+    """The web report's figures; the phone report reads the same function."""
+    return JsonResponse(transfer_charges_data(request.user, request.GET))

@@ -65,6 +65,9 @@ MODEL_TABS = {
     "broiler.BirdSale": "bird_sale_list",
     "broiler.BirdSaleReceipt": "bird_sale_receipt_list",
     "broiler.BroilerDisease": "broiler_disease",
+    "broiler.BirdCategory": "bird_category",
+    "broiler.FeedPhaseMaster": "feed_phase_master_list",
+    "broiler.FeedPhaseLine": "feed_phase_master_list",
     "broiler.Breed": "breed",
     "broiler.BreedStandard": "breed_standard",
     "broiler.FarmLocationCapture": "farm_location_capture_list",
@@ -107,6 +110,17 @@ MODEL_TABS = {
     "sales.SalesInvoice": "sales_invoice_list",
     "sales.SalesInvoiceItem": "sales_invoice_list",
     "sales.SalesReceipt": "sales_receipt_list",
+    "sales.CustomerDebitNote": "customer_debit_note_list",
+    "sales.CustomerCreditNote": "customer_credit_note_list",
+    "hr.EmployeePayment": "employee_payment_list",
+    "hr.EmployeePaymentLine": "employee_payment_list",
+    "hr.EmployeeAdvance": "employee_advance_list",
+    "hatchery.ChickSaleReceipt": "chick_sale_receipt_list",
+    "environmental_monitoring.Hub": "env_hub_list",
+    "environmental_monitoring.Sensor": "env_sensor_list",
+    "environmental_monitoring.Alert": "env_alert_list",
+    "broiler.FarmerGCPayment": "farmer_gc_payment",
+    "broiler.FarmerGCPaymentLine": "farmer_gc_payment",
     "sales.SalesPriceMaster": "sales_price_master",
     # Hatchery
     "hatchery.EggPurchase": "egg_purchase_list",
@@ -133,6 +147,7 @@ MODEL_TABS = {
     # HR
     "hr.Employee": "employee_list",
     "hr.Designation": "designation",
+    "hr.SalaryComponent": "salary_component",
     "hr.Attendance": "employee_attendance",
     "hr.EmployeeLeave": "leave_employee",
     "hr.LeaveSelectedDate": "employee_leave_details",
@@ -142,6 +157,10 @@ MODEL_TABS = {
     "notification.SmsTemplate": "sms_templates",
     "notification.SmsMessage": "sms_history",
     "notification.SmsSettings": "sms_settings",
+    "notification.WhatsappTemplate": "whatsapp_templates",
+    "notification.WhatsappMessage": "whatsapp_history",
+    # Alerts (a web module of its own; its rules list sits under Users on the phone)
+    "alerthub.AlertRule": "alert_rule_list",
     # Hatchery equipment. MASTER_REFERENCE_TABS already names these three, but
     # a tab there does nothing until the model resolves to it — unmapped, they
     # were reaching the picker through the unmapped-is-allowed fallback, which
@@ -407,6 +426,20 @@ class MatrixPermission(BasePermission):
         except Exception:
             # Auditing must never be why an API call fails.
             logger.exception("api: could not record %s for %s", verdict, name)
+
+
+class ReportPermission(MatrixPermission):
+    """For the phone's report addresses: reading one needs that report's own tab.
+
+    A report has no model for the resource map to name a tab from, so the view
+    says which it is in ``tab_code``.
+    """
+
+    def has_permission(self, request, view) -> bool:
+        user = getattr(request, "user", None)
+        if not user or not user.is_authenticated:
+            return False
+        return self.allows(request, view, user, view.tab_code, "view")
 
 
 class DocumentPermission(MatrixPermission):

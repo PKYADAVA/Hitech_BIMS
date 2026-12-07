@@ -1,4 +1,26 @@
-import { COLS_BESIDE_RAIL, COLS_FULL, RAIL_W, pickSection, railLayout } from "./sectionRail";
+import { COLS_BESIDE_RAIL, COLS_FULL, RAIL_W, pickSection, railLabelSize, railLayout } from "./sectionRail";
+
+describe("railLabelSize", () => {
+  it("keeps short names at full size", () => {
+    expect(railLabelSize("Master")).toBe(11);
+    expect(railLabelSize("Reports")).toBe(11);
+    expect(railLabelSize("Payroll")).toBe(11);
+  });
+
+  it("shrinks by the longest word, not the whole name, so a long word never breaks mid-word", () => {
+    // "Employee Management" wrapped as "Employee M / anagement" at full size.
+    expect(railLabelSize("Employee Management")).toBe(9);
+    expect(railLabelSize("Transactions")).toBe(9);
+    expect(railLabelSize("Attendance")).toBe(9);
+    // Many short words stay large: they wrap between words.
+    expect(railLabelSize("Employee Trip And Route")).toBe(10);
+  });
+
+  it("never goes below a readable size", () => {
+    expect(railLabelSize("Internationalisation Administration")).toBeGreaterThanOrEqual(9);
+    expect(railLabelSize("")).toBe(11);
+  });
+});
 
 describe("railLayout", () => {
   it("shows the section list beside three-across tiles when there is more than one section", () => {

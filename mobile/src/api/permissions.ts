@@ -18,6 +18,8 @@ export interface TabActions {
   upload?: boolean;
 }
 
+import type { WebScreen } from "@/config/webScreens";
+
 export interface Permissions {
   unrestricted: boolean;
   nav_groups: string[];
@@ -28,6 +30,8 @@ export interface Permissions {
   module_actions: Record<string, ModuleActions>;
   /** tab_code -> the four actions, already narrowed by Mobile Access. */
   tab_actions: Record<string, TabActions>;
+  /** Web pages the phone opens in its browser, already narrowed to this user. Absent from an older server. */
+  web_screens?: WebScreen[];
 }
 
 export type ActionKind = keyof ModuleActions;
@@ -63,8 +67,11 @@ export const RESOURCE_TABS: Record<string, string> = {
   "broiler-breeds": "breed",
   "broiler-breed-standards": "breed_standard",
   "broiler-diseases": "broiler_disease",
+  "broiler-bird-categories": "bird_category",
+  "broiler-feed-phases": "feed_phase_master_list",
   "broiler-growing-charges": "growing_charge",
   "broiler-gc-settlements": "gc_settlement",
+  "broiler-gc-payments": "farmer_gc_payment",
   // Hatchery
   "hatchery-egg-purchases": "egg_purchase_list",
   "hatchery-egg-gradings": "egg_grading_list",
@@ -72,6 +79,7 @@ export const RESOURCE_TABS: Record<string, string> = {
   "hatchery-tray-settings": "tray_set_list",
   "hatchery-hatch-entries": "hatch_entry_list",
   "hatchery-chick-sales": "chick_sale_list",
+  "hatchery-chick-sale-receipts": "chick_sale_receipt_list",
   "hatchery-delivery-challans": "delivery_challan_list",
   "hatchery-expenses": "hatchery_expense_list",
   "hatchery-expense-types": "expense_type_list",
@@ -104,6 +112,8 @@ export const RESOURCE_TABS: Record<string, string> = {
   // Sales
   "sales-invoices": "sales_invoice_list",
   "sales-receipts": "sales_receipt_list",
+  "sales-customer-debit-notes": "customer_debit_note_list",
+  "sales-customer-credit-notes": "customer_credit_note_list",
   "sales-customers": "customer",
   "sales-customer-groups": "customer_groups",
   "sales-prices": "sales_price_master",
@@ -120,11 +130,15 @@ export const RESOURCE_TABS: Record<string, string> = {
   "hr-supervisor-trips": "supervisor_trip_report",
   "hr-employees": "employee_list",
   "hr-attendance": "employee_attendance",
+  "hr-mark-attendance": "mark_attendance",
   "hr-leaves": "leave_employee",
   "hr-leave-dates": "employee_leave_details",
   "hr-payroll": "payroll",
+  "hr-employee-payments": "employee_payment_list",
+  "hr-employee-advances": "employee_advance_list",
   "hr-designations": "designation",
   "hr-groups": "employee_group",
+  "hr-salary-components": "salary_component",
   // Users
   "user-users": "create_user",
   "user-groups": "user_groups",
@@ -133,6 +147,12 @@ export const RESOURCE_TABS: Record<string, string> = {
   "sms-templates": "sms_templates",
   "sms-messages": "sms_history",
   "sms-settings": "sms_settings",
+  "env-hubs": "env_hub_list",
+  "env-sensors": "env_sensor_list",
+  "env-alerts": "env_alert_list",
+  "whatsapp-templates": "whatsapp_templates",
+  "whatsapp-messages": "whatsapp_history",
+  "alert-rules": "alert_rule_list",
 };
 
 /**
@@ -159,6 +179,17 @@ export const REPORT_TABS: Record<string, string> = {
   "incubation": "incubation_report",
   "delivery-challan": "delivery_challan_report",
   "chick-sale": "chick_sale_report",
+  "customer-list": "customer_list_report",
+  "supplier-list": "supplier_list_report",
+  "customer-receipt": "customer_receipt_report",
+  "farmer-ledger": "farmer_ledger_report",
+  "farmer-reconciliation": "farmer_reconciliation_report",
+  "transfer-charges": "transfer_charges_report",
+  "petty-expense": "petty_expense_report",
+  "petty-cash": "petty_cash_statement",
+  "team-attendance": "team_attendance",
+  "daily-attendance": "daily_attendance",
+  "attendance-register": "hr_attendance_report",
 };
 
 /** Mobile module key → backend nav group key (SMS lives under "notifications"). */

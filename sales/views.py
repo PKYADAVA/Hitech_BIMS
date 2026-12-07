@@ -1630,8 +1630,7 @@ def _receipt_report_row(obj, source_label, party, mode_field="mode",
     }
 
 
-@login_required(login_url="login")
-def customer_receipt_report(request):
+def customer_receipt_data(user, params):
     """Sales > Reports > Customer Receipt Report — every payment collected
     against a customer, unified across the three modules that raise one
     (Sales Receipt, Bird Sale Receipt, Chick Sale Receipt), since a customer's
@@ -1652,7 +1651,6 @@ def customer_receipt_report(request):
     from decimal import Decimal
     from django.contrib.auth import get_user_model
     from django.utils.dateparse import parse_date
-    from account.models import CompanyProfile
     from account.services.bank_cash import bank_cash_accounts
     from broiler.models import BirdSaleReceipt
     from hatchery.models import ChickSaleReceipt
@@ -1660,15 +1658,15 @@ def customer_receipt_report(request):
     User = get_user_model()
     q2 = Decimal("0.01")
 
-    from_date = (request.GET.get("from_date") or "").strip()
-    to_date = (request.GET.get("to_date") or "").strip()
-    group = (request.GET.get("customer_group") or "").strip()
-    customer_id = (request.GET.get("customer") or "").strip()
-    mode = (request.GET.get("mode") or "").strip()
-    account_id = (request.GET.get("account") or "").strip()
-    location_id = (request.GET.get("location") or "").strip()
-    added_by_id = (request.GET.get("added_by") or "").strip()
-    source = (request.GET.get("source") or "").strip()
+    from_date = (params.get("from_date") or "").strip()
+    to_date = (params.get("to_date") or "").strip()
+    group = (params.get("customer_group") or "").strip()
+    customer_id = (params.get("customer") or "").strip()
+    mode = (params.get("mode") or "").strip()
+    account_id = (params.get("account") or "").strip()
+    location_id = (params.get("location") or "").strip()
+    added_by_id = (params.get("added_by") or "").strip()
+    source = (params.get("source") or "").strip()
 
     # A fresh visit opens on the last 7 days rather than on every receipt ever
     # taken (days=6, because today is one of the seven).
@@ -1679,7 +1677,7 @@ def customer_receipt_report(request):
     # re-applies itself on Clear, which leaves no way to ask for the full
     # history. Clear here carries all=1 to say the range was emptied
     # deliberately.
-    if not from_date and not to_date and request.GET.get("all") != "1":
+    if not from_date and not to_date and params.get("all") != "1":
         today = timezone.localdate()
         from_date = (today - timedelta(days=6)).isoformat()
         to_date = today.isoformat()
@@ -1687,7 +1685,7 @@ def customer_receipt_report(request):
     fd = date_from_query(from_date)
     td = date_from_query(to_date)
 
-    customers = customers_for(request.user, Customer.objects.select_related("customer_group"))
+    customers = customers_for(user, Customer.objects.select_related("customer_group"))
     if group.isdigit():
         customers = customers.filter(customer_group_id=group)
     if customer_id.isdigit():
@@ -1695,7 +1693,7 @@ def customer_receipt_report(request):
     allowed_customers = {c.id: c for c in customers}
 
     def scoped(qs, date_field="date"):
-        qs = records_in_reach(request.user, qs)
+        qs = records_in_reach(user, qs)
         qs = qs.filter(customer_id__in=allowed_customers.keys())
         if fd:
             qs = qs.filter(**{f"{date_field}__gte": fd})
@@ -1766,12 +1764,12 @@ def customer_receipt_report(request):
         | set(ChickSaleReceipt.objects.values_list("entry_by_id", flat=True))
     added_by_ids.discard(None)
 
-    return render(request, "customer_receipt_report.html", {
+    return {
         "rows": rows,
         "total_count": total_count, "total_amount": total_amount,
         "cash_amount": cash_amount, "bank_amount": bank_amount, "avg_amount": avg_amount,
         "customer_groups": groups, "group": group,
-        "customers": customers_for(request.user, Customer.objects.order_by("name")),
+        "customers": customers_for(user, Customer.objects.order_by("name")),
         "customer": customer_id,
         # The filter offers what a receipt can actually have been saved
         # with, which is the Payment Mode master — the five hardcoded
@@ -1780,11 +1778,21 @@ def customer_receipt_report(request):
         "modes": [(m, m) for m in active_payment_modes("receipt")],
         "mode": mode,
         "accounts": bank_cash_accounts(), "account": account_id,
-        "locations": warehouse_choices(request.user), "location": location_id,
+        "locations": warehouse_choices(user), "location": location_id,
         "added_by_users": User.objects.filter(id__in=added_by_ids).order_by("username"),
         "added_by": added_by_id,
         "source": source,
         "from_date": from_date, "to_date": to_date,
+    }
+
+
+@login_required(login_url="login")
+def customer_receipt_report(request):
+    """The web page of :func:`customer_receipt_data`; the phone reads the same."""
+    from account.models import CompanyProfile
+
+    return render(request, "customer_receipt_report.html", {
+        **customer_receipt_data(request.user, request.GET),
         "company": CompanyProfile.get_solo(),
     })
 

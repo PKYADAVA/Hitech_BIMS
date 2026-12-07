@@ -8,6 +8,8 @@ import { FormControl } from "@/components/form";
 import { KeyboardAwareScrollView } from "@/components/KeyboardAwareScrollView";
 import { Button } from "@/components/ui";
 import { RESOURCES } from "@/config/catalog";
+import { usePicklistConfig } from "@/api/picklists";
+import { applyPicklists } from "@/config/picklists";
 import { FORMS, FormField } from "@/config/forms";
 import { Hint } from "@/domain/dailyEntry";
 import { ModuleStackParams } from "@/navigation/types";
@@ -39,8 +41,12 @@ function groupFields(fields: FormField[]): FormField[][] {
 export function FormScreen({ route, navigation }: Props) {
   const { resourceKey, mode, row, preset, onDoneGoBack, propose } = route.params;
   const config = RESOURCES[resourceKey];
-  const canDelete = usePermissionsStore((s) => s.canResource)(config.key, config.module, "delete");
+  const canDelete =
+    !config.readOnly && usePermissionsStore((s) => s.canResource)(config.key, config.module, "delete");
   const schema = FORMS[resourceKey];
+  // The web's pick-list fields, as drop-downs of the admin's own choices (text boxes until known).
+  const picklists = usePicklistConfig();
+  const fields = useMemo(() => applyPicklists(schema.fields, picklists), [schema, picklists]);
   const styles = useStyles();
 
   const finish = () =>
@@ -49,7 +55,8 @@ export function FormScreen({ route, navigation }: Props) {
   const initial = useMemo(() => {
     const v: Record<string, string> = {};
     for (const f of schema.fields) {
-      const raw = row?.[f.name];
+      // A new record starts from the field's declared default; an edit shows what is saved.
+      const raw = row ? row[f.name] : f.defaultValue;
       v[f.name] =
         f.type === "boolean"
           ? raw === true || raw === "true"
@@ -140,7 +147,7 @@ export function FormScreen({ route, navigation }: Props) {
 
   const buildPayload = () => {
     const payload: Record<string, unknown> = { ...(preset ?? {}) };
-    for (const f of schema.fields) {
+    for (const f of fields) {
       // A geo control holds no value itself — it persists the coordinate pair
       // it writes, which are real API fields but never rendered on their own.
       if (f.type === "geo") {
@@ -159,7 +166,7 @@ export function FormScreen({ route, navigation }: Props) {
 
   /** Photo fields holding a freshly captured file — these force a multipart send. */
   const pendingPhotos = () =>
-    schema.fields.filter(
+    fields.filter(
       (f) => f.type === "photo" && !f.transient && isLocalCapture(values[f.name] ?? "")
     );
 
@@ -174,7 +181,7 @@ export function FormScreen({ route, navigation }: Props) {
     const payload = buildPayload();
     // Photo fields never travel as text: their value is a local file uri, and
     // sending it as a string would store the path instead of the picture.
-    for (const f of schema.fields) {
+    for (const f of fields) {
       if (f.type === "photo") delete payload[f.name];
     }
     const files = [...new Set(photos.map((f) => f.name))]
@@ -184,7 +191,7 @@ export function FormScreen({ route, navigation }: Props) {
 
   const validate = (): boolean => {
     const errs: Record<string, string> = {};
-    for (const f of schema.fields) {
+    for (const f of fields) {
       if (f.readOnly) continue; // computed — nothing to enter
       if (f.required && isEmpty(values[f.name])) errs[f.name] = "Required";
     }
@@ -275,7 +282,7 @@ export function FormScreen({ route, navigation }: Props) {
     <KeyboardAwareScrollView style={styles.screen} contentContainerStyle={styles.content}>
         {formError ? <Text style={styles.formError}>{formError}</Text> : null}
 
-        {groupFields(schema.fields).map((chunk, i) => {
+        {groupFields(fields).map((chunk, i) => {
           const control = (f: FormField) => (
             <View key={f.name} style={chunk.length > 1 ? styles.groupCell : undefined}>
               <FormControl

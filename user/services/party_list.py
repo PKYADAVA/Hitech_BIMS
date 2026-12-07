@@ -93,24 +93,25 @@ def _columns(model):
     return out
 
 
-def party_list_report(request, *, kind, model, queryset, group_label,
-                      group_choices, group_field, title):
-    """Render (or export) a party master listing.
+def party_list_data(params, *, model, queryset, group_field):
+    """The filtered listing itself, for the web page, its export and the phone.
 
+    ``params`` is the request's query string (``group``, ``q``, ``gst``).
     ``queryset`` arrives already scoped by the caller — suppliers and customers
     have their own scoping helpers, and choosing between them here would mean
     this module knowing which master it is looking at.
     """
     from django.db.models import Q
 
-    from account.models import CompanyProfile
+    group = (params.get("group") or "").strip()
+    q = (params.get("q") or "").strip()
+    gst = (params.get("gst") or "").strip()
 
-    group = (request.GET.get("group") or "").strip()
-    q = (request.GET.get("q") or "").strip()
-    gst = (request.GET.get("gst") or "").strip()
-    export = (request.GET.get("export") or "").strip().lower()
-
-    if group:
+    # A group that is not one of this master's would be a database error for
+    # an id column; it simply matches nothing.
+    if group and group_field.endswith("_id") and not group.isdigit():
+        queryset = queryset.none()
+    elif group:
         queryset = queryset.filter(**{group_field: group})
     if gst == "with":
         queryset = queryset.exclude(gstin__isnull=True).exclude(gstin="")
@@ -148,7 +149,20 @@ def party_list_report(request, *, kind, model, queryset, group_label,
         if column["totalled"]:
             column["total"] = f"{totals_by_column[column['name']]:,.2f}"
 
-    if export == "excel":
+    return {"group": group, "q": q, "gst": gst,
+            "columns": columns, "rows": rows, "totals": totals}
+
+
+def party_list_report(request, *, kind, model, queryset, group_label,
+                      group_choices, group_field, title):
+    """Render (or export) a party master listing."""
+    from account.models import CompanyProfile
+
+    data = party_list_data(request.GET, model=model, queryset=queryset,
+                           group_field=group_field)
+    columns, rows, totals = data["columns"], data["rows"], data["totals"]
+
+    if (request.GET.get("export") or "").strip().lower() == "excel":
         return _excel(title, columns, rows, totals)
 
     return render(request, "party_list_report.html", {
@@ -157,9 +171,9 @@ def party_list_report(request, *, kind, model, queryset, group_label,
         "title": title,
         "group_label": group_label,
         "groups": group_choices,
-        "group": group,
-        "q": q,
-        "gst": gst,
+        "group": data["group"],
+        "q": data["q"],
+        "gst": data["gst"],
         "columns": columns,
         "rows": rows,
         "totals": totals,

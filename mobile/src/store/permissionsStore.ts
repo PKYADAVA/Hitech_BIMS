@@ -8,6 +8,7 @@ import {
   RESOURCE_TABS,
   TabActions,
 } from "@/api/permissions";
+import type { WebScreen } from "@/config/webScreens";
 
 interface PermState {
   unrestricted: boolean;
@@ -16,6 +17,8 @@ interface PermState {
   tabs: Set<string>;
   moduleActions: Record<string, ModuleActions>;
   tabActions: Record<string, TabActions>;
+  /** Web pages the server lists for the module hubs. */
+  webScreens: WebScreen[];
   loaded: boolean;
   load: () => Promise<void>;
   /** Re-read permissions, keeping the last known answer on failure. */
@@ -58,6 +61,7 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
   tabs: new Set(),
   moduleActions: {},
   tabActions: {},
+  webScreens: [],
   loaded: false,
 
   load: async () => {
@@ -70,6 +74,7 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
         tabs: new Set(p.tabs),
         moduleActions: p.module_actions ?? {},
         tabActions: p.tab_actions ?? {},
+        webScreens: p.web_screens ?? [],
         loaded: true,
       });
     } catch {
@@ -100,6 +105,7 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
         tabs: new Set(p.tabs),
         moduleActions: p.module_actions ?? {},
         tabActions: p.tab_actions ?? {},
+        webScreens: p.web_screens ?? [],
         loaded: true,
       });
     } catch {
@@ -115,6 +121,7 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
       tabs: new Set(),
       moduleActions: {},
       tabActions: {},
+      webScreens: [],
       loaded: false,
     }),
 

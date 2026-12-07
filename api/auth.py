@@ -312,8 +312,11 @@ class PermissionsView(APIView):
         # sets below. A user whose groups are unconfigured is unaffected.
         from user.services.mobile_access import (MOBILE_ACTIONS, NAV_MODULE,
                                                  REPORT_TAB_LIST, SCREEN_TABS,
+                                                 WEB_SCREEN_TABS, WEB_SCREENS,
                                                  allowed_mobile_navs,
-                                                 module_order, screen_perms)
+                                                 module_order, screen_perms,
+                                                 tab_is_mobile_allowed,
+                                                 web_screen_rows)
 
         navs = allowed_mobile_navs(u, allowed_nav_groups(u))
         tabs = allowed_view_tabs(u)
@@ -332,10 +335,11 @@ class PermissionsView(APIView):
         mobile = screen_perms(u)
         tab_actions = {}
         # Reports are view-only, so only that column is meaningful for them.
-        for tab in list(SCREEN_TABS) + list(REPORT_TAB_LIST):
+        for tab in list(SCREEN_TABS) + list(REPORT_TAB_LIST) + [t for t, _url in WEB_SCREENS]:
             if tab in gated or tab not in tabs:
                 continue
-            report = tab in REPORT_TAB_LIST
+            # A web page opened in the in-app browser is view-only here, like a report.
+            report = tab in REPORT_TAB_LIST or tab in WEB_SCREEN_TABS
             allowed = mobile.get(tab) if mobile is not None else None
             partners = {"add": "save", "edit": "update"}
             # user_can answers as the phone here: Mobile Access alone for a group set up there,
@@ -370,6 +374,15 @@ class PermissionsView(APIView):
         # a screen the user may not open.
         hidden = {tab for tab, acts in tab_actions.items() if not acts["view"]}
 
+        # The web pages the phone opens in its browser, for the module hubs to list. Sent by the server
+        # so a page added to the list needs no app rebuild; each is here only if its tab is viewable,
+        # its Mobile Access row (if the group has one) allows it, and the module showing it is on.
+        web_screens = [
+            row for row in web_screen_rows()
+            if row["tab"] in tabs and row["tab"] not in gated and row["tab"] not in hidden
+            and (unrestricted or tab_is_mobile_allowed(u, row["tab"]))
+        ]
+
         return Response({
             "unrestricted": unrestricted,
             "nav_groups": sorted(navs),
@@ -379,4 +392,5 @@ class PermissionsView(APIView):
             "tabs": sorted(tabs - gated - hidden),
             "module_actions": module_actions,
             "tab_actions": tab_actions,
+            "web_screens": web_screens,
         })

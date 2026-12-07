@@ -29,7 +29,7 @@ from api.permissions import DocumentPermission
 from api.viewsets import V1ViewMixin
 
 from . import views as web
-from .models import SalesInvoice, SalesReceipt
+from .models import CustomerCreditNote, CustomerDebitNote, SalesInvoice, SalesReceipt
 
 
 def _s(v) -> str:
@@ -177,8 +177,85 @@ class SalesReceiptWriteView(V1ViewMixin, APIView):
         return _delegate(web.SalesReceiptAPI().delete, request, pk)
 
 
+# --- Customer Debit / Credit Notes: the web's own row rules -----------------
+#
+# The web saves a note through ``_apply_customer_note_row`` (customer required, amount above zero,
+# date, account, sector) and ``full_clean``, one transaction for every row on the screen. This runs
+# the same two calls. Adding takes ``{"rows": [...]}`` like the web's grid; editing takes one flat row.
+
+def _load_note(o) -> dict:
+    return {
+        "header": {"date": _s(o.date), "sector": _s(o.sector_id)},
+        "items": [{
+            "customer": _s(o.customer_id), "against_bill": o.against_bill or "",
+            "account": _s(o.account_id), "amount": _s(o.amount), "remarks": o.remarks or "",
+        }],
+    }
+
+
+def _make_note_view(model, tab):
+    class _NoteWriteView(V1ViewMixin, APIView):
+        permission_classes = [IsAuthenticated, DocumentPermission]
+        tab_code = tab
+        record_model = model
+
+        def get(self, request, pk):
+            instance = model.objects.filter(pk=pk).first()
+            if not instance:
+                raise NotFound(f"{model.__name__} not found.")
+            return Response(_load_note(instance))
+
+        def post(self, request):
+            data = dict(request.data)
+            rows = data.get("rows") or []
+            rows = [r for r in rows if isinstance(r, dict) and any(str(v).strip() for v in r.values() if v is not None)]
+            if not rows:
+                raise ValidationError("Add at least one row.")
+            ids = []
+            try:
+                with transaction.atomic():
+                    for row in rows:
+                        note = model()
+                        web._apply_customer_note_row(note, row)
+                        note.full_clean(exclude=["note_no"])
+                        note.save()
+                        ids.append(note.id)
+            except DjangoValidationError as exc:
+                raise ValidationError(_messages(exc))
+            return Response({"ids": ids, "message": f"{model.__name__} saved."}, status=201)
+
+        def put(self, request, pk):
+            instance = model.objects.filter(pk=pk).first()
+            if not instance:
+                raise NotFound(f"{model.__name__} not found.")
+            try:
+                with transaction.atomic():
+                    web._apply_customer_note_row(instance, dict(request.data))
+                    instance.full_clean(exclude=["note_no"])
+                    instance.save()
+            except DjangoValidationError as exc:
+                raise ValidationError(_messages(exc))
+            return Response({"id": instance.id, "message": f"{model.__name__} saved."}, status=201)
+
+        def delete(self, request, pk):
+            instance = model.objects.filter(pk=pk).first()
+            if not instance:
+                raise NotFound(f"{model.__name__} not found.")
+            instance.delete()
+            return Response({"deleted": True})
+
+    _NoteWriteView.__name__ = f"{model.__name__}WriteView"
+    return _NoteWriteView
+
+
+CustomerDebitNoteWriteView = _make_note_view(CustomerDebitNote, "customer_debit_note_list")
+CustomerCreditNoteWriteView = _make_note_view(CustomerCreditNote, "customer_credit_note_list")
+
+
 def write_urls() -> list:
-    views = [("invoices", SalesInvoiceWriteView), ("receipts", SalesReceiptWriteView)]
+    views = [("invoices", SalesInvoiceWriteView), ("receipts", SalesReceiptWriteView),
+             ("customer-debit-notes", CustomerDebitNoteWriteView),
+             ("customer-credit-notes", CustomerCreditNoteWriteView)]
     urls = []
     for suffix, view in views:
         urls.append(path(f"sales/{suffix}/save", view.as_view(), name=f"sales-{suffix}-save-new"))

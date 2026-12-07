@@ -631,9 +631,38 @@ export function DocumentFormScreen({ route, navigation }: Props) {
 
   if (loading) return <Loading label={`Loading ${doc.title.toLowerCase()}…`} />;
 
+  // Cancel and Submit stay on screen: these sheets run to several hundred
+  // points, and a footer scrolled off the end is a footer nobody finds. It is
+  // handed to the scroll container so the keyboard lifts it too.
+  const footerBar = (
+    <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, spacing.sm) }]}>
+      <Pressable
+        style={styles.cancelBtn}
+        onPress={() => navigation.goBack()}
+        accessibilityRole="button"
+      >
+        <AppIcon name="close" size={18} color={colors.danger} />
+        <Text style={styles.cancelText}>Cancel</Text>
+      </Pressable>
+      <Pressable
+        style={[styles.submitBtn, saving && styles.submitBusy]}
+        onPress={onSave}
+        disabled={saving}
+        accessibilityRole="button"
+      >
+        <AppIcon name="check" size={18} color="#fff" />
+        <Text style={styles.submitText}>
+          {saving ? (propose ? "Sending…" : "Saving…")
+                  : propose ? "Send for approval"
+                  : editId != null ? "Save changes" : "Submit"}
+        </Text>
+      </Pressable>
+    </View>
+  );
+
   return (
     <View style={styles.screen}>
-      <KeyboardAwareScrollView contentContainerStyle={styles.content}>
+      <KeyboardAwareScrollView contentContainerStyle={styles.content} footer={footerBar}>
       {formError ? <Text style={styles.formError}>{formError}</Text> : null}
 
       {/* Header. A document whose fields all live on the row has none, and an
@@ -750,33 +779,6 @@ export function DocumentFormScreen({ route, navigation }: Props) {
       ) : null}
       <View style={{ height: spacing.xxl }} />
       </KeyboardAwareScrollView>
-
-      {/* Cancel and Submit stay on screen: these sheets run to several
-          hundred points, and a footer scrolled off the end is a footer
-          nobody finds. */}
-      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, spacing.sm) }]}>
-        <Pressable
-          style={styles.cancelBtn}
-          onPress={() => navigation.goBack()}
-          accessibilityRole="button"
-        >
-          <AppIcon name="close" size={18} color={colors.danger} />
-          <Text style={styles.cancelText}>Cancel</Text>
-        </Pressable>
-        <Pressable
-          style={[styles.submitBtn, saving && styles.submitBusy]}
-          onPress={onSave}
-          disabled={saving}
-          accessibilityRole="button"
-        >
-          <AppIcon name="check" size={18} color="#fff" />
-          <Text style={styles.submitText}>
-            {saving ? (propose ? "Sending…" : "Saving…")
-                    : propose ? "Send for approval"
-                    : editId != null ? "Save changes" : "Submit"}
-          </Text>
-        </Pressable>
-      </View>
     </View>
   );
 }

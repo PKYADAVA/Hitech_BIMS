@@ -4,7 +4,9 @@ import { ActivityIndicator, Alert, FlatList, Pressable, Text, View } from "react
 
 import { http } from "@/api/client";
 import { createChangeRequest } from "@/api/changeRequests";
+import { deleteDocument } from "@/api/documents";
 import { deleteResource } from "@/api/resources";
+import { DOCUMENTS, isDocumentForm } from "@/config/documents";
 import { Row } from "@/api/types";
 import { useOverview } from "@/api/stats";
 import { toISODate } from "@/components/DatePicker";
@@ -97,9 +99,9 @@ export function ResourceListScreen({ route, navigation }: Props) {
   const [from, setFrom] = useState(() => (config.dateField ? daysAgo(6) : ""));
   const [to, setTo] = useState(() => (config.dateField ? toISODate(new Date()) : ""));
   const can = usePermissionsStore((s) => s.canResource);
-  const canAdd = can(config.key, config.module, "add");
-  const canEdit = can(config.key, config.module, "edit");
-  const canDelete = can(config.key, config.module, "delete");
+  const canAdd = !config.readOnly && can(config.key, config.module, "add");
+  const canEdit = !config.readOnly && can(config.key, config.module, "edit");
+  const canDelete = !config.readOnly && can(config.key, config.module, "delete");
   const canUpload = usePermissionsStore((s) => s.canUpload)(config.key);
   const { colors } = useTheme();
   const styles = useStyles();
@@ -218,7 +220,13 @@ export function ResourceListScreen({ route, navigation }: Props) {
       destructive: true,
     }))) return;
     try {
-      await deleteResource(config.path, row.id as number);
+      // A transaction document is deleted through its own save address, which runs the web's unposting
+      // (the ledger voucher, the running balances); the plain resource address only removes the row.
+      if (isDocumentForm(config.key)) {
+        await deleteDocument(DOCUMENTS[config.key].savePath, row.id as number);
+      } else {
+        await deleteResource(config.path, row.id as number);
+      }
       queryClient.invalidateQueries({ queryKey: ["list", config.path] });
     } catch (e) {
       notify("Could not delete", (e as Error)?.message ?? "Please try again.");

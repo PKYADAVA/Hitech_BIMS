@@ -83,8 +83,15 @@ PHONE_UPLOAD_TABS = frozenset({
 })
 
 
+#: Screens that do fewer things than View/Add/Edit/Delete, so no box is offered that decides
+#: nothing. Mark Attendance saves a day's grid: there is no separate add or delete.
+SCREEN_ACTION_SETS = {"mark_attendance": ["view", "edit"]}
+
+
 def screen_actions(tab):
     """The actions a phone screen has."""
+    if tab in SCREEN_ACTION_SETS:
+        return list(SCREEN_ACTION_SETS[tab])
     return [a for a in MOBILE_ACTIONS if a != "upload" or tab in PHONE_UPLOAD_TABS]
 
 
@@ -126,8 +133,11 @@ PHONE_SCREENS = [
     ("broiler-breeds", "breed"),
     ("broiler-breed-standards", "breed_standard"),
     ("broiler-diseases", "broiler_disease"),
+    ("broiler-bird-categories", "bird_category"),
+    ("broiler-feed-phases", "feed_phase_master_list"),
     ("broiler-growing-charges", "growing_charge"),
     ("broiler-gc-settlements", "gc_settlement"),
+    ("broiler-gc-payments", "farmer_gc_payment"),
     # Hatchery
     ("hatchery-egg-purchases", "egg_purchase_list"),
     ("hatchery-egg-gradings", "egg_grading_list"),
@@ -135,7 +145,14 @@ PHONE_SCREENS = [
     ("hatchery-tray-settings", "tray_set_list"),
     ("hatchery-hatch-entries", "hatch_entry_list"),
     ("hatchery-chick-sales", "chick_sale_list"),
+    ("hatchery-chick-sale-receipts", "chick_sale_receipt_list"),
     ("hatchery-delivery-challans", "delivery_challan_list"),
+    ("env-hubs", "env_hub_list"),
+    ("env-sensors", "env_sensor_list"),
+    ("env-alerts", "env_alert_list"),
+    ("whatsapp-templates", "whatsapp_templates"),
+    ("whatsapp-messages", "whatsapp_history"),
+    ("alert-rules", "alert_rule_list"),
     ("hatchery-expenses", "hatchery_expense_list"),
     ("hatchery-expense-types", "expense_type_list"),
     ("hatchery-hatcheries", "hatchery_master_list"),
@@ -170,6 +187,8 @@ PHONE_SCREENS = [
     # Sales
     ("sales-invoices", "sales_invoice_list"),
     ("sales-receipts", "sales_receipt_list"),
+    ("sales-customer-debit-notes", "customer_debit_note_list"),
+    ("sales-customer-credit-notes", "customer_credit_note_list"),
     ("sales-customers", "customer"),
     ("sales-customer-groups", "customer_groups"),
     ("sales-prices", "sales_price_master"),
@@ -185,11 +204,15 @@ PHONE_SCREENS = [
     # HR
     ("hr-employees", "employee_list"),
     ("hr-attendance", "employee_attendance"),
+    ("hr-mark-attendance", "mark_attendance"),
     ("hr-leaves", "leave_employee"),
     ("hr-leave-dates", "employee_leave_details"),
     ("hr-payroll", "payroll"),
+    ("hr-employee-payments", "employee_payment_list"),
+    ("hr-employee-advances", "employee_advance_list"),
     ("hr-designations", "designation"),
     ("hr-groups", "employee_group"),
+    ("hr-salary-components", "salary_component"),
     # Users
     ("user-users", "create_user"),
     ("user-groups", "user_groups"),
@@ -224,12 +247,25 @@ PHONE_REPORTS = [
     ("incubation", "incubation_report"),
     ("delivery-challan", "delivery_challan_report"),
     ("chick-sale", "chick_sale_report"),
+    # Sales / Purchase
+    ("customer-list", "customer_list_report"),
+    ("supplier-list", "supplier_list_report"),
+    ("customer-receipt", "customer_receipt_report"),
+    ("farmer-ledger", "farmer_ledger_report"),
+    ("farmer-reconciliation", "farmer_reconciliation_report"),
+    ("transfer-charges", "transfer_charges_report"),
+    ("petty-expense", "petty_expense_report"),
+    ("petty-cash", "petty_cash_statement"),
+    # HR
+    ("team-attendance", "team_attendance"),
+    ("daily-attendance", "daily_attendance"),
+    ("attendance-register", "hr_attendance_report"),
 ]
 
 #: Hub tiles that deliberately have no permission mapping, and why.
 #:
 #: A tile absent from PHONE_SCREENS is **ungated** — the app shows it to anyone
-#: who can open its module. That is defensible for these nine and was a bug for
+#: who can open its module. That is defensible for these two and was a bug for
 #: the eleven inventory screens, and nothing distinguished the two cases until
 #: this list existed. A test holds every hub tile to "mapped, or named here",
 #: so the next forgotten screen fails the suite instead of shipping open.
@@ -243,14 +279,77 @@ UNGATED_SCREENS = {
         "profile, and gating it would only stop someone maintaining their own "
         "list. Sharing the trip tab was the alternative and would emit that "
         "tab twice in the editor.",
-    "hr-departments": "No web page exists, so there is no permission to inherit.",
-    "hr-shifts": "No web page exists, so there is no permission to inherit.",
-    "purchase-credit-terms": "No web page exists.",
-    "purchase-shipping-addresses": "No web page exists.",
-    "sales-shipping-addresses": "No web page exists.",
-    "user-group-access": "No web page of its own; assign_groups covers the pair.",
-    "user-profiles": "No web page exists.",
 }
+
+#: ``(tab_code, url_name)`` for every web page the phone opens in its in-app browser.
+#:
+#: These are the web tabs the phone has no screen of its own for. The phone does not carry a copy of
+#: this list: the server sends it (``/auth/permissions`` -> ``web_screens``), so a page added here
+#: appears in the app's module hubs without an app rebuild, the way Layer's screens do. Each is
+#: view-only on this page, because the page itself is the web page and the web enforces what it
+#: lets the user do there.
+#:
+#: ``url_name`` is a Django URL name, resolved with ``reverse()``; it is also what the in-app
+#: browser's login link is allowed to land on (see ``user.views.MOBILE_REPORT_URL_NAMES``).
+#: Titles, sections and the module a screen sits under come from ``user.access.MODULE_REGISTRY``.
+#:
+#: Left out on purpose: Single Batch Daily Entry (the phone's Daily Entries is the same register),
+#: the SMS and WhatsApp "transaction" tabs (they are the data sources behind Transaction Messaging,
+#: which is listed, and have no page of their own), and Layer's Access & Workflow Settings (Layer's
+#: hub is drawn from the server's manifest, not from this list).
+WEB_SCREENS = [
+    # Broiler
+    ("activity_log", "activity_log"),
+    ("broiler_batch_daily_card_report", "broiler_batch_daily_card_report"),
+    ("visit_analytics", "visit_analytics"),
+    # Hatchery
+    ("env_dashboard", "env_dashboard"),
+    ("env_tapo_account", "env_tapo_account"),
+    ("env_default_thresholds", "env_default_thresholds"),
+    # Inventory
+    ("warehouse_mapping", "warehouse_mapping"),
+    ("linked_tree", "linked_tree"),
+    # Account
+    ("organization_centre_mapping", "organization_centre_mapping"),
+    # Sales
+    # HR
+    ("self_attendance", "self_attendance"),
+    ("hr_leave_report", "hr_leave_report"),
+    ("hr_payroll_report", "hr_payroll_report"),
+    ("hr_employee_report", "hr_employee_report"),
+    ("tracking_dashboard", "tracking_dashboard"),
+    ("tracking_attendance", "tracking_attendance"),
+    ("tracking_visits", "tracking_visits"),
+    ("tracking_expenses", "tracking_expenses"),
+    ("tracking_routes", "tracking_routes"),
+    ("tracking_reports", "tracking_reports"),
+    ("tracking_geofences", "tracking_geofences"),
+    ("tracking_alerts", "tracking_alerts"),
+    ("tracking_settings", "tracking_settings"),
+    # Users
+    ("dashboard_access", "dashboard_access"),
+    ("mobile_access", "mobile_access"),
+    ("employee_access", "employee_access"),
+    ("offline_sync_monitor", "offline_sync_monitor"),
+    ("user_analytics", "user_analytics"),
+    ("user_attendance", "user_attendance"),
+    ("duplicate_analyser", "duplicate_analyser"),
+    ("picklists", "picklists"),
+    ("field_bindings", "field_bindings"),
+    # SMS / notifications
+    ("whatsapp_settings", "whatsapp_settings"),
+    ("notification_transaction", "notification_transaction"),
+    ("whatsapp_conversations", "whatsapp_conversations"),
+    # Alerts: a web module of its own with no phone module, so its pages sit under Users.
+    ("send_notification", "alerthub:send_notification"),
+    ("alert_catalog", "alerthub:alert_catalog"),
+]
+
+WEB_SCREEN_TABS = frozenset(tab for tab, _url in WEB_SCREENS)
+WEB_SCREEN_URLS = dict(WEB_SCREENS)
+
+#: A web module with no module of its own on the phone -> the phone module that shows its pages.
+WEB_HOME_NAV = {"alerts": "user"}
 
 SCREEN_TABS = [tab for _key, tab in PHONE_SCREENS]
 REPORT_TAB_LIST = [tab for _key, tab in PHONE_REPORTS]
@@ -277,13 +376,58 @@ def _layer_screens():
 
 
 def governed_tabs():
-    """Every tab Mobile Access has an opinion about: the app's screens and reports, and Layer's screens."""
-    return GOVERNED_TABS | {tab for tab, _kind in _layer_screens()}
+    """Every tab Mobile Access has an opinion about: the app's screens and reports, Layer's screens, and the
+    web pages the phone opens in its browser."""
+    return GOVERNED_TABS | WEB_SCREEN_TABS | {tab for tab, _kind in _layer_screens()}
 
 
 def view_only_tabs():
-    """Tabs with one meaningful action: the reports, Layer's reports, and Layer's dashboard."""
-    return set(REPORT_TABS.values()) | {tab for tab, kind in _layer_screens() if kind in ("report", "dashboard")}
+    """Tabs with one meaningful action: the reports, the web pages, Layer's reports, and Layer's dashboard."""
+    return (set(REPORT_TABS.values()) | WEB_SCREEN_TABS
+            | {tab for tab, kind in _layer_screens() if kind in ("report", "dashboard")})
+
+
+def _web_screen_icon(title):
+    """A MaterialCommunityIcons name for a web page's tile, picked from the words of its title (not its
+    section: every tracking page sits under "Trip And Route"); the app falls back to a neutral icon for a
+    name it does not know."""
+    words = title.lower()
+    for needles, icon in (
+        (("mapping", "tree"), "sitemap"),
+        (("map", "route", "geofence", "visit"), "map-marker-path"),
+        (("attendance",), "calendar-check-outline"),
+        (("payment", "advance", "salary", "payroll"), "cash"),
+        (("alert", "notification"), "bell-outline"),
+        (("whatsapp", "conversation", "messaging"), "message-text-outline"),
+        (("sensor", "hub"), "access-point"),
+        (("dashboard", "analytics", "analyser"), "view-dashboard-outline"),
+        (("setting", "threshold", "account", "access", "binding", "picklist"), "cog-outline"),
+        (("report", "register", "ledger", "statement", "list", "log"), "file-chart-outline"),
+    ):
+        if any(n in words for n in needles):
+            return icon
+    return "web"
+
+
+@functools.lru_cache(maxsize=1)
+def web_screen_rows():
+    """``[{tab, url_name, title, section, module}]`` for every web page the phone can open, in registry order.
+
+    ``module`` is the phone module whose hub shows it. A page the registry does not know, or one whose
+    module has no home on the phone, is left out rather than shown unplaced."""
+    from user.access import iter_tabs
+
+    wanted = WEB_SCREEN_URLS
+    rows = []
+    for nav, section, code, label, _extra in iter_tabs():
+        if code not in wanted:
+            continue
+        module = NAV_MODULE.get(WEB_HOME_NAV.get(nav, nav))
+        if module is None:
+            continue
+        rows.append({"tab": code, "url_name": wanted[code], "title": label, "section": section,
+                     "module": module, "icon": _web_screen_icon(label)})
+    return rows
 
 
 def _tab_labels():
@@ -372,11 +516,19 @@ def screens_by_module():
             nav = navs.get(tab)
             if nav is None or tab not in labels:
                 continue
-            by_nav.setdefault(nav, []).append({
+            by_nav.setdefault(WEB_HOME_NAV.get(nav, nav), []).append({
                 "key": key, "tab": tab, "title": labels[tab],
                 "kind": kind,
                 "actions": ["view"] if kind == "report" else screen_actions(tab),
             })
+    # Web pages the phone opens in its browser: one View box each, under the module that shows them.
+    for tab, _url in WEB_SCREENS:
+        nav = navs.get(tab)
+        if nav is None or tab not in labels:
+            continue
+        by_nav.setdefault(WEB_HOME_NAV.get(nav, nav), []).append({
+            "key": tab, "tab": tab, "title": labels[tab], "kind": "web", "actions": ["view"],
+        })
     # Layer: described by the server, so the rows below follow whatever its manifest offers.
     for tab, kind in _layer_screens():
         nav = navs.get(tab)
@@ -392,7 +544,7 @@ def screens_by_module():
     out = []
     for key, title, nav, _icon, _colour in MOBILE_MODULES:
         # Screens first, then reports — the hub draws them in that order too.
-        rows = sorted(by_nav.get(nav, []), key=lambda r: r["kind"] == "report")
+        rows = sorted(by_nav.get(nav, []), key=lambda r: r["kind"] != "screen")
         out.append((key, title, rows))
     return out
 
@@ -766,6 +918,8 @@ def tab_is_mobile_allowed(user, tab_code):
 
     for nav, codes in NAV_GROUPS.items():
         if tab_code in codes:
+            # A page of a module the phone has no module for follows the module that shows it.
+            nav = WEB_HOME_NAV.get(nav, nav)
             key = NAV_MODULE.get(nav)
             return True if key is None else key in prefs
     return True

@@ -409,6 +409,19 @@ class MobileReportLinkView(V1ViewMixin, APIView):
             path = reverse(name)
         except NoReverseMatch:
             return Response({"error": "Unknown report."}, status=400)
+
+        # A web page the phone offers in place of a screen of its own: no link for someone who may not
+        # view it, rather than a link that opens onto a refusal. Asked as the phone, so Mobile Access
+        # answers for a group that has been set up there.
+        from user.access import user_can
+        from user.services.mobile_access import WEB_SCREEN_URLS
+        from user.services.phone_mode import phone_mode
+
+        tab = next((t for t, url in WEB_SCREEN_URLS.items() if url == name), None)
+        if tab is not None:
+            with phone_mode():
+                if not user_can(request.user, tab, "view"):
+                    return Response({"error": "You do not have access to this page."}, status=403)
         signer = signing.TimestampSigner(salt=MOBILE_LOGIN_SALT)
         token = signer.sign(str(request.user.pk))
         login_path = reverse("mobile_login_link") + "?" + urlencode({"token": token, "next": path})

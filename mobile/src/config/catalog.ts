@@ -13,7 +13,7 @@
 import { Row } from "@/api/types";
 import { BadgeTone } from "@/components/ui";
 import { colors } from "@/theme";
-import { formatDate, formatMoney, formatNumber, joinParts, pick } from "@/utils/format";
+import { formatDate, formatDateTime, formatMoney, formatNumber, joinParts, pick } from "@/utils/format";
 
 export type ModuleKey =
   | "broiler"
@@ -51,6 +51,11 @@ export interface ResourceConfig {
    * only what it opens differs.
    */
   nativeScreen?: string;
+  /**
+   * A register the phone only reads: the server refuses every write on it, so
+   * no Add / Edit / Delete is offered whatever the user's permissions say.
+   */
+  readOnly?: boolean;
   title: string; // plural, e.g. "Daily Entries"
   singular: string;
   /**
@@ -108,6 +113,8 @@ export interface ReportLink {
    * from this list rather than left stuck on the native summary).
    */
   path?: string;
+  /** A hub section to sit in instead of "Reports", by its title (e.g. "Attendance"). */
+  section?: string;
   /**
    * The Django URL name of this report's full web page — what opening this
    * report sends to /api/v1/mobile-report-link (see openReport()). Matches
@@ -393,6 +400,49 @@ const broilerResources: ResourceConfig[] = [
     }),
   },
   {
+    key: "broiler-gc-payments",
+    module: "broiler",
+    path: "/broiler/gc-payments/",
+    title: "GC Payment",
+    singular: "GC Payment",
+    icon: "cash-multiple",
+    accent: B,
+    emptyMessage: "No GC payments yet.",
+    dateField: "date",
+    searchKeys: ["payment_no", "narration"],
+    card: (r) => ({
+      title: pick(r, ["payment_no"], `Payment #${r.id}`),
+      subtitle: joinParts([
+        formatDate(r.date),
+        !isBlank(r.line_count) ? `${r.line_count} ${Number(r.line_count) === 1 ? "farmer" : "farmers"}` : "",
+      ]),
+      trailing: !isBlank(r.total_amount)
+        ? { value: formatMoney(r.total_amount), caption: "paid" }
+        : undefined,
+    }),
+    children: [{ resourceKey: "broiler-gc-payment-lines", fkParam: "payment" }],
+  },
+  {
+    key: "broiler-gc-payment-lines",
+    module: "broiler",
+    path: "/broiler/gc-payment-lines/",
+    title: "Payments to Farmers",
+    singular: "Payment Line",
+    icon: "cash",
+    accent: B,
+    emptyMessage: "No lines.",
+    searchKeys: [],
+    card: (r) => ({
+      title: pick(r, ["farm_label"], `Line #${r.id}`),
+      subtitle: joinParts([
+        pick(r, ["pay_type"]),
+        pick(r, ["mode"]),
+        pick(r, ["batch_label"]),
+      ]),
+      trailing: !isBlank(r.amount) ? { value: formatMoney(r.amount) } : undefined,
+    }),
+  },
+  {
     key: "broiler-farmer-groups",
     module: "broiler",
     path: "/broiler/farmer-groups/",
@@ -538,6 +588,74 @@ const broilerResources: ResourceConfig[] = [
     }),
   },
   {
+    key: "broiler-bird-categories",
+    module: "broiler",
+    path: "/broiler/bird-categories/",
+    title: "Bird Category",
+    singular: "Bird Category",
+    icon: "shape-outline",
+    accent: B,
+    emptyMessage: "No bird categories found.",
+    searchKeys: ["name"],
+    card: (r) => ({
+      title: pick(r, ["name"], `Category #${r.id}`),
+      badge: activeBadge(r),
+    }),
+  },
+  {
+    key: "broiler-feed-phases",
+    module: "broiler",
+    path: "/broiler/feed-phase-masters/",
+    title: "Feed Phase Master",
+    singular: "Feed Phase Program",
+    icon: "silo",
+    accent: B,
+    emptyMessage: "No feed programs found.",
+    searchKeys: ["program", "description"],
+    card: (r) => ({
+      title: pick(r, ["program"], `Program #${r.id}`),
+      subtitle: joinParts([
+        pick(r, ["bird_category_label"]),
+        pick(r, ["breed_label"]),
+        !isBlank(r.effective_from) ? `from ${formatDate(r.effective_from)}` : "",
+        !isBlank(r.effective_to) ? `to ${formatDate(r.effective_to)}` : "",
+      ]),
+      badge:
+        String(r.status ?? "") === "inactive"
+          ? { label: "Inactive", tone: "neutral" }
+          : { label: "Active", tone: "success" },
+    }),
+    children: [{ resourceKey: "broiler-feed-phase-lines", fkParam: "master" }],
+  },
+  // Phases of a feed program — rendered inside the program's detail.
+  {
+    key: "broiler-feed-phase-lines",
+    module: "broiler",
+    path: "/broiler/feed-phase-lines/",
+    title: "Feed Phases",
+    singular: "Feed Phase",
+    icon: "silo",
+    accent: B,
+    emptyMessage: "No phases yet.",
+    searchKeys: ["phase_code"],
+    card: (r) => ({
+      title: pick(r, ["feed_item_label", "phase_code"], `Phase #${r.id}`),
+      subtitle: joinParts([
+        !isBlank(r.from_age)
+          ? isBlank(r.to_age) || Number(r.to_age) === 0
+            ? `Day ${r.from_age} & above`
+            : `Day ${r.from_age}–${r.to_age}`
+          : "",
+        pick(r, ["phase_code"]),
+      ]),
+      trailing: !isBlank(r.max_feed_qty)
+        ? { value: formatNumber(r.max_feed_qty), caption: "max feed" }
+        : undefined,
+      badge:
+        String(r.status ?? "") === "inactive" ? { label: "Inactive", tone: "neutral" } : undefined,
+    }),
+  },
+  {
     key: "broiler-growing-charges",
     module: "broiler",
     path: "/broiler/growing-charges/",
@@ -557,6 +675,27 @@ const broilerResources: ResourceConfig[] = [
 /* ----------------------------- Hatchery --------------------------------- */
 
 const H = colors.hatchery;
+
+/** Environmental-monitoring alert codes, as the web's Alerts page words them. */
+const ENV_ALERT_TYPES: Record<string, string> = {
+  temp_high: "Temperature High",
+  temp_low: "Temperature Low",
+  humidity_high: "Humidity High",
+  humidity_low: "Humidity Low",
+  battery_low: "Battery Low",
+  sensor_offline: "Sensor Offline",
+  hub_offline: "Hub Offline",
+};
+
+/** Hub / sensor link state. An inactive device is polled by nobody, so say so first. */
+const connectionBadge = (r: Row): { label: string; tone: BadgeTone } => {
+  if (r.is_active === false) return { label: "Inactive", tone: "neutral" };
+  const st = String(r.status ?? "").toLowerCase();
+  if (st === "online") return { label: "Online", tone: "success" };
+  if (st === "offline") return { label: "Offline", tone: "danger" };
+  if (st === "error") return { label: "Error", tone: "danger" };
+  return { label: "Unknown", tone: "neutral" };
+};
 
 const hatcheryResources: ResourceConfig[] = [
   {
@@ -667,6 +806,26 @@ const hatcheryResources: ResourceConfig[] = [
         : undefined,
     }),
     children: [{ resourceKey: "hatchery-chick-sale-items", fkParam: "sale" }],
+  },
+  {
+    key: "hatchery-chick-sale-receipts",
+    module: "hatchery",
+    path: "/hatchery/chick-sale-receipts/",
+    title: "Chick Receipt",
+    singular: "Chick Receipt",
+    icon: "receipt",
+    accent: H,
+    emptyMessage: "No receipts yet.",
+    dateField: "date",
+    searchKeys: ["receipt_no", "reference_no", "customer__name"],
+    card: (r) => ({
+      title: pick(r, ["receipt_no"], `Receipt #${r.id}`),
+      subtitle: joinParts([pick(r, ["customer_label"]), formatDate(r.date)]),
+      trailing: !isBlank(r.amount)
+        ? { value: formatMoney(r.amount), caption: "received" }
+        : undefined,
+      badge: !isBlank(r.mode) ? { label: String(r.mode), tone: "info" } : undefined,
+    }),
   },
   {
     key: "hatchery-hatch-settings",
@@ -791,6 +950,72 @@ const hatcheryResources: ResourceConfig[] = [
     }),
   },
   {
+    key: "env-hubs",
+    module: "hatchery",
+    readOnly: true,
+    path: "/environmental/hubs/",
+    title: "Hubs",
+    singular: "Hub",
+    icon: "router-wireless",
+    accent: H,
+    emptyMessage: "No hubs found.",
+    searchKeys: ["name", "alias", "ip_address", "device_id"],
+    card: (r) => ({
+      title: pick(r, ["name", "alias"], `Hub #${r.id}`),
+      subtitle: joinParts([pick(r, ["ip_address"]), pick(r, ["model"])]),
+      badge: connectionBadge(r),
+    }),
+  },
+  {
+    key: "env-sensors",
+    module: "hatchery",
+    readOnly: true,
+    path: "/environmental/sensors/",
+    title: "Sensors",
+    singular: "Sensor",
+    icon: "thermometer",
+    accent: H,
+    emptyMessage: "No sensors found.",
+    searchKeys: ["alias", "device_id", "serial_number"],
+    card: (r) => ({
+      title: pick(r, ["alias", "device_id"], `Sensor #${r.id}`),
+      subtitle: joinParts([
+        pick(r, ["hub_label"]),
+        pick(r, ["setter_label"]),
+        !isBlank(r.humidity_pct) ? `${formatNumber(r.humidity_pct)}% humidity` : "",
+        !isBlank(r.battery_pct) ? `${formatNumber(r.battery_pct)}% battery` : "",
+      ]),
+      trailing: !isBlank(r.temperature_c)
+        ? { value: `${formatNumber(r.temperature_c)} °C`, caption: "now" }
+        : undefined,
+      badge: connectionBadge(r),
+    }),
+  },
+  {
+    key: "env-alerts",
+    module: "hatchery",
+    readOnly: true,
+    path: "/environmental/alerts/",
+    title: "Alerts",
+    singular: "Alert",
+    icon: "bell-alert",
+    accent: H,
+    emptyMessage: "No alerts. Every room is within its limits.",
+    searchKeys: ["message", "alert_type"],
+    card: (r) => ({
+      title: pick(r, ["message"], `Alert #${r.id}`),
+      subtitle: joinParts([
+        ENV_ALERT_TYPES[String(r.alert_type)] ?? pick(r, ["alert_type"]),
+        formatDateTime(r.triggered_at),
+      ]),
+      badge: r.resolved_at
+        ? { label: "Resolved", tone: "success" }
+        : r.is_acknowledged
+        ? { label: "Acknowledged", tone: "warning" }
+        : { label: "Open", tone: "danger" },
+    }),
+  },
+  {
     key: "hatchery-expense-types",
     module: "hatchery",
     path: "/hatchery/expense-types/",
@@ -889,6 +1114,19 @@ const hatcheryResources: ResourceConfig[] = [
 const S = colors.sms;
 
 /** Map an SMS message status to a badge tone. */
+function whatsappStatusBadge(r: Row): CardView["badge"] {
+  const status = String(r.status ?? "").toLowerCase();
+  if (!status) return undefined;
+  const tone: BadgeTone = /deliver|read|sent/.test(status)
+    ? "success"
+    : /fail|invalid/.test(status)
+    ? "danger"
+    : /queue|unknown/.test(status)
+    ? "warning"
+    : "neutral";
+  return { label: status.charAt(0).toUpperCase() + status.slice(1), tone };
+}
+
 function smsStatusBadge(r: Row): CardView["badge"] {
   const status = String(r.status ?? "").toLowerCase();
   if (!status) return undefined;
@@ -933,6 +1171,40 @@ const smsResources: ResourceConfig[] = [
       title: pick(r, ["party_name", "mobile"], `Message #${r.id}`),
       subtitle: joinParts([pick(r, ["mobile"]), pick(r, ["document_no"]), pick(r, ["module"])]),
       badge: smsStatusBadge(r),
+    }),
+  },
+  {
+    key: "whatsapp-templates",
+    module: "sms",
+    readOnly: true,
+    path: "/whatsapp/templates/",
+    title: "WhatsApp Templates",
+    singular: "WhatsApp Template",
+    icon: "whatsapp",
+    accent: S,
+    emptyMessage: "No WhatsApp templates found.",
+    searchKeys: ["key", "name", "module", "transaction", "template_name"],
+    card: (r) => ({
+      title: pick(r, ["name", "key"], `Template #${r.id}`),
+      subtitle: joinParts([pick(r, ["module"]), pick(r, ["transaction"]), pick(r, ["template_name"])]),
+      badge: activeBadge(r),
+    }),
+  },
+  {
+    key: "whatsapp-messages",
+    module: "sms",
+    readOnly: true,
+    path: "/whatsapp/messages/",
+    title: "WhatsApp History",
+    singular: "WhatsApp Message",
+    icon: "history",
+    accent: S,
+    emptyMessage: "No WhatsApp messages sent yet.",
+    searchKeys: ["party_name", "mobile", "document_no", "template_name"],
+    card: (r) => ({
+      title: pick(r, ["party_name", "mobile"], `Message #${r.id}`),
+      subtitle: joinParts([pick(r, ["mobile"]), pick(r, ["document_no"]), pick(r, ["module"])]),
+      badge: whatsappStatusBadge(r),
     }),
   },
   {
@@ -1373,6 +1645,40 @@ const salesResources: ResourceConfig[] = [
     }),
   },
   {
+    key: "sales-customer-debit-notes",
+    module: "sales",
+    path: "/sales/customer-debit-notes/",
+    title: "Customer Debit Note",
+    singular: "Customer Debit Note",
+    icon: "file-document",
+    accent: SA,
+    emptyMessage: "No debit notes yet.",
+    dateField: "date",
+    searchKeys: ["note_no", "against_bill", "customer__name"],
+    card: (r) => ({
+      title: pick(r, ["note_no"], `Note #${r.id}`),
+      subtitle: joinParts([pick(r, ["customer_label"]), formatDate(r.date)]),
+      trailing: !isBlank(r.amount) ? { value: formatMoney(r.amount) } : undefined,
+    }),
+  },
+  {
+    key: "sales-customer-credit-notes",
+    module: "sales",
+    path: "/sales/customer-credit-notes/",
+    title: "Customer Credit Note",
+    singular: "Customer Credit Note",
+    icon: "file-document-outline",
+    accent: SA,
+    emptyMessage: "No credit notes yet.",
+    dateField: "date",
+    searchKeys: ["note_no", "against_bill", "customer__name"],
+    card: (r) => ({
+      title: pick(r, ["note_no"], `Note #${r.id}`),
+      subtitle: joinParts([pick(r, ["customer_label"]), formatDate(r.date)]),
+      trailing: !isBlank(r.amount) ? { value: formatMoney(r.amount) } : undefined,
+    }),
+  },
+  {
     key: "sales-customers",
     module: "sales",
     path: "/sales/customers/",
@@ -1419,22 +1725,6 @@ const salesResources: ResourceConfig[] = [
       title: pick(r, ["item_label"], `Price #${r.id}`),
       subtitle: formatDate(r.date),
       trailing: !isBlank(r.price) ? { value: formatMoney(r.price) } : undefined,
-    }),
-  },
-  {
-    key: "sales-shipping-addresses",
-    module: "sales",
-    path: "/sales/shipping-addresses/",
-    title: "Shipping Addresses",
-    singular: "Shipping Address",
-    icon: "📍",
-    accent: SA,
-    emptyMessage: "No shipping addresses found.",
-    searchKeys: ["label", "contact_person", "mobile"],
-    card: (r) => ({
-      title: pick(r, ["label", "contact_person"], `Address #${r.id}`),
-      subtitle: joinParts([pick(r, ["customer_label"]), pick(r, ["mobile"])]),
-      badge: r.is_default ? { label: "Default", tone: "success" } : undefined,
     }),
   },
   // Line items — rendered inside a sales invoice's detail.
@@ -1590,18 +1880,6 @@ const purchaseResources: ResourceConfig[] = [
     }),
   },
   {
-    key: "purchase-credit-terms",
-    module: "purchase",
-    path: "/purchase/credit-terms/",
-    title: "Credit Terms",
-    singular: "Credit Term",
-    icon: "📆",
-    accent: P,
-    emptyMessage: "No credit terms found.",
-    searchKeys: ["term"],
-    card: (r) => ({ title: pick(r, ["term"], `Term #${r.id}`) }),
-  },
-  {
     key: "purchase-tax-masters",
     module: "purchase",
     path: "/purchase/tax-masters/",
@@ -1617,22 +1895,6 @@ const purchaseResources: ResourceConfig[] = [
       trailing: !isBlank(r.tax_percentage)
         ? { value: `${formatNumber(r.tax_percentage)}%`, caption: "rate" }
         : undefined,
-    }),
-  },
-  {
-    key: "purchase-shipping-addresses",
-    module: "purchase",
-    path: "/purchase/shipping-addresses/",
-    title: "Shipping Addresses",
-    singular: "Shipping Address",
-    icon: "📍",
-    accent: P,
-    emptyMessage: "No shipping addresses found.",
-    searchKeys: ["label", "contact_person", "mobile"],
-    card: (r) => ({
-      title: pick(r, ["label", "contact_person"], `Address #${r.id}`),
-      subtitle: joinParts([pick(r, ["supplier_label"]), pick(r, ["mobile"])]),
-      badge: r.is_default ? { label: "Default", tone: "success" } : undefined,
     }),
   },
   // Line items — rendered inside their parent transaction's detail.
@@ -1756,6 +2018,21 @@ const hrResources: ResourceConfig[] = [
     }),
   },
   {
+    key: "hr-mark-attendance",
+    module: "hr",
+    // An editable grid for one day, not a list of records.
+    nativeScreen: "MarkAttendance",
+    readOnly: true,
+    path: "/hr/mark-attendance",
+    title: "Mark Attendance",
+    singular: "Attendance",
+    icon: "calendar-check-outline",
+    accent: HR,
+    emptyMessage: "No employees to mark.",
+    searchKeys: [],
+    card: (r) => ({ title: pick(r, ["name"], `Employee #${r.id}`) }),
+  },
+  {
     key: "hr-attendance",
     module: "hr",
     path: "/hr/attendance/",
@@ -1811,20 +2088,69 @@ const hrResources: ResourceConfig[] = [
     }),
   },
   {
-    key: "hr-departments",
+    key: "hr-employee-payments",
     module: "hr",
-    path: "/hr/departments/",
-    title: "Departments",
-    singular: "Department",
-    icon: "🏢",
+    path: "/hr/employee-payments/",
+    title: "Employee Payment",
+    singular: "Employee Payment",
+    icon: "cash-multiple",
     accent: HR,
-    emptyMessage: "No departments found.",
-    searchKeys: ["code", "name"],
+    emptyMessage: "No employee payments yet.",
+    dateField: "date",
+    searchKeys: ["payment_no", "narration"],
     card: (r) => ({
-      title: pick(r, ["name", "code"], `Dept #${r.id}`),
-      subtitle: pick(r, ["code"]),
-      badge: activeBadge(r),
+      title: pick(r, ["payment_no"], `Payment #${r.id}`),
+      subtitle: joinParts([
+        formatDate(r.date),
+        pick(r, ["location_label"]),
+        !isBlank(r.line_count) ? `${r.line_count} ${Number(r.line_count) === 1 ? "employee" : "employees"}` : "",
+      ]),
+      trailing: !isBlank(r.total_amount)
+        ? { value: formatMoney(r.total_amount), caption: "paid" }
+        : undefined,
     }),
+    children: [{ resourceKey: "hr-employee-payment-lines", fkParam: "payment" }],
+  },
+  {
+    key: "hr-employee-payment-lines",
+    module: "hr",
+    path: "/hr/employee-payment-lines/",
+    title: "Payments to Employees",
+    singular: "Payment Line",
+    icon: "cash",
+    accent: HR,
+    emptyMessage: "No lines.",
+    searchKeys: [],
+    card: (r) => ({
+      title: pick(r, ["employee_label"], `Line #${r.id}`),
+      subtitle: joinParts([pick(r, ["mode"]), pick(r, ["reference_no"])]),
+      trailing: !isBlank(r.amount) ? { value: formatMoney(r.amount) } : undefined,
+    }),
+  },
+  {
+    key: "hr-employee-advances",
+    module: "hr",
+    path: "/hr/employee-advances/",
+    title: "Employee Advance",
+    singular: "Employee Advance",
+    icon: "cash-fast",
+    accent: HR,
+    emptyMessage: "No advances yet.",
+    dateField: "date",
+    searchKeys: ["advance_no", "employee__full_name", "reference_no"],
+    card: (r) => {
+      const left = Number(r.amount ?? 0) - Number(r.recovered ?? 0);
+      return {
+        title: pick(r, ["advance_no"], `Advance #${r.id}`),
+        subtitle: joinParts([pick(r, ["employee_label"]), formatDate(r.date)]),
+        trailing: !isBlank(r.amount) ? { value: formatMoney(r.amount) } : undefined,
+        badge: isBlank(r.amount)
+          ? undefined
+          : left > 0
+          ? { label: `${formatMoney(left)} to recover`, tone: "warning" }
+          : { label: "Recovered", tone: "success" },
+      };
+    },
   },
   {
     key: "hr-designations",
@@ -1845,22 +2171,6 @@ const hrResources: ResourceConfig[] = [
     }),
   },
   {
-    key: "hr-shifts",
-    module: "hr",
-    path: "/hr/shifts/",
-    title: "Shifts",
-    singular: "Shift",
-    icon: "⏰",
-    accent: HR,
-    emptyMessage: "No shifts found.",
-    searchKeys: ["name"],
-    card: (r) => ({
-      title: pick(r, ["name"], `Shift #${r.id}`),
-      subtitle: joinParts([pick(r, ["start_time"]), pick(r, ["end_time"])]),
-      badge: activeBadge(r),
-    }),
-  },
-  {
     key: "hr-groups",
     module: "hr",
     path: "/hr/groups/",
@@ -1873,6 +2183,22 @@ const hrResources: ResourceConfig[] = [
     card: (r) => ({
       title: pick(r, ["name"], `Group #${r.id}`),
       subtitle: pick(r, ["warehouse_label"]),
+    }),
+  },
+  {
+    key: "hr-salary-components",
+    module: "hr",
+    path: "/hr/salary-components/",
+    title: "Salary Component",
+    singular: "Salary Component",
+    icon: "cash-plus",
+    accent: HR,
+    emptyMessage: "No salary components found.",
+    searchKeys: ["code", "name"],
+    card: (r) => ({
+      title: pick(r, ["name"], `Component #${r.id}`),
+      subtitle: joinParts([pick(r, ["code"]), pick(r, ["component_type"]), pick(r, ["calculation"])]),
+      badge: activeBadge(r),
     }),
   },
   // Line items — rendered inside a leave request's detail.
@@ -1923,18 +2249,28 @@ const userResources: ResourceConfig[] = [
     }),
   },
   {
-    key: "user-profiles",
+    key: "alert-rules",
     module: "user",
-    path: "/user/profiles/",
-    title: "Profiles",
-    singular: "User Profile",
-    icon: "🪪",
+    readOnly: true,
+    path: "/alerts/rules/",
+    title: "Alert Configuration",
+    singular: "Alert Rule",
+    icon: "bell-ring",
     accent: U,
-    emptyMessage: "No profiles found.",
-    searchKeys: ["department", "role"],
+    emptyMessage: "No alert rules configured.",
+    searchKeys: ["name", "rule_key", "module", "priority"],
     card: (r) => ({
-      title: pick(r, ["user_label"], `Profile #${r.id}`),
-      subtitle: joinParts([pick(r, ["role"]), pick(r, ["department"])]),
+      title: pick(r, ["name"], `Rule #${r.id}`),
+      subtitle: joinParts([
+        pick(r, ["module"]),
+        pick(r, ["priority"]),
+        isBlank(r.threshold)
+          ? ""
+          : `${{ gte: "≥", lte: "≤", gt: ">", lt: "<", eq: "=" }[String(r.operator)] ?? r.operator} ${Number(r.threshold)}`,
+      ]),
+      badge: r.is_active
+        ? { label: "Active", tone: "success" }
+        : { label: "Disabled", tone: "neutral" },
     }),
   },
   {
@@ -2032,11 +2368,13 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
           "broiler-lines",
           "broiler-supervisors",
           "broiler-diseases",
+          "broiler-feed-phases",
         ],
       },
       {
         title: "Growing Charges",
         resourceKeys: [
+          "broiler-bird-categories",
           "broiler-breeds",
           "broiler-breed-standards",
           "broiler-growing-charges",
@@ -2058,6 +2396,7 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
         title: "Farmer GC & Payment",
         resourceKeys: [
           "broiler-gc-settlements",
+          "broiler-gc-payments",
         ],
       },
     ],
@@ -2100,6 +2439,9 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
         webReportName: "batch_wise_feed_scheduling_report" },
       { key: "gc-realization", title: "GC Realization Report", icon: "chart-donut",
         webReportName: "gc_realization_report" },
+      { key: "farmer-ledger", title: "Farmer Ledger", icon: "book-open-variant", path: "/reports/farmer-ledger" },
+      { key: "farmer-reconciliation", title: "Farmer Reconciliation", icon: "scale-balance",
+        path: "/reports/farmer-reconciliation" },
     ],
   },
   hatchery: {
@@ -2129,7 +2471,16 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
           "hatchery-tray-settings",
           "hatchery-hatch-entries",
           "hatchery-chick-sales",
+          "hatchery-chick-sale-receipts",
           "hatchery-delivery-challans",
+        ],
+      },
+      {
+        title: "Environmental Monitoring",
+        resourceKeys: [
+          "env-hubs",
+          "env-sensors",
+          "env-alerts",
         ],
       },
     ],
@@ -2159,12 +2510,14 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
         resourceKeys: [
           "sms-templates",
           "sms-settings",
+          "whatsapp-templates",
         ],
       },
       {
         title: "Reports",
         resourceKeys: [
           "sms-messages",
+          "whatsapp-messages",
         ],
       },
     ],
@@ -2206,6 +2559,8 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
       { key: "cost-center", title: "Cost Center Report", icon: "sitemap", webReportName: "cost_center_report" },
       { key: "branch-summary", title: "Branch Summary Report", icon: "office-building", webReportName: "branch_summary_report" },
       { key: "journal-voucher", title: "Journal Voucher Report", icon: "file-document-multiple", webReportName: "journal_voucher_report" },
+      { key: "petty-expense", title: "Petty Expense Report", icon: "cash-register", path: "/reports/petty-expense" },
+      { key: "petty-cash", title: "Petty Cash Statement", icon: "wallet-outline", path: "/reports/petty-cash" },
     ],
   },
   inventory: {
@@ -2248,6 +2603,8 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
       { key: "inventory-adjustment", title: "Inventory Adjustment Report", icon: "tune", webReportName: "inventory_adjustment_report" },
       { key: "inventory-received", title: "Inventory Received Report", icon: "tray-arrow-down", webReportName: "inventory_received_report" },
       { key: "inventory-issued", title: "Inventory Issued Report", icon: "tray-arrow-up", webReportName: "inventory_issued_report" },
+      { key: "transfer-charges", title: "Transfer Charges Report", icon: "truck-fast",
+        path: "/reports/transfer-charges" },
     ],
   },
   sales: {
@@ -2271,18 +2628,21 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
         resourceKeys: [
           "sales-invoices",
           "sales-receipts",
+          "sales-customer-debit-notes",
+          "sales-customer-credit-notes",
         ],
       },
       {
         title: "Other",
         resourceKeys: [
-          "sales-shipping-addresses",
         ],
       },
     ],
     reports: [
       { key: "customer-ledger", title: "Customer Ledger", icon: "book-open-variant", webReportName: "customer_ledger" },
       { key: "customer-balance", title: "Customer Balance", icon: "cash-multiple", webReportName: "customer_balance" },
+      { key: "customer-list", title: "Customer List", icon: "account-group", path: "/reports/customer-list" },
+      { key: "customer-receipt", title: "Customer Receipt Report", icon: "receipt", path: "/reports/customer-receipt" },
     ],
   },
   purchase: {
@@ -2314,8 +2674,6 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
       {
         title: "Other",
         resourceKeys: [
-          "purchase-credit-terms",
-          "purchase-shipping-addresses",
         ],
       },
     ],
@@ -2323,6 +2681,7 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
       { key: "purchase", title: "Purchase Report", icon: "cart-outline", webReportName: "purchase_report" },
       { key: "supplier-ledger", title: "Supplier Ledger", icon: "book-open-variant", webReportName: "supplier_ledger" },
       { key: "supplier-balance", title: "Supplier Balance", icon: "cash-multiple", webReportName: "supplier_balance" },
+      { key: "supplier-list", title: "Supplier List", icon: "account-group", path: "/reports/supplier-list" },
     ],
   },
   hr: {
@@ -2346,12 +2705,16 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
         resourceKeys: [
           "hr-attendance",
           "hr-leaves",
+          "hr-mark-attendance",
         ],
       },
       {
         title: "Payroll",
         resourceKeys: [
           "hr-payroll",
+          "hr-employee-payments",
+          "hr-employee-advances",
+          "hr-salary-components",
         ],
       },
       {
@@ -2363,12 +2726,13 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
       {
         title: "Other",
         resourceKeys: [
-          "hr-departments",
-          "hr-shifts",
         ],
       },
     ],
     reports: [
+      { key: "team-attendance", title: "Team Attendance", icon: "account-group", path: "/reports/team-attendance", section: "Attendance" },
+      { key: "daily-attendance", title: "Daily Attendance", icon: "calendar-today", path: "/reports/daily-attendance", section: "Attendance" },
+      { key: "attendance-register", title: "Attendance Register", icon: "calendar-check-outline", path: "/reports/attendance-register" },
       { key: "supervisor-trip", title: "Supervisor Trip Report", icon: "map-marker-path", webReportName: "supervisor_trip_report" },
     ],
   },
@@ -2405,10 +2769,12 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
         ],
       },
       {
+        title: "Configuration",
+        resourceKeys: ["alert-rules"],
+      },
+      {
         title: "Other",
         resourceKeys: [
-          "user-profiles",
-          "user-group-access",
         ],
       },
     ],

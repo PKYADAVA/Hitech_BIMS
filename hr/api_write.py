@@ -15,21 +15,23 @@ their own coordinates, and a shot of the odometer at each end.
 from __future__ import annotations
 
 import json
+import re
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.urls import path
 from django.utils import timezone
-from django.utils.dateparse import parse_datetime
+from django.utils.dateparse import parse_date, parse_datetime
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from api.permissions import DocumentPermission
 from api.viewsets import V1ViewMixin
 
-from .models import SupervisorTrip, SupervisorTripVisit
+from .models import EmployeeAdvance, EmployeePayment, SupervisorTrip, SupervisorTripVisit
 
 # Fields the phone may set directly. Everything else on the trip — the number,
 # the distance, the status — is derived or driven by an explicit action.
@@ -38,6 +40,9 @@ CHOICE_FIELDS = ("vehicle_type",)
 NUMBER_FIELDS = ("start_odometer", "end_odometer")
 GEO_FIELDS = ("start_latitude", "start_longitude", "end_latitude", "end_longitude")
 PHOTO_FIELDS = ("start_photo", "end_photo")
+
+#: A 24-hour clock reading, as the time pickers send it.
+_CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 
 # The web tab that governs this feature, for the edit-after-settlement check.
 TRIP_TAB = "supervisor_trip_report"
@@ -268,9 +273,308 @@ class SupervisorTripWriteView(V1ViewMixin, APIView):
             )
 
 
+# --- Employee Payment and Employee Advance ---------------------------------
+#
+# Money paid to staff. The web saves both through its own helpers and then books them with
+# ``payroll_posting`` inside the same transaction (the posting is off until the books are switched
+# on for payroll), and cancels the booking before a delete. This reuses those helpers and calls
+# the same posting functions in the same order, so a phone save and a web save cannot disagree.
+
+class _ShimRequest:
+    """Stand-in for the request the web helpers read: they touch ``.POST`` and ``.user`` only."""
+
+    def __init__(self, post: dict, user):
+        self.POST = post
+        self.FILES = {}
+        self.user = user
+        self.method = "POST"
+
+
+def _text(value) -> str:
+    if value is None:
+        return ""
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    return str(value)
+
+
+def _messages(exc: DjangoValidationError) -> str:
+    return " ".join(exc.messages) if hasattr(exc, "messages") else str(exc)
+
+
+def _load_employee_payment(o) -> dict:
+    return {
+        "header": {"date": _text(o.date), "location": _text(o.location_id), "narration": o.narration or ""},
+        "items": [{
+            "employee": _text(ln.employee_id), "mode": ln.mode or "Cash",
+            "pay_account": _text(ln.pay_account_id), "amount": _text(ln.amount),
+            "bank_charges": _text(ln.bank_charges), "reference_no": ln.reference_no or "",
+            "remarks": ln.remarks or "",
+        } for ln in o.lines.all()],
+    }
+
+
+def _write_employee_payment(request, instance=None) -> Response:
+    from hr import views as web
+    from hr.services import payroll_posting
+
+    data = request.data.dict() if hasattr(request.data, "dict") else dict(request.data)
+    lines = data.pop("lines", None)
+    if lines is None:
+        lines = data.pop("items", None)
+    if isinstance(lines, str):
+        try:
+            lines = json.loads(lines)
+        except json.JSONDecodeError:
+            lines = []
+    post = {k: ("" if v is None else v) for k, v in data.items()}
+    post["lines_json"] = json.dumps(lines or [])
+    shim = _ShimRequest(post, request.user)
+
+    inst = instance or EmployeePayment()
+    if instance is None and request.user.is_authenticated:
+        inst.created_by = request.user
+    try:
+        web._apply_posted_employee_payment_fields(inst, shim)
+        inst.full_clean(exclude=["payment_no", "created_by"])
+        with transaction.atomic():
+            inst.save()
+            web._save_employee_payment_lines(inst, shim)
+            if not inst.lines.exists():
+                raise DjangoValidationError("Add at least one payment line.")
+            # Inside the transaction, as on the web: a payment that exists without its voucher is the
+            # silent divergence posting exists to prevent. Re-posting cancels the earlier voucher.
+            payroll_posting.post_payment_if_enabled(inst, user=request.user)
+    except DjangoValidationError as exc:
+        raise ValidationError(_messages(exc))
+    return Response({"id": inst.id, "message": "Employee payment saved."}, status=201)
+
+
+class EmployeePaymentWriteView(V1ViewMixin, APIView):
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "employee_payment_list"
+    record_model = EmployeePayment
+
+    def get(self, request, pk):
+        instance = EmployeePayment.objects.prefetch_related("lines").filter(pk=pk).first()
+        if not instance:
+            raise NotFound("Employee payment not found.")
+        return Response(_load_employee_payment(instance))
+
+    def post(self, request):
+        return _write_employee_payment(request)
+
+    def put(self, request, pk):
+        instance = EmployeePayment.objects.filter(pk=pk).first()
+        if not instance:
+            raise NotFound("Employee payment not found.")
+        return _write_employee_payment(request, instance=instance)
+
+    def delete(self, request, pk):
+        from hr.services import payroll_posting
+
+        instance = EmployeePayment.objects.filter(pk=pk).first()
+        if not instance:
+            raise NotFound("Employee payment not found.")
+        with transaction.atomic():
+            # Before the delete: the voucher links to its source by generic FK, so a deleted payment
+            # would leave a posting nothing points at.
+            payroll_posting.reverse(instance, user=request.user, reason="Payment deleted")
+            instance.delete()
+        return Response({"deleted": True})
+
+
+def _load_employee_advance(o) -> dict:
+    return {
+        "header": {"date": _text(o.date), "location": _text(o.location_id)},
+        "items": [{
+            "employee": _text(o.employee_id), "mode": o.mode or "Cash",
+            "pay_account": _text(o.pay_account_id), "amount": _text(o.amount),
+            "reference_no": o.reference_no or "", "remarks": o.remarks or "",
+        }],
+    }
+
+
+def _save_one_advance(request, row, instance=None):
+    """One advance, by the web's own rules. Returns the saved record."""
+    from hr import views as web
+    from hr.services import payroll_posting
+
+    post = {k: ("" if v is None else v) for k, v in row.items()}
+    shim = _ShimRequest(post, request.user)
+    inst = instance or EmployeeAdvance()
+    if instance is None and request.user.is_authenticated:
+        inst.created_by = request.user
+    web._apply_posted_employee_advance_fields(inst, shim)
+    inst.full_clean(exclude=["advance_no", "created_by"])
+    if inst.amount <= 0:
+        raise DjangoValidationError("Amount must be more than zero.")
+    inst.save()
+    # Inside the caller's transaction, as on the web. Re-posting cancels the earlier voucher.
+    payroll_posting.post_advance_if_enabled(inst, user=request.user)
+    return inst
+
+
+def _advance_block(instance):
+    from hr import views as web
+
+    return web._recovered_block(instance)
+
+
+class EmployeeAdvanceWriteView(V1ViewMixin, APIView):
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "employee_advance_list"
+    record_model = EmployeeAdvance
+
+    def get(self, request, pk):
+        instance = EmployeeAdvance.objects.filter(pk=pk).first()
+        if not instance:
+            raise NotFound("Employee advance not found.")
+        return Response(_load_employee_advance(instance))
+
+    def post(self, request):
+        data = request.data.dict() if hasattr(request.data, "dict") else dict(request.data)
+        rows = data.get("rows")
+        if isinstance(rows, str):
+            try:
+                rows = json.loads(rows)
+            except json.JSONDecodeError:
+                rows = []
+        rows = [r for r in (rows or []) if isinstance(r, dict) and any(str(v).strip() for v in r.values() if v is not None)]
+        if not rows:
+            raise ValidationError("Add at least one advance.")
+        ids = []
+        try:
+            with transaction.atomic():
+                for row in rows:
+                    ids.append(_save_one_advance(request, row).id)
+        except DjangoValidationError as exc:
+            raise ValidationError(_messages(exc))
+        return Response({"ids": ids, "message": "Employee advance saved."}, status=201)
+
+    def put(self, request, pk):
+        instance = EmployeeAdvance.objects.filter(pk=pk).first()
+        if not instance:
+            raise NotFound("Employee advance not found.")
+        blocked = _advance_block(instance)
+        if blocked:
+            raise ValidationError(blocked)
+        try:
+            with transaction.atomic():
+                inst = _save_one_advance(request, dict(request.data), instance=instance)
+        except DjangoValidationError as exc:
+            raise ValidationError(_messages(exc))
+        return Response({"id": inst.id, "message": "Employee advance saved."}, status=201)
+
+    def delete(self, request, pk):
+        from hr.services import payroll_posting
+
+        instance = EmployeeAdvance.objects.filter(pk=pk).first()
+        if not instance:
+            raise NotFound("Employee advance not found.")
+        blocked = _advance_block(instance)
+        if blocked:
+            raise ValidationError(blocked)
+        with transaction.atomic():
+            payroll_posting.reverse(instance, user=request.user, reason="Advance deleted")
+            instance.delete()
+        return Response({"deleted": True})
+
+
+# --- Mark Attendance --------------------------------------------------------
+
+class MarkAttendanceView(V1ViewMixin, APIView):
+    """GET / POST /api/v1/hr/mark-attendance — the web's editable grid.
+
+    GET lists the active employees with whatever is marked for the date; POST saves
+    the rows the phone changed, through the same writer as the web page.
+    """
+
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "mark_attendance"
+    document_action = "edit"
+    #: The marks the grid offers. A record can also hold a half named by which half.
+    STATUSES = ("Present", "Absent", "On Leave", "Half Day")
+
+    def get(self, request):
+        from hr import views as web
+
+        rows, filters, options, _on_date = web._attendance_rows(request.query_params)
+
+        def select(name, label, items):
+            return {"name": name, "label": label, "type": "select", "value": filters[name],
+                    "options": [{"value": str(o.id), "label": o.name} for o in items]}
+
+        return Response({
+            "date": filters["date"],
+            "statuses": list(self.STATUSES),
+            "filters": [
+                {"name": "date", "label": "Date", "type": "date", "value": filters["date"]},
+                select("department", "Department", options["departments"]),
+                select("branch", "Branch", options["branches"]),
+                select("shift", "Shift", options["shifts"]),
+            ],
+            "rows": [{
+                "employee_id": r["employee"].id,
+                "name": r["employee"].full_name,
+                "code": r["emp_code"],
+                "designation": r["designation"],
+                "shift_id": r["shift"].id if r["shift"] else None,
+                "status": r["status"] or "",
+                "check_in": r["check_in"].strftime("%H:%M") if r["check_in"] else "",
+                "check_out": r["check_out"].strftime("%H:%M") if r["check_out"] else "",
+                "remarks": r["remarks"] or "",
+            } for r in rows],
+        })
+
+    def post(self, request):
+        from hr import views as web
+
+        from .models import Attendance, Employee, Shift
+
+        try:
+            on_date = parse_date(str(request.data.get("date") or ""))
+        except ValueError:
+            on_date = None
+        if on_date is None:
+            raise ValidationError({"date": "Say which date these marks are for."})
+        rows = request.data.get("rows")
+        if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
+            raise ValidationError("Mark at least one employee.")
+
+        # The web grid cannot send anything else; a phone request has to be checked.
+        statuses = {value for value, _label in Attendance._meta.get_field("status").choices}
+        employees = {str(pk) for pk in Employee.objects.values_list("id", flat=True)}
+        shifts = {str(pk) for pk in Shift.objects.values_list("id", flat=True)}
+        for row in rows:
+            if str(row.get("employee_id")) not in employees:
+                raise ValidationError("One of these employees no longer exists. Reload and try again.")
+            if row.get("status") not in statuses:
+                raise ValidationError("Pick a status for every employee you changed.")
+            if row.get("shift_id") and str(row["shift_id"]) not in shifts:
+                raise ValidationError("One of these shifts no longer exists. Reload and try again.")
+            for name in ("check_in", "check_out"):
+                if row.get(name) and not _CLOCK.fullmatch(str(row[name])):
+                    raise ValidationError(f"{row[name]!r} is not a time.")
+            if len(str(row.get("remarks") or "")) > Attendance._meta.get_field("remarks").max_length:
+                raise ValidationError("A remark is too long.")
+
+        saved = web.save_attendance_rows(on_date, [{**row, "source": "Manual"} for row in rows])
+        return Response({"saved": saved, "message": f"Attendance saved for {saved} employee(s)."})
+
+
 def write_urls() -> list:
     """URL patterns for the HR write endpoints."""
     return [
+        path("hr/mark-attendance", MarkAttendanceView.as_view(), name="hr-mark-attendance"),
         path("hr/trips/save", SupervisorTripWriteView.as_view(), name="hr-trips-save-new"),
         path("hr/trips/save/<int:pk>", SupervisorTripWriteView.as_view(), name="hr-trips-save"),
+        path("hr/employee-payments/save", EmployeePaymentWriteView.as_view(),
+             name="hr-employee-payments-save-new"),
+        path("hr/employee-payments/save/<int:pk>", EmployeePaymentWriteView.as_view(),
+             name="hr-employee-payments-save"),
+        path("hr/employee-advances/save", EmployeeAdvanceWriteView.as_view(),
+             name="hr-employee-advances-save-new"),
+        path("hr/employee-advances/save/<int:pk>", EmployeeAdvanceWriteView.as_view(),
+             name="hr-employee-advances-save"),
     ]
