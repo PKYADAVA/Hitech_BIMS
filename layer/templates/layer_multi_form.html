@@ -250,4 +250,26 @@
   narrowIn(form);
 })();
 </script>
+{% if dup_fields %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  // Duplicate alert, row by row: a day's sheet is where the same entry is most easily typed twice.
+  var form = document.getElementById("multi-form"), names = {{ dup_fields|safe }};
+  if (!form || !window.DupAlert) { return; }
+  DupAlert.watch({
+    key: "{{ dup_key }}", url: "{% url 'layer_duplicate_check' 'x' %}".replace(/x\/$/, ""),
+    table: form.querySelector("table.multi-table"), form: form,
+    rows: function () { return Array.prototype.slice.call(form.querySelectorAll("#multi-rows tr.entry")); },
+    params: function (tr) {
+      var p = {}, idx = tr.dataset.index;
+      names.forEach(function (n) {
+        var el = form.elements["r" + idx + "-" + n] || form.elements[n];
+        if (el && el.value) { p[n] = String(el.value).trim(); }
+      });
+      return p;
+    }
+  });
+});
+</script>
+{% endif %}
 {% endblock %}

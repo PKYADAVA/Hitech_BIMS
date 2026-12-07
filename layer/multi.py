@@ -7,6 +7,7 @@ never both use up the same shed space, birds or stock, and a failure in any row 
 
 Which tabs have it, and which fields are entered once for the whole batch, is ``MULTI`` in the registry.
 """
+import json
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -16,7 +17,7 @@ from django.db.models import Sum
 from django.urls import reverse
 from django.shortcuts import redirect
 
-from layer import formats
+from layer import duplicates, formats
 from layer import workflow
 from layer.models import LayerBirdLedger, LayerVaccinationSchedule
 from layer.registry import MULTI
@@ -266,6 +267,8 @@ def multi_view(key):
             "headings": headings, "totals_on": any(h["total"] for h in headings), "rows": rows, "blank": _row(key, spec_, blank, "__i__", cache), "problems": problems,
             "fills": fills(key),
             "next_index": max([int(r["index"]) for r in rows] + [0]) + 1, "max_rows": MAX_ROWS,
-            "single_url": reverse(tab.replace("_list", "_add"))})
+            "single_url": reverse(tab.replace("_list", "_add")),
+            "dup_key": key if is_doc else "",
+            "dup_fields": json.dumps(duplicates.fields_for(key)) if is_doc and duplicates.fields_for(key) else ""})
 
     return view

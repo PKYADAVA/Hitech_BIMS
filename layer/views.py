@@ -5,6 +5,7 @@ entity gets the same list / form / delete behaviour, permission naming and
 data scoping without being written out four times. The url-names the factories
 register are the contract with the Web-Access matrix - see ``layer.registry``.
 """
+import json
 import csv
 import datetime
 import io
@@ -25,7 +26,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from layer import dashboard_page, formats, record_page, register_totals, workflow
+from layer import dashboard_page, duplicates, formats, record_page, register_totals, workflow
 from layer.formats import number as grouped
 from layer.record_page import line_row
 from layer.exports import excel_response
@@ -930,6 +931,7 @@ def _doc_views(key, cfg):
             "back": tab, "amending": amending, "amend_reason": request.POST.get("amend_reason", ""),
             "preview_url": _preview_url(key, cfg, form, obj), "context_only": key in CONTEXT_ONLY,
             "icon": cfg["icon"], "obj": obj, "key": key, "quick_post": cfg.get("quick_post"),
+            "dup_fields": json.dumps(duplicates.fields_for(key)) if duplicates.fields_for(key) else "",
             "attach_box": True, "att_list": attach_svc.DocumentStore(obj).items() if obj else [],
             "can_quick_post": workflow.can(request.user, cfg["doc_type"], "submit")
             and workflow.can(request.user, cfg["doc_type"], "post"), **extra})
