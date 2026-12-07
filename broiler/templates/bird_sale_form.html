@@ -1134,5 +1134,30 @@ async function uploadPendingEvidence(ids) {
 {% else %}
 row();
 {% endif %}
+
+// Duplicate alert: a lifting is the same one if the date, farm, party and
+// weight (or bird count) all match one already recorded.
+DupAlert.watch({
+  key: 'bird_sale',
+  table: get('row-table'),
+  form: get('bird-sale-form'),
+  exclude: INSTANCE_ID,
+  params: tr => {
+    const farmer = isFarmerSale();
+    const weight = parseFloat(tr.querySelector('.net-weight').value) || 0;
+    const birds = parseInt(tr.querySelector('.birds').value, 10) || 0;
+    return {
+      date: tr.querySelector('.date').value,
+      farm: tr.querySelector('.farm').value,
+      batch: tr.querySelector('.batch').value,
+      customer: farmer ? '' : tr.querySelector('.customer').value,
+      farmer: farmer ? tr.querySelector('.farmer-display').dataset.farmerId : '',
+      net_weight: weight > 0 ? weight : '',
+      birds: weight > 0 ? '' : (birds > 0 ? birds : ''),
+      doc_no: tr.querySelector('.doc-no').value.trim(),
+      exclude: tr.dataset.rowId || '',
+    };
+  },
+});
 </script>
 {% endblock %}

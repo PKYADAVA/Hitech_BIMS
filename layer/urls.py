@@ -5,7 +5,7 @@ exactly as its tab code, and mutating pages are ``<base>_add / _edit / _delete``
 """
 from django.urls import path
 
-from layer import attachments
+from layer import attachments, duplicates
 from layer.multi import multi_view
 from layer.registry import ATTACHMENT_DOCS, MULTI
 
@@ -23,6 +23,8 @@ urlpatterns = [
     path("layer/branches/<int:pk>/delete/", v.branch_delete, name="layer_branch_delete"),
 
     path("layer/farms/", v.farm_list, name="layer_farm_list"),
+    # Duplicate-entry alert the Layer Add pages ask as a form is filled in.
+    path("layer/duplicate-check/<str:key>/", duplicates.duplicate_check, name="layer_duplicate_check"),
     path("layer/farms/add/", v.farm_form, name="layer_farm_add"),
     path("layer/farms/<int:pk>/", v.farm_detail, name="layer_farm_detail"),
     path("layer/farms/<int:pk>/edit/", v.farm_form, name="layer_farm_edit"),

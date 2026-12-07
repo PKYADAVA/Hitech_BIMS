@@ -339,5 +339,18 @@ async function roomForThem(rows) {
 }
 
 row();
+
+// Duplicate alert: the same chicks already placed on this farm on this date.
+DupAlert.watch({
+  key: 'chicks_placement',
+  table: get('row-table'),
+  form: get('chicks-placement-form'),
+  params: tr => {
+    const qty = parseFloat(tr.querySelector('.quantity').value) || 0;
+    return {date: tr.querySelector('.date').value, to_farm: tr.querySelector('.farm').value,
+            item: tr.querySelector('.item').value, quantity: qty > 0 ? qty : '',
+            dc_no: tr.querySelector('.dc-no').value.trim()};
+  },
+});
 </script>
 {% endblock %}

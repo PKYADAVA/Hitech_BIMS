@@ -773,5 +773,27 @@ async function uploadPendingProof(ids) {
 {% else %}
 row();
 {% endif %}
+
+// Duplicate alert: a receipt is the same one if the day, party and amount (and
+// the reference, when one is typed) match one already recorded.
+DupAlert.watch({
+  key: 'bird_receipt',
+  table: get('row-table'),
+  form: get('receipt-form'),
+  exclude: INSTANCE_ID,
+  params: tr => {
+    const farmer = isFarmerReceipt();
+    const rowDate = tr.querySelector('.row-date');
+    const amount = parseFloat(tr.querySelector('.amount').value) || 0;
+    return {
+      date: (rowDate && rowDate.value) || tr.dataset.rowDate || get('date').value,
+      customer: farmer ? '' : tr.querySelector('.customer').value,
+      farmer: farmer ? tr.querySelector('.farmer').value : '',
+      amount: amount > 0 ? amount : '',
+      reference_no: tr.querySelector('.reference-no').value.trim(),
+      exclude: tr.dataset.rowId || '',
+    };
+  },
+});
 </script>
 {% endblock %}

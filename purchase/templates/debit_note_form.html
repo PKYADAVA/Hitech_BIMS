@@ -163,5 +163,17 @@ get('note-form').addEventListener('submit', function (e) {
 });
 
 if (EXISTING.length) { EXISTING.forEach(addRow); } else { addRow(); }
+
+(function () {
+  const q = s => document.querySelector(s);
+  const v = s => { const e = q(s); return e ? e.value : ''; };
+  const n = s => { const e = q(s); if (!e) return ''; const x = parseFloat(String(e.value !== undefined && e.value !== '' ? e.value : e.textContent).replace(/,/g, '')); return x > 0 ? x : ''; };
+  // Duplicate alert: the same supplier, day and amount.
+  DupAlert.watch({
+    key: 'debit_note',
+    table: q('#note-form table'), form: q('#note-form'),
+    params: tr => ({date: tr.querySelector('.r-date').value, supplier: tr.querySelector('.r-supplier').value, amount: parseFloat(tr.querySelector('.r-amount').value) || ''}),
+  });
+})();
 </script>
 {% endblock %}

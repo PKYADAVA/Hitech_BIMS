@@ -300,5 +300,18 @@ function fillPrint(){
 }
 get('print').onclick=()=>{fillPrint();window.print();};
 (async()=>{get('date').value=localDay(); if(editId){const data=await fetch(`/delivery_challan_api/${editId}/`).then(r=>r.json()); Object.entries(data).forEach(([key,val])=>{const el=get(key);if(el&&key!=='items'){if(el.type==='checkbox')el.checked=val;else el.value=val||''}});get('challan_no').value=data.challan_no;renderBilling(get('customer').selectedOptions[0]);refreshCustomerLedgerBalance();get('shipping_address').value=data.shipping_address;await loadShippingAddresses();data.items.forEach(itemRow);} else itemRow();})();
+
+(function () {
+  const q = s => document.querySelector(s);
+  const v = s => { const e = q(s); return e ? e.value : ''; };
+  const n = s => { const e = q(s); if (!e) return ''; const x = parseFloat(String(e.value !== undefined && e.value !== '' ? e.value : e.textContent).replace(/,/g, '')); return x > 0 ? x : ''; };
+  // Duplicate alert: a Transport Document No or E-way Bill No already used.
+  DupAlert.watch({
+    key: 'delivery_challan', single: true,
+    table: q('#challan-form .card'), form: q('#challan-form'),
+    rows: () => [q('#challan-form')],
+    params: () => ({date: v('#date'), transport_document_no: v('#transport_document_no').trim(), eway_bill_no: v('#eway_bill_no').trim()}),
+  });
+})();
 </script>
 {% endblock %}

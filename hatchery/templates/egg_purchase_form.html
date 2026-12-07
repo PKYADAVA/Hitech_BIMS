@@ -419,5 +419,18 @@ $(document).ready(function () {
         });
     });
 });
+
+(function () {
+  const q = s => document.querySelector(s);
+  const v = s => { const e = q(s); return e ? e.value : ''; };
+  const n = s => { const e = q(s); if (!e) return ''; const x = parseFloat(String(e.value !== undefined && e.value !== '' ? e.value : e.textContent).replace(/,/g, '')); return x > 0 ? x : ''; };
+  // Duplicate alert: a DC No this supplier already used.
+  DupAlert.watch({
+    key: 'egg_purchase', single: true,
+    table: q('#egg-purchase-form .row'), form: q('#egg-purchase-form'),
+    rows: () => [q('#egg-purchase-form')],
+    params: () => ({date: v('#date'), supplier: v('#supplier'), dc_no: v('#dc_no').trim()}),
+  });
+})();
 </script>
 {% endblock %}

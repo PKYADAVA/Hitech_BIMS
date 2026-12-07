@@ -157,6 +157,8 @@ ACTION_BASES = {
 # LayerWorkflowPermission inside the view.
 URL_OVERRIDES = {
     "layer_narration_preview": ("layer_dashboard", "view"),
+    # Duplicate-entry alert: spans every document type, so the view itself checks that document's add/edit right.
+    "layer_duplicate_check": ("layer_dashboard", "view"),
     "layer_egg_sale_challan": ("layer_egg_sale_list", "view"),
     "layer_egg_dispatch_challan": ("layer_egg_dispatch_list", "view"),
     "layer_egg_dispatch_action": ("layer_egg_dispatch_list", "view"),

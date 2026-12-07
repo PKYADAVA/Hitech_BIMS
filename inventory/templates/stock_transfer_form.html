@@ -326,5 +326,22 @@ get('stock-transfer-form').addEventListener('submit', function (e) {
 });
 
 row();
+
+// Duplicate alert: the same item, quantity and route already moved on this date.
+DupAlert.watch({
+  key: 'stock_transfer',
+  table: get('row-table'),
+  form: get('stock-transfer-form'),
+  params: tr => {
+    const from = parseLocation(tr.querySelector('.from-location').value);
+    const to = parseLocation(tr.querySelector('.to-location').value);
+    const qty = parseFloat(tr.querySelector('.quantity').value) || 0;
+    const p = {date: tr.querySelector('.date').value, item: tr.querySelector('.item').value,
+               quantity: qty > 0 ? qty : '', dc_no: tr.querySelector('.dc-no').value.trim()};
+    if (from) p['from_' + from.type] = from.id;
+    if (to) p['to_' + to.type] = to.id;
+    return p;
+  },
+});
 </script>
 {% endblock %}
