@@ -3,13 +3,14 @@ import { defaultShouldDehydrateQuery } from "@tanstack/react-query";
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { StatusBar } from "expo-status-bar";
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { LockGate } from "@/components/LockGate";
 import { OfflineBar } from "@/components/OfflineBar";
 import { OtaGate } from "@/components/OtaGate";
 import { UpdateGate } from "@/components/UpdateGate";
+import { initMonitoring, markStartupComplete } from "@/monitoring";
 import { startOnlineWatch } from "@/net/online";
 import { requestOnboardingPermissions } from "@/permissions/onboarding";
 import { runSync } from "@/offline/engine";
@@ -41,9 +42,20 @@ export default function App() {
   const resetPermissions = usePermissionsStore((s) => s.reset);
 
   useEffect(() => {
+    initMonitoring();
     bootstrap();
     hydrateSettings();
   }, [bootstrap, hydrateSettings]);
+
+  // How long the app took to get to a usable screen (signed in or at the
+  // sign-in page), reported once per launch.
+  const startupReported = useRef(false);
+  useEffect(() => {
+    if (!startupReported.current && (status === "signedIn" || status === "signedOut")) {
+      startupReported.current = true;
+      markStartupComplete();
+    }
+  }, [status]);
 
   // Tell React Query when the connection comes and goes. Without this it
   // assumes it is always online, so a request on a farm with no signal spins

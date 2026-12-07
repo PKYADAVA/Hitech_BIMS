@@ -2,6 +2,8 @@ import { onlineManager } from "@tanstack/react-query";
 import { Platform } from "react-native";
 
 import { http } from "@/api/client";
+import { reportSyncFailure } from "@/monitoring";
+import { EVIDENCE_HEADER, buildEvidenceHeader } from "./evidence";
 import { discardOfflineFile } from "./files";
 import { currentDeviceId } from "./identity";
 import {
@@ -106,6 +108,13 @@ async function buildBody(entry: OfflineEntry, ids: Resolved): Promise<{
   };
   const payload = substitute(entry.payload, ids);
   if (!entry.files.length) return { body: payload, headers };
+
+  // Checksums taken when each photo was captured, for the ERP to keep with the
+  // transaction. Absent on entries queued by an older build; never blocks a send.
+  const evidence = buildEvidenceHeader(entry.files.map((f) => ({
+    field: f.field, name: f.name, sha256: f.sha256, size: f.size, captured_at: f.captured_at,
+  })));
+  if (evidence) headers[EVIDENCE_HEADER] = evidence;
 
   const form = new FormData();
   for (const [field, value] of Object.entries(payload)) {
@@ -323,6 +332,10 @@ async function recordFailure(entry: OfflineEntry, failure: Failure): Promise<boo
       last_sync_at: now.toISOString(),
       sync_error: conflict.message,
     });
+    reportSyncFailure({
+      transactionType: entry.transaction_type, hasFiles: entry.files.length > 0,
+      status: failure.status, code: failure.code, attempts, conflict: true,
+    });
     return false;
   }
 
@@ -343,6 +356,12 @@ async function recordFailure(entry: OfflineEntry, failure: Failure): Promise<boo
     sync_attempts: attempts,
     last_sync_at: now.toISOString(),
     sync_error: humanError(failure),
+  });
+  // Given up on, so worth the administrator knowing. Carries the kind of
+  // transaction and what the server said, never the entry's contents.
+  reportSyncFailure({
+    transactionType: entry.transaction_type, hasFiles: entry.files.length > 0,
+    status: failure.status, code: failure.code, attempts,
   });
   return false;
 }

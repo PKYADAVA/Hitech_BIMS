@@ -91,6 +91,7 @@ from .reports import (
     LiveFlockReportView,
     MortalityTrendReportView,
 )
+from .monitoring import MobileEventsView
 from .stats import StatsOverviewView
 from .sync import SyncHeartbeatView
 from .viewsets import register_model
@@ -163,6 +164,8 @@ urlpatterns = [
     path("mobile-report-link", MobileReportLinkView.as_view(), name="mobile-report-link"),
     # The phone reporting what it is still holding, for the admin monitor.
     path("sync/heartbeat", SyncHeartbeatView.as_view(), name="sync-heartbeat"),
+    # The phone reporting errors and slow requests, scrubbed, for the admin.
+    path("monitoring/events", MobileEventsView.as_view(), name="monitoring-events"),
     # What a customer owes, for a form raising a document against them.
     path("sales/customer-balance", CustomerBalanceView.as_view(),
          name="sales-customer-balance"),

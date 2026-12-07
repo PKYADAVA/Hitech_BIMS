@@ -32,6 +32,14 @@ export interface OfflineFile {
   uri: string;
   name: string;
   type: string;
+  /**
+   * Tamper-evidence, taken when the photo was captured (see evidence.ts).
+   * Optional: entries queued by an older build have none, and a photo whose
+   * checksum could not be taken is still sent.
+   */
+  sha256?: string;
+  size?: number;
+  captured_at?: string;
 }
 
 /** What the queue knows about one transaction waiting to reach the ERP. */

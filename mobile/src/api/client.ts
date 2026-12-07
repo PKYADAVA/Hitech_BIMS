@@ -6,6 +6,7 @@ import axios, {
 } from "axios";
 
 import { API_BASE_URL, REQUEST_TIMEOUT_MS } from "@/config";
+import { reportApiFailure, reportSlowRequest } from "@/monitoring";
 import { tokenStore } from "./tokenStore";
 import { ApiError, ApiErrorBody, Envelope, LoginResult } from "./types";
 
@@ -35,8 +36,17 @@ export function setSessionExpiredHandler(fn: () => void): void {
 http.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const token = tokenStore.getAccess();
   if (token) config.headers.Authorization = `Bearer ${token}`;
+  // When it left, so a slow answer can be told from a fast one.
+  (config as TimedConfig)._startedAt = Date.now();
   return config;
 });
+
+type TimedConfig = InternalAxiosRequestConfig & { _startedAt?: number };
+
+/** How long a request took, if it was timed. */
+function elapsed(config?: TimedConfig): number | undefined {
+  return config?._startedAt ? Date.now() - config._startedAt : undefined;
+}
 
 // --- single-flight refresh ------------------------------------------------- //
 let refreshPromise: Promise<string> | null = null;
@@ -58,10 +68,23 @@ async function refreshAccessToken(): Promise<string> {
 
 // --- response: envelope errors + auto refresh ------------------------------ //
 http.interceptors.response.use(
-  (response: AxiosResponse) => response,
+  (response: AxiosResponse) => {
+    // Reported for the administrator's diagnostics; never allowed to affect
+    // the response (it only records, scrubbed, and swallows its own errors).
+    reportSlowRequest({
+      method: response.config?.method?.toUpperCase(), url: response.config?.url,
+      status: response.status, durationMs: elapsed(response.config as TimedConfig),
+    });
+    return response;
+  },
   async (error: AxiosError<Envelope<unknown>>) => {
     const original = error.config as InternalAxiosRequestConfig & { _retried?: boolean };
     const status = error.response?.status;
+
+    reportApiFailure({
+      method: original?.method?.toUpperCase(), url: original?.url, status,
+      durationMs: elapsed(original as TimedConfig), code: error.code,
+    });
 
     // Attempt one transparent refresh + replay on 401.
     if (status === 401 && original && !original._retried && tokenStore.getRefresh()) {
