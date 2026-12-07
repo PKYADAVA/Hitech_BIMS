@@ -128,4 +128,12 @@ describe("isSensitiveKey", () => {
     expect(isSensitiveKey("myAccessToken")).toBe(true);
     expect(isSensitiveKey("status")).toBe(false);
   });
+
+  it("keeps the device figures the startup event reports", () => {
+    // A real device showed disk_total_mb and total_memory_mb come back
+    // "[redacted]": both contain "total", which is on the money list.
+    for (const key of ["duration_ms", "disk_free_mb", "disk_size_mb", "memory_mb"]) {
+      expect(isSensitiveKey(key)).toBe(false);
+    }
+  });
 });

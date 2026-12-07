@@ -179,12 +179,12 @@ export function markStartupComplete(): void {
     void (async () => {
       try {
         const Device = await import("expo-device");
-        if (Device.totalMemory) detail.total_memory_mb = Math.round(Device.totalMemory / 1_048_576);
+        if (Device.totalMemory) detail.memory_mb = Math.round(Device.totalMemory / 1_048_576);
       } catch { /* optional */ }
       try {
         const { Paths } = await import("expo-file-system");
         detail.disk_free_mb = Math.round(Paths.availableDiskSpace / 1_048_576);
-        detail.disk_total_mb = Math.round(Paths.totalDiskSpace / 1_048_576);
+        detail.disk_size_mb = Math.round(Paths.totalDiskSpace / 1_048_576);
       } catch { /* optional */ }
       monitor.record("startup", "App started", detail);
       void flushSoon();
