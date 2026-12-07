@@ -6,6 +6,7 @@
  *     table:  document.getElementById('row-table'),
  *     form:   document.getElementById('bird-sale-form'),
  *     params: tr => ({date: ..., farm: ...}),   // null/{} until the row says enough
+ *     url:    '/layer/duplicate-check/',    // another endpoint, with the same answer shape (optional)
  *     single: true,                        // a one-document form: pass `rows: () => [el]`
  *                                          // and the notices say "This entry", not "Row n"
  *     exclude: 12,                         // record being edited (optional; a
@@ -45,12 +46,12 @@
     return Object.keys(p).some(function (k) { return k !== 'exclude' && p[k] !== '' && p[k] != null; });
   }
 
-  function query(key, p) {
+  function query(base, key, p) {
     var qs = Object.keys(p)
       .filter(function (k) { return p[k] !== '' && p[k] != null; })
       .map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(p[k]); })
       .join('&');
-    return URL_BASE + encodeURIComponent(key) + '/?' + qs;
+    return (base || URL_BASE) + encodeURIComponent(key) + '/?' + qs;
   }
 
   function watch(opts) {
@@ -92,7 +93,7 @@
     function fetchFor(p, s) {
       if (s in cache || pending[s]) return;
       pending[s] = true;
-      fetch(query(opts.key, p), {credentials: 'same-origin', headers: {'Accept': 'application/json'}})
+      fetch(query(opts.url, opts.key, p), {credentials: 'same-origin', headers: {'Accept': 'application/json'}})
         .then(function (r) { return r.ok ? r.json() : {matches: []}; })
         .then(function (data) { cache[s] = data.matches || []; })
         .catch(function () { /* advisory: a failed check says nothing */ })
