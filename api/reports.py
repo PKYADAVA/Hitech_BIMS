@@ -12,11 +12,11 @@ from datetime import timedelta
 
 from django.db.models import Count, Sum
 from django.utils import timezone
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from api.viewsets import V1ViewMixin
+from api.permissions import ReportPermission
+from api.viewsets import V1ViewMixin, scope_api_queryset
 from broiler.models import BirdSale, BroilerBatch, DailyEntry
 from hatchery.models import (
     ChickSale,
@@ -39,16 +39,30 @@ def _i(x) -> int:
     return int(float(x or 0))
 
 
-class LiveFlockReportView(V1ViewMixin, APIView):
+class ReportView(V1ViewMixin, APIView):
+    """A report is read only with its own tab right, and over the user's own data.
+
+    ``tab_code`` is the web report's tab; ``scoped`` applies the same branch,
+    farm and warehouse limits the phone's lists of the same records do.
+    """
+
+    permission_classes = [ReportPermission]
+    tab_code = ""
+
+    def scoped(self, queryset):
+        return scope_api_queryset(self.request.user, queryset)
+
+
+class LiveFlockReportView(ReportView):
     """GET /reports/live-flock — one row per open batch with running aggregates."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "live_flock_summary_report"
 
     def get(self, request):
         today = timezone.localdate()
         # Select only the columns we need (avoids depending on every model column
         # being migrated locally, e.g. a newly-added FK not yet migrated).
-        batches = BroilerBatch.objects.filter(is_closed=False).values(
+        batches = self.scoped(BroilerBatch.objects.all()).filter(is_closed=False).values(
             "id", "batch_name", "lot_no", "start_date",
             "broiler_farm__farm_name", "broiler_farm__farm_code",
         )
@@ -89,14 +103,14 @@ class LiveFlockReportView(V1ViewMixin, APIView):
         return Response({"generated": str(today), "totals": totals, "rows": rows})
 
 
-class HatchPerformanceReportView(V1ViewMixin, APIView):
+class HatchPerformanceReportView(ReportView):
     """GET /reports/hatch-performance — recent hatches with egg→chick yield."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "hatchery_report"
 
     def get(self, request):
         qs = (
-            HatchEntry.objects.order_by("-hatch_date", "-id")
+            self.scoped(HatchEntry.objects.all()).order_by("-hatch_date", "-id")
             .values("transaction_no", "hatch_date", "eggs_total", "chicks_total")[:100]
         )
         rows = []
@@ -124,16 +138,16 @@ class HatchPerformanceReportView(V1ViewMixin, APIView):
         return Response({"generated": str(timezone.localdate()), "totals": totals, "rows": rows})
 
 
-class MortalityTrendReportView(V1ViewMixin, APIView):
+class MortalityTrendReportView(ReportView):
     """GET /reports/mortality-trend — daily mortality/culls across all batches (30d)."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "day_record_report"
 
     def get(self, request):
         today = timezone.localdate()
         start = today - timedelta(days=29)
         agg = (
-            DailyEntry.objects.filter(date__gte=start)
+            self.scoped(DailyEntry.objects.all()).filter(date__gte=start)
             .values("date")
             .annotate(m=Sum("mortality"), c=Sum("culls"), n=Count("id"))
             .order_by("-date")
@@ -155,14 +169,14 @@ class MortalityTrendReportView(V1ViewMixin, APIView):
         return Response({"generated": str(today), "totals": totals, "rows": rows})
 
 
-class EggIntakeReportView(V1ViewMixin, APIView):
+class EggIntakeReportView(ReportView):
     """GET /reports/egg-intake — recent egg purchases with received quantity."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "egg_purchase_report"
 
     def get(self, request):
         purchases = list(
-            EggPurchase.objects.order_by("-date", "-id")
+            self.scoped(EggPurchase.objects.all()).order_by("-date", "-id")
             .values("id", "transaction_no", "date", "supplier__name")[:100]
         )
         rows = []
@@ -188,16 +202,16 @@ class EggIntakeReportView(V1ViewMixin, APIView):
 # --------------------------------------------------------------------------- #
 # Broiler — mobile snapshots of the web Reports tab (recent rows + totals).    #
 # --------------------------------------------------------------------------- #
-class BatchSummaryReportView(V1ViewMixin, APIView):
+class BatchSummaryReportView(ReportView):
     """GET /reports/batch-summary — every batch (open + closed) with running
     mortality/culls/feed and latest body weight (web: Batch History Report)."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "broiler_batch_report"
 
     def get(self, request):
         today = timezone.localdate()
         batches = list(
-            BroilerBatch.objects.order_by("-start_date", "-id").values(
+            self.scoped(BroilerBatch.objects.all()).order_by("-start_date", "-id").values(
                 "id", "batch_name", "start_date", "is_closed",
                 "broiler_farm__farm_name", "broiler_farm__farm_code",
             )[:100]
@@ -231,15 +245,15 @@ class BatchSummaryReportView(V1ViewMixin, APIView):
         return Response({"generated": str(today), "totals": totals, "rows": rows})
 
 
-class ChicksPlacementReportView(V1ViewMixin, APIView):
+class ChicksPlacementReportView(ReportView):
     """GET /reports/chicks-placement — chick placements (warehouse→farm stock
     transfers of a chicks-category item) with ordered/received/loss + amount."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "chicks_placement_report"
 
     def get(self, request):
         qs = (
-            StockTransfer.objects
+            self.scoped(StockTransfer.objects.all())
             .filter(to_location_type="farm", item__category__name__icontains="chick")
             .select_related("to_farm", "to_batch", "source_hatchery", "source_supplier")
             .order_by("-date", "-id")[:100]
@@ -268,15 +282,15 @@ class ChicksPlacementReportView(V1ViewMixin, APIView):
         return Response({"generated": str(timezone.localdate()), "totals": totals, "rows": rows})
 
 
-class FeedDispatchReportView(V1ViewMixin, APIView):
+class FeedDispatchReportView(ReportView):
     """GET /reports/feed-dispatch — recent feed-item stock movements (dispatch/
     return) with bag quantity (web: Feed Dispatch & Stock Report, simplified)."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "feed_dispatch_stock_report"
 
     def get(self, request):
         qs = (
-            StockTransfer.objects
+            self.scoped(StockTransfer.objects.all())
             .filter(item__category__name__icontains="feed")
             .select_related("from_warehouse", "to_farm", "to_warehouse", "item")
             .order_by("-date", "-id")[:100]
@@ -302,19 +316,19 @@ class FeedDispatchReportView(V1ViewMixin, APIView):
         return Response({"generated": str(timezone.localdate()), "totals": totals, "rows": rows})
 
 
-class DayRecordReportView(V1ViewMixin, APIView):
+class DayRecordReportView(ReportView):
     """GET /reports/day-record — one row per daily entry on the most recent day
     that has entries: mortality/culls/feed consumed/body weight per farm+batch."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "day_record_report"
 
     def get(self, request):
         sel_date = (
-            DailyEntry.objects.order_by("-date").values_list("date", flat=True).first()
+            self.scoped(DailyEntry.objects.all()).order_by("-date").values_list("date", flat=True).first()
             or timezone.localdate()
         )
         entries = list(
-            DailyEntry.objects.filter(date=sel_date).values(
+            self.scoped(DailyEntry.objects.all()).filter(date=sel_date).values(
                 "farm__farm_name", "farm__farm_code", "batch__batch_name",
                 "mortality", "culls", "feed_1_qty", "feed_2_qty", "avg_weight_gms",
             ).order_by("farm__farm_code")
@@ -338,15 +352,15 @@ class DayRecordReportView(V1ViewMixin, APIView):
         return Response({"generated": str(sel_date), "totals": totals, "rows": rows})
 
 
-class LiftingReportView(V1ViewMixin, APIView):
+class LiftingReportView(ReportView):
     """GET /reports/lifting — register of recent bird sales (liftings): party,
     birds, weight, rate and amount (web: Lifting Report, simplified)."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "lifting_report"
 
     def get(self, request):
         qs = (
-            BirdSale.objects.select_related("customer", "farmer")
+            self.scoped(BirdSale.objects.all()).select_related("customer", "farmer")
             .order_by("-date", "-id")[:100]
         )
         rows, t_birds, t_wt, t_amt = [], 0, 0.0, 0.0
@@ -384,15 +398,15 @@ class LiftingReportView(V1ViewMixin, APIView):
 # --------------------------------------------------------------------------- #
 # Hatchery — mobile snapshots of the web Reports tab.                          #
 # --------------------------------------------------------------------------- #
-class IncubationReportView(V1ViewMixin, APIView):
+class IncubationReportView(ReportView):
     """GET /reports/incubation — grading → tray setting → hatch outcome, one row
     per tray setting (eggs set, saleable chicks, hatch %, net cost)."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "incubation_report"
 
     def get(self, request):
         qs = (
-            TraySetting.objects
+            self.scoped(TraySetting.objects.all())
             .select_related("hatchery", "grading__supplier", "grading__item")
             .order_by("-setting_date", "-id")[:100]
         )
@@ -426,15 +440,15 @@ class IncubationReportView(V1ViewMixin, APIView):
         return Response({"generated": str(timezone.localdate()), "totals": totals, "rows": rows})
 
 
-class DeliveryChallanReportView(V1ViewMixin, APIView):
+class DeliveryChallanReportView(ReportView):
     """GET /reports/delivery-challan — recent chick delivery challans with units,
     quantity, tax and amount."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "delivery_challan_report"
 
     def get(self, request):
         qs = (
-            DeliveryChallan.objects.select_related("customer")
+            self.scoped(DeliveryChallan.objects.all()).select_related("customer")
             .prefetch_related("items", "chick_sales")
             .order_by("-date", "-id")[:100]
         )
@@ -460,15 +474,15 @@ class DeliveryChallanReportView(V1ViewMixin, APIView):
         return Response({"generated": str(timezone.localdate()), "totals": totals, "rows": rows})
 
 
-class ChickSaleReportView(V1ViewMixin, APIView):
+class ChickSaleReportView(ReportView):
     """GET /reports/chick-sale — chick sale invoices with quantities, rate,
     freight and final amount."""
 
-    permission_classes = [IsAuthenticated]
+    tab_code = "chick_sale_report"
 
     def get(self, request):
         qs = (
-            ChickSale.objects.select_related("customer")
+            self.scoped(ChickSale.objects.all()).select_related("customer")
             .prefetch_related("items")
             .order_by("-date", "-id")[:100]
         )

@@ -408,6 +408,20 @@ class MatrixPermission(BasePermission):
             logger.exception("api: could not record %s for %s", verdict, name)
 
 
+class ReportPermission(MatrixPermission):
+    """For the phone's report addresses: reading one needs that report's own tab.
+
+    A report has no model for the resource map to name a tab from, so the view
+    says which it is in ``tab_code``.
+    """
+
+    def has_permission(self, request, view) -> bool:
+        user = getattr(request, "user", None)
+        if not user or not user.is_authenticated:
+            return False
+        return self.allows(request, view, user, view.tab_code, "view")
+
+
 class DocumentPermission(MatrixPermission):
     """For the phone's save addresses that are not resource viewsets.
 
