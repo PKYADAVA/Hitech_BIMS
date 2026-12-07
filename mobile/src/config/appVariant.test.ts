@@ -55,6 +55,24 @@ describe("app.config.js", () => {
       expect(prodNames).not.toContain("./plugins/withCleartextTraffic");
     });
 
+    it("keeps the shrinker off unless APP_MINIFY=1 asks for it", () => {
+      const sizeOptions = (cfg: { plugins: unknown[] }) =>
+        (cfg.plugins.find(
+          (p) => Array.isArray(p) && p[0] === "./plugins/withSizeOptimisation"
+        ) as [string, { minify: boolean }])[1];
+
+      expect(sizeOptions(local).minify).toBe(false);
+
+      const prev = process.env.APP_MINIFY;
+      process.env.APP_MINIFY = "1";
+      try {
+        expect(sizeOptions(build("local")).minify).toBe(true);
+      } finally {
+        if (prev === undefined) delete process.env.APP_MINIFY;
+        else process.env.APP_MINIFY = prev;
+      }
+    });
+
     it("does not change the production config object", () => {
       expect(base.android.package).toBe("com.hitechfarms.bims");
       expect(base.updates.enabled).toBe(true);

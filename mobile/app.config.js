@@ -30,7 +30,12 @@ function localVariant(config) {
   const plugins = (config.plugins || [])
     .filter((p) => (Array.isArray(p) ? p[0] : p) !== "./plugins/withSizeOptimisation")
     .concat([
-      ["./plugins/withSizeOptimisation", { minify: false, architectures: "arm64-v8a" }],
+      // Shrinking is off for speed. APP_MINIFY=1 turns it on, to test the R8 build
+      // (the same shrinker the release build would use) without touching production.
+      ["./plugins/withSizeOptimisation", {
+        minify: process.env.APP_MINIFY === "1",
+        architectures: "arm64-v8a",
+      }],
       "./plugins/withCleartextTraffic",
     ]);
 
