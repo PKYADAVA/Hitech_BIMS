@@ -15,8 +15,9 @@ import { RecordAction } from "@/components/RecordCard";
  * here would need a cast at every call site and would let a typo through.
  */
 export type RowActionNavigate = (
-  screen: "SupervisorTripForm" | "FarmCaptureFill" | "BirdSalePhotos" | "HatchSettingForm",
-  params: { row: Row; ending?: boolean; completing?: boolean },
+  screen: "SupervisorTripForm" | "FarmCaptureFill" | "BirdSalePhotos" | "HatchSettingForm"
+    | "SendWhatsapp",
+  params: { row: Row; ending?: boolean; completing?: boolean; module?: string },
 ) => void;
 
 /** What the asker may do here, so each action gates itself the way the ERP
@@ -27,6 +28,8 @@ export interface RowActionPerms {
   delete: boolean;
   /** Attaching files. Left out means no opinion, so older callers still work. */
   upload?: boolean;
+  /** Sending the record's document on WhatsApp. */
+  whatsapp?: boolean;
 }
 
 /**
@@ -130,6 +133,21 @@ function completeHatchAction(row: Row, navigate: RowActionNavigate): RecordActio
   };
 }
 
+/**
+ * The register's WhatsApp button. Only a sale to a customer has somebody to
+ * send it to; a farmer's lifting shows the button greyed, as the web register
+ * offers none.
+ */
+function birdSaleWhatsappAction(row: Row, navigate: RowActionNavigate): RecordAction {
+  return {
+    key: "whatsapp",
+    label: "WhatsApp",
+    icon: "whatsapp",
+    disabled: row.sale_type !== "customer",
+    onPress: () => navigate("SendWhatsapp", { row, module: "bird_sale" }),
+  };
+}
+
 export function extraRowActions(
   resourceKey: string,
   row: Row,
@@ -147,7 +165,9 @@ export function extraRowActions(
     // Sale can still have add, and could not see this action at all before.
     // And on Upload: the server refuses every photo from someone without it,
     // so the action would only lead to a screen that fails.
-    return perms.add && perms.upload !== false ? [uploadPhotosAction(row, navigate)] : [];
+    const out = perms.add && perms.upload !== false ? [uploadPhotosAction(row, navigate)] : [];
+    if (perms.whatsapp) out.push(birdSaleWhatsappAction(row, navigate));
+    return out;
   }
   if (resourceKey === "broiler-farm-location-capture") {
     const out: RecordAction[] = [];

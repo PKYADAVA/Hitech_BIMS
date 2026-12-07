@@ -14,6 +14,7 @@ import { Row } from "@/api/types";
 import { BadgeTone } from "@/components/ui";
 import { colors } from "@/theme";
 import { formatDate, formatDateTime, formatMoney, formatNumber, joinParts, pick } from "@/utils/format";
+import { birdSaleCard } from "./birdSaleCard";
 
 export type ModuleKey =
   | "broiler"
@@ -32,6 +33,17 @@ export interface CardView {
   subtitle?: string;
   trailing?: { value: string; caption?: string };
   badge?: { label: string; tone: BadgeTone };
+  /** Further filled-in values, each under its column header, two to a row. */
+  fields?: CardField[];
+  /** The record's numbers, side by side in one tinted strip. */
+  figures?: [label: string, value: string][];
+  /** Uploaded pictures, shown as thumbnails. */
+  pictures?: { url: string; label: string }[];
+}
+
+export interface CardField {
+  label: string;
+  value: string;
 }
 
 /** A child collection shown inside a parent's detail (line items), filtered by FK. */
@@ -75,6 +87,12 @@ export interface ResourceConfig {
   emptyMessage: string;
   searchKeys: string[];
   card: (row: Row) => CardView;
+  /**
+   * The register is filtered by the server (from_date, to_date, branch, search)
+   * and offers the web's Month, Year and Branch; this names where the years and
+   * branches come from. Without it the loaded rows are filtered on the phone.
+   */
+  filterOptionsPath?: string;
   children?: ChildConfig[];
   /**
    * Collapse the list into groups instead of one card per record.
@@ -268,18 +286,8 @@ const broilerResources: ResourceConfig[] = [
     emptyMessage: "No bird sales yet.",
     dateField: "date",
     searchKeys: ["sale_no", "doc_no", "vehicle", "driver"],
-    card: (r) => ({
-      title: pick(r, ["sale_no"], `Sale #${r.id}`),
-      subtitle: joinParts([
-        pick(r, ["customer_label", "farmer_label"]),
-        formatDate(r.date),
-        !isBlank(r.birds) ? `${formatNumber(r.birds)} birds` : "",
-      ]),
-      trailing: !isBlank(r.amount) ? { value: formatMoney(r.amount) } : undefined,
-      badge: !isBlank(r.sale_type)
-        ? { label: String(r.sale_type), tone: "info" }
-        : undefined,
-    }),
+    filterOptionsPath: "/broiler/bird-sale-filters",
+    card: birdSaleCard,
   },
   {
     // Chicks Placement is a Stock Transfer landing on a farm — the register is

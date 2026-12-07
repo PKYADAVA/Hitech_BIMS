@@ -19,6 +19,8 @@ interface PermState {
   tabActions: Record<string, TabActions>;
   /** Web pages the server lists for the module hubs. */
   webScreens: WebScreen[];
+  /** Documents the server says this user may send on WhatsApp. */
+  whatsappModules: string[];
   loaded: boolean;
   load: () => Promise<void>;
   /** Re-read permissions, keeping the last known answer on failure. */
@@ -62,6 +64,7 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
   moduleActions: {},
   tabActions: {},
   webScreens: [],
+  whatsappModules: [],
   loaded: false,
 
   load: async () => {
@@ -75,6 +78,7 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
         moduleActions: p.module_actions ?? {},
         tabActions: p.tab_actions ?? {},
         webScreens: p.web_screens ?? [],
+        whatsappModules: p.whatsapp_modules ?? [],
         loaded: true,
       });
     } catch {
@@ -106,6 +110,7 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
         moduleActions: p.module_actions ?? {},
         tabActions: p.tab_actions ?? {},
         webScreens: p.web_screens ?? [],
+        whatsappModules: p.whatsapp_modules ?? [],
         loaded: true,
       });
     } catch {
@@ -122,6 +127,7 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
       moduleActions: {},
       tabActions: {},
       webScreens: [],
+      whatsappModules: [],
       loaded: false,
     }),
 

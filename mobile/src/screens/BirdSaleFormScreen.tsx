@@ -927,7 +927,7 @@ function SaleBlockView({
                        onChange={(v) => onValue("driver", v)} />
         </Pair>
 
-        <Text style={styles.fieldLabel}>GPS Location</Text>
+        <Text style={styles.fieldLabel}>Geo Positioning</Text>
         <Pressable
           style={styles.gpsBox}
           onPress={onLocate}

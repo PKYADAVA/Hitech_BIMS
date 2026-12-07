@@ -236,6 +236,8 @@ class PermissionsView(APIView):
             _user_is_unrestricted,
             allowed_nav_groups,
             allowed_view_tabs,
+            SEND_COLUMNS,
+            may_send_document,
             user_can,
             user_has_any_matrix_config,
         )
@@ -393,4 +395,8 @@ class PermissionsView(APIView):
             "module_actions": module_actions,
             "tab_actions": tab_actions,
             "web_screens": web_screens,
+            # The documents this user may send on WhatsApp, for the cards' button.
+            "whatsapp_modules": sorted(
+                module for module in SEND_COLUMNS["whatsapp"]["screens"].values()
+                if may_send_document(u, module)),
         })

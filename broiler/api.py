@@ -22,9 +22,13 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from account.templatetags.account_tags import financial_years
+from api.permissions import DocumentPermission
 from api.serializers import serializer_factory
 from api.viewsets import V1ViewMixin, register_model
 from api.vouchers import PrefetchLines, voucher_serializer
+from Hitech_BIMS.entry_dates import date_from_query
+from user.services.list_filters import place_filter_options
 
 from .models import (
     Branch,
@@ -64,6 +68,36 @@ def _active_batch_for_farm(farm_id):
             .order_by("-start_date", "-id").first())
 
 
+def _dated(lookup):
+    """A From/To filter; an unreadable date filters nothing, as on the website."""
+    def apply(qs, value):
+        on = date_from_query(value)
+        return qs.filter(**{lookup: on}) if on else qs
+    return apply
+
+
+#: The web register's filter bar, answered over every sale rather than the page the phone holds.
+_BIRD_SALE_FILTERS = {
+    "from_date": _dated("date__gte"),
+    "to_date": _dated("date__lte"),
+    "branch": lambda qs, value: qs.filter(farm__branch_id=value) if value.isdigit() else qs,
+}
+
+
+class BirdSaleFiltersView(V1ViewMixin, APIView):
+    """The years and branches the Bird Sales filter offers, as the web list's bar does."""
+
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "bird_sale_list"
+
+    def get(self, request):
+        branches = place_filter_options(request.user)["filter_branches"]
+        return Response({
+            "years": financial_years(),
+            "branches": [{"id": b.id, "name": b.branch_name} for b in branches],
+        })
+
+
 class BirdSaleSerializer(serializer_factory(BirdSale)):
     """Bird Sale write logic identical to the web form: the buyer is derived
     from the chosen farm, never trusted from the client.
@@ -74,6 +108,13 @@ class BirdSaleSerializer(serializer_factory(BirdSale)):
 
     ``avg_weight``/``amount``/``sale_no`` stay server-computed in ``Model.save``.
     """
+
+    #: The lifting's uploaded pictures (the web list's Attachments), as the phone's card and View show them.
+    files = serializers.SerializerMethodField()
+
+    def get_files(self, obj):
+        return [{"id": p.id, "kind": p.kind, "label": str(p.get_kind_display()), "url": p.image.url}
+                for p in obj.photos.all() if p.image]
 
     def validate(self, attrs):
         from .views import _resolve_batch
@@ -1014,7 +1055,8 @@ def register(router) -> None:
                    search_fields=["request_no", "farmer_name", "farm_name"],
                    ordering=["-created_at"], cursor=True)
     register_model(router, "broiler/bird-sales", BirdSale, serializer=BirdSaleSerializer,
-                   search_fields=["sale_no", "doc_no", "vehicle", "driver"], cursor=True)
+                   search_fields=["sale_no", "doc_no", "vehicle", "driver"], cursor=True,
+                   extra_filters=_BIRD_SALE_FILTERS)
     # Lifting evidence, one row per picture. Uploaded after the sale itself,
     # since each photo needs the sale's id to hang off.
     register_model(router, "broiler/bird-sale-photos", BirdSalePhoto,

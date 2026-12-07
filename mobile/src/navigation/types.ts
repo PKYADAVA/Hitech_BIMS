@@ -41,6 +41,7 @@ export type ModuleStackParams = {
   BirdSaleForm: { mode: "create" | "edit"; row?: Row; propose?: boolean };
   /** Add photo evidence to a lifting that is already filed — adds only. */
   BirdSalePhotos: { row: Row };
+  SendWhatsapp: { module: string; row: Row };
   /** Bespoke Bird Receipt form (customer/farmer toggle). */
   BirdSaleReceiptForm: { mode: "create" | "edit"; row?: Row; propose?: boolean };
   /**

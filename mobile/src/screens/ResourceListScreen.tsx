@@ -1,5 +1,5 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, FlatList, Pressable, Text, View } from "react-native";
 
 import { http } from "@/api/client";
@@ -17,7 +17,7 @@ import { AppIcon } from "@/components/AppIcon";
 import { RecordAction, RecordCard } from "@/components/RecordCard";
 import { ListSkeleton } from "@/components/Skeleton";
 import { EmptyOrError, SearchBar } from "@/components/ui";
-import { FormControl } from "@/components/form";
+import { ListFilterBar } from "@/components/ListFilterBar";
 import { RESOURCES } from "@/config/catalog";
 import { extraRowActions } from "@/config/rowActions";
 import { canProposeEdit, hasCreateForm, hasEditForm, openRecordForm } from "@/navigation/openForm";
@@ -27,9 +27,20 @@ import { useResourceList } from "@/query/useResourceList";
 import { usePermissionsStore } from "@/store/permissionsStore";
 import { makeStyles, radius, shadow, spacing, type, useTheme } from "@/theme";
 import { formatDate, isEmpty } from "@/utils/format";
+import { changeFilters, ListFilterValues } from "@/utils/listFilters";
 import { confirm, notify } from "@/ui/confirm";
 
 type Props = NativeStackScreenProps<ModuleStackParams, "List">;
+
+/** The text once typing has paused, so each letter is not a request. */
+function useSettled(value: string, wait = 400): string {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), wait);
+    return () => clearTimeout(timer);
+  }, [value, wait]);
+  return settled;
+}
 
 const isGroup = (item: Row | GroupItem): item is GroupItem =>
   Array.isArray((item as GroupItem).rows);
@@ -91,18 +102,38 @@ function rangeLabel(from: string, to: string): string {
 /** Generic, config-driven list screen: search + infinite scroll + modern cards. */
 export function ResourceListScreen({ route, navigation }: Props) {
   const config = RESOURCES[route.params.resourceKey];
-  const list = useResourceList<Row>(config.path);
   const [query, setQuery] = useState("");
   // A register with a date field opens on its last 7 days, not its entire
   // history — the same default the web reports use. A register with no date
   // field has no range UI at all, so there is nothing to default here.
-  const [from, setFrom] = useState(() => (config.dateField ? daysAgo(6) : ""));
-  const [to, setTo] = useState(() => (config.dateField ? toISODate(new Date()) : ""));
+  const opening = useMemo<ListFilterValues>(() => ({
+    from: config.dateField ? daysAgo(6) : "",
+    to: config.dateField ? toISODate(new Date()) : "",
+    month: "", year: "", branch: "",
+  }), [config.dateField]);
+  const [filters, setFilters] = useState(opening);
+  const { from, to, branch } = filters;
+
+  // A register with a server filter asks the server, so a date or branch is
+  // answered over every record and not just the page already on the phone.
+  const server = !!config.filterOptionsPath;
+  const search = useSettled(query.trim());
+  const all = useResourceList<Row>(config.path);
+  const filtered = useResourceList<Row>(config.path, {
+    from_date: from || undefined, to_date: to || undefined,
+    branch: branch || undefined, search: search || undefined,
+  }, { enabled: server, keepPrevious: true });
+  // Offline, the saved copy of the register is still there to be filtered here.
+  const answered = server && filtered.hasData && !filtered.isError;
+  const list = answered ? filtered : all;
   const can = usePermissionsStore((s) => s.canResource);
   const canAdd = !config.readOnly && can(config.key, config.module, "add");
   const canEdit = !config.readOnly && can(config.key, config.module, "edit");
   const canDelete = !config.readOnly && can(config.key, config.module, "delete");
   const canUpload = usePermissionsStore((s) => s.canUpload)(config.key);
+  // The server lists the documents this user may send; only Bird Sales has the button so far.
+  const maySendWhatsapp = usePermissionsStore(
+    (s) => config.key === "broiler-bird-sales" && s.whatsappModules.includes("bird_sale"));
   const { colors } = useTheme();
   const styles = useStyles();
 
@@ -172,7 +203,8 @@ export function ResourceListScreen({ route, navigation }: Props) {
       config.key, row,
       (screen, params) => (navigation.navigate as (s: string, p: unknown) => void)(
         screen, params),
-      { add: canAdd, edit: canEdit, delete: canDelete, upload: canUpload },
+      { add: canAdd, edit: canEdit, delete: canDelete, upload: canUpload,
+        whatsapp: maySendWhatsapp },
       { clearLocation: confirmClearLocation }));
     return actions;
   };
@@ -304,8 +336,8 @@ export function ResourceListScreen({ route, navigation }: Props) {
   // Told apart so the empty state can be honest: nothing filed at all, or
   // nothing inside the dates being asked about. Only the second is worth
   // offering a way out of.
-  const outOfRange = Boolean(config.dateField) && Boolean(from || to)
-    && list.items.length > 0 && data.length === 0;
+  const outOfRange = Boolean(config.dateField) && Boolean(from || to || branch)
+    && (answered || list.items.length > 0) && data.length === 0;
 
   /**
    * Rows folded into their groups, newest group first and each group's own
@@ -357,23 +389,16 @@ export function ResourceListScreen({ route, navigation }: Props) {
         {/* A From/To range above the search, as the ERP reports have it: these
             registers are looked up by when, not by name. */}
         {config.dateField ? (
-          <View style={styles.dateRange}>
-            <View style={styles.dateCell}>
-              <FormControl field={{ name: "from", label: "From", type: "date" }}
-                           value={from} onChange={setFrom} />
-            </View>
-            <View style={styles.dateCell}>
-              <FormControl field={{ name: "to", label: "To", type: "date" }}
-                           value={to} onChange={setTo} />
-            </View>
-            {from || to ? (
-              <Pressable style={styles.dateClear} hitSlop={8}
-                         accessibilityLabel="Clear the date range"
-                         onPress={() => { setFrom(""); setTo(""); }}>
-                <AppIcon name="close-circle-outline" size={20} color={colors.textMuted} />
-              </Pressable>
-            ) : null}
-          </View>
+          <ListFilterBar
+            values={filters}
+            optionsPath={config.filterOptionsPath}
+            changed={JSON.stringify(filters) !== JSON.stringify(opening)}
+            onChange={(patch) => setFilters((f) => changeFilters(f, patch))}
+            onReset={() => setFilters(opening)}
+          />
+        ) : null}
+        {branch && !answered && !filtered.isLoading ? (
+          <Text style={styles.offlineNote}>Branch filter needs a connection; showing saved records.</Text>
         ) : null}
         <SearchBar value={query} onChangeText={setQuery} placeholder={`Search ${config.title}`} />
       </View>
@@ -383,7 +408,7 @@ export function ResourceListScreen({ route, navigation }: Props) {
         keyExtractor={(item) =>
           isGroup(item) ? `g:${item.key}` : String(item.id)}
         contentContainerStyle={data.length === 0 ? styles.fill : styles.content}
-        onRefresh={list.refresh}
+        onRefresh={() => { all.refresh(); if (server) filtered.refresh(); }}
         refreshing={list.isRefreshing}
         onEndReachedThreshold={0.4}
         onEndReached={list.loadMore}
@@ -402,9 +427,11 @@ export function ResourceListScreen({ route, navigation }: Props) {
             <EmptyOrError
               icon="📅"
               accent={config.accent}
-              title="Nothing in these dates"
-              message={`No ${config.title.toLowerCase()} ${rangeLabel(from, to)}. `
-                     + "Widen the range, or clear it to see everything."}
+              title={branch ? "Nothing for these filters" : "Nothing in these dates"}
+              message={branch
+                ? `No ${config.title.toLowerCase()} match. Change or reset the filters.`
+                : `No ${config.title.toLowerCase()} ${rangeLabel(from, to)}. `
+                  + "Widen the range, or clear it to see everything."}
             />
           ) : (
             <EmptyOrError
@@ -514,9 +541,7 @@ export function ResourceListScreen({ route, navigation }: Props) {
 
 const useStyles = makeStyles((colors) => ({
   screen: { flex: 1, backgroundColor: colors.bg },
-  dateRange: { flexDirection: "row", alignItems: "flex-end", gap: spacing.sm },
-  dateCell: { flex: 1, minWidth: 0 },
-  dateClear: { paddingBottom: spacing.md },
+  offlineNote: { ...type.caption, color: colors.textMuted, marginBottom: spacing.sm },
   searchWrap: { padding: spacing.md, paddingBottom: spacing.sm },
   fill: { flexGrow: 1 },
   content: { padding: spacing.md, paddingTop: spacing.xs, gap: spacing.sm, paddingBottom: 96 },

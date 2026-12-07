@@ -32,6 +32,8 @@ export interface Permissions {
   tab_actions: Record<string, TabActions>;
   /** Web pages the phone opens in its browser, already narrowed to this user. Absent from an older server. */
   web_screens?: WebScreen[];
+  /** Documents this user may send on WhatsApp ("bird_sale", ...). Absent from an older server. */
+  whatsapp_modules?: string[];
 }
 
 export type ActionKind = keyof ModuleActions;

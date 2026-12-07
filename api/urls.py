@@ -18,6 +18,7 @@ from account.models import ChartOfAccount
 from api.serializers import serializer_factory
 from inventory.api import (FarmBatchListView, StockTransferItemLookupView,
                            StockTransferStockLookupView)
+from broiler.api import BirdSaleFiltersView
 from broiler.api import (
     BatchShedLookupView,
     BirdSaleFarmLookupView,
@@ -68,6 +69,7 @@ from notification.api import (
     SmsTransactionPreviewView,
     SmsTransactionSendView,
 )
+from notification.api_phone import BirdSaleWhatsappView
 from notification.models import (SmsMessage, SmsSettings, SmsTemplate, WhatsappMessage,
                                  WhatsappTemplate)
 from purchase.models import Supplier
@@ -268,6 +270,9 @@ urlpatterns = [
     path("reports/transfer-charges", TransferChargesReportView.as_view(), name="report-transfer-charges"),
     path("reports/petty-expense", PettyExpenseReportView.as_view(), name="report-petty-expense"),
     path("reports/petty-cash", PettyCashStatementReportView.as_view(), name="report-petty-cash"),
+    path("broiler/bird-sale-filters", BirdSaleFiltersView.as_view(), name="bird-sale-filters"),
+    path("whatsapp/document/bird_sale/<int:doc_id>", BirdSaleWhatsappView.as_view(),
+         name="whatsapp-bird-sale"),
     path("reports/team-attendance", TeamAttendanceReportView.as_view(), name="report-team-attendance"),
     path("reports/daily-attendance", DailyAttendanceReportView.as_view(), name="report-daily-attendance"),
     path("reports/attendance-register", AttendanceRegisterReportView.as_view(), name="report-attendance-register"),

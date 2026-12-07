@@ -17,6 +17,7 @@ import { openRecordForm } from "@/navigation/openForm";
 import { BatchFormScreen } from "@/screens/BatchFormScreen";
 import { BirdSaleFormScreen } from "@/screens/BirdSaleFormScreen";
 import { BirdSalePhotosScreen } from "@/screens/BirdSalePhotosScreen";
+import { SendWhatsappScreen } from "@/screens/SendWhatsappScreen";
 import { BirdSaleReceiptFormScreen } from "@/screens/BirdSaleReceiptFormScreen";
 import { DailyEntryGridScreen } from "@/screens/DailyEntryGridScreen";
 import { DocumentFormScreen } from "@/screens/DocumentFormScreen";
@@ -227,6 +228,7 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
       <ModuleStack.Screen name="BatchForm" component={BatchFormScreen} />
       <ModuleStack.Screen name="BirdSaleForm" component={BirdSaleFormScreen} />
       <ModuleStack.Screen name="BirdSalePhotos" component={BirdSalePhotosScreen} />
+      <ModuleStack.Screen name="SendWhatsapp" component={SendWhatsappScreen} />
       <ModuleStack.Screen name="BirdSaleReceiptForm" component={BirdSaleReceiptFormScreen} />
       <ModuleStack.Screen name="DailyEntryGrid" component={DailyEntryGridScreen} />
       <ModuleStack.Screen name="MedicineEntryForm" component={MedicineEntryFormScreen} />
