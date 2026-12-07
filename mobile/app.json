@@ -42,6 +42,7 @@
     },
     "plugins": [
       "./plugins/withReleaseSigning",
+      ["./plugins/withSizeOptimisation", { "minify": false }],
       "expo-notifications",
       [
         "expo-image-picker",
