@@ -260,5 +260,24 @@
 })();
 </script>
 {% endif %}
+{% if dup_fields %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  // Duplicate alert: the same entry (or a typed number already used) is recorded. Advisory only.
+  var form = document.getElementById("layer-form"), names = {{ dup_fields|safe }};
+  if (!form || !window.DupAlert) { return; }
+  var anchor = document.getElementById("layer-context-box") || form.firstElementChild;
+  DupAlert.watch({
+    key: "{{ key }}", url: "{% url 'layer_duplicate_check' 'x' %}".replace(/x\/$/, ""),
+    single: true, table: anchor, form: form, rows: function () { return [form]; },
+    params: function () {
+      var p = {};
+      names.forEach(function (n) { var el = form.elements[n]; if (el && el.value) { p[n] = String(el.value).trim(); } });
+      return p;
+    }
+  });
+});
+</script>
+{% endif %}
 {% block form_extra %}{% endblock %}
 {% endblock %}
