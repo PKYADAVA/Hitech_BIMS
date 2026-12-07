@@ -1,9 +1,10 @@
 """User > Mobile Access — per-group visibility of the phone app's modules.
 
-The rule that matters is the same one Dashboard Access follows: this can only
-take a module away. It sits on top of the web tab matrix, so it must never
-reveal a module the group cannot open on the web — and switching one off has to
-close its API too, not just hide the tile.
+A module switched off has to close its API too, not just hide the tile.  A module
+switched on grants nothing by itself: what is inside it is decided screen by
+screen, and a screen the group was never saved a row for still follows the web.
+(The phone deciding on its own, once screens are saved, is tested in
+test_phone_independent.)
 """
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -751,6 +752,19 @@ class MobileScreenMatrixTests(TestCase):
         self.assertFalse(data["tab_actions"]["daily_entry_list"]["edit"])
         self.assertFalse(data["tab_actions"]["bird_sale_list"]["add"])
 
+    def test_the_endpoint_reports_upload_off_when_the_web_tick_is_off(self):
+        """The phone hides its camera from this flag; without it the entry saved
+        and every photo then failed with a refusal."""
+        GroupTabPermission.objects.filter(
+            group=self.group, tab_code="daily_entry_list").update(can_upload=False)
+        self.client.force_login(self.member)
+        data = self.client.get(PERMISSIONS_URL).json()["data"]
+        self.assertFalse(data["tab_actions"]["daily_entry_list"]["upload"])
+        # Add stays: only the file part is withdrawn.
+        self.assertTrue(data["tab_actions"]["daily_entry_list"]["add"])
+        # A screen whose Upload is still ticked keeps it.
+        self.assertTrue(data["tab_actions"]["bird_sale_list"]["upload"])
+
     def test_a_screen_with_view_off_leaves_the_tab_list(self):
         """The hub filters tiles on `tabs`, so a hidden screen has to leave it
         or its tile survives the switch."""
@@ -768,12 +782,16 @@ class MobileScreenMatrixTests(TestCase):
         for action in ("view", "add", "edit", "delete"):
             self.assertIn(f'name="p_daily_entry_list_{action}"', html)
 
-    def test_a_screen_the_web_matrix_withholds_is_disabled_in_the_editor(self):
+    def test_a_screen_the_web_withholds_can_still_be_ticked_in_the_editor(self):
+        """The phone decides on its own, so nothing is locked by Web Access."""
         self.client.force_login(self.admin)
         html = self.client.get(reverse("mobile_access_form"),
                                {"group": self.group.id}).content.decode()
-        # customer is not granted to this group at all.
-        self.assertIn("No web permission", html)
+        self.assertNotIn("No web permission", html)
+        # customer is not granted to this group at all, and its boxes are live.
+        marker = 'name="p_customer_view"'
+        row = html[html.index(marker) - 300:html.index(marker) + 260]
+        self.assertNotIn("disabled", row)
 
     def test_saving_the_matrix_stores_one_row_per_screen(self):
         from user.models import GroupMobileTabPermission

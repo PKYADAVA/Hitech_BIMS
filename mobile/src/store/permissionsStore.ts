@@ -40,6 +40,15 @@ interface PermState {
    * Mobile Access has just switched Edit off.
    */
   canResource: (resourceKey: string, moduleKey: string, action: ActionKind) => boolean;
+  /**
+   * May the user attach a file (take a photo for the record) on this screen?
+   *
+   * The server refuses a file from anyone without the Upload tick, so a screen
+   * that offered the camera anyway let the entry save and then failed the
+   * photos with an error. Answers true when the server did not say, and
+   * leaves the refusal to it.
+   */
+  canUpload: (resourceKey: string) => boolean;
 }
 
 export const usePermissionsStore = create<PermState>((set, get) => ({
@@ -158,5 +167,13 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
     // rather than refusing something nobody decided to refuse.
     if (!tab || !s.tabActions[tab]) return s.canAction(moduleKey, action);
     return !!s.tabActions[tab][action];
+  },
+
+  canUpload: (resourceKey) => {
+    const s = get();
+    if (!s.loaded || s.unrestricted) return true;
+    const tab = RESOURCE_TABS[resourceKey];
+    const flag = tab ? s.tabActions[tab]?.upload : undefined;
+    return flag === undefined ? true : !!flag;
   },
 }));

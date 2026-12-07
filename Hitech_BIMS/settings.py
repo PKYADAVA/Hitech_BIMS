@@ -140,6 +140,9 @@ MIDDLEWARE = [
     # rest, so that a refused save reaches nothing else.
     "databackup.middleware.EntriesPauseMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    # Marks a request from the phone app, so that rights questions are answered from
+    # the group's Mobile Access, on its own, and not from Web Access (user/services/phone_mode.py).
+    "user.services.phone_mode.PhoneRequestMiddleware",
     # Enforces the per-group Web-Access matrix server-side (see user/access.py).
     "user.middleware.WebAccessMiddleware",
     # Performs a keyed API write once however many times the phone sends it,

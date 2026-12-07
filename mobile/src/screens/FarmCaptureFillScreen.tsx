@@ -17,6 +17,7 @@ import { queryClient } from "@/query/queryClient";
 import { makeStyles, radius, shadow, spacing, type, useTheme } from "@/theme";
 import { writeThrough } from "@/net/writeThrough";
 import { notify } from "@/ui/confirm";
+import { mayAttach } from "@/ui/uploadGuard";
 
 type Props = NativeStackScreenProps<ModuleStackParams, "FarmCaptureFill">;
 
@@ -127,6 +128,7 @@ export function FarmCaptureFillScreen({ navigation, route }: Props) {
   };
 
   const takeSlot = async (key: string, cameraOnly?: boolean) => {
+    if (!mayAttach("broiler-farm-location-capture")) return;
     try {
       const shot = cameraOnly ? await capturePhoto() : await pickDocument();
       if (shot) setSlots((cur) => ({ ...cur, [key]: shot.uri }));

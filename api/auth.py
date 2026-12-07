@@ -223,6 +223,14 @@ class PermissionsView(APIView):
         return api_exception_handler
 
     def get(self, request):
+        # The answer is the phone's: asked as the phone, user_can and allowed_view_tabs read the
+        # group's Mobile Access, on its own, once the group has been set up there.
+        from user.services.phone_mode import phone_mode
+
+        with phone_mode():
+            return self._permissions(request)
+
+    def _permissions(self, request):
         from user.access import (
             NAV_GROUPS,
             _user_is_unrestricted,
@@ -231,6 +239,7 @@ class PermissionsView(APIView):
             user_can,
             user_has_any_matrix_config,
         )
+        from user.services.mobile_access import governed_tabs, phone_configured
 
         u = request.user
         unrestricted = bool(_user_is_unrestricted(u))
@@ -239,9 +248,20 @@ class PermissionsView(APIView):
             bool(getattr(u, "is_authenticated", False)) and not user_has_any_matrix_config(u)
         )
 
-        if open_access:
+        # Set up on the Mobile Access page: the phone's screens are decided there, so the web matrix
+        # speaks only for the tabs the phone has no screen for.
+        phone_set = not unrestricted and phone_configured(u)
+        phone_screens = governed_tabs() if phone_set else frozenset()
+
+        if open_access and not phone_set:
             module_actions = {
                 nav: {"add": True, "edit": True, "delete": True} for nav in NAV_GROUPS
+            }
+        elif open_access:
+            module_actions = {
+                nav: {"add": bool(codes - phone_screens), "edit": bool(codes - phone_screens),
+                      "delete": bool(codes - phone_screens)}
+                for nav, codes in NAV_GROUPS.items()
             }
         else:
             from user.access import _tab_permission_qs
@@ -253,6 +273,8 @@ class PermissionsView(APIView):
                 "tab_code", "can_add", "can_edit", "can_delete",
                 "can_save", "can_update",
             ):
+                if p["tab_code"] in phone_screens:
+                    continue
                 # Unset Save / Update follow Add / Edit; only a "no" removes.
                 if p["can_add"] and p["can_save"] is not False:
                     add_tabs.add(p["tab_code"])
@@ -316,16 +338,32 @@ class PermissionsView(APIView):
             report = tab in REPORT_TAB_LIST
             allowed = mobile.get(tab) if mobile is not None else None
             partners = {"add": "save", "edit": "update"}
+            # user_can answers as the phone here: Mobile Access alone for a group set up there,
+            # the web matrix for one that is not.
             tab_actions[tab] = {
                 action: (
-                    (True if open_access else
-                     user_can(u, tab, action)
-                     and (action not in partners
-                          or user_can(u, tab, partners[action])))
+                    user_can(u, tab, action)
+                    and (action not in partners
+                         or user_can(u, tab, partners[action]))
                     and (allowed is None or bool(allowed.get(action)))
                 ) if (action == "view" or not report) else False
                 for action in MOBILE_ACTIONS
             }
+
+        # A group set up on the Mobile Access page: what it gave each screen is what the module
+        # can do, whatever the web matrix says of the same screens.
+        if phone_set:
+            from user.services.mobile_access import _layer_screens
+
+            layer_tabs = {tab for tab, kind in _layer_screens() if kind not in ("report", "dashboard")}
+            for nav, codes in NAV_GROUPS.items():
+                if nav not in module_actions:
+                    continue
+                for name in ("add", "edit", "delete"):
+                    module_actions[nav][name] = bool(
+                        module_actions[nav][name]
+                        or any(tab_actions.get(code, {}).get(name) for code in codes)
+                        or any(user_can(u, code, name) for code in codes & layer_tabs))
 
         # A screen whose View is unticked must leave `tabs` too — the hub
         # filters its tiles on that set, so leaving it in would show a tile for

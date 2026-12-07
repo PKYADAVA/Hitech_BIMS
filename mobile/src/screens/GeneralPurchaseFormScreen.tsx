@@ -6,6 +6,7 @@ import { farmBatchLabel, farmBatches } from "@/api/lookups";
 import { http } from "@/api/client";
 import { Envelope } from "@/api/types";
 import { CapturePermissionError, capturePhoto, pickDocument, pickPhoto } from "@/capture";
+import { mayAttach } from "@/ui/uploadGuard";
 import { AppIcon, IconName } from "@/components/AppIcon";
 import { FormControl } from "@/components/form";
 import { FormField } from "@/config/forms";
@@ -304,6 +305,7 @@ export function GeneralPurchaseFormScreen({ navigation, route }: Props) {
   };
 
   const attachRefDoc = (index: number) => {
+    if (!mayAttach("purchase-general-purchases")) return;
     const take = async (source: () => Promise<{ uri: string } | null>) => {
       try {
         const picked = await source();

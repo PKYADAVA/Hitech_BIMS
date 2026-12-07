@@ -25,6 +25,8 @@ export interface RowActionPerms {
   add: boolean;
   edit: boolean;
   delete: boolean;
+  /** Attaching files. Left out means no opinion, so older callers still work. */
+  upload?: boolean;
 }
 
 /**
@@ -143,7 +145,9 @@ export function extraRowActions(
     // adds evidence to a filed sale, the same "filling a blank is adding"
     // rule fillCaptureAction uses below. A user with no edit right on Bird
     // Sale can still have add, and could not see this action at all before.
-    return perms.add ? [uploadPhotosAction(row, navigate)] : [];
+    // And on Upload: the server refuses every photo from someone without it,
+    // so the action would only lead to a screen that fails.
+    return perms.add && perms.upload !== false ? [uploadPhotosAction(row, navigate)] : [];
   }
   if (resourceKey === "broiler-farm-location-capture") {
     const out: RecordAction[] = [];

@@ -21,6 +21,17 @@ class RegisterBase(PhoneBase):
         self.assertEqual(response.status_code, 200, name)
         return response.content.decode()
 
+    def web_clerk(self, **tabs):
+        """A clerk signed in on the website, not the phone.
+
+        ``clerk`` signs in with a phone token, and since Mobile Access decides the phone on its own a
+        request carrying one no longer falls back to the web matrix. These pages are the website's, and
+        their buttons follow the web matrix, so the test has to arrive the way a person at a desk does."""
+        user, group = self.clerk(**tabs)
+        self.client.defaults.pop("HTTP_AUTHORIZATION", None)
+        self.client.force_login(user)
+        return user, group
+
     def table(self, html):
         """The register's opening tag and the text of its body."""
         found = re.search(r'(<table[^>]*layer-register[^>]*>)(.*?)</table>', html, re.S)
@@ -49,7 +60,7 @@ class EveryListTests(RegisterBase):
 
 class ExportRightTests(RegisterBase):
     def test_without_the_print_right_the_export_buttons_are_off(self):
-        self.clerk(layer_daily_record_list="view", layer_breed_list="view print")
+        self.web_clerk(layer_daily_record_list="view", layer_breed_list="view print")
         self.assertIn('data-export=""', self.table(self.html("layer_daily_record_list"))[0])
         self.assertIn('data-export="1"', self.table(self.html("layer_breed_list"))[0])
 

@@ -14,6 +14,7 @@ import { reverseGeocode } from "@/domain/reverseGeocode";
 import { ModuleStackParams } from "@/navigation/types";
 import { writeThrough } from "@/net/writeThrough";
 import { notify } from "@/ui/confirm";
+import { mayAttach } from "@/ui/uploadGuard";
 import { queryClient } from "@/query/queryClient";
 import { makeStyles, radius, shadow, spacing, type, useTheme } from "@/theme";
 
@@ -286,6 +287,7 @@ export function FarmerFarmSetupRequestFormScreen({ navigation, route }: Props) {
    *  question: it is the one thing the visit exists to prove, so it has to
    *  be taken there and then. */
   const attach = (add: (uri: string) => void, cameraOnly?: boolean) => () => {
+    if (!mayAttach("broiler-farmer-farm-setup-request")) return;
     const take = async (source: () => Promise<{ uri: string } | null>) => {
       try {
         const picked = await source();

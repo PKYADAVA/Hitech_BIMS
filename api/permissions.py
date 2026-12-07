@@ -358,9 +358,10 @@ class MatrixPermission(BasePermission):
             self._record(request, view, user, "denied", tab, partner)
             return False
 
-        # Second gate, phone only: Mobile Access narrows what the matrix allows
-        # — a whole module, or one action on one screen. Subtractive, so it is
-        # only ever consulted after the matrix has already said yes.
+        # The module switch and screen row of Mobile Access. For a phone request
+        # user_can has already answered from them (the group's phone settings
+        # decide on their own); this keeps the same answer for a request that
+        # reaches here as the website, where the web matrix spoke first.
         from user.services.mobile_access import mobile_can
 
         if not mobile_can(user, tab, action):

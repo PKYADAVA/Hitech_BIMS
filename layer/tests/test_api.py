@@ -15,7 +15,7 @@ from django.test import TestCase
 from layer import api as layer_api
 from layer.models import (LayerBirdLedger, LayerBranchAccess, LayerDailyRecord, LayerDocumentLog,
                           LayerWorkflowPermission, WorkflowDocument)
-from layer.tests.factories import housed_world, make_branch, plain_user, post
+from layer.tests.factories import housed_world, make_branch, phone_login, plain_user, post
 from user.models import GroupMobileAccess, GroupMobileTabPermission, GroupTabPermission
 
 BASE = "/api/v1/layer"
@@ -156,7 +156,7 @@ class PermissionTests(ApiBase):
         self.group = Group.objects.create(name="Layer Clerks")
         self.clerk = plain_user("api_clerk", [self.group])
         GroupTabPermission.objects.create(group=self.group, tab_code="layer_daily_record_list", can_view=True)
-        self.client.force_login(self.clerk)
+        phone_login(self.client, self.clerk)
 
     def items(self):
         body = self.data(self.client.get(f"{BASE}/manifest"))

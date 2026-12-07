@@ -47,7 +47,7 @@
                        color:var(--ma-purple); font-size:.78rem; padding:5px 10px; text-align:center; }
   .ma-table thead th.ma-first { text-align:left; }
   .ma-table td { padding:3px 10px; border-bottom:1px solid #f1eef7; vertical-align:middle; }
-  .ma-act { width:86px; text-align:center; }
+  .ma-act { width:72px; text-align:center; }
   /* A rule between the names and the tick block, so the eye tracks along a row
      instead of drifting across open space. */
   .ma-table th:nth-child(2), .ma-table td:nth-child(2) { border-left:1px solid #efe9fa; }
@@ -69,6 +69,10 @@
              width:24px; height:24px; line-height:1; cursor:pointer; }
   .ma-move:hover { border-color:var(--ma-purple); color:var(--ma-purple); }
 
+  /* Names and ticks are read together, so the table stops at a width where they stay close
+     instead of stretching a screen-wide gap between them. */
+  .ma-wrap, .ma-banner { max-width:1000px; }
+  .ma-screen:hover td { background:#f8f4ff; }
   .ma-banner { display:flex; align-items:center; justify-content:space-between;
                background:var(--ma-purple); color:#fff; font-weight:700; font-size:.9rem;
                padding:10px 14px; border-radius:10px 10px 0 0; }
@@ -84,8 +88,7 @@
   .ma-secname { font-weight:600; font-size:.8rem; color:#6b5b93; }
   .ma-screen td:first-child { padding-left:62px; }
   .ma-scrname { font-size:.83rem; color:#48566d; }
-  .ma-blocked .ma-scrname { color:#adb8c8; }
-  .ma-locked { font-size:.68rem; color:#adb8c8; display:block; }
+  .ma-rowpick { margin:0 7px 0 0; vertical-align:middle; }
   .ma-block.is-off { opacity:.45; }
   .ma-count { font-size:.72rem; color:#8494ab; font-weight:600; margin-left:8px; }
   .ma-na { color:#d3dae5; }
@@ -133,14 +136,15 @@
           {% endfor %}
         </select>
       </div>
-      {% if selected_group and other_groups %}
+      {% if selected_group %}
       <div>
-        <label for="ma-copy">Copy from</label>
+        <label for="ma-copy">Start from</label>
         <select name="copy_from" id="ma-copy" class="form-select form-select-sm"
-                style="min-width:210px;" onchange="this.form.submit()">
-          <option value="">Start from this group's own settings…</option>
+                style="min-width:240px;" onchange="this.form.submit()">
+          <option value="">This group's own phone settings</option>
+          <option value="web" {% if from_web %}selected{% endif %}>Its Web Access ticks</option>
           {% for g in other_groups %}
-          <option value="{{ g.id }}" {% if copied_from and g.id == copied_from.id %}selected{% endif %}>{{ g.name }}</option>
+          <option value="{{ g.id }}" {% if copied_from and g.id == copied_from.id %}selected{% endif %}>The phone settings of {{ g.name }}</option>
           {% endfor %}
         </select>
       </div>
@@ -148,13 +152,19 @@
     </form>
 
     {% if selected_group %}
+      {% if from_web %}
+      <div class="ma-copied">
+        <b><i class="fas fa-copy me-1"></i>Showing “{{ selected_group.name }}”'s Web Access ticks — nothing is saved yet.</b>
+        This is only a starting point. Change whatever the phone should do
+        differently, then Save. After that the phone follows this page and
+        no longer follows Web Access.
+      </div>
+      {% endif %}
       {% if copied_from %}
       <div class="ma-copied">
-        <b><i class="fas fa-copy me-1"></i>Showing “{{ copied_from.name }}”'s configuration — nothing is saved yet.</b>
-        Adjust it if you need to, then Save to apply it to
-        “{{ selected_group.name }}”. Anything {{ selected_group.name }} has no
-        web permission for is disabled below and will be dropped: copying
-        cannot grant access any more than editing can.
+        <b><i class="fas fa-copy me-1"></i>Showing “{{ copied_from.name }}”'s phone settings — nothing is saved yet.</b>
+        Adjust them if you need to, then Save to apply them to
+        “{{ selected_group.name }}”.
       </div>
       {% endif %}
       {% if members and members == superusers %}
@@ -168,16 +178,16 @@
       {% endif %}
 
       <div class="ma-note">
-        <b>This can only take access away, never add it.</b>
-        A screen needs the group's <em>web</em> permission first; ticks here
-        decide what of that reaches the phone. Screens the group cannot reach at
-        all are greyed out — ticking them would change nothing.
+        <b>The phone follows this page on its own, not Web Access.</b>
+        What is ticked here is what this group can see and do in the phone app,
+        whatever its Web Access says: a screen can be given to the phone without
+        the web, or kept off the phone while the web has it.
         Only the {{ blocks|length }} phone modules are listed: web tabs with no
         screen in the app are left out rather than shown as ticks that do nothing.
         {% if not editing %}
-          Nothing is saved for “{{ selected_group.name }}” yet, so it currently
-          gets everything its web permissions allow. The boxes below start
-          matching that — saving pins it to exactly what is ticked.
+          Nothing is saved for “{{ selected_group.name }}” yet, so the phone
+          still follows its Web Access. The boxes below start matching that
+          &mdash; saving makes the phone follow what is ticked from then on.
         {% endif %}
       </div>
 
@@ -196,11 +206,11 @@
             <a data-at-collapse><i class="fas fa-angles-up me-1"></i>Collapse all</a>
           </span>
         </div>
-        <div class="table-responsive" style="max-height:max(360px, calc(100vh - 140px));">
+        <div class="table-responsive ma-wrap" style="max-height:max(360px, calc(100vh - 140px));">
         <table class="ma-table" id="ma-table" data-access-tree data-at-follows="upload:add|edit">
           <colgroup>
             <col>
-            {% for action in actions %}<col style="width:86px;">{% endfor %}
+            {% for action in actions %}<col style="width:72px;">{% endfor %}
           </colgroup>
           <thead>
             <tr>
@@ -275,24 +285,24 @@
             </tr>
 
             {% for screen in section.screens %}
-            <tr class="ma-screen child-of-m-{{ block.key }} child-of-s-{{ section.sid }} {% if not screen.reachable %}ma-blocked{% endif %}">
+            <tr class="ma-screen child-of-m-{{ block.key }} child-of-s-{{ section.sid }}">
               <td>
                 <i class="fa-regular fa-file-lines ma-leaf"></i>
+                <input type="checkbox" class="form-check-input at-all ma-rowpick" data-at-mode="any"
+                       data-scope-tab="{{ screen.tab }}" title="Every permission on this screen"
+                       aria-label="Every permission on {{ screen.title }}">
                 <span class="ma-scrname">{{ screen.title }}</span>
                 {% if screen.kind == 'report' %}<span class="ma-tag">report</span>{% endif %}
-                {% if not screen.reachable %}
-                <span class="ma-locked">No web permission — grant it in User Access Groups first</span>
-                {% endif %}
               </td>
               {% for action in screen.actions %}
               <td class="ma-act">
                 {% if action.applies %}
                 <input type="checkbox" class="form-check-input at-cell"
                        data-scope-mod="{{ block.key }}" data-scope-sec="{{ section.sid }}"
+                       data-scope-tab="{{ screen.tab }}"
                        data-action="{{ action.name }}"
                        name="p_{{ screen.tab }}_{{ action.name }}"
-                       {% if action.on %}checked{% endif %}
-                       {% if not action.granted %}disabled title="The web matrix does not grant this"{% endif %}>
+                       {% if action.on %}checked{% endif %}>
                 {% else %}
                 <span class="ma-na" title="{% if screen.kind == 'report' %}A report can only be viewed{% else %}This screen sends no files{% endif %}">—</span>
                 {% endif %}
@@ -339,9 +349,8 @@
           <summary>Also apply this to other groups</summary>
           <div class="ma-also-body">
             <p>
-              Each group is written and audited separately, and each is still
-              held to its own web permissions — a group that cannot reach a
-              screen will not gain it here.
+              Each group is written and audited separately. The other groups
+              get exactly what is ticked here, whatever their Web Access says.
             </p>
             {% for g in other_groups %}
             <label class="ma-also-item">

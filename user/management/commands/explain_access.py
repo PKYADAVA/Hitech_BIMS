@@ -114,10 +114,17 @@ class Command(BaseCommand):
                                                  allowed_mobile_navs,
                                                  screen_perms)
 
+        from user.services.mobile_access import phone_configured, tab_is_mobile_allowed
+        from user.services.phone_mode import phone_mode
+
+        # What the web gives, then what the phone is served: asked as the phone asks, a group set up
+        # on the Mobile Access page decides alone.
         web_navs = allowed_nav_groups(user)
-        navs = allowed_mobile_navs(user, web_navs)
-        tabs = allowed_view_tabs(user)
+        with phone_mode():
+            navs = allowed_mobile_navs(user, allowed_nav_groups(user))
+            tabs = allowed_view_tabs(user)
         mobile = screen_perms(user)
+        own = phone_configured(user)
 
         self.stdout.write(self.style.MIGRATE_HEADING(
             "\nPhone modules for %s" % user.username))
@@ -132,8 +139,11 @@ class Command(BaseCommand):
         for key, tab in list(PHONE_SCREENS) + list(PHONE_REPORTS):
             nav = next((n for n, codes in _nav_groups().items()
                         if tab in codes and n in NAV_MODULE), None)
-            if tab not in tabs:
-                hidden.append((key, "the web matrix does not grant View on this tab"))
+            if own and nav and not tab_is_mobile_allowed(user, tab):
+                hidden.append((key, f"Mobile Access has the {nav} module switched off"))
+            elif tab not in tabs:
+                hidden.append((key, "Mobile Access does not give this screen View" if own
+                               else "the web matrix does not grant View on this tab"))
             elif nav and nav not in navs:
                 hidden.append((key, f"Mobile Access has the {nav} module switched off"))
             elif mobile is not None and mobile.get(tab) == set():

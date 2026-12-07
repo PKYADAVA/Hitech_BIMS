@@ -102,7 +102,8 @@ SHORTCUT_DOC = ("daily_record", "Daily Record")
 # permissions
 # ==========================================================================
 def _perms(user, tab):
-    """``{view, add, edit, delete}`` for a tab: the web matrix AND the Mobile Access switch."""
+    """``{view, add, edit, delete}`` for a tab, as the phone asks it: Mobile Access decides on its own
+    for a group set up there, the web matrix for one that is not (``user_can`` in phone mode)."""
     from user.access import user_can
     from user.services.mobile_access import mobile_can
 

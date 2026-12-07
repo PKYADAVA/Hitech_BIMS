@@ -148,18 +148,22 @@ class AccessEditorUiTests(StaticLiveServerTestCase):
         self.page.wait_for_timeout(200)
         self.assertEqual(sum(1 for i in range(total) if cells.nth(i).is_checked()), 0)
 
-    def test_a_cascade_never_ticks_a_disabled_cell(self):
-        """A disabled box is a permission the web matrix withholds. A bulk tick
-        must not promise it — and a disabled input does not even submit, so the
-        page would be claiming access that could never be saved."""
+    def test_the_phone_page_has_no_locked_boxes_and_a_row_box_ticks_its_row(self):
+        """The phone is decided on this page alone, so nothing is locked by Web
+        Access, and the box beside a screen name ticks that whole row."""
         self.open(f"/mobile-access/form/?group={self.group.id}")
-        blocked = self.page.locator(".at-cell[disabled]")
-        self.assertGreater(blocked.count(), 0, "no withheld screen to test against")
+        self.assertEqual(self.page.locator(".at-cell[disabled]").count(), 0)
 
-        self.page.locator(".at-all").first.check()
+        row = self.page.locator("tr.ma-screen").first
+        cells = row.locator(".at-cell")
+        self.assertGreater(cells.count(), 0)
+        row.locator(".ma-rowpick").check()
         self.page.wait_for_timeout(250)
-        stuck = sum(1 for i in range(blocked.count()) if blocked.nth(i).is_checked())
-        self.assertEqual(stuck, 0)
+        self.assertEqual(sum(1 for i in range(cells.count()) if cells.nth(i).is_checked()),
+                         cells.count())
+        row.locator(".ma-rowpick").uncheck()
+        self.page.wait_for_timeout(250)
+        self.assertEqual(sum(1 for i in range(cells.count()) if cells.nth(i).is_checked()), 0)
 
     def test_reordering_renumbers_the_positions(self):
         """The position inputs are what the save reads, so the row order and

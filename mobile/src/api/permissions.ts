@@ -13,6 +13,9 @@ export interface TabActions {
   add: boolean;
   edit: boolean;
   delete: boolean;
+  /** Attaching a file (a photo). Absent from an older server, which still
+   *  refuses the upload itself; treat absent as "ask the server". */
+  upload?: boolean;
 }
 
 export interface Permissions {

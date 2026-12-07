@@ -27,6 +27,7 @@ import { ModuleStackParams } from "@/navigation/types";
 import { useQuery } from "@tanstack/react-query";
 
 import { queryClient } from "@/query/queryClient";
+import { usePermissionsStore } from "@/store/permissionsStore";
 import { makeStyles, radius, shadow, spacing, type, useTheme } from "@/theme";
 import { formatDate } from "@/utils/format";
 import { confirm, notify } from "@/ui/confirm";
@@ -212,6 +213,9 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  /** Without the Upload tick the server refuses every photo, so the camera is
+   *  not offered rather than failing after the entry has been saved. */
+  const canUpload = usePermissionsStore((s) => s.canUpload)("broiler-daily-entries");
   /** The saved entry being corrected, or null when walking a new round. */
   const editing = route.params?.row ?? null;
   const [branch, setBranch] = useState<string>("");
@@ -1142,12 +1146,14 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
               <PhotoStrip
                 label="Photos (Mortality)"
                 uris={r.photos.mortality}
+                canAdd={canUpload}
                 onAdd={() => addPhoto(r.key, "mortality")}
                 onRemove={(u) => removePhoto(r.key, "mortality", u)}
               />
               <PhotoStrip
                 label="Photos (Culls)"
                 uris={r.photos.culls}
+                canAdd={canUpload}
                 onAdd={() => addPhoto(r.key, "culls")}
                 onRemove={(u) => removePhoto(r.key, "culls", u)}
               />
@@ -1183,6 +1189,7 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
                   <PhotoStrip
                     label="Photos (Feed)"
                     uris={r.photos.feed}
+                    canAdd={canUpload}
                     onAdd={() => addPhoto(r.key, "feed")}
                     onRemove={(u) => removePhoto(r.key, "feed", u)}
                   />
@@ -1230,6 +1237,7 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
                   <PhotoStrip
                     label="Photos (Feed 2)"
                     uris={r.photos.feed_2}
+                    canAdd={canUpload}
                     onAdd={() => addPhoto(r.key, "feed_2")}
                     onRemove={(u) => removePhoto(r.key, "feed_2", u)}
                   />
@@ -1317,11 +1325,14 @@ const farmLabel = (r: GridRow): string => r.lookup?.batch_name || `Farm ${r.valu
 function PhotoStrip({
   label,
   uris,
+  canAdd = true,
   onAdd,
   onRemove,
 }: {
   label: string;
   uris: string[];
+  /** False when the user has no Upload right: thumbnails stay, the camera goes. */
+  canAdd?: boolean;
   onAdd: () => void;
   onRemove: (uri: string) => void;
 }) {
@@ -1359,7 +1370,10 @@ function PhotoStrip({
             ) : null}
           </View>
         ))}
-        {full ? null : (
+        {!canAdd && !uris.length ? (
+          <Text style={styles.stripCount}>Your role cannot attach photos</Text>
+        ) : null}
+        {full || !canAdd ? null : (
           <Pressable style={styles.stripAdd} onPress={add} disabled={busy}>
             <AppIcon name="camera-plus-outline" size={20} color={colors.tint} />
             <Text style={styles.stripAddText}>{busy ? "Opening…" : "Add"}</Text>

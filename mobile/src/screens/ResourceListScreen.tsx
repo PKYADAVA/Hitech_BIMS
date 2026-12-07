@@ -100,6 +100,7 @@ export function ResourceListScreen({ route, navigation }: Props) {
   const canAdd = can(config.key, config.module, "add");
   const canEdit = can(config.key, config.module, "edit");
   const canDelete = can(config.key, config.module, "delete");
+  const canUpload = usePermissionsStore((s) => s.canUpload)(config.key);
   const { colors } = useTheme();
   const styles = useStyles();
 
@@ -169,7 +170,7 @@ export function ResourceListScreen({ route, navigation }: Props) {
       config.key, row,
       (screen, params) => (navigation.navigate as (s: string, p: unknown) => void)(
         screen, params),
-      { add: canAdd, edit: canEdit, delete: canDelete },
+      { add: canAdd, edit: canEdit, delete: canDelete, upload: canUpload },
       { clearLocation: confirmClearLocation }));
     return actions;
   };

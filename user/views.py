@@ -370,6 +370,7 @@ def mobile_access_form(request):
     Edit / Delete. Only the 53 tabs with a screen behind them are listed; the
     other 89 web tabs would be ticks that control nothing.
     """
+    from .access import NAV_GROUPS
     from .models import GroupMobileAccess, GroupMobileTabPermission
     from .services.mobile_access import (MOBILE_ACTIONS, all_modules,
                                          group_screen_perms, screens_by_module,
@@ -429,14 +430,15 @@ def mobile_access_form(request):
         saved_screens = group_screen_perms(selected)
         members, supers = superuser_only_members(selected)
 
-    # "Copy from" fills the form with another group's configuration without
-    # saving anything, so it can be reviewed and adjusted against *this*
-    # group's web permissions before it is committed. Anything the target
-    # cannot reach renders disabled and is dropped on save — copying can no
-    # more grant access than editing can.
+    # "Start from" fills the form without saving anything, so it can be
+    # reviewed and adjusted before it is committed: another group's phone
+    # settings, or this group's own Web Access ticks as a starting point.
     copy_id = (request.GET.get("copy_from") or "").strip()
+    from_web = bool(selected) and copy_id == "web"
     copied_from = (Group.objects.filter(id=copy_id).exclude(id=selected.id).first()
                    if selected and copy_id.isdigit() else None)
+    if from_web:
+        saved_modules, saved_screens = {}, None
     if copied_from:
         source_modules = {r.module_key: r for r in
                           GroupMobileAccess.objects.filter(group=copied_from)}
@@ -444,9 +446,12 @@ def mobile_access_form(request):
             saved_modules = source_modules
         saved_screens = group_screen_perms(copied_from)
 
-    # What the web matrix grants, so the editor can mark a screen the group
-    # cannot reach at all — ticking it there would change nothing.
+    # What the web matrix grants. Only a starting point now: a group with
+    # nothing saved here starts out matching it, and this page decides alone
+    # from then on.
     web = _group_web_actions(selected) if selected else {}
+    web_navs = {nav for nav, codes in NAV_GROUPS.items()
+                if any(web.get(code, {}).get("view") for code in codes)}
 
     unbuilt = unbuilt_by_module()
     tree = {key: groups for key, _title, groups in screen_tree()}
@@ -468,7 +473,9 @@ def mobile_access_form(request):
 
         blocks.append({
             "key": key, "title": title, "nav": nav, "icon": icon, "colour": colour,
-            "enabled": row.enabled if row else True,
+            # A module nothing was saved for starts on when the web gives the
+            # group any screen in it (every module, for a group the web leaves open).
+            "enabled": row.enabled if row else (nav in web_navs or nav not in NAV_GROUPS),
             "position": row.position if row else index,
             "sections": groups,
             "screen_count": sum(len(g["screens"]) for g in groups),
@@ -486,6 +493,7 @@ def mobile_access_form(request):
         "members": members,
         "superusers": supers,
         "copied_from": copied_from,
+        "from_web": from_web,
         "other_groups": (Group.objects.exclude(id=selected.id).order_by("name")
                          if selected else Group.objects.none()),
     })
@@ -519,13 +527,14 @@ def _write_mobile_access(group, module_state, screen_state):
 def _screen_rows(screens, web, saved, actions):
     """Render-ready rows for one section of the Mobile Access tree.
 
-    A group being configured for the first time starts with exactly what the
-    web matrix already allows, so saving changes nothing until someone unticks
-    something — which is what "unconfigured" means everywhere else here.
+    A screen nothing is saved for (a group being set up for the first time, or
+    a screen the app gained since) starts out matching what the web matrix
+    gives the group, so saving changes nothing until someone ticks or unticks.
+    A screen that has a saved answer shows exactly that, whatever the web says.
     """
     rows = []
     for screen in screens:
-        granted = web.get(screen["tab"], {})
+        starting = web.get(screen["tab"], {})
         current = (saved or {}).get(screen["tab"])
         applicable = screen["actions"]
         rows.append({
@@ -535,15 +544,9 @@ def _screen_rows(screens, web, saved, actions):
             "actions": [{
                 "name": action,
                 "applies": action in applicable,
-                # ANDed with `granted` so a tick the web matrix no longer allows
-                # shows as off rather than as checked-and-disabled. It is not in
-                # effect either way — a disabled box does not even submit — and
-                # showing it ticked claims access the group does not have.
-                "on": action in applicable and granted.get(action, False) and (
-                    current[action] if current is not None else True),
-                "granted": action in applicable and granted.get(action, False),
+                "on": action in applicable and bool(
+                    current[action] if current is not None else starting.get(action, False)),
             } for action in actions],
-            "reachable": any(granted.get(a) for a in applicable),
         })
     return rows
 
