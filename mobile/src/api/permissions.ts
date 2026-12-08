@@ -193,6 +193,9 @@ export const REPORT_TABS: Record<string, string> = {
   "team-attendance": "team_attendance",
   "daily-attendance": "daily_attendance",
   "attendance-register": "hr_attendance_report",
+  "leave-register": "hr_leave_report",
+  "payroll-register": "hr_payroll_report",
+  "employee-master": "hr_employee_report",
 };
 
 /** Mobile module key → backend nav group key (SMS lives under "notifications"). */

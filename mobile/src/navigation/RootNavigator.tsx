@@ -18,7 +18,9 @@ import { BatchFormScreen } from "@/screens/BatchFormScreen";
 import { BirdSaleFormScreen } from "@/screens/BirdSaleFormScreen";
 import { BirdSalePhotosScreen } from "@/screens/BirdSalePhotosScreen";
 import { SendWhatsappScreen } from "@/screens/SendWhatsappScreen";
+import { ModuleKeyContext, withSectionTabs } from "@/components/SectionTabs";
 import { BirdSaleReceiptFormScreen } from "@/screens/BirdSaleReceiptFormScreen";
+import { RecordFilesScreen } from "@/screens/RecordFilesScreen";
 import { DailyEntryGridScreen } from "@/screens/DailyEntryGridScreen";
 import { DocumentFormScreen } from "@/screens/DocumentFormScreen";
 import { FarmCaptureFillScreen } from "@/screens/FarmCaptureFillScreen";
@@ -114,6 +116,17 @@ function headerTitleWithIcon(icon: string, title: string) {
   );
 }
 
+// The screens a hub tile opens carry their section's other tabs under the header.
+const TabbedResourceListScreen = withSectionTabs(ResourceListScreen);
+const TabbedReportScreen = withSectionTabs(ReportScreen);
+const TabbedMyAttendanceScreen = withSectionTabs(MyAttendanceScreen);
+const TabbedMarkAttendanceScreen = withSectionTabs(MarkAttendanceScreen);
+const TabbedPettyExpenseListScreen = withSectionTabs(PettyExpenseListScreen);
+const TabbedVoucherListScreen = withSectionTabs(VoucherListScreen);
+const TabbedTransferChargeListScreen = withSectionTabs(TransferChargeListScreen);
+const TabbedSmsTransactionScreen = withSectionTabs(SmsTransactionScreen);
+const TabbedManageAccessScreen = withSectionTabs(ManageAccessScreen);
+
 /**
  * One native stack per module (Hub → List → Detail), branded in the module
  * color, with an icon-led header. Used both by bottom-tab modules and by the
@@ -153,6 +166,7 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
   const mod = MODULES[moduleKey];
   return (
     <View style={{ flex: 1 }}>
+    <ModuleKeyContext.Provider value={moduleKey}>
     <ModuleStack.Navigator
       screenOptions={{
         headerStyle: { backgroundColor: mod.color },
@@ -198,7 +212,7 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
       </ModuleStack.Screen>
       <ModuleStack.Screen
         name="List"
-        component={ResourceListScreen}
+        component={TabbedResourceListScreen}
         options={({ route, navigation }) => {
           const key = route.params.resourceKey;
           return {
@@ -231,15 +245,16 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
       <ModuleStack.Screen name="BirdSalePhotos" component={BirdSalePhotosScreen} />
       <ModuleStack.Screen name="SendWhatsapp" component={SendWhatsappScreen} />
       <ModuleStack.Screen name="BirdSaleReceiptForm" component={BirdSaleReceiptFormScreen} />
+      <ModuleStack.Screen name="RecordFiles" component={RecordFilesScreen} />
       <ModuleStack.Screen name="DailyEntryGrid" component={DailyEntryGridScreen} />
       <ModuleStack.Screen name="MedicineEntryForm" component={MedicineEntryFormScreen} />
-      <ModuleStack.Screen name="MyAttendance" component={MyAttendanceScreen}
+      <ModuleStack.Screen name="MyAttendance" component={TabbedMyAttendanceScreen}
                           options={{ title: "My Attendance" }} />
-      <ModuleStack.Screen name="MarkAttendance" component={MarkAttendanceScreen}
+      <ModuleStack.Screen name="MarkAttendance" component={TabbedMarkAttendanceScreen}
         options={{ title: "Mark Attendance" }} />
-      <ModuleStack.Screen name="PettyExpenseList" component={PettyExpenseListScreen}
+      <ModuleStack.Screen name="PettyExpenseList" component={TabbedPettyExpenseListScreen}
         options={{ title: "Petty Expenses" }} />
-      <ModuleStack.Screen name="VoucherList" component={VoucherListScreen}
+      <ModuleStack.Screen name="VoucherList" component={TabbedVoucherListScreen}
         options={{ title: "Journal Vouchers" }} />
       <ModuleStack.Screen name="VoucherDetail" component={VoucherDetailScreen}
         options={{ title: "Voucher" }} />
@@ -247,7 +262,7 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
         options={{ title: "New Voucher" }} />
       <ModuleStack.Screen name="PettyExpenseForm" component={PettyExpenseFormScreen}
         options={{ title: "Add Petty Expense" }} />
-      <ModuleStack.Screen name="TransferChargeList" component={TransferChargeListScreen}
+      <ModuleStack.Screen name="TransferChargeList" component={TabbedTransferChargeListScreen}
         options={{ title: "Transfer Charges" }} />
       <ModuleStack.Screen name="TransferChargeForm" component={TransferChargeFormScreen}
         options={{ title: "Add Transfer Charge" }} />
@@ -260,12 +275,13 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
       <ModuleStack.Screen name="SupervisorTripForm" component={SupervisorTripFormScreen} />
       <ModuleStack.Screen name="DocumentForm" component={DocumentFormScreen} />
       <ModuleStack.Screen name="SmsSend" component={SmsSendScreen} />
-      <ModuleStack.Screen name="SmsTransaction" component={SmsTransactionScreen} />
-      <ModuleStack.Screen name="Report" component={ReportScreen} />
+      <ModuleStack.Screen name="SmsTransaction" component={TabbedSmsTransactionScreen} />
+      <ModuleStack.Screen name="Report" component={TabbedReportScreen} />
       <ModuleStack.Screen name="ReportWebView" component={ReportWebViewScreen}
         options={{ headerShown: false }} />
-      <ModuleStack.Screen name="ManageAccess" component={ManageAccessScreen} />
+      <ModuleStack.Screen name="ManageAccess" component={TabbedManageAccessScreen} />
     </ModuleStack.Navigator>
+    </ModuleKeyContext.Provider>
     {/* One bar for the whole module, so pushing a list or a form keeps it. */}
     <ModuleTabBar moduleKey={moduleKey} />
     </View>

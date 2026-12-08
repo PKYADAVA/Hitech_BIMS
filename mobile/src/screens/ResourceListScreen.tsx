@@ -109,14 +109,14 @@ export function ResourceListScreen({ route, navigation }: Props) {
   const opening = useMemo<ListFilterValues>(() => ({
     from: config.dateField ? daysAgo(6) : "",
     to: config.dateField ? toISODate(new Date()) : "",
-    month: "", year: "", branch: "",
+    month: "", year: "", place: "",
   }), [config.dateField]);
   const [filters, setFilters] = useState(opening);
-  const { from, to, branch } = filters;
+  const { from, to, place } = filters;
 
   // A From/To is put to the server, so it is answered over every record and
   // not just the page already on the phone. A register with the web's filter
-  // bar hands it the branch and the search too.
+  // bar hands it the place and the search too.
   const search = useSettled(query.trim());
   const params = serverParams(config, filters, search);
   const asking = Object.values(params).some(Boolean);
@@ -130,9 +130,9 @@ export function ResourceListScreen({ route, navigation }: Props) {
   const canEdit = !config.readOnly && can(config.key, config.module, "edit");
   const canDelete = !config.readOnly && can(config.key, config.module, "delete");
   const canUpload = usePermissionsStore((s) => s.canUpload)(config.key);
-  // The server lists the documents this user may send; only Bird Sales has the button so far.
+  // The server lists the documents this user may send.
   const maySendWhatsapp = usePermissionsStore(
-    (s) => config.key === "broiler-bird-sales" && s.whatsappModules.includes("bird_sale"));
+    (s) => !!config.whatsappModule && s.whatsappModules.includes(config.whatsappModule));
   const { colors } = useTheme();
   const styles = useStyles();
 
@@ -203,7 +203,7 @@ export function ResourceListScreen({ route, navigation }: Props) {
       (screen, params) => (navigation.navigate as (s: string, p: unknown) => void)(
         screen, params),
       { add: canAdd, edit: canEdit, delete: canDelete, upload: canUpload,
-        whatsapp: maySendWhatsapp },
+        whatsapp: maySendWhatsapp ? config.whatsappModule : undefined },
       { clearLocation: confirmClearLocation }));
     return actions;
   };
@@ -335,7 +335,7 @@ export function ResourceListScreen({ route, navigation }: Props) {
   // Told apart so the empty state can be honest: nothing filed at all, or
   // nothing inside the dates being asked about. Only the second is worth
   // offering a way out of.
-  const outOfRange = Boolean(config.dateField) && Boolean(from || to || branch)
+  const outOfRange = Boolean(config.dateField) && Boolean(from || to || place)
     && (answered || list.items.length > 0) && data.length === 0;
 
   /**
@@ -391,13 +391,16 @@ export function ResourceListScreen({ route, navigation }: Props) {
           <ListFilterBar
             values={filters}
             optionsPath={config.filterOptionsPath}
+            place={config.placeFilter}
             changed={JSON.stringify(filters) !== JSON.stringify(opening)}
             onChange={(patch) => setFilters((f) => changeFilters(f, patch))}
             onReset={() => setFilters(opening)}
           />
         ) : null}
-        {branch && !answered && !filtered.isLoading ? (
-          <Text style={styles.offlineNote}>Branch filter needs a connection; showing saved records.</Text>
+        {place && !answered && !filtered.isLoading ? (
+          <Text style={styles.offlineNote}>
+            {config.placeFilter?.label} filter needs a connection; showing saved records.
+          </Text>
         ) : null}
         <SearchBar value={query} onChangeText={setQuery} placeholder={`Search ${config.title}`} />
       </View>
@@ -426,8 +429,8 @@ export function ResourceListScreen({ route, navigation }: Props) {
             <EmptyOrError
               icon="📅"
               accent={config.accent}
-              title={branch ? "Nothing for these filters" : "Nothing in these dates"}
-              message={branch
+              title={place ? "Nothing for these filters" : "Nothing in these dates"}
+              message={place
                 ? `No ${config.title.toLowerCase()} match. Change or reset the filters.`
                 : `No ${config.title.toLowerCase()} ${rangeLabel(from, to)}. `
                   + "Widen the range, or clear it to see everything."}

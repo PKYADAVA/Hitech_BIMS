@@ -1,0 +1,134 @@
+/**
+ * A module hub's sections and tiles, as data.
+ *
+ * The hub draws them; the strip under an opened screen's header draws the
+ * other tiles of the same section. One list, so the two cannot disagree.
+ */
+import { REPORT_TABS, RESOURCE_TABS } from "@/api/permissions";
+import { MODULES, ModuleKey, ReportLink, RESOURCES } from "./catalog";
+import { mergeWebScreens, WebScreen, webScreensFor } from "./webScreens";
+
+export interface HubTarget {
+  screen: string;
+  params?: Record<string, unknown>;
+}
+
+export interface HubTile {
+  key: string;
+  title: string;
+  icon: string;
+  target: HubTarget;
+}
+
+export interface HubSection {
+  key: string;
+  label: string;
+  icon: string;
+  tiles: HubTile[];
+}
+
+/** Where opening a report goes: its own screen, else its web page, else the report screen. */
+export function reportTarget(rep: ReportLink): HubTarget | null {
+  if (rep.nativeScreen) return { screen: rep.nativeScreen };
+  if (rep.webReportName) {
+    return { screen: "ReportWebView", params: { title: rep.title, webReportName: rep.webReportName } };
+  }
+  if (rep.path) return { screen: "Report", params: { title: rep.title, path: rep.path } };
+  return null;
+}
+
+/** The sections this user sees in a module, in the hub's order. */
+export function buildSections(
+  moduleKey: ModuleKey,
+  canTab: (tab: string) => boolean,
+  webScreens: WebScreen[] | undefined,
+): HubSection[] {
+  const mod = MODULES[moduleKey];
+  const sections: HubSection[] = [];
+
+  // A tile shows if it has no tab mapping (module-gated) or the user can view
+  // its tab. Sections with no visible tiles are left out entirely.
+  for (const section of mod.sections) {
+    const keys = section.resourceKeys
+      .filter((k) => !RESOURCE_TABS[k] || canTab(RESOURCE_TABS[k]))
+      .sort((a, b) => RESOURCES[a].title.localeCompare(RESOURCES[b].title));
+    if (keys.length === 0) continue;
+    sections.push({
+      key: section.title,
+      label: section.title,
+      icon: RESOURCES[keys[0]].icon,
+      tiles: keys.map((key) => {
+        const r = RESOURCES[key];
+        return {
+          key,
+          title: r.title,
+          icon: r.icon,
+          // A register with its own screen opens that; everything else opens
+          // the generic list.
+          target: r.nativeScreen ? { screen: r.nativeScreen } : { screen: "List", params: { resourceKey: key } },
+        };
+      }),
+    });
+  }
+
+  // A report sits under "Reports" unless it names another section, e.g. Daily
+  // Attendance belongs with the attendance screens.
+  for (const rep of mod.reports ?? []) {
+    if (REPORT_TABS[rep.key] && !canTab(REPORT_TABS[rep.key])) continue;
+    const target = reportTarget(rep);
+    if (!target) continue;
+    const label = rep.section ?? "Reports";
+    let home = sections.find((s) => s.label === label);
+    if (!home) {
+      home = { key: label, label, icon: rep.section ? rep.icon : "chart-bar", tiles: [] };
+      sections.push(home);
+    }
+    home.tiles.push({ key: rep.key, title: rep.title, icon: rep.icon, target });
+  }
+
+  // Web pages with no screen of their own on the phone: the server lists them,
+  // already narrowed to this user. They join the section of the same name, or
+  // get one of their own ahead of Tools.
+  sections.push(...mergeWebScreens<HubTile, HubSection>(
+    sections,
+    webScreensFor(webScreens, moduleKey),
+    (w) => ({
+      key: `web-${w.tab}`,
+      title: w.title,
+      icon: w.icon,
+      target: { screen: "ReportWebView", params: { title: w.title, webReportName: w.url_name } },
+    }),
+    (w, tiles) => ({ key: w.section, label: w.section, icon: tiles[0].icon, tiles }),
+  ));
+
+  if (mod.tools && mod.tools.length > 0) {
+    sections.push({
+      key: "Tools",
+      label: "Tools",
+      icon: "tools",
+      tiles: mod.tools.map((tool) => ({
+        key: tool.key, title: tool.title, icon: tool.icon, target: { screen: tool.screen },
+      })),
+    });
+  }
+  return sections;
+}
+
+/** The param that tells two tiles on the same screen apart. */
+const WHICH: Record<string, string> = { List: "resourceKey", Report: "path", ReportWebView: "webReportName" };
+
+/** The section holding the screen now open, and its tile there. */
+export function sectionFor(
+  sections: HubSection[],
+  screen: string,
+  params: object | undefined,
+): { section: HubSection; tile: HubTile } | undefined {
+  const name = WHICH[screen];
+  const wanted = name ? (params as Record<string, unknown> | undefined)?.[name] : undefined;
+  for (const section of sections) {
+    const tile = section.tiles.find(
+      (t) => t.target.screen === screen && (!name || t.target.params?.[name] === wanted));
+    if (tile) return { section, tile };
+  }
+  return undefined;
+}

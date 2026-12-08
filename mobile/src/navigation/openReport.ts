@@ -1,4 +1,5 @@
 import { ReportLink } from "@/config/catalog";
+import { reportTarget } from "@/config/hubSections";
 
 /**
  * Where opening a report actually goes.
@@ -16,11 +17,6 @@ export function openReport(
 ): void {
   // A native screen wins over both: it is there because the web page cannot do
   // what it does — reach the phone's GPS for a check-in.
-  if (rep.nativeScreen) {
-    navigate(rep.nativeScreen, undefined);
-  } else if (rep.webReportName) {
-    navigate("ReportWebView", { title: rep.title, webReportName: rep.webReportName });
-  } else if (rep.path) {
-    navigate("Report", { title: rep.title, path: rep.path });
-  }
+  const target = reportTarget(rep);
+  if (target) navigate(target.screen, target.params);
 }

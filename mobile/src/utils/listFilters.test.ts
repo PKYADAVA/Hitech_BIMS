@@ -1,6 +1,6 @@
 import { changeFilters, serverParams } from "./listFilters";
 
-const start = { from: "2026-12-01", to: "2026-12-07", month: "", year: "", branch: "" };
+const start = { from: "2026-12-01", to: "2026-12-07", month: "", year: "", place: "" };
 
 describe("register filters", () => {
   it("fills the dates from the month and year", () => {
@@ -27,11 +27,14 @@ describe("register filters", () => {
   });
 
   it("hands branch and search to a register with the web's filter bar", () => {
-    expect(serverParams({ dateField: "date", filterOptionsPath: "/x" }, { ...start, branch: "3" }, "6037"))
+    const register = { dateField: "date", filterOptionsPath: "/x", placeFilter: { param: "branch" } };
+    expect(serverParams(register, { ...start, place: "3" }, "6037"))
       .toEqual({ from_date: "2026-12-01", to_date: "2026-12-07", branch: "3", search: "6037" });
+    expect(serverParams({ ...register, placeFilter: { param: "warehouse" } }, { ...start, place: "9" }, ""))
+      .toEqual({ from_date: "2026-12-01", to_date: "2026-12-07", warehouse: "9" });
   });
 
   it("changes only the branch when the branch is picked", () => {
-    expect(changeFilters(start, { branch: "3" })).toEqual({ ...start, branch: "3" });
+    expect(changeFilters(start, { place: "3" })).toEqual({ ...start, place: "3" });
   });
 });

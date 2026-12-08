@@ -12,17 +12,19 @@ import { FormControl } from "./form";
 
 interface FilterOptions {
   years: number[];
-  branches: { id: number; name: string }[];
+  places: { id: number; name: string }[];
 }
 
 /**
  * The boxes above a register: From and To, and where the register has them on
- * the website, Month, Year and Branch behind "More filters".
+ * the website, Month, Year and Branch or Warehouse behind "More filters".
  */
-export function ListFilterBar({ values, optionsPath, changed, onChange, onReset }: {
+export function ListFilterBar({ values, optionsPath, place, changed, onChange, onReset }: {
   values: ListFilterValues;
-  /** Where the years and branches come from. Left out, only the dates show. */
+  /** Where the years and places come from. Left out, only the dates show. */
   optionsPath?: string;
+  /** The heading of the place box, for a register that has one. */
+  place?: { label: string; all: string };
   /** Whether anything differs from how the register opened. */
   changed: boolean;
   onChange: (patch: Partial<ListFilterValues>) => void;
@@ -36,7 +38,7 @@ export function ListFilterBar({ values, optionsPath, changed, onChange, onReset 
     queryFn: async () => (await http.get<Envelope<FilterOptions>>(optionsPath!)).data.data,
     enabled: !!optionsPath,
   });
-  const set = [values.month, values.year, values.branch].filter(Boolean).length;
+  const set = [values.month, values.year, values.place].filter(Boolean).length;
 
   return (
     <View style={styles.bar}>
@@ -69,11 +71,14 @@ export function ListFilterBar({ values, optionsPath, changed, onChange, onReset 
                                   options: (data?.years ?? []).map((y) => ({ value: String(y), label: String(y) })) }}
                          value={values.year} onChange={(year) => onChange({ year })} />
           </FilterCell>
-          <FilterCell>
-            <FormControl field={{ name: "branch", label: "Branch", type: "select", filter: true, clearLabel: "All Branches",
-                                  options: (data?.branches ?? []).map((b) => ({ value: String(b.id), label: b.name })) }}
-                         value={values.branch} onChange={(branch) => onChange({ branch })} />
-          </FilterCell>
+          {place ? (
+            <FilterCell>
+              <FormControl field={{ name: "place", label: place.label, type: "select", filter: true,
+                                    clearLabel: place.all,
+                                    options: (data?.places ?? []).map((p) => ({ value: String(p.id), label: p.name })) }}
+                           value={values.place} onChange={(picked) => onChange({ place: picked })} />
+            </FilterCell>
+          ) : null}
         </FilterGrid>
       ) : null}
 

@@ -11,6 +11,7 @@ Registered under ``/api/v1/broiler/…`` by :func:`register` (called from
 """
 from __future__ import annotations
 
+import json
 from decimal import Decimal
 
 from urllib.parse import quote
@@ -18,6 +19,7 @@ from urllib.parse import quote
 from django.core.cache import cache
 from django.utils import timezone
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -29,6 +31,7 @@ from api.viewsets import V1ViewMixin, register_model
 from api.vouchers import PrefetchLines, voucher_serializer
 from Hitech_BIMS.entry_dates import date_from_query
 from user.services.list_filters import place_filter_options
+from user.services.record_reach import records_in_reach
 
 from .models import (
     Branch,
@@ -84,18 +87,110 @@ _BIRD_SALE_FILTERS = {
 }
 
 
-class BirdSaleFiltersView(V1ViewMixin, APIView):
-    """The years and branches the Bird Sales filter offers, as the web list's bar does."""
+class _ListFiltersView(V1ViewMixin, APIView):
+    """The years and places a register's filter offers, as the web list's bar does."""
 
     permission_classes = [IsAuthenticated, DocumentPermission]
-    tab_code = "bird_sale_list"
+
+    def places(self, user) -> list:
+        raise NotImplementedError
 
     def get(self, request):
-        branches = place_filter_options(request.user)["filter_branches"]
-        return Response({
-            "years": financial_years(),
-            "branches": [{"id": b.id, "name": b.branch_name} for b in branches],
-        })
+        return Response({"years": financial_years(), "places": self.places(request.user)})
+
+
+class BirdSaleFiltersView(_ListFiltersView):
+    tab_code = "bird_sale_list"
+
+    def places(self, user):
+        return [{"id": b.id, "name": b.branch_name}
+                for b in place_filter_options(user)["filter_branches"]]
+
+
+class BirdReceiptFiltersView(_ListFiltersView):
+    tab_code = "bird_sale_receipt_list"
+
+    def places(self, user):
+        options = place_filter_options(user, branches=False, warehouses=True)
+        return [{"id": w.id, "name": w.name} for w in options["filter_warehouses"]]
+
+
+_BIRD_RECEIPT_FILTERS = {
+    "from_date": _dated("date__gte"),
+    "to_date": _dated("date__lte"),
+    "warehouse": lambda qs, value: qs.filter(location_id=value) if value.isdigit() else qs,
+}
+
+
+class _ReceiptReach:
+    """Held to the user's own places, as the web receipt list is."""
+
+    def get_queryset(self):
+        return records_in_reach(self.request.user, super().get_queryset()).prefetch_related(
+            "attachments")
+
+
+class BirdSaleReceiptSerializer(serializer_factory(BirdSaleReceipt)):
+    """A receipt with what the web list shows beside it: the proof files and the
+    customer's ledger balance on that date."""
+
+    files = serializers.SerializerMethodField()
+    balance = serializers.SerializerMethodField()
+
+    def get_files(self, obj):
+        return [{"id": a.id, "label": a.caption or "Payment proof",
+                 "name": a.file.name.rsplit("/", 1)[-1], "url": a.file.url}
+                for a in obj.attachments.all() if a.file]
+
+    def get_balance(self, obj):
+        if not obj.customer_id:
+            return ""
+        from purchase.templatetags.purchase_extras import indian_currency
+        from sales.views import customer_balance_as_of, customer_balance_timelines
+
+        timelines = self.context.get("balance_timelines")
+        if timelines is None:
+            # Worked out once for the whole page of rows.
+            rows = self.parent.instance if self.parent is not None else [obj]
+            timelines = self.context["balance_timelines"] = customer_balance_timelines(
+                {r.customer_id for r in rows if r.customer_id})
+        timeline = timelines.get(obj.customer_id)
+        if timeline is None:
+            return ""
+        balance = customer_balance_as_of(timeline, obj.date)
+        if balance["debit"]:
+            return f"{indian_currency(balance['debit'])} Dr"
+        return f"{indian_currency(balance['credit'])} Cr"
+
+
+class BirdReceiptFilesView(V1ViewMixin, APIView):
+    """Payment proof on a receipt: GET lists it, POST ``files`` adds more. Both
+    are answered by the web page's own view."""
+
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "bird_sale_receipt_list"
+    record_model = BirdSaleReceipt
+    #: Filing proof is adding to a receipt, as on the website.
+    document_action = "add"
+
+    def _web(self, request, pk):
+        from .views import bird_sale_receipt_attachments
+
+        django_request = request._request
+        django_request.user = request.user
+        response = bird_sale_receipt_attachments(django_request, id=pk)
+        payload = json.loads(response.content or b"{}")
+        if response.status_code == 403:
+            raise PermissionDenied(payload.get("error") or "Not permitted.")
+        if response.status_code >= 400:
+            raise ValidationError(payload.get("error") or "Could not file that.")
+        return Response(payload, status=response.status_code)
+
+    def get(self, request, pk):
+        return self._web(request, pk)
+
+    def post(self, request, pk):
+        return self._web(request, pk)
 
 
 class BirdSaleSerializer(serializer_factory(BirdSale)):
@@ -1061,7 +1156,11 @@ def register(router) -> None:
     # since each photo needs the sale's id to hang off.
     register_model(router, "broiler/bird-sale-photos", BirdSalePhoto,
                    serializer=BirdSalePhotoSerializer, ordering=["kind", "id"])
-    register_model(router, "broiler/bird-sale-receipts", BirdSaleReceipt, cursor=True)
+    register_model(router, "broiler/bird-sale-receipts", BirdSaleReceipt, cursor=True,
+                   serializer=BirdSaleReceiptSerializer, mixins=(_ReceiptReach,),
+                   extra_filters=_BIRD_RECEIPT_FILTERS,
+                   search_fields=["receipt_no", "reference_no", "customer__name",
+                                  "farmer__farmer_name"])
 
     # --- Growing-charge settlement / batch closing (read-only) ----------
     register_model(router, "broiler/gc-settlements", GrowingChargeSettlement, read_only=True,

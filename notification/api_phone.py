@@ -87,3 +87,7 @@ class _DocumentWhatsappView(V1ViewMixin, APIView):
 
 class BirdSaleWhatsappView(_DocumentWhatsappView):
     tab_code = "bird_sale_list"
+
+
+class BirdReceiptWhatsappView(_DocumentWhatsappView):
+    tab_code = "bird_sale_receipt_list"

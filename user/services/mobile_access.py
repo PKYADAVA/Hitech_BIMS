@@ -77,7 +77,7 @@ MOBILE_ACTIONS = ["view", "add", "edit", "delete", "upload"]
 #: Upload.  A phone screen that starts attaching files belongs here.  Trip
 #: photos are not here: logging one's own trip is field work, as on the web.
 PHONE_UPLOAD_TABS = frozenset({
-    "daily_entry_list", "bird_sale_list", "farm_location_capture_list",
+    "daily_entry_list", "bird_sale_list", "bird_sale_receipt_list", "farm_location_capture_list",
     "farmer_farm_setup_request_list", "general_purchase_list",
     "petty_expense_list", "transfer_charge_list",
 })
@@ -261,6 +261,9 @@ PHONE_REPORTS = [
     ("team-attendance", "team_attendance"),
     ("daily-attendance", "daily_attendance"),
     ("attendance-register", "hr_attendance_report"),
+    ("leave-register", "hr_leave_report"),
+    ("payroll-register", "hr_payroll_report"),
+    ("employee-master", "hr_employee_report"),
 ]
 
 #: Hub tiles that deliberately have no permission mapping, and why.
@@ -314,9 +317,6 @@ WEB_SCREENS = [
     ("organization_centre_mapping", "organization_centre_mapping"),
     # Sales
     # HR
-    ("hr_leave_report", "hr_leave_report"),
-    ("hr_payroll_report", "hr_payroll_report"),
-    ("hr_employee_report", "hr_employee_report"),
     ("tracking_dashboard", "tracking_dashboard"),
     ("tracking_attendance", "tracking_attendance"),
     ("tracking_visits", "tracking_visits"),

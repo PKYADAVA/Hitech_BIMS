@@ -1,9 +1,9 @@
 import React, { useState } from "react";
-import { Image, Pressable, Text, View } from "react-native";
+import { Alert, Image, Linking, Pressable, Text, View } from "react-native";
 
 import { MEDIA_BASE_URL } from "@/config";
 import { CardView } from "@/config/catalog";
-import { fileUrl } from "@/layer/files";
+import { fileUrl, isImageFile } from "@/layer/files";
 import { makeStyles, radius, spacing, type, useTheme } from "@/theme";
 import { AppIcon, IconName } from "./AppIcon";
 import { PictureViewer } from "./PictureViewer";
@@ -136,11 +136,20 @@ export function RecordCard({
               <Pressable
                 key={`${picture.url}-${i}`}
                 style={styles.picture}
-                onPress={() => setViewing({ uri, label: picture.label })}
+                onPress={() => (isImageFile(picture.url)
+                  ? setViewing({ uri, label: picture.label })
+                  : Linking.openURL(uri).catch(() =>
+                    Alert.alert("Cannot open", "No app on this phone opens that file.")))}
                 accessibilityRole="button"
                 accessibilityLabel={`Open ${picture.label}`}
               >
-                <Image source={{ uri }} style={styles.thumb} resizeMode="cover" />
+                {isImageFile(picture.url) ? (
+                  <Image source={{ uri }} style={styles.thumb} resizeMode="cover" />
+                ) : (
+                  <View style={[styles.thumb, styles.fileThumb]}>
+                    <AppIcon name="file-document-outline" size={28} color={colors.danger} />
+                  </View>
+                )}
                 <Text style={styles.pictureLabel} numberOfLines={2}>{picture.label}</Text>
               </Pressable>
             );
@@ -199,6 +208,7 @@ const useStyles = makeStyles((colors) => ({
   figureLabel: { ...type.caption, fontSize: 10, lineHeight: 13, color: colors.textMuted },
   pictures: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.sm },
   picture: { width: 72, gap: 2 },
+  fileThumb: { alignItems: "center", justifyContent: "center" },
   thumb: {
     width: 72, height: 72, borderRadius: radius.md,
     borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceAlt,

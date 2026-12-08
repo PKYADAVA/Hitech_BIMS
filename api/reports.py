@@ -9,6 +9,7 @@ Each returns the same generic shape so one mobile screen renders any report::
 from __future__ import annotations
 
 from datetime import date, timedelta
+from decimal import Decimal
 
 from django.db.models import Count, Sum
 from django.utils import formats, timezone
@@ -23,8 +24,9 @@ from api.viewsets import V1ViewMixin, scope_api_queryset
 from broiler.models import BirdSale, Branch, BroilerBatch, BroilerFarm, DailyEntry
 from broiler.views_farmer_ledger import _ledger, _reconciliation, _visible_farmers
 from Hitech_BIMS.entry_dates import date_from_query
-from hr.models import Department, Designation, Employee
+from hr.models import Department, Designation, Employee, PayrollPeriod
 from hr.services import reports as hr_reports
+from hr.services.leave_balance import leave_balance
 from hr.views import (_attendance_kpis, _attendance_rows, _employees_for, _month_of,
                       team_attendance_data)
 from hatchery.models import (
@@ -715,6 +717,43 @@ class TeamAttendanceReportView(ReportView):
         return Response(body)
 
 
+def _month_filters(year, month):
+    today = timezone.localdate()
+    return [
+        _select("month", "Month",
+                [(i, date(2000, i, 1).strftime("%B")) for i in range(1, 13)],
+                str(month), placeholder="This month"),
+        _select("year", "Year",
+                [(y, str(y)) for y in range(today.year - 5, today.year + 1)],
+                str(year), placeholder="This year"),
+    ]
+
+
+def _staff_filters(params):
+    """The employee pickers every HR register's web filter bar offers."""
+    def value(name):
+        return params.get(name) or ""
+
+    return [
+        _select("department", "Department",
+                [(d.id, d.name) for d in
+                 Department.objects.filter(is_active=True).order_by("name")],
+                value("department")),
+        _select("employee", "Employee",
+                [(e.id, e.full_name) for e in
+                 Employee.objects.exclude(relieve=True).order_by("full_name")],
+                value("employee")),
+        _select("designation", "Designation",
+                [(d.id, d.title) for d in Designation.objects.order_by("title")],
+                value("designation"), more=True),
+        _select("warehouse", "Warehouse",
+                [(w.id, w.name) for w in Warehouse.objects.order_by("name")],
+                value("warehouse"), more=True),
+        _select("include_relieved", "Relieved staff", [("1", "Include relieved")],
+                value("include_relieved"), placeholder="Leave out", more=True),
+    ]
+
+
 class AttendanceRegisterReportView(ReportView):
     """GET /reports/attendance-register — a month, one card per employee.
 
@@ -735,8 +774,8 @@ class AttendanceRegisterReportView(ReportView):
         for r in data:
             row = {
                 "employee": r["employee"].full_name,
-                "present_days": f"{r['present_days']:g}",
-                "leave_days": f"{r['leave_days']:g}",
+                "present_days": f"{float(r['present_days']):g}",
+                "leave_days": f"{float(r['leave_days']):g}",
                 "worked_hours": f"{r['worked_hours']:g}",
                 "ot_hours": f"{r['ot_hours']:g}",
             }
@@ -746,46 +785,159 @@ class AttendanceRegisterReportView(ReportView):
             rows.append(_filled(row))
 
         today = timezone.localdate()
-
-        def value(name):
-            return params.get(name) or ""
-
         return Response({
             "generated": str(today),
             "formatted": True,
             "labels": {"ot_hours": "Overtime Hours"},
-            "filters": [
-                _select("month", "Month",
-                        [(i, date(2000, i, 1).strftime("%B")) for i in range(1, 13)],
-                        str(month), placeholder="This month"),
-                _select("year", "Year",
-                        [(y, str(y)) for y in range(today.year - 5, today.year + 1)],
-                        str(year), placeholder="This year"),
-                _select("department", "Department",
-                        [(d.id, d.name) for d in
-                         Department.objects.filter(is_active=True).order_by("name")],
-                        value("department")),
-                _select("employee", "Employee",
-                        [(e.id, e.full_name) for e in
-                         Employee.objects.exclude(relieve=True).order_by("full_name")],
-                        value("employee")),
-                _select("designation", "Designation",
-                        [(d.id, d.title) for d in Designation.objects.order_by("title")],
-                        value("designation"), more=True),
-                _select("warehouse", "Warehouse",
-                        [(w.id, w.name) for w in Warehouse.objects.order_by("name")],
-                        value("warehouse"), more=True),
-                _select("include_relieved", "Relieved staff", [("1", "Include relieved")],
-                        value("include_relieved"), placeholder="Leave out", more=True),
-            ],
+            "filters": _month_filters(year, month) + _staff_filters(params),
             "totals": {
                 "Employees": len(rows),
-                "Present days": f"{sum(r['present_days'] for r in data):g}",
-                "Leave days": f"{sum(r['leave_days'] for r in data):g}",
+                "Present days": f"{float(sum(r['present_days'] for r in data)):g}",
+                "Leave days": f"{float(sum(r['leave_days'] for r in data)):g}",
                 "Worked hours": f"{round(sum(r['worked_hours'] for r in data), 1):g}",
                 "Overtime hours": f"{round(sum(r['ot_hours'] for r in data), 1):g}",
             },
             "note": f"{date(year, month, 1):%B %Y}. Day numbers are listed against each mark.",
+            "rows": rows,
+            "empty": "No employees match these filters.",
+        })
+
+
+class LeaveRegisterReportView(ReportView):
+    """GET /reports/leave-register — HR > Reports > Leave Register.
+
+    The web page's rows and filters, opening on this calendar year as it does.
+    Narrowed to one person, it also states their balances.
+    """
+
+    tab_code = "hr_leave_report"
+
+    def get(self, request):
+        params = request.query_params
+        today = timezone.localdate()
+        from_raw = (params.get("from_date") or "").strip()
+        to_raw = (params.get("to_date") or "").strip()
+        if not from_raw and not to_raw:
+            from_raw = date(today.year, 1, 1).isoformat()
+            to_raw = date(today.year, 12, 31).isoformat()
+        from_date, to_date = date_from_query(from_raw), date_from_query(to_raw)
+        status = (params.get("status") or "").strip()
+
+        employees = list(_employees_for(params))
+        data = hr_reports.leave_register(from_date, to_date, employees, status=status)
+        rows = [_filled({
+            "employee": r["employee"].full_name,
+            "status": r["status"],
+            "code": f"#{r['employee'].employee_id}",
+            "leave_type": r["category"],
+            "duration": r["duration"],
+            "days": str(r["day_count"]),
+            "paid": "Paid" if r["counts_paid"] else "Unpaid",
+            "dates": ", ".join(d.strftime("%d %b") for d in r["dates"]),
+            "reason": r["reason"],
+        }) for r in data]
+
+        note = ""
+        if len(employees) == 1:
+            year = (to_date or today).year
+            lines = [f"{b['name']}: {float(b['entitled']):g} entitled, {float(b['taken']):g} taken, "
+                     f"{float(b['balance']):g} left"
+                     for b in leave_balance(employees[0], year)]
+            if lines:
+                note = "\n".join([f"{employees[0].full_name} — balance for {year}"] + lines)
+
+        return Response({
+            "generated": str(today),
+            "formatted": True,
+            "filters": [
+                {"name": "from_date", "label": "Date From", "type": "date", "value": from_raw},
+                {"name": "to_date", "label": "Date To", "type": "date", "value": to_raw},
+                _select("status", "Status",
+                        [(s, s) for s in ("Approved", "Pending", "Rejected")], status),
+            ] + _staff_filters(params),
+            "totals": {"Requests": len(rows), "Days": sum(r["day_count"] for r in data)},
+            "note": note,
+            "rows": rows,
+            "empty": "No leave requests match these filters.",
+        })
+
+
+class PayrollRegisterReportView(ReportView):
+    """GET /reports/payroll-register — HR > Reports > Payroll Register."""
+
+    tab_code = "hr_payroll_report"
+
+    def get(self, request):
+        params = request.query_params
+        year, month = _month_of(params)
+        data = hr_reports.payroll_register(year, month, list(_employees_for(params)))
+        totals = hr_reports.sum_rows(data, "days", "gross", "payable", "deductions",
+                                     "net", "recovered")
+        rows = [_filled({
+            "employee": r["employee"].full_name,
+            "net_pay": indian_currency(r["net"]),
+            "code": f"#{r['employee'].employee_id}",
+            "days_worked": str(r["days"]),
+            "gross": indian_currency(r["gross"]),
+            "payable": indian_currency(r["payable"]),
+            "deductions": indian_currency(r["deductions"]),
+            "advance_recovery": ", ".join(
+                f"{x['advance_no']} — ₹{indian_currency(x['amount'])}" for x in r["recoveries"]),
+        }) for r in data]
+        month_name = date(year, month, 1).strftime("%B %Y")
+        note = (f"{month_name} is locked — these figures are final."
+                if PayrollPeriod.is_locked(year, month) else f"{month_name}.")
+        return Response({
+            "generated": str(timezone.localdate()),
+            "formatted": True,
+            "filters": _month_filters(year, month) + _staff_filters(params),
+            "totals": {
+                "Employees": len(rows),
+                "Days worked": f"{totals['days']:g}",
+                "Gross": indian_currency(totals["gross"]),
+                "Payable": indian_currency(totals["payable"]),
+                "Deductions": indian_currency(totals["deductions"]),
+                "Advance recovered": indian_currency(totals["recovered"]),
+                "Net Pay": indian_currency(totals["net"]),
+            },
+            "note": note,
+            "rows": rows,
+            "empty": "No payroll has been generated for this month.",
+        })
+
+
+class EmployeeMasterReportView(ReportView):
+    """GET /reports/employee-master — HR > Reports > Employee Master."""
+
+    tab_code = "hr_employee_report"
+
+    def get(self, request):
+        params = request.query_params
+        employees = list(_employees_for(params))
+        rows = [_filled({
+            "employee": e.full_name or f"#{e.employee_id}",
+            "status": "Relieved" if e.relieve else "Active",
+            "code": f"#{e.employee_id}",
+            "designation": e.designation.title if e.designation_id else "",
+            "department": e.department.name if e.department_id else "",
+            "shift": e.shift.name if e.shift_id else "",
+            "branch": e.warehouse.name if e.warehouse_id else "",
+            "date_of_joining": _day(e.date_of_joining),
+            "salary": indian_currency(e.salary) if e.salary is not None else "",
+            "salary_type": e.salary_type,
+        }) for e in employees]
+        relieved = sum(1 for e in employees if e.relieve)
+        return Response({
+            "generated": str(timezone.localdate()),
+            "formatted": True,
+            "filters": _staff_filters(params),
+            "totals": {
+                "Employees": len(rows),
+                "Active": len(rows) - relieved,
+                "Relieved": relieved,
+                "Total salary": indian_currency(
+                    sum((Decimal(str(e.salary or 0)) for e in employees), Decimal("0"))),
+            },
             "rows": rows,
             "empty": "No employees match these filters.",
         })

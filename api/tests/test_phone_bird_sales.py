@@ -121,5 +121,5 @@ class PhoneBirdSaleFilterTests(TestCase):
 
     def test_the_filter_offers_the_branches(self):
         data = self.get("/api/v1/broiler/bird-sale-filters")
-        self.assertEqual(data["branches"], [{"id": self.farm.branch_id, "name": "Akbarpur"}])
+        self.assertEqual(data["places"], [{"id": self.farm.branch_id, "name": "Akbarpur"}])
         self.assertIsInstance(data["years"], list)

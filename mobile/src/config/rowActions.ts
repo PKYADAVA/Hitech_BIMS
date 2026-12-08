@@ -16,8 +16,11 @@ import { RecordAction } from "@/components/RecordCard";
  */
 export type RowActionNavigate = (
   screen: "SupervisorTripForm" | "FarmCaptureFill" | "BirdSalePhotos" | "HatchSettingForm"
-    | "SendWhatsapp",
-  params: { row: Row; ending?: boolean; completing?: boolean; module?: string },
+    | "SendWhatsapp" | "RecordFiles",
+  params: {
+    row?: Row; ending?: boolean; completing?: boolean; module?: string;
+    path?: string; listPath?: string; title?: string; hint?: string;
+  },
 ) => void;
 
 /** What the asker may do here, so each action gates itself the way the ERP
@@ -28,8 +31,8 @@ export interface RowActionPerms {
   delete: boolean;
   /** Attaching files. Left out means no opinion, so older callers still work. */
   upload?: boolean;
-  /** Sending the record's document on WhatsApp. */
-  whatsapp?: boolean;
+  /** The document type, when the record may be sent on WhatsApp. */
+  whatsapp?: string;
 }
 
 /**
@@ -134,17 +137,32 @@ function completeHatchAction(row: Row, navigate: RowActionNavigate): RecordActio
 }
 
 /**
- * The register's WhatsApp button. Only a sale to a customer has somebody to
- * send it to; a farmer's lifting shows the button greyed, as the web register
- * offers none.
+ * The register's WhatsApp button. Only a customer's document has somebody to
+ * send it to; a farmer's shows the button greyed, as the web register offers
+ * none.
  */
-function birdSaleWhatsappAction(row: Row, navigate: RowActionNavigate): RecordAction {
+function customerWhatsappAction(row: Row, navigate: RowActionNavigate, module: string): RecordAction {
   return {
     key: "whatsapp",
     label: "WhatsApp",
     icon: "whatsapp",
     disabled: row.sale_type !== "customer",
-    onPress: () => navigate("SendWhatsapp", { row, module: "bird_sale" }),
+    onPress: () => navigate("SendWhatsapp", { row, module }),
+  };
+}
+
+/** Bank slip, UPI screenshot or scanned cheque, added to a receipt already filed. */
+function paymentProofAction(row: Row, navigate: RowActionNavigate): RecordAction {
+  return {
+    key: "upload",
+    label: "Upload",
+    icon: "cloud-upload-outline",
+    onPress: () => navigate("RecordFiles", {
+      path: `/broiler/bird-sale-receipts/${row.id}/attachments`,
+      listPath: "/broiler/bird-sale-receipts/",
+      title: `Payment Proof · ${row.receipt_no ?? ""}`,
+      hint: "Bank slip, UPI screenshot or scanned cheque. Pictures and PDF.",
+    }),
   };
 }
 
@@ -166,7 +184,12 @@ export function extraRowActions(
     // And on Upload: the server refuses every photo from someone without it,
     // so the action would only lead to a screen that fails.
     const out = perms.add && perms.upload !== false ? [uploadPhotosAction(row, navigate)] : [];
-    if (perms.whatsapp) out.push(birdSaleWhatsappAction(row, navigate));
+    if (perms.whatsapp) out.push(customerWhatsappAction(row, navigate, perms.whatsapp));
+    return out;
+  }
+  if (resourceKey === "broiler-sale-receipts") {
+    const out = perms.add && perms.upload !== false ? [paymentProofAction(row, navigate)] : [];
+    if (perms.whatsapp) out.push(customerWhatsappAction(row, navigate, perms.whatsapp));
     return out;
   }
   if (resourceKey === "broiler-farm-location-capture") {

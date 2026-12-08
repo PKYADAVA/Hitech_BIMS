@@ -42,7 +42,7 @@ describe("extraRowActions", () => {
   it("opens the photo screen with the sale it was pressed on", () => {
     const seen: { screen: string; row: Row }[] = [];
     const spy: RowActionNavigate = (screen, params) =>
-      seen.push({ screen, row: params.row });
+      seen.push({ screen, row: params.row as Row });
     extraRowActions("broiler-bird-sales", sale, spy, all)[0].onPress();
     expect(seen).toEqual([{ screen: "BirdSalePhotos", row: sale }]);
   });

@@ -14,6 +14,7 @@ import { Row } from "@/api/types";
 import { BadgeTone } from "@/components/ui";
 import { colors } from "@/theme";
 import { formatDate, formatDateTime, formatMoney, formatNumber, joinParts, pick } from "@/utils/format";
+import { birdReceiptCard } from "./birdReceiptCard";
 import { birdSaleCard } from "./birdSaleCard";
 
 export type ModuleKey =
@@ -37,7 +38,7 @@ export interface CardView {
   fields?: CardField[];
   /** The record's numbers, side by side in one tinted strip. */
   figures?: [label: string, value: string][];
-  /** Uploaded pictures, shown as thumbnails. */
+  /** Uploaded pictures, shown as thumbnails; anything else (a PDF) as a file to open. */
   pictures?: { url: string; label: string }[];
 }
 
@@ -88,11 +89,15 @@ export interface ResourceConfig {
   searchKeys: string[];
   card: (row: Row) => CardView;
   /**
-   * The register is filtered by the server (from_date, to_date, branch, search)
-   * and offers the web's Month, Year and Branch; this names where the years and
-   * branches come from. Without it the loaded rows are filtered on the phone.
+   * The register has the web's filter bar: the server answers from_date,
+   * to_date, the place and search, and this names where the years and places
+   * come from. Without it only the dates go to the server.
    */
   filterOptionsPath?: string;
+  /** The place the web bar filters by: its query name and its heading. */
+  placeFilter?: { param: "branch" | "warehouse"; label: string; all: string };
+  /** The WhatsApp document type behind the register's send button. */
+  whatsappModule?: string;
   children?: ChildConfig[];
   /**
    * Collapse the list into groups instead of one card per record.
@@ -287,6 +292,8 @@ const broilerResources: ResourceConfig[] = [
     dateField: "date",
     searchKeys: ["sale_no", "doc_no", "vehicle", "driver"],
     filterOptionsPath: "/broiler/bird-sale-filters",
+    placeFilter: { param: "branch", label: "Branch", all: "All Branches" },
+    whatsappModule: "bird_sale",
     card: birdSaleCard,
   },
   {
@@ -326,12 +333,11 @@ const broilerResources: ResourceConfig[] = [
     accent: B,
     emptyMessage: "No bird receipts yet.",
     dateField: "date",
-    searchKeys: ["receipt_no", "reference_no"],
-    card: (r) => ({
-      title: pick(r, ["receipt_no"], `Receipt #${r.id}`),
-      subtitle: joinParts([pick(r, ["customer_label", "farmer_label"]), formatDate(r.date), pick(r, ["mode"])]),
-      trailing: !isBlank(r.amount) ? { value: formatMoney(r.amount) } : undefined,
-    }),
+    searchKeys: ["receipt_no", "reference_no", "customer_label", "farmer_label"],
+    filterOptionsPath: "/broiler/bird-receipt-filters",
+    placeFilter: { param: "warehouse", label: "Warehouse", all: "All Warehouses" },
+    whatsappModule: "bird_receipt",
+    card: birdReceiptCard,
   },
   {
     key: "broiler-farms",
@@ -2757,6 +2763,9 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
       { key: "team-attendance", title: "Team Attendance", icon: "account-group", path: "/reports/team-attendance", section: "Attendance" },
       { key: "daily-attendance", title: "Daily Attendance", icon: "calendar-today", path: "/reports/daily-attendance", section: "Attendance" },
       { key: "attendance-register", title: "Attendance Register", icon: "calendar-check-outline", path: "/reports/attendance-register" },
+      { key: "leave-register", title: "Leave Register", icon: "calendar-remove-outline", path: "/reports/leave-register" },
+      { key: "payroll-register", title: "Payroll Register", icon: "cash-register", path: "/reports/payroll-register" },
+      { key: "employee-master", title: "Employee Master", icon: "card-account-details-outline", path: "/reports/employee-master" },
       { key: "supervisor-trip", title: "Supervisor Trip Report", icon: "map-marker-path", webReportName: "supervisor_trip_report" },
     ],
   },

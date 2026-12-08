@@ -18,7 +18,7 @@ from account.models import ChartOfAccount
 from api.serializers import serializer_factory
 from inventory.api import (FarmBatchListView, StockTransferItemLookupView,
                            StockTransferStockLookupView)
-from broiler.api import BirdSaleFiltersView
+from broiler.api import BirdReceiptFilesView, BirdReceiptFiltersView, BirdSaleFiltersView
 from broiler.api import (
     BatchShedLookupView,
     BirdSaleFarmLookupView,
@@ -69,7 +69,7 @@ from notification.api import (
     SmsTransactionPreviewView,
     SmsTransactionSendView,
 )
-from notification.api_phone import BirdSaleWhatsappView
+from notification.api_phone import BirdReceiptWhatsappView, BirdSaleWhatsappView
 from notification.models import (SmsMessage, SmsSettings, SmsTemplate, WhatsappMessage,
                                  WhatsappTemplate)
 from purchase.models import Supplier
@@ -107,6 +107,9 @@ from .reports import (
     DailyAttendanceReportView,
     TeamAttendanceReportView,
     AttendanceRegisterReportView,
+    LeaveRegisterReportView,
+    PayrollRegisterReportView,
+    EmployeeMasterReportView,
     MortalityTrendReportView,
 )
 from .monitoring import MobileEventsView
@@ -271,11 +274,19 @@ urlpatterns = [
     path("reports/petty-expense", PettyExpenseReportView.as_view(), name="report-petty-expense"),
     path("reports/petty-cash", PettyCashStatementReportView.as_view(), name="report-petty-cash"),
     path("broiler/bird-sale-filters", BirdSaleFiltersView.as_view(), name="bird-sale-filters"),
+    path("broiler/bird-receipt-filters", BirdReceiptFiltersView.as_view(), name="bird-receipt-filters"),
+    path("broiler/bird-sale-receipts/<int:pk>/attachments", BirdReceiptFilesView.as_view(),
+         name="bird-receipt-files"),
+    path("whatsapp/document/bird_receipt/<int:doc_id>", BirdReceiptWhatsappView.as_view(),
+         name="whatsapp-document-bird-receipt"),
     path("whatsapp/document/bird_sale/<int:doc_id>", BirdSaleWhatsappView.as_view(),
          name="whatsapp-bird-sale"),
     path("reports/team-attendance", TeamAttendanceReportView.as_view(), name="report-team-attendance"),
     path("reports/daily-attendance", DailyAttendanceReportView.as_view(), name="report-daily-attendance"),
     path("reports/attendance-register", AttendanceRegisterReportView.as_view(), name="report-attendance-register"),
+    path("reports/leave-register", LeaveRegisterReportView.as_view(), name="report-leave-register"),
+    path("reports/payroll-register", PayrollRegisterReportView.as_view(), name="report-payroll-register"),
+    path("reports/employee-master", EmployeeMasterReportView.as_view(), name="report-employee-master"),
     # SMS actions (not plain CRUD) — declared before the router so they win.
     path("sms/templates/<int:pk>/send", SmsTemplateSendView.as_view(), name="sms-template-send"),
     path("sms/messages/<int:pk>/retry", SmsMessageRetryView.as_view(), name="sms-message-retry"),

@@ -399,7 +399,7 @@ UNSCOPED_API_MODELS = {
 
     # Not yet scoped, and each needs its web view checked first. Listed so the
     # gap is visible rather than implied by absence.
-    "broiler.BirdSaleReceipt": "The web does not scope it either (checked 2026-08-02)",
+    "broiler.BirdSaleReceipt": "Narrowed by records_in_reach in broiler.api, as the web list is",
     "broiler.BroilerDisease": "The web does not scope it either",
     "broiler.BroilerLine": "The web does not scope it either",
     "broiler.GrowingChargeScheme": "The web does not scope it either",
