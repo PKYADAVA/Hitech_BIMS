@@ -12,19 +12,21 @@ import { FormControl } from "./form";
 
 interface FilterOptions {
   years: number[];
-  places: Record<string, { id: number; name: string }[]>;
+  places: Record<string, { id: number | string; name: string }[]>;
 }
 
 /**
  * The boxes above a register: From and To, and where the register has them on
  * the website, Month, Year and its place boxes behind "More filters".
  */
-export function ListFilterBar({ values, optionsPath, places, changed, onChange, onReset }: {
+export function ListFilterBar({ values, optionsPath, places, dated = true, changed, onChange, onReset }: {
   values: ListFilterValues;
   /** Where the years and places come from. Left out, only the dates show. */
   optionsPath?: string;
   /** The place boxes, for a register that has any. */
   places?: { param: string; label: string; all: string }[];
+  /** False for a register with no date column: its place boxes alone, always open. */
+  dated?: boolean;
   /** Whether anything differs from how the register opened. */
   changed: boolean;
   onChange: (patch: Partial<ListFilterValues>) => void;
@@ -48,6 +50,7 @@ export function ListFilterBar({ values, optionsPath, places, changed, onChange, 
 
   return (
     <View style={styles.bar}>
+      {dated ? (
       <View style={styles.dates}>
         <View style={styles.date}>
           <FormControl field={{ name: "from", label: "From", type: "date", filter: true }}
@@ -64,9 +67,11 @@ export function ListFilterBar({ values, optionsPath, places, changed, onChange, 
           </Pressable>
         ) : null}
       </View>
+      ) : null}
 
-      {optionsPath && open ? (
+      {optionsPath && (open || !dated) ? (
         <FilterGrid>
+          {dated ? (<>
           <FilterCell>
             <FormControl field={{ name: "month", label: "Month", type: "select", filter: true,
                                   options: MONTHS, clearLabel: "All" }}
@@ -77,6 +82,7 @@ export function ListFilterBar({ values, optionsPath, places, changed, onChange, 
                                   options: (data?.years ?? []).map((y) => ({ value: String(y), label: String(y) })) }}
                          value={values.year} onChange={(year) => onChange({ year })} />
           </FilterCell>
+          </>) : null}
           {(places ?? []).map((box) => (
             <FilterCell key={box.param}>
               <FormControl field={{ name: box.param, label: box.label, type: "select", filter: true,
@@ -90,13 +96,15 @@ export function ListFilterBar({ values, optionsPath, places, changed, onChange, 
         </FilterGrid>
       ) : null}
 
-      {optionsPath ? (
+      {optionsPath && (dated || changed) ? (
         <View style={styles.under}>
-          <Pressable onPress={() => setOpen((o) => !o)} accessibilityRole="button" hitSlop={10}>
-            <Text style={styles.link}>
-              {open ? "Fewer filters" : "More filters"}{set ? ` (${set} set)` : ""}
-            </Text>
-          </Pressable>
+          {dated ? (
+            <Pressable onPress={() => setOpen((o) => !o)} accessibilityRole="button" hitSlop={10}>
+              <Text style={styles.link}>
+                {open ? "Fewer filters" : "More filters"}{set ? ` (${set} set)` : ""}
+              </Text>
+            </Pressable>
+          ) : <View />}
           {changed ? (
             <Pressable onPress={onReset} accessibilityRole="button" hitSlop={10}>
               <Text style={styles.link}>Reset</Text>

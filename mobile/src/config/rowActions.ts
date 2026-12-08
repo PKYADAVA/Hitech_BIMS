@@ -195,6 +195,22 @@ export function extraRowActions(
     if (perms.whatsapp) out.push(customerWhatsappAction(row, navigate, perms.whatsapp));
     return out;
   }
+  if (resourceKey === "broiler-daily-entries") {
+    return perms.add && perms.upload !== false ? [filesAction(navigate, {
+      path: `/broiler/daily-entries/${row.id}/attachments`,
+      listPath: "/broiler/daily-entries/",
+      title: `Attachments · ${row.entry_no ?? ""}`,
+      hint: "Photo or document for this day. Pictures and PDF.",
+    })] : [];
+  }
+  if (resourceKey === "broiler-medicine-vaccine") {
+    return perms.add && perms.upload !== false ? [filesAction(navigate, {
+      path: `/broiler/medicine-vaccine-entries/${row.id}/attachments`,
+      listPath: "/broiler/medicine-vaccine-entries/",
+      title: `Attachments · ${row.entry_no ?? ""}`,
+      hint: "Medicine bill, label or photo. Pictures and PDF.",
+    })] : [];
+  }
   if (resourceKey === "broiler-chicks-placement") {
     return perms.add && perms.upload !== false ? [filesAction(navigate, {
       path: `/broiler/chicks-placement/${row.id}/attachments`,
@@ -215,10 +231,19 @@ export function extraRowActions(
     // Same eraser as the location capture register above, but only while the
     // request is still a Draft — once submitted, the pin is part of what a
     // reviewer is approving, same rule the web register enforces server-side.
+    const out: RecordAction[] = [];
     if (row.status === "draft" && perms.edit && handlers?.clearLocation) {
-      return [clearLocationAction(row, () => handlers.clearLocation!(row))];
+      out.push(clearLocationAction(row, () => handlers.clearLocation!(row)));
     }
-    return [];
+    if (perms.add && perms.upload !== false) {
+      out.push(filesAction(navigate, {
+        path: `/broiler/farmer-farm-setup-requests/${row.id}/attachments`,
+        listPath: "/broiler/farmer-farm-setup-requests/",
+        title: `Attachments · ${row.request_no ?? ""}`,
+        hint: "Any paper or photo for this request. Pictures and PDF.",
+      }));
+    }
+    return out;
   }
   if (resourceKey === "hatchery-hatch-settings") {
     return perms.add ? [completeHatchAction(row, navigate)] : [];

@@ -4,7 +4,7 @@
  * The hub draws them; the strip under an opened screen's header draws the
  * other tiles of the same section. One list, so the two cannot disagree.
  */
-import { REPORT_TABS, RESOURCE_TABS } from "@/api/permissions";
+import { REPORT_TABS, RESOURCE_TABS, TAB_ORDER } from "@/api/permissions";
 import { MODULES, ModuleKey, ReportLink, RESOURCES } from "./catalog";
 import { mergeWebScreens, WebScreen, webScreensFor } from "./webScreens";
 
@@ -38,6 +38,24 @@ const ICON_COLOURS = [
 ];
 
 export const iconColour = (position: number) => ICON_COLOURS[position % ICON_COLOURS.length];
+
+const MENU_PLACE = new Map(TAB_ORDER.map((tab, at) => [tab, at]));
+const LAST = Number.MAX_SAFE_INTEGER;
+
+/** Where a tab sits in the ERP's menu; anything the menu does not list goes after. */
+export const menuPlace = (tab: string | undefined) => (tab ? MENU_PLACE.get(tab) ?? LAST : LAST);
+
+const tileTab = (tile: HubTile) =>
+  RESOURCE_TABS[tile.key] ?? REPORT_TABS[tile.key]
+  ?? (tile.key.startsWith("web-") ? tile.key.slice(4) : undefined);
+
+/** Sections and the tiles in them, in the order of the ERP's menu. */
+function inMenuOrder(sections: HubSection[]): HubSection[] {
+  const place = (tile: HubTile) => menuPlace(tileTab(tile));
+  for (const section of sections) section.tiles.sort((a, b) => place(a) - place(b));
+  const first = (section: HubSection) => (section.tiles.length ? place(section.tiles[0]) : LAST);
+  return sections.sort((a, b) => first(a) - first(b));
+}
 
 /** Where opening a report goes: its own screen, else its web page, else the report screen. */
 export function reportTarget(rep: ReportLink): HubTarget | null {
@@ -112,6 +130,8 @@ export function buildSections(
     }),
     (w, tiles) => ({ key: w.section, label: w.section, icon: tiles[0].icon, tiles }),
   ));
+
+  inMenuOrder(sections);
 
   if (mod.tools && mod.tools.length > 0) {
     sections.push({

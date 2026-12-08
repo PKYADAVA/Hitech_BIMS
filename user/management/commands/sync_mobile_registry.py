@@ -13,11 +13,13 @@ Tests already compare the two, so drift is caught either way. This makes it a
 one-command fix rather than a hand edit in a second file that is easy to forget
 — which is how inventory and account went unmapped for a day.
 """
+import re
 from pathlib import Path
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
+from user.access import MODULE_REGISTRY, URLNAME_TO_TAB
 from user.services.mobile_access import PHONE_REPORTS, PHONE_SCREENS
 
 CLIENT = Path(settings.BASE_DIR) / "mobile" / "src" / "api" / "permissions.ts"
@@ -51,6 +53,36 @@ def _render(pairs, indent="  "):
     return "\n".join(lines)
 
 
+def menu_order():
+    """Every tab code as the ERP's top menu lists it.
+
+    The access registry's order, except where the menu's own links run in a
+    different order within a section; the menu is what people see.
+    """
+    menu = (Path(settings.BASE_DIR) / "templates" / "main_top_navbar.html").read_text(encoding="utf-8")
+    menu = re.sub(r"\{% comment %\}.*?\{% endcomment %\}|\{#.*?#\}|<!--.*?-->", "", menu, flags=re.S)
+    linked = {}
+    for at, name in enumerate(re.findall(r"""\{% url ['"]([\w:]+)['"]""", menu)):
+        if name in URLNAME_TO_TAB:
+            linked.setdefault(URLNAME_TO_TAB[name], at)
+    out = []
+    for module in MODULE_REGISTRY:
+        for section in module["sections"]:
+            codes = [tab[0] for tab in section["tabs"]]
+            shown = iter(sorted((c for c in codes if c in linked), key=linked.get))
+            out.extend(next(shown) if code in linked else code for code in codes)
+    return out
+
+
+def _splice_list(text, const, items):
+    """Replace the body of ``export const <const>: string[] = [ … ];``."""
+    start = text.index(f"export const {const}")
+    open_bracket = text.index("= [", start) + 2
+    close = text.index("\n];", open_bracket)
+    body = "\n".join(f'  "{item}",' for item in items)
+    return text[: open_bracket + 1] + "\n" + body + text[close:]
+
+
 def _splice(text, const, body):
     """Replace the body of ``export const <const>: … = { … };``."""
     start = text.index(f"export const {const}")
@@ -74,6 +106,7 @@ class Command(BaseCommand):
         original = CLIENT.read_text(encoding="utf-8")
         updated = _splice(original, "RESOURCE_TABS", _render(PHONE_SCREENS))
         updated = _splice(updated, "REPORT_TABS", _render(PHONE_REPORTS))
+        updated = _splice_list(updated, "TAB_ORDER", menu_order())
 
         if updated == original:
             self.stdout.write(self.style.SUCCESS("Client registry is up to date."))

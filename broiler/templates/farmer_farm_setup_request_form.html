@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 
-{% block title %}Farmer & Farm Setup Request - BIMS{% endblock %}
+{% block title %}New Farm Setup Request - BIMS{% endblock %}
 {% block nav %}{% include 'main_top_navbar.html' with active_tab='broiler' %}{% endblock %}
 {% block content %}
 {% include '_subnav.html' with module='broiler_transaction' active_tab='farmer_farm_setup_request' %}
 
 <div class="page-header">
     <div class="page-header-main">
-      <div class="page-header-title"><i class="fas fa-user-plus"></i> New Farmer &amp; Farm Setup</div>
+      <div class="page-header-title"><i class="fas fa-user-plus"></i> New Farm Setup Request</div>
       <div class="page-header-subtitle" id="request-no-line">{% if next_request_no %}Next: {{ next_request_no }}{% endif %}</div>
     </div>
     <div class="page-header-right">
@@ -24,11 +24,11 @@
   <div class="row g-3">
     <div class="col-lg-6">
       <div class="card mb-3 h-100">
-        <div class="card-header"><i class="fas fa-map-marker-alt text-success"></i> 1. Farm Location &amp; GPS Tagging</div>
+        <div class="card-header"><i class="fas fa-map-marker-alt text-success"></i> 1. Farm Location &amp; Geo Positioning</div>
         <div class="card-body">
           <div class="d-flex gap-2 mb-3">
-            <button type="button" class="btn btn-outline-success flex-fill" id="capture-gps"><i class="fas fa-location-crosshairs"></i> Capture GPS Location</button>
-            <span class="badge bg-success align-self-center d-none" id="gps-locked"><i class="fas fa-check"></i> GPS Locked</span>
+            <button type="button" class="btn btn-outline-success flex-fill" id="capture-gps"><i class="fas fa-location-crosshairs"></i> Capture Geo Positioning</button>
+            <span class="badge bg-success align-self-center d-none" id="gps-locked"><i class="fas fa-check"></i> Position Locked</span>
           </div>
           <div class="small text-muted mb-3" id="gps-note"></div>
           <div class="row g-2 mb-2">

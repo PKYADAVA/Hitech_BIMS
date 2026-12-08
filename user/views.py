@@ -330,7 +330,7 @@ def mobile_access(request):
     """
     from .models import GroupMobileAccess, GroupMobileTabPermission
     from .services.mobile_access import (all_modules, governed_tabs,
-                                         superuser_only_members)
+                                         rearranged, superuser_only_members)
 
     titles = {key: title for key, title, *_ in all_modules()}
     total = len(titles)
@@ -341,7 +341,11 @@ def mobile_access(request):
         screens = list(GroupMobileTabPermission.objects.filter(group=group))
         if not saved and not screens:
             continue
-        on = [r for r in sorted(saved, key=lambda r: r.position) if r.enabled]
+        menu = list(titles)
+        chosen = rearranged({r.module_key: r.position for r in saved})
+        on = [r for r in sorted(saved, key=lambda r: (r.position if chosen else 0,
+                                                     menu.index(r.module_key) if r.module_key in menu else 99))
+              if r.enabled]
         members, supers = superuser_only_members(group)
         rows.append({
             "group": group,
@@ -375,7 +379,7 @@ def mobile_access_form(request):
     from .services.mobile_access import (MOBILE_ACTIONS, all_modules,
                                          group_screen_perms, screens_by_module,
                                          screen_tree, superuser_only_members,
-                                         unbuilt_by_module)
+                                         unbuilt_by_module, rearranged)
 
     modules = all_modules()
     sections = screens_by_module()
@@ -453,6 +457,9 @@ def mobile_access_form(request):
     web_navs = {nav for nav, codes in NAV_GROUPS.items()
                 if any(web.get(code, {}).get("view") for code in codes)}
 
+    # A saved order nobody arranged follows the ERP menu, as the phone does.
+    chosen = rearranged({k: r.position for k, r in saved_modules.items()})
+
     unbuilt = unbuilt_by_module()
     tree = {key: groups for key, _title, groups in screen_tree()}
 
@@ -476,7 +483,7 @@ def mobile_access_form(request):
             # A module nothing was saved for starts on when the web gives the
             # group any screen in it (every module, for a group the web leaves open).
             "enabled": row.enabled if row else (nav in web_navs or nav not in NAV_GROUPS),
-            "position": row.position if row else index,
+            "position": row.position if row and chosen else index,
             "sections": groups,
             "screen_count": sum(len(g["screens"]) for g in groups),
             "unbuilt": pending,

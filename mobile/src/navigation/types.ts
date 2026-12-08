@@ -5,7 +5,8 @@ import { ModuleKey } from "@/config/catalog";
 
 /** Screens inside a single module's stack (Broiler / Hatchery share this shape). */
 export type ModuleStackParams = {
-  Hub: undefined;
+  /** `reports`: the module's own Reports menu alone, from its bottom bar. */
+  Hub: { reports?: boolean } | undefined;
   List: { resourceKey: string };
   Detail: { resourceKey: string; row: Row };
   Form: {

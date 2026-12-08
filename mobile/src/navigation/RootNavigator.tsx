@@ -53,7 +53,6 @@ import { ReportWebViewScreen } from "@/screens/ReportWebViewScreen";
 import { SyncStatusChip } from "@/components/SyncStatusChip";
 import { LayerStack } from "@/layer/LayerStack";
 import { SyncCenterScreen } from "@/screens/SyncCenterScreen";
-import { ReportsHubScreen, ReportsStackParams } from "@/screens/ReportsHubScreen";
 import { ResourceListScreen } from "@/screens/ResourceListScreen";
 import { SmsSendScreen } from "@/screens/SmsSendScreen";
 import { SmsTransactionScreen } from "@/screens/SmsTransactionScreen";
@@ -163,7 +162,7 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
           // way out, and swipe/back still works.
           //
           // No hamburger here, and none anywhere now: this screen carries a
-          // module bar with Menu on it, and Home and Reports have the Menu tab
+          // module bar with Menu on it, and Home has the Menu tab
           // in the bottom bar. One control for the sidebar, always within a
           // thumb's reach, rather than an icon in the far top-left corner.
           headerBackVisible: false,
@@ -249,45 +248,6 @@ const PurchaseStack = () => <ModuleStackScreen moduleKey="purchase" />;
 const HrStack = () => <ModuleStackScreen moduleKey="hr" />;
 const UserStack = () => <ModuleStackScreen moduleKey="user" />;
 const ChangeRequestStack = () => <ModuleStackScreen moduleKey="change_requests" />;
-
-/** Reports & Analytics: the index, and whichever report is opened from it. */
-const ReportsStackNav = createNativeStackNavigator<ReportsStackParams>();
-function ReportsStack() {
-  const { colors } = useTheme();
-  return (
-    <ReportsStackNav.Navigator
-      screenOptions={{
-        headerStyle: { backgroundColor: colors.tint },
-        headerTintColor: colors.onDark,
-        headerTitleStyle: { fontWeight: "800" },
-        headerShadowVisible: false,
-        contentStyle: { backgroundColor: colors.bg },
-      }}
-    >
-      <ReportsStackNav.Screen
-        name="ReportsHub"
-        component={ReportsHubScreen}
-        options={{
-          title: "Reports & Analytics",
-          // No hamburger: the Menu tab in the bar below opens the same side
-          // navigation, and two controls for one drawer taught nobody where it
-          // lived.
-          headerRight: () => <SyncStatusChip tint={colors.onDark} />,
-        }}
-      />
-      <ReportsStackNav.Screen
-        name="Report"
-        component={ReportScreen}
-        options={({ route }) => ({ title: (route.params as any)?.title ?? "Report" })}
-      />
-      <ReportsStackNav.Screen
-        name="ReportWebView"
-        component={ReportWebViewScreen}
-        options={{ headerShown: false }}
-      />
-    </ReportsStackNav.Navigator>
-  );
-}
 
 function AppTabs() {
   const { colors } = useTheme();
@@ -386,7 +346,6 @@ export function RootNavigator() {
             <Root.Screen name="ChangeRequestModule" component={ChangeRequestStack} />
             {/* Layer: its own stack, drawn from the server's description (src/layer). */}
             <Root.Screen name="LayerModule" component={LayerStack} />
-            <Root.Screen name="ReportsModule" component={ReportsStack} />
             {/* Not a module: what this phone has saved that the ERP has not
                 seen yet. Reachable from the sidebar whatever screen is open,
                 because the moment it is wanted is when a round has just been

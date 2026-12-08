@@ -113,6 +113,8 @@ const isImageUrl = (v: unknown): v is string =>
  * server-relative path, so the http(s) test above calls every one of them a
  * document and a farm's photographs rendered as filenames in grey boxes.
  */
+/** A file's own path, without the host or a signed link's query. */
+const storedPath = (url: string) => url.split("?")[0].replace(/^https?:\/\/[^/]+/i, "");
 const looksLikeImage = (url?: string): boolean =>
   !!url && /\.(jpe?g|png|gif|webp|heic|bmp)(\?|$)/i.test(url);
 /** Fields grouped under "Record" instead of the main details. */
@@ -221,22 +223,6 @@ export function RecordDetailScreen({ route, navigation }: Props) {
       .filter((s) => s.length > 0)
   );
 
-  // Image fields (mort/cull/feed photos, farmer photo, etc.) are hidden from
-  // the text rows but shown here as tappable thumbnails.
-  const images = Object.entries(row).filter(
-    ([k, v]) => IMAGE_KEY.test(k) && isImageUrl(v)
-  ) as [string, string][];
-
-  /**
-   * Which picture is open, if any.
-   *
-   * A thumbnail is for finding the right one; it is too small to read a cheque
-   * or a licence off, which is what these are. Tapping used to hand the file to
-   * the browser and leave the record behind — now it opens over the page and
-   * closes back onto it.
-   */
-  const [viewing, setViewing] = useState<{ uri: string; label: string } | null>(null);
-
   /**
    * Attachments carried in a `files` list rather than as fields of their own.
    *
@@ -249,6 +235,24 @@ export function RecordDetailScreen({ route, navigation }: Props) {
     id?: number; kind?: string; label?: string; name?: string; url?: string;
   }[];
   const attachments = files.filter((f) => f && f.url);
+
+  // Image fields (mort/cull/feed photos, farmer photo, etc.) are hidden from
+  // the text rows but shown here as tappable thumbnails, unless the files list
+  // already holds the same picture.
+  const listed = new Set(attachments.map((f) => storedPath(f.url!)));
+  const images = Object.entries(row).filter(
+    ([k, v]) => IMAGE_KEY.test(k) && isImageUrl(v) && !listed.has(storedPath(v as string))
+  ) as [string, string][];
+
+  /**
+   * Which picture is open, if any.
+   *
+   * A thumbnail is for finding the right one; it is too small to read a cheque
+   * or a licence off, which is what these are. Tapping used to hand the file to
+   * the browser and leave the record behind — now it opens over the page and
+   * closes back onto it.
+   */
+  const [viewing, setViewing] = useState<{ uri: string; label: string } | null>(null);
 
   // Everything on this record that the full-screen view can swipe through.
   const gallery = [

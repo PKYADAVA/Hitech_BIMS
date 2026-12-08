@@ -15,6 +15,10 @@ import { BadgeTone } from "@/components/ui";
 import { colors } from "@/theme";
 import { formatDate, formatDateTime, formatMoney, formatNumber, joinParts, pick } from "@/utils/format";
 import { birdReceiptCard } from "./birdReceiptCard";
+import { dailyEntryCard } from "./dailyEntryCard";
+import { medicineCard } from "./medicineCard";
+import { farmCaptureCard } from "./farmCaptureCard";
+import { setupRequestCard } from "./setupRequestCard";
 import { birdSaleCard } from "./birdSaleCard";
 import { chicksPlacementCard } from "./chicksPlacementCard";
 
@@ -44,7 +48,7 @@ export interface CardView {
 }
 
 export interface PlaceFilter {
-  param: "branch" | "farm" | "warehouse";
+  param: "branch" | "farm" | "warehouse" | "status";
   label: string;
   all: string;
 }
@@ -137,7 +141,7 @@ export interface ReportLink {
    * The mobile JSON API path (/reports/...), for the native card-summary
    * screen — ReportScreen. A handful of reports still carry this, kept from
    * before every report got a web page to link to instead, but it's unused
-   * dead weight now: openReport() always prefers `webReportName` when both
+   * dead weight now: reportTarget() always prefers `webReportName` when both
    * are set. Only matters for a report with no web page of its own at all —
    * none currently exist (the one that was, Mortality Trend, was removed
    * from this list rather than left stuck on the native summary).
@@ -147,7 +151,7 @@ export interface ReportLink {
   section?: string;
   /**
    * The Django URL name of this report's full web page — what opening this
-   * report sends to /api/v1/mobile-report-link (see openReport()). Matches
+   * report sends to /api/v1/mobile-report-link (see reportTarget()). Matches
    * user.views.MOBILE_REPORT_URL_NAMES exactly. Every report in this list
    * has one; this is only optional to keep `path`-only entries type-valid if
    * a native-only report ever needs adding back.
@@ -186,6 +190,13 @@ export interface ModuleConfig {
 
 const B = colors.broiler;
 
+/** The place boxes over the web's farm-entry registers. */
+const FARM_ENTRY_FILTERS: PlaceFilter[] = [
+  { param: "status", label: "Status", all: "All" },
+  { param: "farm", label: "Farm", all: "All Farms" },
+  { param: "branch", label: "Branch", all: "All Branches" },
+];
+
 const broilerResources: ResourceConfig[] = [
   {
     key: "broiler-daily-entries",
@@ -213,17 +224,9 @@ const broilerResources: ResourceConfig[] = [
           mortality ? `${mortality} mort` : ""]);
       },
     },
-    card: (r) => ({
-      title: pick(r, ["entry_no"], `Entry #${r.id}`),
-      subtitle: joinParts([pick(r, ["farm_label"]), formatDate(r.date)]),
-      trailing: !isBlank(r.avg_weight_gms)
-        ? { value: `${formatNumber(r.avg_weight_gms)} g`, caption: "avg wt" }
-        : undefined,
-      badge:
-        Number(r.mortality) > 0
-          ? { label: `${r.mortality} mort`, tone: "danger" }
-          : { label: "0 mort", tone: "success" },
-    }),
+    filterOptionsPath: "/broiler/daily-entry-filters",
+    placeFilters: FARM_ENTRY_FILTERS,
+    card: dailyEntryCard,
   },
   {
     key: "broiler-farm-location-capture",
@@ -236,39 +239,27 @@ const broilerResources: ResourceConfig[] = [
     emptyMessage: "No location captures yet.",
     dateField: "date",
     searchKeys: ["capture_no", "state", "district", "area"],
-    card: (r) => ({
-      title: pick(r, ["capture_no"], `Capture #${r.id}`),
-      subtitle: joinParts([pick(r, ["farm_label"]), formatDate(r.date)]),
-      // Whether the visit actually got a pin is the one thing worth seeing
-      // from the register: a capture without one is a visit still to redo.
-      badge: isBlank(r.latitude)
-        ? { label: "no pin", tone: "warning" }
-        : { label: "pinned", tone: "success" },
-    }),
+    filterOptionsPath: "/broiler/location-capture-filters",
+    placeFilters: [
+      { param: "farm", label: "Farm", all: "All Farms" },
+      { param: "branch", label: "Branch", all: "All Branches" },
+    ],
+    card: farmCaptureCard,
   },
   {
     key: "broiler-farmer-farm-setup-request",
     module: "broiler",
     path: "/broiler/farmer-farm-setup-requests/",
-    title: "Farmer & Farm Setup Request",
-    singular: "Farmer & Farm Setup Request",
+    title: "New Farm Setup Request",
+    singular: "Farm Setup Request",
     createLabel: "New Request",
     icon: "account-plus",
     accent: B,
     emptyMessage: "No setup requests yet.",
     searchKeys: ["request_no", "farmer_name", "farm_name"],
-    card: (r) => {
-      const tone: BadgeTone =
-        r.status === "approved" ? "success"
-        : r.status === "rejected" ? "danger"
-        : r.status === "pending" ? "warning"
-        : "neutral";
-      return {
-        title: pick(r, ["request_no"], `Request #${r.id}`),
-        subtitle: joinParts([pick(r, ["farmer_name", "farm_name"]), formatDate(r.created_at)]),
-        badge: { label: String(r.status || "draft"), tone },
-      };
-    },
+    filterOptionsPath: "/broiler/setup-request-filters",
+    placeFilters: [{ param: "branch", label: "Branch", all: "All Branches" }],
+    card: setupRequestCard,
   },
   {
     key: "broiler-medicine-vaccine",
@@ -281,11 +272,9 @@ const broilerResources: ResourceConfig[] = [
     emptyMessage: "No medicine / vaccine entries yet.",
     dateField: "date",
     searchKeys: ["entry_no", "remarks"],
-    card: (r) => ({
-      title: pick(r, ["entry_no"], `Entry #${r.id}`),
-      subtitle: joinParts([pick(r, ["farm_label", "item_label"]), formatDate(r.date)]),
-      trailing: !isBlank(r.qty) ? { value: formatNumber(r.qty), caption: "qty" } : undefined,
-    }),
+    filterOptionsPath: "/broiler/medicine-entry-filters",
+    placeFilters: FARM_ENTRY_FILTERS,
+    card: medicineCard,
   },
   {
     key: "broiler-bird-sales",
@@ -2442,13 +2431,13 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
       // supervisor drives from — it checks in with the phone's own GPS. The
       // planner is the web page, for laying a round out or changing one.
       { key: "farm-my-route", title: "My Route Today", icon: "map-marker-path",
-        nativeScreen: "FarmRoute" },
+        nativeScreen: "FarmRoute", section: "Utilities" },
       { key: "farm-map-planner", title: "Map & Route Planner", icon: "map-search-outline",
-        webReportName: "farm_map_planner" },
+        webReportName: "farm_map_planner", section: "Utilities" },
       { key: "farm-route-history", title: "Route History", icon: "history",
-        webReportName: "route_history" },
+        webReportName: "route_history", section: "Utilities" },
       { key: "farm-route-reports", title: "Route & Visit Reports", icon: "clipboard-list-outline",
-        webReportName: "route_reports" },
+        webReportName: "route_reports", section: "Utilities" },
       { key: "live-flock", title: "Live Flock Summary", icon: "bird", path: "/reports/live-flock",
         webReportName: "live_flock_summary_report" },
       { key: "batch-summary", title: "Batch History", icon: "file-document-outline", path: "/reports/batch-summary",

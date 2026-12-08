@@ -17,6 +17,7 @@ from decimal import Decimal
 from urllib.parse import quote
 
 from django.core.cache import cache
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
@@ -30,6 +31,7 @@ from api.serializers import serializer_factory
 from api.viewsets import V1ViewMixin, dated_filter, register_model
 from api.vouchers import PrefetchLines, voucher_serializer
 from Hitech_BIMS.entry_dates import date_from_query
+from user.access import user_can
 from user.services.list_filters import place_filter_options
 from inventory.models import StockTransfer
 from user.services.record_reach import records_in_reach
@@ -86,6 +88,11 @@ def _branch_choices(user):
             for b in place_filter_options(user)["filter_branches"]]
 
 
+def _farm_choices(user):
+    return [{"id": f.id, "name": f.farm_name}
+            for f in farms_for(user, BroilerFarm.objects.order_by("farm_name"))]
+
+
 def _warehouse_choices(user):
     options = place_filter_options(user, branches=False, warehouses=True)
     return [{"id": w.id, "name": w.name} for w in options["filter_warehouses"]]
@@ -122,12 +129,109 @@ class ChicksPlacementFiltersView(_ListFiltersView):
     tab_code = "chicks_placement_list"
 
     def places(self, user):
-        farms = farms_for(user, BroilerFarm.objects.order_by("farm_name"))
         return {
             "branch": _branch_choices(user),
-            "farm": [{"id": f.id, "name": f.farm_name} for f in farms],
+            "farm": _farm_choices(user),
             "warehouse": _warehouse_choices(user),
         }
+
+
+class _FarmEntryFiltersView(_ListFiltersView):
+    """Status, Farm and Branch, the bar over the web's farm-entry registers.
+    Farm itself is answered by the list's ordinary ``?farm=``."""
+
+    def places(self, user):
+        return {
+            "status": [{"id": s, "name": s} for s in ("Active", "Inactive")],
+            "farm": _farm_choices(user),
+            "branch": _branch_choices(user),
+        }
+
+
+class DailyEntryFiltersView(_FarmEntryFiltersView):
+    tab_code = "daily_entry_list"
+
+
+class MedicineEntryFiltersView(_FarmEntryFiltersView):
+    tab_code = "medicine_entry_list"
+
+
+class FarmCaptureFiltersView(_ListFiltersView):
+    tab_code = "farm_location_capture_list"
+
+    def places(self, user):
+        return {"farm": _farm_choices(user), "branch": _branch_choices(user)}
+
+
+class SetupRequestFiltersView(_ListFiltersView):
+    """The web register narrows by branch alone."""
+
+    tab_code = "farmer_farm_setup_request_list"
+
+    def places(self, user):
+        return {"branch": _branch_choices(user)}
+
+
+_FARM_CAPTURE_FILTERS = {
+    "from_date": dated_filter("date__gte"),
+    "to_date": dated_filter("date__lte"),
+    "branch": lambda qs, value: qs.filter(farm__branch_id=value) if value.isdigit() else qs,
+}
+
+
+class _FarmCaptureFiles:
+    def get_queryset(self):
+        return super().get_queryset().select_related("farm__farmer", "farm__branch").prefetch_related("files")
+
+
+def _setup_requests_shown(user, qs):
+    """The web register's rule: without Edit (a reviewer's right), only drafts,
+    which anyone may finish, and one's own submissions."""
+    if user_can(user, "farmer_farm_setup_request_list", "edit"):
+        return qs
+    return qs.filter(Q(status=FarmerFarmSetupRequest.Status.DRAFT) | Q(submitted_by=user))
+
+
+class _SetupRequestFiles:
+    def get_queryset(self):
+        qs = _setup_requests_shown(self.request.user, super().get_queryset())
+        return qs.prefetch_related("photos", "attachments", "sheds")
+
+
+def _batch_status(qs, value):
+    """Active is a batch still open, as the web list has it."""
+    if value in ("Active", "Inactive"):
+        return qs.filter(batch__end_date__isnull=value == "Active")
+    return qs
+
+
+_FARM_ENTRY_FILTERS = {
+    "from_date": dated_filter("date__gte"),
+    "to_date": dated_filter("date__lte"),
+    "branch": lambda qs, value: qs.filter(farm__branch_id=value) if value.isdigit() else qs,
+    "status": _batch_status,
+}
+
+
+def _file(key, upload, label, kind=""):
+    """One stored file as the phone's card and View take it."""
+    return {"id": key, "kind": kind, "label": label,
+            "name": upload.name.rsplit("/", 1)[-1], "url": upload.url}
+
+
+def _attached(obj):
+    return [_file(f"file-{a.id}", a.file, a.caption or "Attachment")
+            for a in obj.attachments.all() if a.file]
+
+
+class _DailyEntryFiles:
+    def get_queryset(self):
+        return super().get_queryset().prefetch_related("photos", "attachments")
+
+
+class _MedicineEntryFiles:
+    def get_queryset(self):
+        return super().get_queryset().prefetch_related("attachments")
 
 
 _BIRD_RECEIPT_FILTERS = {
@@ -234,6 +338,45 @@ class ChicksPlacementFilesView(_WebFilesView):
         if transfer is None or not _is_placement(transfer):
             raise NotFound("Placement not found.")
         return stock_transfer_attachments
+
+
+class DailyEntryFilesView(_WebFilesView):
+    """Proof filed against a day's entry."""
+
+    tab_code = "daily_entry_list"
+    record_model = DailyEntry
+
+    def web_view(self, pk):
+        from .views import daily_entry_attachments
+
+        return daily_entry_attachments
+
+
+class MedicineEntryFilesView(_WebFilesView):
+    """Proof filed against a medicine or vaccine entry."""
+
+    tab_code = "medicine_entry_list"
+    record_model = MedicineVaccineEntry
+
+    def web_view(self, pk):
+        from .views import medicine_entry_attachments
+
+        return medicine_entry_attachments
+
+
+class SetupRequestFilesView(_WebFilesView):
+    """Proof filed against a new farm setup request."""
+
+    tab_code = "farmer_farm_setup_request_list"
+    record_model = FarmerFarmSetupRequest
+
+    def web_view(self, pk):
+        from .views import farmer_farm_setup_request_attachments
+
+        shown = _setup_requests_shown(self.request.user, FarmerFarmSetupRequest.objects.all())
+        if not shown.filter(pk=pk).exists():
+            raise NotFound("Record not found.")
+        return farmer_farm_setup_request_attachments
 
 
 class BirdSaleSerializer(serializer_factory(BirdSale)):
@@ -399,6 +542,17 @@ class DailyEntrySerializer(serializer_factory(DailyEntry)):
     edit to a row's date, quantity or feed item changes the opening balance of
     every row after it (same reason the web form calls it).
     """
+
+    #: The day's photographs and any proof attached, as the web list's two columns.
+    files = serializers.SerializerMethodField()
+
+    def get_files(self, obj):
+        from .views import _daily_entry_photos
+
+        photos = [{"id": f"photo-{i}", "kind": p["kind"], "label": p["label"],
+                   "name": p["url"].split("?")[0].rsplit("/", 1)[-1], "url": p["url"]}
+                  for i, p in enumerate(_daily_entry_photos(obj))]
+        return photos + _attached(obj)
 
     #: Every field a rule reads, so the check sees the row as it would be saved.
     _RULE_FIELDS = ("farm", "batch", "date", "mortality", "culls", "feed_1",
@@ -615,6 +769,11 @@ class MedicineVaccineEntrySerializer(serializer_factory(MedicineVaccineEntry)):
     line through the generic resource route.
     """
 
+    files = serializers.SerializerMethodField()
+
+    def get_files(self, obj):
+        return _attached(obj)
+
     def validate(self, attrs):
         from .views import _resolve_batch
 
@@ -714,7 +873,12 @@ class FarmLocationCaptureSerializer(serializer_factory(FarmLocationCapture)):
     """
 
     farmer_label = serializers.SerializerMethodField()
+    branch_label = serializers.SerializerMethodField()
     files = serializers.SerializerMethodField()
+
+    def get_branch_label(self, obj) -> str:
+        branch = obj.farm.branch if obj.farm_id else None
+        return branch.branch_name if branch else ""
 
     def get_farmer_label(self, obj) -> str:
         farmer = obj.farmer
@@ -741,6 +905,12 @@ class FarmerFarmSetupRequestSerializer(serializer_factory(FarmerFarmSetupRequest
     """
 
     sheds = serializers.SerializerMethodField()
+    #: The farm pictures taken on the form, and anything attached since.
+    files = serializers.SerializerMethodField()
+
+    def get_files(self, obj) -> list:
+        return [_file(f"photo-{p.id}", p.photo, "Farm Picture", "photo")
+                for p in obj.photos.all() if p.photo] + _attached(obj)
 
     def get_sheds(self, obj) -> list:
         return [{
@@ -1167,7 +1337,8 @@ def register(router) -> None:
     # --- Transactions (full CRUD, cursor-paginated feeds) ---------------
     register_model(router, "broiler/daily-entries", DailyEntry,
                    serializer=DailyEntrySerializer, cursor=True,
-                   mixins=(DailyEntryDeleteRules,))
+                   search_fields=["entry_no", "remarks"], extra_filters=_FARM_ENTRY_FILTERS,
+                   mixins=(DailyEntryDeleteRules, _DailyEntryFiles))
     # Extra photo evidence, one row per picture. Uploaded after the entry
     # itself, since each photo needs the entry's id to hang off.
     register_model(router, "broiler/daily-entry-photos", DailyEntryPhoto,
@@ -1180,9 +1351,12 @@ def register(router) -> None:
     register_model(router, "broiler/location-captures", FarmLocationCapture,
                    serializer=FarmLocationCaptureSerializer,
                    search_fields=["capture_no", "state", "district", "area"],
-                   ordering=["-date", "-id"], cursor=True)
+                   ordering=["-date", "-id"], cursor=True,
+                   extra_filters=_FARM_CAPTURE_FILTERS, mixins=(_FarmCaptureFiles,))
     register_model(router, "broiler/medicine-vaccine-entries", MedicineVaccineEntry,
-                   serializer=MedicineVaccineEntrySerializer, cursor=True)
+                   serializer=MedicineVaccineEntrySerializer, cursor=True,
+                   search_fields=["entry_no", "remarks"], extra_filters=_FARM_ENTRY_FILTERS,
+                   mixins=(_MedicineEntryFiles,))
     # Creates and edits go to broiler/farmer-farm-setup-requests/save, where
     # the web form's own FarmerFarmSetupRequestAPI.post runs the draft/submit
     # rules and replaces the shed rows. Full CRUD is registered here anyway
@@ -1191,7 +1365,7 @@ def register(router) -> None:
     register_model(router, "broiler/farmer-farm-setup-requests", FarmerFarmSetupRequest,
                    serializer=FarmerFarmSetupRequestSerializer,
                    search_fields=["request_no", "farmer_name", "farm_name"],
-                   ordering=["-created_at"], cursor=True)
+                   ordering=["-created_at"], cursor=True, mixins=(_SetupRequestFiles,))
     register_model(router, "broiler/bird-sales", BirdSale, serializer=BirdSaleSerializer,
                    search_fields=["sale_no", "doc_no", "vehicle", "driver"], cursor=True,
                    extra_filters=_BIRD_SALE_FILTERS)

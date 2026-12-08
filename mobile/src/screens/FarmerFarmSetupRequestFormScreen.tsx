@@ -182,7 +182,7 @@ export function FarmerFarmSetupRequestFormScreen({ navigation, route }: Props) {
 
   useLayoutEffect(() => {
     navigation.setOptions({
-      title: editing ? "Farmer & Farm Setup Request" : "New Farmer & Farm Setup",
+      title: editing ? "Farm Setup Request" : "New Setup Request",
     });
   }, [navigation, editing]);
 
@@ -380,7 +380,7 @@ export function FarmerFarmSetupRequestFormScreen({ navigation, route }: Props) {
         ? `/broiler/farmer-farm-setup-requests/save/${editing.id}`
         : "/broiler/farmer-farm-setup-requests/save";
       const written = await writeThrough({
-        type: "farmer_farm_setup_request", label: "Farmer & Farm Setup Request",
+        type: "farmer_farm_setup_request", label: "New Farm Setup Request",
         method: "POST", path: url,
         body: { fields, files },
         scope: { branch_id: values.branch || null },
@@ -432,7 +432,7 @@ export function FarmerFarmSetupRequestFormScreen({ navigation, route }: Props) {
         ) : null}
 
         <View style={styles.card}>
-          <SectionHead n={1} title="FARM LOCATION & GPS" tone={colors.tint} />
+          <SectionHead n={1} title="FARM LOCATION & GEO POSITIONING" tone={colors.tint} />
           {!locked ? (
             <Pressable
               style={({ pressed }) => [
@@ -441,7 +441,7 @@ export function FarmerFarmSetupRequestFormScreen({ navigation, route }: Props) {
               onPress={useMyLocation} disabled={locating} accessibilityRole="button"
             >
               <AppIcon name="crosshairs-gps" size={18} color={colors.onDark} />
-              <Text style={styles.gpsText}>{locating ? "Reading location…" : "Capture GPS Location"}</Text>
+              <Text style={styles.gpsText}>{locating ? "Reading location…" : "Capture Geo Positioning"}</Text>
             </Pressable>
           ) : null}
           {gpsNote ? <Text style={styles.note}>{gpsNote}</Text> : null}

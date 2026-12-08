@@ -49,15 +49,10 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "account", title: "Account", icon: "book-open-variant", color: colors.account, target: "AccountModule" },
   { key: "inventory", title: "Inventory", icon: "package-variant-closed", color: colors.inventory, target: "Inventory" },
   { key: "hr", title: "Human Resource", icon: "account-tie", color: colors.hr, target: "HrModule" },
-  { key: "user", title: "User", icon: "shield-account", color: colors.user, target: "UserModule" },
-  { key: "sms", title: "SMS Management", icon: "message-text", color: colors.sms, target: "SmsModule" },
   { key: "change_requests", title: "Change Requests", icon: "file-document-edit",
     color: colors.change_requests, target: "ChangeRequestModule" },
-  // Not a nav group of its own on the web — reports live inside each module
-  // there — but the reference gives them one, and it is where someone looks
-  // for "the mortality report" without first deciding which module owns it.
-  { key: "reports", title: "Reports & Analytics", icon: "chart-bar",
-    color: colors.tint, target: "ReportsModule" },
+  { key: "user", title: "User", icon: "shield-account", color: colors.user, target: "UserModule" },
+  { key: "sms", title: "SMS Management", icon: "message-text", color: colors.sms, target: "SmsModule" },
   // Not a module at all: what this phone has saved that the ERP has not seen.
   // It belongs in the sidebar rather than under a module because the records
   // waiting there can come from any of them, and because the moment it is
@@ -86,8 +81,7 @@ export function SideNav() {
     const dashboard = byKey.get("dashboard")!;
     if (!navOrder.length) return NAV_ITEMS;
     const ordered = navOrder.map((k) => byKey.get(k)).filter(Boolean) as NavItem[];
-    const reports = byKey.get("reports")!;
-    return [dashboard, ...ordered, reports, byKey.get("offline")!];
+    return [dashboard, ...ordered, byKey.get("offline")!];
   }, [navOrder]);
 
   const go = (item: NavItem) => {

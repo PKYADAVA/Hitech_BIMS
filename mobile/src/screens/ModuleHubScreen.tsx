@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { Pressable, RefreshControl, ScrollView, Text, useWindowDimensions, View } from "react-native";
 
 import { AppIcon } from "@/components/AppIcon";
-import { RAIL_W, pickSection, railLabelSize, railLayout } from "@/components/sectionRail";
+import { COLS_BESIDE_RAIL, COLS_FULL, RAIL_W, pickSection, railLabelSize, railLayout } from "@/components/sectionRail";
 import { Card, IconCircle } from "@/components/ui";
 import { MODULES, ModuleKey } from "@/config/catalog";
 import { buildSections, HubTarget, iconColour } from "@/config/hubSections";
@@ -81,7 +81,7 @@ function KpiStrip({ items, color }: { items: [string, string][]; color: string }
  * and the chosen section's tiles beside it, three across. A module with a
  * single section has nothing to choose between and shows its tiles full width.
  */
-export function ModuleHubScreen({ navigation, moduleKey }: Props) {
+export function ModuleHubScreen({ navigation, route, moduleKey }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
   const mod = MODULES[moduleKey];
@@ -93,9 +93,12 @@ export function ModuleHubScreen({ navigation, moduleKey }: Props) {
   const open = (target: HubTarget) =>
     (navigation.navigate as unknown as (s: string, p?: object) => void)(target.screen, target.params);
 
-  const sections = buildSections(moduleKey, canTab, webScreens);
+  const reportsOnly = !!route.params?.reports;
+  const sections = buildSections(moduleKey, canTab, webScreens)
+    .filter((s) => !reportsOnly || s.label === "Reports");
 
-  const { sideBySide, cols, tileW } = railLayout(width, sections.length, spacing.md, spacing.xs);
+  const { sideBySide, cols, tileW } = railLayout(width, sections.length, spacing.md, spacing.xs,
+    reportsOnly ? COLS_BESIDE_RAIL : COLS_FULL);
   const current = pickSection(sections, picked);
   const shown = sideBySide && current ? [current] : sections;
   const roomy = cols <= 3;
@@ -104,8 +107,12 @@ export function ModuleHubScreen({ navigation, moduleKey }: Props) {
     <View style={styles.screen}>
       <View style={styles.top}>
         {/* Header already shows the module name — only its tagline adds context. */}
-        <Text style={styles.tagline}>{mod.tagline}</Text>
-        <KpiStrip items={moduleKpis(moduleKey, ov)} color={mod.color} />
+        {reportsOnly ? null : (
+          <>
+            <Text style={styles.tagline}>{mod.tagline}</Text>
+            <KpiStrip items={moduleKpis(moduleKey, ov)} color={mod.color} />
+          </>
+        )}
       </View>
       <View style={styles.body}>
         {sideBySide ? (

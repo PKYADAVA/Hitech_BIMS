@@ -29,9 +29,10 @@ export interface RailLayout {
  * @param padding  horizontal screen padding (each side)
  * @param gap      space between tiles
  */
-export function railLayout(width: number, sections: number, padding: number, gap: number): RailLayout {
+export function railLayout(width: number, sections: number, padding: number, gap: number,
+                           fullCols: number = COLS_FULL): RailLayout {
   const sideBySide = sections > 1;
-  const cols = sideBySide ? COLS_BESIDE_RAIL : COLS_FULL;
+  const cols = sideBySide ? COLS_BESIDE_RAIL : fullCols;
   const pane = width - (sideBySide ? RAIL_W : 0) - padding * 2;
   const tileW = Math.floor((pane - gap * (cols - 1)) / cols);
   return { sideBySide, cols, tileW };

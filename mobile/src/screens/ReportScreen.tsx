@@ -24,7 +24,7 @@ const LONG = 30;
  * Generic report renderer: the report's filters, its totals as stat tiles and
  * one card per row.
  *
- * Reached only by reports with no web page behind their tile (openReport() sends
+ * Reached only by reports with no web page behind their tile (reportTarget() sends
  * anything with a webReportName straight to ReportWebView instead), so this is
  * the report itself, not a summary in front of a fuller one. The server says
  * which filters a report takes, so adding one needs no change here.

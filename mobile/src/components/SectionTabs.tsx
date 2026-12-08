@@ -53,7 +53,7 @@ function SectionTabs({ moduleKey, route, navigation }: ScreenProps & { moduleKey
               <View style={[styles.icon, { backgroundColor: withAlpha(tint, 0.14) }]}>
                 <AppIcon emoji={tile.icon} size={19} color={tint} />
               </View>
-              <Text style={[styles.label, on && { color: tint, fontWeight: "800" }]} numberOfLines={2}>
+              <Text style={[styles.label, on && { color: tint, fontWeight: "800" }]} numberOfLines={3}>
                 {tile.title}
               </Text>
             </Pressable>

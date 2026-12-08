@@ -33,6 +33,7 @@ import functools
 #:              chosen here: this page describes the phone, and showing
 #:              Broiler green while the app shows it orange is exactly how
 #:              one product starts feeling like two.
+#: Listed in the order of the ERP's menu.
 MOBILE_MODULES = [
     ("broiler",   "Broiler",    "broiler",       "fa-solid fa-kiwi-bird",     "#ea580c"),
     ("hatchery",  "Hatchery",   "hatchery",      "fa-solid fa-egg",           "#4338ca"),
@@ -43,18 +44,18 @@ MOBILE_MODULES = [
     # on the Mobile Access page, read from the server's manifest sources (layer.api.phone_tabs),
     # and the web matrix still governs each tab.
     ("layer",     "Layer",      "layer",         "fa-solid fa-egg",           "#ca8a04"),
-    ("inventory", "Inventory",  "inventory",     "fa-solid fa-boxes-stacked", "#0891b2"),
-    ("sales",     "Sales",      "sales",         "fa-solid fa-cart-shopping", "#16a34a"),
     ("purchase",  "Purchase",   "purchase",      "fa-solid fa-truck",         "#f59e0b"),
+    ("sales",     "Sales",      "sales",         "fa-solid fa-cart-shopping", "#16a34a"),
     ("account",   "Account",    "account",       "fa-solid fa-book",          "#1d4ed8"),
+    ("inventory", "Inventory",  "inventory",     "fa-solid fa-boxes-stacked", "#0891b2"),
     ("hr",        "HR",         "hr",            "fa-solid fa-user-tie",      "#0d9488"),
-    ("sms",       "SMS",        "notifications", "fa-solid fa-comment-sms",   "#2563eb"),
-    ("user",      "Users",      "user",          "fa-solid fa-user-shield",   "#4f46e5"),
     # Its own module, as on the web. A change request is raised against any
     # transaction — the model happens to live in hatchery/models.py, which is
     # the only reason the phone had it filed under Hatchery.
     ("change_requests", "Change Requests", "change_requests",
      "fa-solid fa-file-pen", "#64748b"),
+    ("user",      "Users",      "user",          "fa-solid fa-user-shield",   "#4f46e5"),
+    ("sms",       "SMS",        "notifications", "fa-solid fa-comment-sms",   "#2563eb"),
 ]
 
 #: mobile module key -> nav group key
@@ -65,6 +66,17 @@ MODULE_NAV = {key: nav for key, _t, nav, _i, _c in MOBILE_MODULES}
 NAV_MODULE = {nav: key for key, nav in MODULE_NAV.items()}
 
 ALL_KEYS = [key for key, *_rest in MOBILE_MODULES]
+
+#: The order the app had before it followed the ERP menu. A saved order that only
+#: repeats it was never arranged by anyone, so it follows the menu too.
+_FIRST_ORDER = ["broiler", "hatchery", "layer", "inventory", "sales", "purchase", "account",
+                "hr", "sms", "user", "change_requests"]
+
+
+def rearranged(positions):
+    """Whether ``{module_key: position}`` is an order somebody actually chose."""
+    saved = sorted(positions, key=lambda k: (positions[k], ALL_KEYS.index(k) if k in ALL_KEYS else 99))
+    return saved != sorted(positions, key=lambda k: _FIRST_ORDER.index(k) if k in _FIRST_ORDER else 99)
 
 #: The actions the phone can be held to. Deliberately four, not the web
 #: matrix's eight: ``save``/``update``/``favorite`` are already listed in
@@ -78,7 +90,7 @@ MOBILE_ACTIONS = ["view", "add", "edit", "delete", "upload"]
 #: photos are not here: logging one's own trip is field work, as on the web.
 PHONE_UPLOAD_TABS = frozenset({
     "daily_entry_list", "bird_sale_list", "bird_sale_receipt_list", "farm_location_capture_list",
-    "chicks_placement_list",
+    "chicks_placement_list", "medicine_entry_list",
     "farmer_farm_setup_request_list", "general_purchase_list",
     "petty_expense_list", "transfer_charge_list",
 })
@@ -941,7 +953,7 @@ def module_order(user):
     prefs = mobile_preferences(user)
     visible = allowed_mobile_navs(user, allowed_nav_groups(user))
     keys = [key for key in ALL_KEYS if MODULE_NAV[key] in visible]
-    if prefs is None:
+    if prefs is None or not rearranged(prefs):
         return keys
     # Registry index breaks ties, so two modules sharing a position keep the
     # order the registry gives them rather than an arbitrary one.
@@ -1036,7 +1048,7 @@ def modules_for_group(group, prefs_override=None):
             "icon": icon,
             "colour": colour,
             "shown": by_matrix and by_mobile,
-            "position": (prefs or {}).get(key, index),
+            "position": prefs.get(key, index) if prefs and rearranged(prefs) else index,
             "reason": (
                 "" if by_matrix and by_mobile
                 else "No permission on any of its screens" if not by_matrix

@@ -1,3 +1,4 @@
+import { MODULES } from "./catalog";
 import { buildSections, iconColour, sectionFor } from "./hubSections";
 
 const all = () => true;
@@ -31,5 +32,32 @@ describe("iconColour", () => {
     const first = Array.from({ length: 10 }, (_, i) => iconColour(i));
     expect(new Set(first).size).toBe(10);
     expect(iconColour(10)).toBe(iconColour(0));
+  });
+});
+
+describe("the ERP's order", () => {
+  const titles = (module: "broiler" | "hr", label: string) =>
+    buildSections(module, all, []).find((s) => s.label === label)?.tiles.map((t) => t.title);
+
+  it("lists tabs as the ERP menu does, not by name", () => {
+    expect(titles("broiler", "Transactions")).toEqual([
+      "Daily Entries", "Medicine & Vaccine", "Bird Sales", "Bird Receipt", "Chicks Placement",
+      "Farm Location & Photos", "New Farm Setup Request",
+    ]);
+  });
+
+  it("puts the sections in the menu's order too", () => {
+    const labels = buildSections("hr", all, []).map((s) => s.label);
+    expect(labels.indexOf("Reports")).toBeGreaterThan(labels.indexOf("Payroll"));
+    expect(labels.indexOf("Employee Management")).toBe(0);
+  });
+});
+
+describe("reports", () => {
+  it("are all reached inside their own module, there being no page of them", () => {
+    for (const mod of Object.values(MODULES)) {
+      const keys = buildSections(mod.key, all, []).flatMap((s) => s.tiles.map((t) => t.key));
+      for (const rep of mod.reports ?? []) expect(keys).toContain(rep.key);
+    }
   });
 });

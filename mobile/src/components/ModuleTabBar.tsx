@@ -6,7 +6,8 @@
  * to a module does not mean remembering to add the bar to it.
  *
  * Five where a module has five: Home, the module's hub, its own shortcut (the
- * list its people open most), Reports, and Menu for the sidebar. A module with
+ * list its people open most), the module's own Reports, and Menu for the sidebar.
+ * A module with no reports has no Reports button, and one with
  * no obvious shortcut keeps a four-button bar rather than carrying one chosen
  * to fill the space, and the shortcut is hidden from anyone who may not view
  * that list.
@@ -20,6 +21,7 @@ import { AppIcon, IconName } from "@/components/AppIcon";
 import { RESOURCE_TABS } from "@/api/permissions";
 import { RESOURCES } from "@/config/catalog";
 import { MODULES, ModuleKey } from "@/config/catalog";
+import { buildSections } from "@/config/hubSections";
 import { MODULE_SHORTCUT } from "@/config/modulePrimary";
 import { usePermissionsStore } from "@/store/permissionsStore";
 import { useSideNav } from "@/store/sideNavStore";
@@ -34,9 +36,14 @@ export function ModuleTabBar({ moduleKey }: { moduleKey: ModuleKey }) {
 
   // The hub is "current" only while it is the screen showing; pushing a list
   // over it should un-highlight, or the bar lies about where you are.
-  const onHub = useNavigationState((state) => {
+  const atHub = useNavigationState((state) => {
     const route = state?.routes?.[state.index ?? 0];
     return (route?.state?.index ?? 0) === 0;
+  });
+  const reportsOpen = useNavigationState((state) => {
+    const route = state?.routes?.[state.index ?? 0];
+    const hub = route?.state?.routes?.[0]?.params as { reports?: boolean } | undefined;
+    return !!hub?.reports;
   });
 
   // A report opened full-screen (see ReportWebViewScreen) is a wide desktop
@@ -57,6 +64,9 @@ export function ModuleTabBar({ moduleKey }: { moduleKey: ModuleKey }) {
   const shortcutTab = shortcut ? RESOURCE_TABS[shortcut.resourceKey] : undefined;
   const showShortcut = !!shortcut && (!shortcutTab || canTab(shortcutTab));
 
+  const webScreens = usePermissionsStore((s) => s.webScreens);
+  const hasReports = buildSections(moduleKey, canTab, webScreens).some((s) => s.label === "Reports");
+
   // All hooks above must run every render regardless of this — only the JSX
   // is skipped.
   if (onReportWebView) return null;
@@ -73,8 +83,8 @@ export function ModuleTabBar({ moduleKey }: { moduleKey: ModuleKey }) {
       key: "module",
       label: mod.title,
       icon: "view-grid-outline",
-      on: onHub,
-      go: () => navigation.navigate("Hub"),
+      on: atHub && !reportsOpen,
+      go: () => navigation.navigate("Hub", { reports: false }),
     },
     ...(showShortcut
       ? [{
@@ -91,13 +101,15 @@ export function ModuleTabBar({ moduleKey }: { moduleKey: ModuleKey }) {
           },
         }]
       : []),
-    {
-      key: "reports",
-      label: "Reports",
-      icon: "chart-bar",
-      on: false,
-      go: () => navigation.navigate("ReportsModule"),
-    },
+    ...(hasReports
+      ? [{
+          key: "reports",
+          label: "Reports",
+          icon: "chart-bar" as IconName,
+          on: atHub && reportsOpen,
+          go: () => navigation.navigate("Hub", { reports: true }),
+        }]
+      : []),
     {
       key: "menu",
       label: "Menu",

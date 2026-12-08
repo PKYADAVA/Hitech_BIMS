@@ -20,6 +20,9 @@ from inventory.api import (FarmBatchListView, StockTransferItemLookupView,
                            StockTransferStockLookupView)
 from broiler.api import BirdReceiptFilesView, BirdReceiptFiltersView, BirdSaleFiltersView
 from broiler.api import ChicksPlacementFilesView, ChicksPlacementFiltersView
+from broiler.api import (DailyEntryFilesView, DailyEntryFiltersView, MedicineEntryFilesView,
+                         MedicineEntryFiltersView)
+from broiler.api import FarmCaptureFiltersView, SetupRequestFilesView, SetupRequestFiltersView
 from broiler.api import (
     BatchShedLookupView,
     BirdSaleFarmLookupView,
@@ -279,6 +282,19 @@ urlpatterns = [
          name="chicks-placement-filters"),
     path("broiler/chicks-placement/<int:pk>/attachments", ChicksPlacementFilesView.as_view(),
          name="chicks-placement-files"),
+    path("broiler/daily-entry-filters", DailyEntryFiltersView.as_view(), name="daily-entry-filters"),
+    path("broiler/daily-entries/<int:pk>/attachments", DailyEntryFilesView.as_view(),
+         name="daily-entry-files"),
+    path("broiler/medicine-entry-filters", MedicineEntryFiltersView.as_view(),
+         name="medicine-entry-filters"),
+    path("broiler/medicine-vaccine-entries/<int:pk>/attachments", MedicineEntryFilesView.as_view(),
+         name="medicine-entry-files"),
+    path("broiler/location-capture-filters", FarmCaptureFiltersView.as_view(),
+         name="location-capture-filters"),
+    path("broiler/setup-request-filters", SetupRequestFiltersView.as_view(),
+         name="setup-request-filters"),
+    path("broiler/farmer-farm-setup-requests/<int:pk>/attachments", SetupRequestFilesView.as_view(),
+         name="setup-request-files"),
     path("broiler/bird-receipt-filters", BirdReceiptFiltersView.as_view(), name="bird-receipt-filters"),
     path("broiler/bird-sale-receipts/<int:pk>/attachments", BirdReceiptFilesView.as_view(),
          name="bird-receipt-files"),

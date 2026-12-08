@@ -299,9 +299,8 @@ export function ResourceListScreen({ route, navigation }: Props) {
     const farmId = sample.farm;
     if (!(await confirm({
       title: "Delete all entries?",
-      message: `This will permanently delete ${group.rows.length} `
-             + `${group.rows.length === 1 ? "entry" : "entries"} for ${group.title}. `
-             + "This cannot be undone.",
+      message: `This will permanently delete every entry for ${group.title}, `
+             + "including any outside the dates and filters shown. This cannot be undone.",
       confirmLabel: "Delete All",
       destructive: true,
     }))) return;
@@ -338,7 +337,8 @@ export function ResourceListScreen({ route, navigation }: Props) {
   // Told apart so the empty state can be honest: nothing filed at all, or
   // nothing inside the dates being asked about. Only the second is worth
   // offering a way out of.
-  const outOfRange = Boolean(config.dateField) && Boolean(from || to || placed)
+  const filterable = Boolean(config.dateField || config.placeFilters);
+  const outOfRange = filterable && Boolean(from || to || placed)
     && (answered || list.items.length > 0) && data.length === 0;
 
   /**
@@ -410,7 +410,7 @@ export function ResourceListScreen({ route, navigation }: Props) {
   return (
     <View style={styles.screen}>
       {/* The search stays put; what is above and below it makes room for the records. */}
-      {config.dateField ? (
+      {filterable ? (
         <Collapsible>
           <View style={styles.filterWrap}>
             {/* A From/To range above the search, as the ERP reports have it: these
@@ -419,6 +419,7 @@ export function ResourceListScreen({ route, navigation }: Props) {
               values={filters}
               optionsPath={config.filterOptionsPath}
               places={config.placeFilters}
+              dated={Boolean(config.dateField)}
               changed={JSON.stringify(filters) !== JSON.stringify(opening)}
               onChange={(patch) => setFilters((f) => changeFilters(f, patch))}
               onReset={() => setFilters(opening)}
@@ -431,7 +432,7 @@ export function ResourceListScreen({ route, navigation }: Props) {
           </View>
         </Collapsible>
       ) : null}
-      <View style={[styles.searchWrap, config.dateField && !hidden ? styles.underFilters : null]}>
+      <View style={[styles.searchWrap, filterable && !hidden ? styles.underFilters : null]}>
         <SearchBar value={query} onChangeText={setQuery} placeholder={`Search ${config.title}`} />
       </View>
       <Collapsible>
