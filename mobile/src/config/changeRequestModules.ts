@@ -27,6 +27,7 @@ export const CHANGE_REQUEST_MODULE: Record<string, string> = {
   "hatchery-delivery-challans": "delivery_challan",
   "hatchery-hatch-entries": "hatch_entry",
   "hatchery-chick-sales": "chick_sale",
+  "hatchery-chick-sale-receipts": "chick_sale_receipt",
   "hatchery-hatch-settings": "hatchery",
   "hatchery-tray-settings": "tray_set",
   // Inventory
@@ -45,6 +46,8 @@ export const CHANGE_REQUEST_MODULE: Record<string, string> = {
   // Sales
   "sales-invoices": "sales_invoice",
   "sales-receipts": "sales_receipt",
+  "sales-customer-debit-notes": "customer_debit_note",
+  "sales-customer-credit-notes": "customer_credit_note",
 };
 
 /**
@@ -92,6 +95,9 @@ export const REQUEST_EDIT_MODULES = new Set<string>([
   "supplier_payment",
   "sales_invoice",
   "sales_receipt",
+  "chick_sale_receipt",
+  "customer_debit_note",
+  "customer_credit_note",
 ]);
 
 /** The module key to raise an edit request against, or undefined if this
