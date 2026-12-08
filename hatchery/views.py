@@ -54,6 +54,12 @@ class BaseAPIView(View):
             return JsonResponse({"error": str(e)}, status=400)
         return JsonResponse({"error": "Internal server error"}, status=500)
 
+    def refuse(self, e: Exception) -> JsonResponse:
+        """For a save inside ``transaction.atomic``: undo what was written, then
+        answer. Catching the error there would otherwise commit half a record."""
+        transaction.set_rollback(True)
+        return self.handle_exception(e)
+
 
 @method_decorator(login_required, name="dispatch")
 class HatchSettingListTemplateView(View):
@@ -265,7 +271,7 @@ class HatchSettingAPI(BaseAPIView):
             hs = self._save_hatch_setting(data)
             return JsonResponse({"message": "Hatch setting created", "id": hs.id}, status=201)
         except Exception as e:
-            return self.handle_exception(e)
+            return self.refuse(e)
 
     @transaction.atomic
     def put(self, request, id: int) -> JsonResponse:
@@ -274,7 +280,7 @@ class HatchSettingAPI(BaseAPIView):
             hs = self._save_hatch_setting(data, hatch_setting_id=id)
             return JsonResponse({"message": "Hatch setting updated", "id": hs.id})
         except Exception as e:
-            return self.handle_exception(e)
+            return self.refuse(e)
 
     def delete(self, request, id: int) -> JsonResponse:
         try:
@@ -539,7 +545,7 @@ class EggPurchaseAPI(BaseAPIView):
             ep = self._save_egg_purchase(data)
             return JsonResponse({"message": "Egg purchase created", "id": ep.id}, status=201)
         except Exception as e:
-            return self.handle_exception(e)
+            return self.refuse(e)
 
     @transaction.atomic
     def put(self, request, id: int) -> JsonResponse:
@@ -548,7 +554,7 @@ class EggPurchaseAPI(BaseAPIView):
             ep = self._save_egg_purchase(data, egg_purchase_id=id)
             return JsonResponse({"message": "Egg purchase updated", "id": ep.id})
         except Exception as e:
-            return self.handle_exception(e)
+            return self.refuse(e)
 
     def delete(self, request, id: int) -> JsonResponse:
         try:
@@ -768,7 +774,7 @@ class EggGradingAPI(BaseAPIView):
             eg = self._save_egg_grading(data)
             return JsonResponse({"message": "Egg grading created", "id": eg.id}, status=201)
         except Exception as e:
-            return self.handle_exception(e)
+            return self.refuse(e)
 
     @transaction.atomic
     def put(self, request, id: int) -> JsonResponse:
@@ -777,7 +783,7 @@ class EggGradingAPI(BaseAPIView):
             eg = self._save_egg_grading(data, egg_grading_id=id)
             return JsonResponse({"message": "Egg grading updated", "id": eg.id})
         except Exception as e:
-            return self.handle_exception(e)
+            return self.refuse(e)
 
     def delete(self, request, id: int) -> JsonResponse:
         try:
@@ -1000,14 +1006,14 @@ class DeliveryChallanAPI(BaseAPIView):
         try:
             return JsonResponse({"id": self._save(json.loads(request.body)).id}, status=201)
         except Exception as e:
-            return self.handle_exception(e)
+            return self.refuse(e)
 
     @transaction.atomic
     def put(self, request, id):
         try:
             return JsonResponse({"id": self._save(json.loads(request.body), id).id})
         except Exception as e:
-            return self.handle_exception(e)
+            return self.refuse(e)
 
     def delete(self, request, id):
         try:
@@ -1512,14 +1518,14 @@ class TraySettingAPI(BaseAPIView):
         try:
             return JsonResponse({"id": self._save(json.loads(request.body)).id}, status=201)
         except Exception as e:
-            return self.handle_exception(e)
+            return self.refuse(e)
 
     @transaction.atomic
     def put(self, request, id):
         try:
             return JsonResponse({"id": self._save(json.loads(request.body), id).id})
         except Exception as e:
-            return self.handle_exception(e)
+            return self.refuse(e)
 
     def delete(self, request, id):
         try:
@@ -1714,14 +1720,14 @@ class HatchEntryAPI(BaseAPIView):
         try:
             return JsonResponse({"id": self._save(json.loads(request.body)).id}, status=201)
         except Exception as e:
-            return self.handle_exception(e)
+            return self.refuse(e)
 
     @transaction.atomic
     def put(self, request, id):
         try:
             return JsonResponse({"id": self._save(json.loads(request.body), id).id})
         except Exception as e:
-            return self.handle_exception(e)
+            return self.refuse(e)
 
     def delete(self, request, id):
         try:
@@ -1936,7 +1942,7 @@ class ChickSaleAPI(BaseAPIView):
             cs = self._save(json.loads(request.body))
             return JsonResponse({"id": cs.id}, status=201)
         except Exception as e:
-            return self.handle_exception(e)
+            return self.refuse(e)
 
     @transaction.atomic
     def put(self, request, id):
@@ -1944,7 +1950,7 @@ class ChickSaleAPI(BaseAPIView):
             cs = self._save(json.loads(request.body), id)
             return JsonResponse({"id": cs.id})
         except Exception as e:
-            return self.handle_exception(e)
+            return self.refuse(e)
 
     def delete(self, request, id):
         try:
@@ -2478,7 +2484,7 @@ class ChickSaleReceiptAPI(BaseAPIView):
                 return JsonResponse({"error": "Add at least one receipt row with Location and Customer selected"}, status=400)
             return JsonResponse({"message": "Receipt(s) created", "ids": created}, status=201)
         except Exception as e:
-            return self.handle_exception(e)
+            return self.refuse(e)
 
     @transaction.atomic
     def put(self, request, id: int) -> JsonResponse:
@@ -2492,7 +2498,7 @@ class ChickSaleReceiptAPI(BaseAPIView):
         except ChickSaleReceipt.DoesNotExist:
             raise Http404("Receipt not found")
         except Exception as e:
-            return self.handle_exception(e)
+            return self.refuse(e)
 
     def delete(self, request, id: int) -> JsonResponse:
         try:

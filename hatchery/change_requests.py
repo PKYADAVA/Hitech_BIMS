@@ -58,6 +58,12 @@ class BaseAPIView(View):
             return JsonResponse({"error": message}, status=400)
         return JsonResponse({"error": "An unexpected error occurred."}, status=500)
 
+    def refuse(self, e: Exception) -> JsonResponse:
+        """For a save inside ``transaction.atomic``: undo what was written, then
+        answer. Catching the error there would otherwise commit half a change."""
+        transaction.set_rollback(True)
+        return self.handle_exception(e)
+
 
 @method_decorator(login_required, name="dispatch")
 class ChangeRequestListTemplateView(View):
@@ -420,4 +426,4 @@ class ChangeRequestReviewAPI(BaseAPIView):
             cr.save()
             return JsonResponse({"message": f"Request {cr.status}."})
         except Exception as e:
-            return self.handle_exception(e)
+            return self.refuse(e)

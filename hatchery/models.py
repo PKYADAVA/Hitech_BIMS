@@ -682,9 +682,7 @@ class DeliveryChallan(models.Model):
     def total_tax(self):
         total = Decimal("0")
         for row in self.items.all():
-            subtotal = (_dec(row.quantity) * _dec(row.price)
-                        * (1 - _dec(row.discount_percent) / 100))
-            total += subtotal * _dec(row.tax_percent) / 100
+            total += row.taxable_value() * _dec(row.tax_percent) / 100
         return total
 
     def grand_total(self):
@@ -749,10 +747,19 @@ class DeliveryChallanItem(models.Model):
     def save(self, *args, **kwargs):
         if not self.quantity:
             self.quantity = self.packing_size * self.units
-        subtotal = (_dec(self.quantity) * _dec(self.price)
-                    * (1 - _dec(self.discount_percent) / 100))
-        self.amount = subtotal * (1 + _dec(self.tax_percent) / 100)
+        self.amount = self.taxable_value() * (1 + _dec(self.tax_percent) / 100)
         super().save(*args, **kwargs)
+
+    def taxable_value(self):
+        """Quantity x price less both discounts, as the entry form and the
+        printed challan work it out. Never below nothing."""
+        quantity = _dec(self.quantity)
+        flat = _dec(self.discount_amount)
+        if self.discount_basis == self.DISCOUNT_BASIS_UNIT:
+            flat *= quantity
+        value = (quantity * _dec(self.price)
+                 * (1 - _dec(self.discount_percent) / 100)) - flat
+        return max(value, Decimal("0"))
 
 
 class TraySetting(models.Model):
