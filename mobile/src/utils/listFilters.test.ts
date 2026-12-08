@@ -1,4 +1,4 @@
-import { changeFilters } from "./listFilters";
+import { changeFilters, serverParams } from "./listFilters";
 
 const start = { from: "2026-12-01", to: "2026-12-07", month: "", year: "", branch: "" };
 
@@ -18,6 +18,17 @@ describe("register filters", () => {
   it("puts month and year back to All when a date is typed", () => {
     const picked = changeFilters(start, { month: "6" }, 2026);
     expect(changeFilters(picked, { from: "2026-06-10" })).toMatchObject({ month: "", year: "", from: "2026-06-10" });
+  });
+
+  it("asks for the range on the register's own date column", () => {
+    expect(serverParams({ dateField: "hatch_date" }, start, "abc"))
+      .toEqual({ hatch_date__gte: "2026-12-01", hatch_date__lte: "2026-12-07" });
+    expect(serverParams({}, start, "abc")).toEqual({});
+  });
+
+  it("hands branch and search to a register with the web's filter bar", () => {
+    expect(serverParams({ dateField: "date", filterOptionsPath: "/x" }, { ...start, branch: "3" }, "6037"))
+      .toEqual({ from_date: "2026-12-01", to_date: "2026-12-07", branch: "3", search: "6037" });
   });
 
   it("changes only the branch when the branch is picked", () => {

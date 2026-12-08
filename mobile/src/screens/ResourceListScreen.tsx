@@ -27,7 +27,7 @@ import { useResourceList } from "@/query/useResourceList";
 import { usePermissionsStore } from "@/store/permissionsStore";
 import { makeStyles, radius, shadow, spacing, type, useTheme } from "@/theme";
 import { formatDate, isEmpty } from "@/utils/format";
-import { changeFilters, ListFilterValues } from "@/utils/listFilters";
+import { changeFilters, ListFilterValues, serverParams } from "@/utils/listFilters";
 import { confirm, notify } from "@/ui/confirm";
 
 type Props = NativeStackScreenProps<ModuleStackParams, "List">;
@@ -114,17 +114,16 @@ export function ResourceListScreen({ route, navigation }: Props) {
   const [filters, setFilters] = useState(opening);
   const { from, to, branch } = filters;
 
-  // A register with a server filter asks the server, so a date or branch is
-  // answered over every record and not just the page already on the phone.
-  const server = !!config.filterOptionsPath;
+  // A From/To is put to the server, so it is answered over every record and
+  // not just the page already on the phone. A register with the web's filter
+  // bar hands it the branch and the search too.
   const search = useSettled(query.trim());
+  const params = serverParams(config, filters, search);
+  const asking = Object.values(params).some(Boolean);
   const all = useResourceList<Row>(config.path);
-  const filtered = useResourceList<Row>(config.path, {
-    from_date: from || undefined, to_date: to || undefined,
-    branch: branch || undefined, search: search || undefined,
-  }, { enabled: server, keepPrevious: true });
+  const filtered = useResourceList<Row>(config.path, params, { enabled: asking, keepPrevious: true });
   // Offline, the saved copy of the register is still there to be filtered here.
-  const answered = server && filtered.hasData && !filtered.isError;
+  const answered = asking && filtered.hasData && !filtered.isError;
   const list = answered ? filtered : all;
   const can = usePermissionsStore((s) => s.canResource);
   const canAdd = !config.readOnly && can(config.key, config.module, "add");
@@ -408,7 +407,7 @@ export function ResourceListScreen({ route, navigation }: Props) {
         keyExtractor={(item) =>
           isGroup(item) ? `g:${item.key}` : String(item.id)}
         contentContainerStyle={data.length === 0 ? styles.fill : styles.content}
-        onRefresh={() => { all.refresh(); if (server) filtered.refresh(); }}
+        onRefresh={() => { all.refresh(); if (asking) filtered.refresh(); }}
         refreshing={list.isRefreshing}
         onEndReachedThreshold={0.4}
         onEndReached={list.loadMore}

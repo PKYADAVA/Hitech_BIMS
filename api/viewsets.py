@@ -22,6 +22,8 @@ from rest_framework import filters, mixins, viewsets
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.routers import DefaultRouter
 
+from Hitech_BIMS.entry_dates import date_from_query
+
 from .envelope import EnvelopeJSONRenderer
 from .permissions import MatrixPermission
 from .exceptions import api_exception_handler
@@ -102,6 +104,17 @@ class AutoQuerysetMixin:
                 qs = apply_filter(qs, value)
 
         for key, value in self.request.query_params.items():
+            # A range on any date column: ?<field>__gte= / ?<field>__lte=. The
+            # phone's From and To are answered here, over every record, rather
+            # than over the page it happens to hold.
+            name, _, bound = key.rpartition("__")
+            if bound in ("gte", "lte") and name in filterable and key not in extra:
+                kind = filterable[name][1]
+                on = date_from_query(value)
+                if kind in ("DateField", "DateTimeField") and on:
+                    day = "__date" if kind == "DateTimeField" else ""
+                    qs = qs.filter(**{f"{name}{day}__{bound}": on})
+                continue
             if key in _RESERVED_PARAMS or key in extra or key not in filterable:
                 continue
             lookup, kind = filterable[key]

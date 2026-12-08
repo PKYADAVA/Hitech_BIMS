@@ -40,6 +40,29 @@ export function changeFilters(
   return next;
 }
 
+/**
+ * What to ask the server for. With the web's filter bar (filterOptionsPath):
+ * dates, branch and search. Otherwise the date range on the register's own date
+ * column, and the search stays on the phone, whose columns it was written for.
+ */
+export function serverParams(
+  register: { dateField?: string; filterOptionsPath?: string },
+  { from, to, branch }: ListFilterValues,
+  search: string,
+): Record<string, string | undefined> {
+  if (register.filterOptionsPath) {
+    return {
+      from_date: from || undefined, to_date: to || undefined,
+      branch: branch || undefined, search: search || undefined,
+    };
+  }
+  if (!register.dateField) return {};
+  return {
+    [`${register.dateField}__gte`]: from || undefined,
+    [`${register.dateField}__lte`]: to || undefined,
+  };
+}
+
 export const MONTHS = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ].map((label, i) => ({ value: String(i + 1), label }));
