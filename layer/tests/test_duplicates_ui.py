@@ -90,13 +90,26 @@ class LayerDuplicateUiTests(StaticLiveServerTestCase):
         self.assertIn(self.record.record_no, p.locator(".dup-alert").inner_text())
 
         asked = []
-        posts = []
+        saves = []
         p.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
-        p.on("request", lambda r: posts.append(r) if r.method == "POST" else None)
+        # Saving loads a new page. The narration preview also POSTs, in the background.
+        p.on("request", lambda r: saves.append(r.url)
+             if r.method == "POST" and r.is_navigation_request() else None)
         p.click("#layer-form button[type=submit]")
-        p.wait_for_timeout(700)
-        self.assertEqual(len(asked), 1, asked)
-        self.assertEqual(posts, [])
+        box = p.locator(".modal.show")
+        box.wait_for(timeout=5000)
+        self.assertIn("already recorded", box.inner_text())
+        box.locator("button:has-text('Go back')").click()
+        p.wait_for_selector(".modal.show", state="detached", timeout=5000)
+        self.assertEqual(asked, [], "the browser's own pop-up must not be used")
+        self.assertEqual(saves, [])
+
+        # Saying yes sends the form.
+        p.click("#layer-form button[type=submit]")
+        with p.expect_request(lambda r: r.method == "POST" and r.is_navigation_request()):
+            p.locator(".modal.show button:has-text('Save anyway')").click()
+        p.wait_for_load_state("networkidle")
+        self.assertEqual(len(saves), 1, saves)
         self.assertEqual(self.errors, [])
 
     def test_the_multi_sheet_flags_the_row(self):

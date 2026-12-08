@@ -123,18 +123,25 @@ class DuplicateAlertUiTests(StaticLiveServerTestCase):
 
         # Saving asks first; declining must stop the save from ever running.
         asked = []
-
-        def decline(dialog):
-            asked.append(dialog.message)
-            dialog.dismiss()
-        p.on("dialog", decline)
+        p.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
         posts = []
         p.on("request", lambda r: posts.append(r) if r.method == "POST" else None)
         p.click("button[type=submit][data-right=commit], #bird-sale-form button[type=submit]")
-        p.wait_for_timeout(600)
-        self.assertEqual(len(asked), 1, asked)
-        self.assertIn("already recorded", asked[0])
+        box = p.locator(".modal.show")
+        box.wait_for(timeout=5000)
+        self.assertIn("already recorded", box.inner_text())
+        box.locator("button:has-text('Go back')").click()
+        p.wait_for_selector(".modal.show", state="detached", timeout=5000)
         self.assertEqual(posts, [], "declining the warning must not save")
+        self.assertEqual(asked, [], "the browser's own pop-up must not be used")
+
+        # Saying yes sends the same save, once.
+        p.click("button[type=submit][data-right=commit], #bird-sale-form button[type=submit]")
+        with p.expect_request(lambda r: r.method == "POST"):
+            p.locator(".modal.show button:has-text('Save anyway')").click()
+        p.wait_for_timeout(600)
+        self.assertEqual(len(posts), 1, [r.url for r in posts])
+        p.goto(self.live_server_url + "/bird-sale/add/", wait_until="networkidle")
 
         # A different weight is a different lifting: the warning goes away.
         self.fill_sale_row("2000")

@@ -256,14 +256,15 @@ $(function () {
     }).catch(err => window.showToast("danger", err.message))
       .finally(() => btn.prop("disabled", false));
   });
-  $(document).on("click", ".bsr-attach-del", function () {
-    if (!attachEntryId || !confirm("Delete this file?")) return;
+  $(document).on("click", ".bsr-attach-del", async function () {
+    if (!attachEntryId) return;
     const attachmentId = $(this).data("attachment");
+    if (!(await window.bimsConfirm("Delete this file?", { confirmText: "Delete" }))) return;
     $.ajax({
       url: `/daily-entry/${attachEntryId}/attachments/?attachment=${attachmentId}`,
       method: "DELETE", headers: { "X-CSRFToken": csrfToken },
       success: function () { loadAttachments(attachEntryId); loadRows(); },
-      error: xhr => alert(xhr.responseJSON?.error || "Delete failed"),
+      error: xhr => window.bimsAlert(xhr.responseJSON?.error || "Delete failed"),
     });
   });
 
@@ -410,7 +411,7 @@ $(function () {
     if (deepLinkBatch) { params.batch = deepLinkBatch; }
     if (deepLinkNoBatchFarm) { params.nobatch_farm = deepLinkNoBatchFarm; }
     $.getJSON("{% url 'daily_entry_api_list' %}", params, renderGroups).fail(function () {
-      alert("Failed to load daily entries.");
+      window.bimsAlert("Failed to load daily entries.");
     });
   }
 
@@ -445,7 +446,7 @@ $(function () {
       },
       error: function (xhr) {
         $("#groupDeleteConfirmationModal").modal("hide");
-        alert(xhr.responseJSON?.error || "Failed to delete batch.");
+        window.bimsAlert(xhr.responseJSON?.error || "Failed to delete batch.");
       },
     });
   });
@@ -471,7 +472,7 @@ $(function () {
       },
       error: function (xhr) {
         $("#deleteConfirmationModal").modal("hide");
-        alert(xhr.responseJSON?.error || "Failed to delete entry.");
+        window.bimsAlert(xhr.responseJSON?.error || "Failed to delete entry.");
       },
     });
   });

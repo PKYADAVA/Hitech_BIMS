@@ -211,7 +211,7 @@ let nextEntryDate = null;
  *  changed here, to fill a day that was missed. */
 function warnRecordedUpToToday(next) {
   if (next && next > TODAY) {
-    alert('This batch is already recorded up to today. To fill a missed day, change '
+    window.bimsAlert('This batch is already recorded up to today. To fill a missed day, change '
           + 'the date. A day that already has an entry cannot be saved again.');
   }
 }
@@ -231,7 +231,7 @@ let batchStartDate = null;
 // max= attribute is not enforced for typed input in every browser.
 function guardFutureDate(input) {
   if (input.value && input.value > TODAY) {
-    alert('Entry date cannot be later than today.');
+    window.bimsAlert('Entry date cannot be later than today.');
     input.value = input.dataset.lastGood || TODAY;
     return false;
   }
@@ -951,7 +951,7 @@ get('row-table').addEventListener('click', e => {
     // Refused rather than clamped to today: clamping would repeat the day
     // already on the row above, which reads as a duplicate entry.
     if (nextDate && nextDate > TODAY) {
-      alert('This flock is already recorded up to today. There is no further day to add.');
+      window.bimsAlert('This flock is already recorded up to today. There is no further day to add.');
       return;
     }
     const fresh = row(nextDate);
@@ -975,25 +975,27 @@ get('row-table').addEventListener('click', e => {
   }
 });
 
-get('single-batch-form').addEventListener('submit', function (e) {
+get('single-batch-form').addEventListener('submit', async function (e) {
   e.preventDefault();
   const supervisor = value('supervisor');
   const farm = value('farm');
-  if (!EDIT_ID && !supervisor) { alert('Select a Supervisor.'); return; }
-  if (!farm) { alert('Select a Farm.'); return; }
+  if (!EDIT_ID && !supervisor) { window.bimsAlert('Select a Supervisor.'); return; }
+  if (!farm) { window.bimsAlert('Select a Farm.'); return; }
   const batch = get('batch').value;
-  if (!EDIT_ID && !batch) { alert('Select a Batch.'); return; }
+  if (!EDIT_ID && !batch) { window.bimsAlert('Select a Batch.'); return; }
   const short = negativeStockRows();
   if (short.length) {
     // Refused, not confirmed: saving through it puts the farm's feed ledger
     // into a deficit that every later entry then carries forward.
-    alert('Not enough feed in stock:\n\n' + short.join('\n')
+    window.bimsAlert('Not enough feed in stock:\n\n' + short.join('\n')
           + '\n\nBook the delivery first, or reduce the quantity.');
     return;
   }
   const staleWeights = staleWeightRows();
   if (staleWeights.length
-      && !confirm("Warning:\n\n" + staleWeights.join('\n') + '\n\nSave anyway?')) {
+      && !(await window.bimsConfirm(staleWeights.join('\n') + '\n\nSave anyway?',
+            { title: 'Check before saving', confirmText: 'Save anyway',
+              cancelText: 'Go back', danger: false }))) {
     return;
   }
   const rows = entryRows().map(tr => ({
@@ -1008,8 +1010,8 @@ get('single-batch-form').addEventListener('submit', function (e) {
     avg_weight_gms: tr.querySelector('.avg-wt').value,
     remarks: tr.querySelector('.remarks').value,
   }));
-  if (!rows.length || rows.some(r => !r.date)) { alert('Every row needs a Date.'); return; }
-  if (rows.some(r => r.date > TODAY)) { alert('Entry date cannot be later than today.'); return; }
+  if (!rows.length || rows.some(r => !r.date)) { window.bimsAlert('Every row needs a Date.'); return; }
+  if (rows.some(r => r.date > TODAY)) { window.bimsAlert('Entry date cannot be later than today.'); return; }
 
   if (EDIT_ID) {
     if (REQUEST_MODE) {

@@ -419,14 +419,14 @@ async function saveSheet(form, url, method, body, doneUrl) {
     data = await response.json().catch(() => ({}));
   } catch (e) {
     button.disabled = false;
-    alert('Could not reach the server. Check the register to see whether this was '
+    window.bimsAlert('Could not reach the server. Check the register to see whether this was '
           + 'saved before you try again.');
     return;
   }
   if (!response.ok) {
     button.disabled = false;
     if (data.row) markRefusedRow(data.row);
-    alert((data.error || 'Failed to save.') + (data.row ? '\n\nNothing was saved.' : ''));
+    window.bimsAlert((data.error || 'Failed to save.') + (data.row ? '\n\nNothing was saved.' : ''));
     return;
   }
   window.dispatchEvent(new Event('bims:saved'));

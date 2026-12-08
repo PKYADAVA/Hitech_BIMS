@@ -408,7 +408,7 @@ function fillRowForFarm(tr, farmId) {
       // The flock has no day left to record, and a day is recorded once. The
       // row is still wanted -- usually for a different farm -- so it is handed
       // back empty rather than removed.
-      alert('This flock is already recorded up to today. Choose another farm for this '
+      window.bimsAlert('This flock is already recorded up to today. Choose another farm for this '
             + 'row, or edit the saved entry from the register.');
       const farmSel = tr.querySelector('.farm');
       farmSel.value = '';
@@ -984,10 +984,10 @@ get('row-table').addEventListener('click', e => {
   if (e.target.closest('.add-row-inline')) { row(); recomputeStockPreview(); }
 });
 
-get('daily-entry-form').addEventListener('submit', function (e) {
+get('daily-entry-form').addEventListener('submit', async function (e) {
   e.preventDefault();
   const supervisor = value('supervisor');
-  if (!EDIT_ID && !supervisor) { alert('Select a Supervisor.'); return; }
+  if (!EDIT_ID && !supervisor) { window.bimsAlert('Select a Supervisor.'); return; }
   const rows = entryRows().map(tr => ({
     farm: tr.querySelector('.farm').value,
     batch: tr.querySelector('.batch').value,
@@ -1002,26 +1002,28 @@ get('daily-entry-form').addEventListener('submit', function (e) {
     remarks: tr.querySelector('.remarks').value,
   }));
   if (!rows.length || rows.some(r => !r.farm)) {
-    alert('Add at least one row with Farm selected.');
+    window.bimsAlert('Add at least one row with Farm selected.');
     return;
   }
   const short = negativeStockRows();
   if (short.length) {
     // Refused, not confirmed: saving through it puts the farm's feed ledger
     // into a deficit that every later entry then carries forward.
-    alert('Not enough feed in stock:\n\n' + short.join('\n')
+    window.bimsAlert('Not enough feed in stock:\n\n' + short.join('\n')
           + '\n\nBook the delivery first, or reduce the quantity.');
     return;
   }
   const staleWeights = staleWeightRows();
   if (staleWeights.length
-      && !confirm("Warning:\n\n" + staleWeights.join('\n') + '\n\nSave anyway?')) {
+      && !(await window.bimsConfirm(staleWeights.join('\n') + '\n\nSave anyway?',
+            { title: 'Check before saving', confirmText: 'Save anyway',
+              cancelText: 'Go back', danger: false }))) {
     return;
   }
   // A farm with two open flocks leaves this blank on purpose — saving anyway
   // is what used to file the entry against whichever batch sorted first.
   if (!EDIT_ID && rows.some(r => !r.batch)) {
-    alert('Select a Batch on every row.');
+    window.bimsAlert('Select a Batch on every row.');
     return;
   }
 

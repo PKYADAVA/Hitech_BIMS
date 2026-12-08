@@ -173,19 +173,32 @@
     if (form) {
       // Capture phase: this has to run before the page's own submit handler,
       // which saves. Cancelling here stops that handler from ever running.
+      var agreed = false;
       form.addEventListener('submit', function (e) {
         if (e.target !== form) return;   // a modal's own sub-form is not this save
+        if (agreed) return;              // already asked, and told to save
         var flagged = draw() || [];
         if (!flagged.length) flagged = findings().filter(function (it) {
           return it.existing.length || it.twin;
         });
         if (!flagged.length) return;
         var rows = flagged.map(function (it) { return it.n; }).join(', ');
-        var ok = window.confirm(single
+        // The box does not stop the script, so stop this save and send the form
+        // again if the answer is yes.
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        var button = e.submitter;
+        window.bimsConfirm(single
           ? 'This entry looks like one that is already recorded.\n\nSave anyway?'
           : 'Row ' + rows + (flagged.length > 1 ? ' look' : ' looks') +
-            ' like an entry that is already recorded.\n\nSave anyway?');
-        if (!ok) { e.preventDefault(); e.stopImmediatePropagation(); }
+            ' like an entry that is already recorded.\n\nSave anyway?',
+          { title: 'Possible duplicate', confirmText: 'Save anyway',
+            cancelText: 'Go back', danger: false }
+        ).then(function (ok) {
+          if (!ok) return;
+          agreed = true;
+          try { form.requestSubmit(button || undefined); } finally { agreed = false; }
+        });
       }, true);
     }
 

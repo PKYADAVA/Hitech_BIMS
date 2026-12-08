@@ -761,7 +761,7 @@ $.extend(true, $.fn.dataTable.defaults, {
   function check(el) {
     if (!el.dataset.futureGuarded || !el.value) return;
     if (el.value > today()) {
-      window.alert('Entry date cannot be later than today.');
+      window.bimsAlert('Entry date cannot be later than today.');
       // Reverted, not clamped: clamping would leave a date nobody chose.
       el.value = el.dataset.lastGood || today();
     } else {
@@ -848,11 +848,13 @@ $.extend(true, $.fn.dataTable.defaults, {
   // Falls back to native confirm() if Bootstrap's modal isn't available.
   window.bimsConfirm = function (message, opts) {
     opts = opts || {};
+    var notice = opts.notice === true;      // a message to read: one OK button
     var title = opts.title || 'Please confirm';
     var confirmText = opts.confirmText || 'Confirm';
     var cancelText = opts.cancelText || 'Cancel';
     var danger = opts.danger !== false; // default to destructive styling
     if (typeof bootstrap === 'undefined' || !bootstrap.Modal) {
+      if (notice) { window.alert(message); return Promise.resolve(true); }
       return Promise.resolve(window.confirm(message));
     }
     return new Promise(function (resolve) {
@@ -864,15 +866,17 @@ $.extend(true, $.fn.dataTable.defaults, {
           '<div class="modal-content">' +
             '<div class="modal-header' + (danger ? ' danger-header' : '') + '">' +
               '<h5 class="modal-title"><i class="fas fa-' +
-                (danger ? 'triangle-exclamation' : 'circle-question') + ' me-2"></i>' +
+                (danger ? 'triangle-exclamation' : notice ? 'circle-info' : 'circle-question') +
+                ' me-2"></i>' +
                 window.escapeHtml(title) + '</h5>' +
               '<button type="button" class="btn-close" data-bs-dismiss="modal"></button>' +
             '</div>' +
             '<div class="modal-body" style="white-space:pre-line">' +
               window.escapeHtml(message) + '</div>' +
             '<div class="modal-footer">' +
-              '<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">' +
-                window.escapeHtml(cancelText) + '</button>' +
+              (notice ? '' :
+                '<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">' +
+                  window.escapeHtml(cancelText) + '</button>') +
               '<button type="button" class="btn btn-' + (danger ? 'danger' : 'primary') +
                 '" data-bims-confirm>' + window.escapeHtml(confirmText) + '</button>' +
             '</div>' +
@@ -887,10 +891,25 @@ $.extend(true, $.fn.dataTable.defaults, {
       });
       el.addEventListener('hidden.bs.modal', function () {
         el.remove();
+        // Opened over another box: that one still needs the page held still.
+        if (document.querySelector('.modal.show')) document.body.classList.add('modal-open');
         resolve(confirmed);
       });
       modal.show();
     });
+  };
+
+  // On-page replacement for alert(). It does not stop the script, so put it
+  // last, or await it. The same message is not stacked on itself.
+  var openNotices = {};
+  window.bimsAlert = function (message, opts) {
+    message = String(message);
+    if (!openNotices[message]) {
+      openNotices[message] = window.bimsConfirm(message, Object.assign(
+        { title: 'Please check', confirmText: 'OK', danger: false }, opts, { notice: true }
+      )).then(function () { delete openNotices[message]; });
+    }
+    return openNotices[message];
   };
 
   // Renders a print/invoice-view element to a PNG (via html2canvas) and either
