@@ -115,7 +115,12 @@ class DuplicateAlertUiTests(StaticLiveServerTestCase):
         p = self.page
         p.goto(self.live_server_url + "/bird-sale/add/", wait_until="networkidle")
 
-        self.fill_sale_row("2625")
+        # Choosing the farm fills the batch a moment later, which is checked
+        # afresh; Save pressed before that answer would not be asked about.
+        with p.expect_response(lambda r: "/duplicate-check/" in r.url
+                               and f"batch={self.batch.id}" in r.url):
+            self.fill_sale_row("2625")
+        p.wait_for_timeout(300)
         p.wait_for_selector(".dup-alert:not(.d-none)", timeout=5000)
         text = p.locator(".dup-alert").inner_text()
         self.assertIn(self.sale.sale_no, text)
@@ -139,7 +144,9 @@ class DuplicateAlertUiTests(StaticLiveServerTestCase):
         p.click("button[type=submit][data-right=commit], #bird-sale-form button[type=submit]")
         with p.expect_request(lambda r: r.method == "POST"):
             p.locator(".modal.show button:has-text('Save anyway')").click()
-        p.wait_for_timeout(600)
+        # The page moves to the list once the save is answered; leaving before
+        # then would cut that move off.
+        p.wait_for_url(self.live_server_url + "/bird-sale/", wait_until="networkidle")
         self.assertEqual(len(posts), 1, [r.url for r in posts])
         p.goto(self.live_server_url + "/bird-sale/add/", wait_until="networkidle")
 
@@ -181,6 +188,7 @@ class DuplicateAlertUiTests(StaticLiveServerTestCase):
         p = self.page
         p.goto(self.live_server_url + "/stock-transfer/add/", wait_until="networkidle")
         row = "#row-table tbody tr"
+        p.wait_for_selector(row + " .date", state="attached", timeout=15000)
         p.evaluate(SET, [row + " .date", self.today.isoformat()])
         p.evaluate(SET, [row + " .item", str(item.id)])
         p.evaluate(SET, [row + " .quantity", "50"])
