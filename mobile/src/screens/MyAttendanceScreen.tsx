@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import React, { useState } from "react";
 import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 
+import { useHideOnScroll } from "@/components/HideOnScroll";
 import { fetchMyAttendance, punch, PunchEvent } from "@/api/myAttendance";
 import { capturePhoto, CapturePermissionError, LocationUnavailableError, requireLocation } from "@/capture";
 import { AppIcon } from "@/components/AppIcon";
@@ -22,6 +23,7 @@ const NAMES: Record<PunchEvent, string> = { check_in: "Check In", check_out: "Ch
  * and the last seven days. It needs a connection.
  */
 export function MyAttendanceScreen() {
+  const { scrollProps } = useHideOnScroll();
   const styles = useStyles();
   const { colors } = useTheme();
   const [kind, setKind] = useState("regular");
@@ -111,7 +113,7 @@ export function MyAttendanceScreen() {
   );
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}
+    <ScrollView {...scrollProps} style={styles.screen} contentContainerStyle={styles.content}
                 keyboardShouldPersistTaps="handled"
                 refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}>
       <View style={styles.card}>

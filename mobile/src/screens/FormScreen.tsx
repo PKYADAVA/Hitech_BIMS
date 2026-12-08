@@ -325,6 +325,9 @@ export function FormScreen({ route, navigation }: Props) {
           onPress={onSave}
           loading={saving}
         />
+        <View style={{ marginTop: spacing.sm }}>
+          <Button title="Cancel" variant="ghost" onPress={() => navigation.goBack()} />
+        </View>
         {mode === "edit" && canDelete && !propose ? (
           <View style={{ marginTop: spacing.sm }}>
             <Button title="Delete" variant="danger" onPress={onDelete} />

@@ -151,18 +151,16 @@ function customerWhatsappAction(row: Row, navigate: RowActionNavigate, module: s
   };
 }
 
-/** Bank slip, UPI screenshot or scanned cheque, added to a receipt already filed. */
-function paymentProofAction(row: Row, navigate: RowActionNavigate): RecordAction {
+/** Papers added to a record already filed, on the screen that lists and takes them. */
+function filesAction(
+  navigate: RowActionNavigate,
+  where: { path: string; listPath: string; title: string; hint: string },
+): RecordAction {
   return {
     key: "upload",
     label: "Upload",
     icon: "cloud-upload-outline",
-    onPress: () => navigate("RecordFiles", {
-      path: `/broiler/bird-sale-receipts/${row.id}/attachments`,
-      listPath: "/broiler/bird-sale-receipts/",
-      title: `Payment Proof · ${row.receipt_no ?? ""}`,
-      hint: "Bank slip, UPI screenshot or scanned cheque. Pictures and PDF.",
-    }),
+    onPress: () => navigate("RecordFiles", where),
   };
 }
 
@@ -188,9 +186,22 @@ export function extraRowActions(
     return out;
   }
   if (resourceKey === "broiler-sale-receipts") {
-    const out = perms.add && perms.upload !== false ? [paymentProofAction(row, navigate)] : [];
+    const out = perms.add && perms.upload !== false ? [filesAction(navigate, {
+      path: `/broiler/bird-sale-receipts/${row.id}/attachments`,
+      listPath: "/broiler/bird-sale-receipts/",
+      title: `Payment Proof · ${row.receipt_no ?? ""}`,
+      hint: "Bank slip, UPI screenshot or scanned cheque. Pictures and PDF.",
+    })] : [];
     if (perms.whatsapp) out.push(customerWhatsappAction(row, navigate, perms.whatsapp));
     return out;
+  }
+  if (resourceKey === "broiler-chicks-placement") {
+    return perms.add && perms.upload !== false ? [filesAction(navigate, {
+      path: `/broiler/chicks-placement/${row.id}/attachments`,
+      listPath: "/inventory/stock-transfers/?to_location_type=farm&item_family=chicks",
+      title: `Attachments · ${row.trnum ?? ""}`,
+      hint: "Delivery challan, hatchery slip or photo. Pictures and PDF.",
+    })] : [];
   }
   if (resourceKey === "broiler-farm-location-capture") {
     const out: RecordAction[] = [];

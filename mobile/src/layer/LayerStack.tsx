@@ -1,7 +1,6 @@
-import { useNavigation } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import React from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 
 import { AlertBell } from "@/components/AlertBell";
 import { AppIcon } from "@/components/AppIcon";
@@ -29,22 +28,6 @@ export type LayerStackParams = {
 
 const Stack = createNativeStackNavigator<LayerStackParams>();
 
-/** The header's create button (New Entry), when the server offers one to this user. */
-function PrimaryButton() {
-  const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const primary = useLayerManifest().data?.primary;
-  if (!primary) return null;
-  return (
-    <Pressable hitSlop={12} onPress={() => navigation.navigate("Form", { key: primary.key })}
-      accessibilityRole="button" accessibilityLabel={primary.label}
-      style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-      <AppIcon name="plus" size={18} color={colors.onDark} />
-      <Text style={{ color: colors.onDark, fontWeight: "700" }}>{primary.label}</Text>
-    </Pressable>
-  );
-}
-
 /**
  * The Layer module: laid out like the others (branded header, tile hub, the module's own bottom
  * bar), and kept as its own small stack so nothing here can disturb them. Every screen in it is
@@ -61,7 +44,6 @@ export function LayerStack() {
           headerTintColor: colors.onDark,
           headerTitleStyle: { fontWeight: "800" },
           headerShadowVisible: false,
-          headerBackVisible: false,
           contentStyle: { backgroundColor: colors.bg },
           headerRight: () => <SyncStatusChip tint={colors.onDark} />,
         }}
@@ -72,6 +54,7 @@ export function LayerStack() {
           listeners={{ focus: () => useSideNav.getState().setActive("layer") }}
           options={{
             title: manifest.data?.title ?? "Layer",
+            headerBackVisible: false,
             headerTitle: () => (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <AppIcon name="egg-outline" size={19} color={colors.onDark} />
@@ -83,7 +66,6 @@ export function LayerStack() {
             headerRight: () => (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
                 <SyncStatusChip tint={colors.onDark} />
-                <PrimaryButton />
                 <AlertBell />
               </View>
             ),

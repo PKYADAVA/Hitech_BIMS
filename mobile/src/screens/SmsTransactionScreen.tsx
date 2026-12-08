@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import React, { useLayoutEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 
+import { useHideOnScroll } from "@/components/HideOnScroll";
 import { listResource } from "@/api/resources";
 import {
   fetchDocSources,
@@ -58,6 +59,7 @@ function statusBadge(r: SmsDocRow, templateId: number | null): { label: string; 
  * before sending.
  */
 export function SmsTransactionScreen({ navigation }: Props) {
+  const { scrollProps } = useHideOnScroll();
   const { colors } = useTheme();
   const styles = useStyles();
   useLayoutEffect(() => navigation.setOptions({ title: "SMS Transaction" }), [navigation]);
@@ -280,7 +282,7 @@ export function SmsTransactionScreen({ navigation }: Props) {
 
   return (
     <Screen edges={["top", "left", "right"]}>
-      <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <ScrollView {...scrollProps} style={styles.screen} contentContainerStyle={styles.content}>
         <Card style={styles.filterCard}>
           <PickerRow
             label="Document Type"

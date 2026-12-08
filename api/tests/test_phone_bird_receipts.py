@@ -77,7 +77,7 @@ class ListTests(ReceiptTestCase):
     def test_the_filter_offers_years_and_warehouses(self):
         data = self.phone.get("/api/v1/broiler/bird-receipt-filters").json()["data"]
         self.assertIn("years", data)
-        self.assertIn({"id": self.store.id, "name": "Main Store"}, data["places"])
+        self.assertIn({"id": self.store.id, "name": "Main Store"}, data["places"]["warehouse"])
 
 
 class FileTests(ReceiptTestCase):

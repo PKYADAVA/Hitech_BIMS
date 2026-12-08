@@ -19,7 +19,7 @@ from urllib.parse import quote
 from django.core.cache import cache
 from django.utils import timezone
 from rest_framework import serializers
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -27,11 +27,13 @@ from rest_framework.views import APIView
 from account.templatetags.account_tags import financial_years
 from api.permissions import DocumentPermission
 from api.serializers import serializer_factory
-from api.viewsets import V1ViewMixin, register_model
+from api.viewsets import V1ViewMixin, dated_filter, register_model
 from api.vouchers import PrefetchLines, voucher_serializer
 from Hitech_BIMS.entry_dates import date_from_query
 from user.services.list_filters import place_filter_options
+from inventory.models import StockTransfer
 from user.services.record_reach import records_in_reach
+from user.services.scoping import farms_for
 
 from .models import (
     Branch,
@@ -71,20 +73,22 @@ def _active_batch_for_farm(farm_id):
             .order_by("-start_date", "-id").first())
 
 
-def _dated(lookup):
-    """A From/To filter; an unreadable date filters nothing, as on the website."""
-    def apply(qs, value):
-        on = date_from_query(value)
-        return qs.filter(**{lookup: on}) if on else qs
-    return apply
-
-
 #: The web register's filter bar, answered over every sale rather than the page the phone holds.
 _BIRD_SALE_FILTERS = {
-    "from_date": _dated("date__gte"),
-    "to_date": _dated("date__lte"),
+    "from_date": dated_filter("date__gte"),
+    "to_date": dated_filter("date__lte"),
     "branch": lambda qs, value: qs.filter(farm__branch_id=value) if value.isdigit() else qs,
 }
+
+
+def _branch_choices(user):
+    return [{"id": b.id, "name": b.branch_name}
+            for b in place_filter_options(user)["filter_branches"]]
+
+
+def _warehouse_choices(user):
+    options = place_filter_options(user, branches=False, warehouses=True)
+    return [{"id": w.id, "name": w.name} for w in options["filter_warehouses"]]
 
 
 class _ListFiltersView(V1ViewMixin, APIView):
@@ -92,7 +96,8 @@ class _ListFiltersView(V1ViewMixin, APIView):
 
     permission_classes = [IsAuthenticated, DocumentPermission]
 
-    def places(self, user) -> list:
+    def places(self, user) -> dict:
+        """``{query name: [{id, name}]}``, one list for each place box."""
         raise NotImplementedError
 
     def get(self, request):
@@ -103,21 +108,31 @@ class BirdSaleFiltersView(_ListFiltersView):
     tab_code = "bird_sale_list"
 
     def places(self, user):
-        return [{"id": b.id, "name": b.branch_name}
-                for b in place_filter_options(user)["filter_branches"]]
+        return {"branch": _branch_choices(user)}
 
 
 class BirdReceiptFiltersView(_ListFiltersView):
     tab_code = "bird_sale_receipt_list"
 
     def places(self, user):
-        options = place_filter_options(user, branches=False, warehouses=True)
-        return [{"id": w.id, "name": w.name} for w in options["filter_warehouses"]]
+        return {"warehouse": _warehouse_choices(user)}
+
+
+class ChicksPlacementFiltersView(_ListFiltersView):
+    tab_code = "chicks_placement_list"
+
+    def places(self, user):
+        farms = farms_for(user, BroilerFarm.objects.order_by("farm_name"))
+        return {
+            "branch": _branch_choices(user),
+            "farm": [{"id": f.id, "name": f.farm_name} for f in farms],
+            "warehouse": _warehouse_choices(user),
+        }
 
 
 _BIRD_RECEIPT_FILTERS = {
-    "from_date": _dated("date__gte"),
-    "to_date": _dated("date__lte"),
+    "from_date": dated_filter("date__gte"),
+    "to_date": dated_filter("date__lte"),
     "warehouse": lambda qs, value: qs.filter(location_id=value) if value.isdigit() else qs,
 }
 
@@ -163,22 +178,22 @@ class BirdSaleReceiptSerializer(serializer_factory(BirdSaleReceipt)):
         return f"{indian_currency(balance['credit'])} Cr"
 
 
-class BirdReceiptFilesView(V1ViewMixin, APIView):
-    """Payment proof on a receipt: GET lists it, POST ``files`` adds more. Both
-    are answered by the web page's own view."""
+class _WebFilesView(V1ViewMixin, APIView):
+    """Files on one record: GET lists them, POST ``files`` adds more. Both are
+    answered by the web page's own view, which a subclass names."""
 
     permission_classes = [IsAuthenticated, DocumentPermission]
-    tab_code = "bird_sale_receipt_list"
-    record_model = BirdSaleReceipt
-    #: Filing proof is adding to a receipt, as on the website.
+    #: Filing a paper is adding to the record, as on the website.
     document_action = "add"
 
-    def _web(self, request, pk):
-        from .views import bird_sale_receipt_attachments
+    def web_view(self, pk):
+        raise NotImplementedError
 
+    def _web(self, request, pk):
+        view = self.web_view(pk)
         django_request = request._request
         django_request.user = request.user
-        response = bird_sale_receipt_attachments(django_request, id=pk)
+        response = view(django_request, id=pk)
         payload = json.loads(response.content or b"{}")
         if response.status_code == 403:
             raise PermissionDenied(payload.get("error") or "Not permitted.")
@@ -191,6 +206,34 @@ class BirdReceiptFilesView(V1ViewMixin, APIView):
 
     def post(self, request, pk):
         return self._web(request, pk)
+
+
+class BirdReceiptFilesView(_WebFilesView):
+    """Payment proof on a receipt."""
+
+    tab_code = "bird_sale_receipt_list"
+    record_model = BirdSaleReceipt
+
+    def web_view(self, pk):
+        from .views import bird_sale_receipt_attachments
+
+        return bird_sale_receipt_attachments
+
+
+class ChicksPlacementFilesView(_WebFilesView):
+    """Papers on a placement, which is a stock transfer; only a placement is
+    reached through here."""
+
+    tab_code = "chicks_placement_list"
+    record_model = StockTransfer
+
+    def web_view(self, pk):
+        from inventory.views import _is_placement, stock_transfer_attachments
+
+        transfer = StockTransfer.objects.filter(pk=pk).first()
+        if transfer is None or not _is_placement(transfer):
+            raise NotFound("Placement not found.")
+        return stock_transfer_attachments
 
 
 class BirdSaleSerializer(serializer_factory(BirdSale)):

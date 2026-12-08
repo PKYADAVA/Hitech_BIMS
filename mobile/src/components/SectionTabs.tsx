@@ -2,10 +2,11 @@ import React, { createContext, useContext, useRef } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
 import { MODULES, ModuleKey } from "@/config/catalog";
-import { buildSections, sectionFor } from "@/config/hubSections";
+import { buildSections, iconColour, sectionFor } from "@/config/hubSections";
 import { usePermissionsStore } from "@/store/permissionsStore";
-import { makeStyles, spacing, type } from "@/theme";
+import { makeStyles, spacing, type, withAlpha } from "@/theme";
 import { AppIcon } from "./AppIcon";
+import { Collapsible, HideOnScrollProvider } from "./HideOnScroll";
 
 /** Which module's stack a screen is open in; none outside a module. */
 export const ModuleKeyContext = createContext<ModuleKey | null>(null);
@@ -35,8 +36,9 @@ function SectionTabs({ moduleKey, route, navigation }: ScreenProps & { moduleKey
     <View style={{ backgroundColor: colour }}>
       <ScrollView ref={scroller} horizontal showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.strip} keyboardShouldPersistTaps="handled">
-        {found.section.tiles.map((tile) => {
+        {found.section.tiles.map((tile, i) => {
           const on = tile.key === found.tile.key;
+          const tint = iconColour(i);
           return (
             <Pressable
               key={tile.key}
@@ -48,8 +50,10 @@ function SectionTabs({ moduleKey, route, navigation }: ScreenProps & { moduleKey
               onLayout={on ? (e) => scroller.current?.scrollTo(
                 { x: Math.max(0, e.nativeEvent.layout.x - spacing.xl), animated: false }) : undefined}
             >
-              <AppIcon emoji={tile.icon} size={22} color={colour} />
-              <Text style={[styles.label, on && { color: colour, fontWeight: "800" }]} numberOfLines={2}>
+              <View style={[styles.icon, { backgroundColor: withAlpha(tint, 0.14) }]}>
+                <AppIcon emoji={tile.icon} size={19} color={tint} />
+              </View>
+              <Text style={[styles.label, on && { color: tint, fontWeight: "800" }]} numberOfLines={2}>
                 {tile.title}
               </Text>
             </Pressable>
@@ -66,10 +70,16 @@ export function withSectionTabs<P extends object>(Screen: React.ComponentType<P>
     const moduleKey = useContext(ModuleKeyContext);
     const { route, navigation } = props as unknown as ScreenProps;
     return (
-      <View style={{ flex: 1 }}>
-        {moduleKey ? <SectionTabs moduleKey={moduleKey} route={route} navigation={navigation} /> : null}
-        <Screen {...props} />
-      </View>
+      <HideOnScrollProvider>
+        <View style={{ flex: 1 }}>
+          {moduleKey ? (
+            <Collapsible>
+              <SectionTabs moduleKey={moduleKey} route={route} navigation={navigation} />
+            </Collapsible>
+          ) : null}
+          <Screen {...props} />
+        </View>
+      </HideOnScrollProvider>
     );
   };
 }
@@ -84,5 +94,6 @@ const useStyles = makeStyles((colors) => ({
     backgroundColor: colors.surface, opacity: 0.86,
   },
   tabOn: { opacity: 1, borderColor: colors.text },
+  icon: { width: 30, height: 30, borderRadius: 10, alignItems: "center", justifyContent: "center" },
   label: { ...type.caption, fontSize: 11, lineHeight: 13, textAlign: "center", color: colors.text },
 }));

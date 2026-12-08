@@ -2,6 +2,7 @@ import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import React, { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 
+import { Button } from "@/components/ui";
 import { fetchWhatsappDocument, sendWhatsapp, WhatsappDocument } from "@/api/whatsapp";
 import { AppIcon } from "@/components/AppIcon";
 import { ModuleStackParams } from "@/navigation/types";
@@ -194,6 +195,7 @@ export function SendWhatsappScreen({ navigation, route }: Props) {
             </>
           )}
         </Pressable>
+        <Button title="Cancel" variant="ghost" onPress={() => navigation.goBack()} />
       </View>
     </View>
   );
@@ -226,7 +228,7 @@ const useStyles = makeStyles((colors) => ({
   fieldValue: { ...type.label, color: colors.text },
   history: { flexDirection: "row", alignItems: "flex-start", gap: spacing.xs },
   historyText: { ...type.caption, color: colors.textMuted, flex: 1 },
-  footer: { padding: spacing.md, borderTopWidth: 1, borderTopColor: colors.border },
+  footer: { padding: spacing.md, gap: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border },
   // WhatsApp's own green, so the button is recognised for what it does.
   send: {
     flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.sm,

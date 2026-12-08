@@ -6,7 +6,7 @@ import { AppIcon } from "@/components/AppIcon";
 import { RAIL_W, pickSection, railLabelSize, railLayout } from "@/components/sectionRail";
 import { Card, IconCircle } from "@/components/ui";
 import { MODULES, ModuleKey } from "@/config/catalog";
-import { buildSections, HubTarget } from "@/config/hubSections";
+import { buildSections, HubTarget, iconColour } from "@/config/hubSections";
 import { ModuleStackParams } from "@/navigation/types";
 import { Overview, useOverview } from "@/api/stats";
 import { usePermissionsStore } from "@/store/permissionsStore";
@@ -111,16 +111,17 @@ export function ModuleHubScreen({ navigation, moduleKey }: Props) {
         {sideBySide ? (
           <ScrollView style={[styles.rail, { width: RAIL_W }]} contentContainerStyle={styles.railContent}
             showsVerticalScrollIndicator={false}>
-            {sections.map((s) => {
+            {sections.map((s, i) => {
               const on = s.key === current?.key;
+              const colour = iconColour(i);
               return (
                 <Pressable key={s.key} onPress={() => setPicked(s.key)} accessibilityRole="tab"
                   accessibilityState={{ selected: on }}
-                  style={[styles.railItem, on && { backgroundColor: withAlpha(mod.color, 0.14), borderColor: mod.color }]}>
-                  <View style={[styles.railIcon, { backgroundColor: withAlpha(mod.color, on ? 0.22 : 0.1) }]}>
-                    <AppIcon emoji={s.icon} size={18} color={mod.color} />
+                  style={[styles.railItem, on && { backgroundColor: withAlpha(colour, 0.14), borderColor: colour }]}>
+                  <View style={[styles.railIcon, { backgroundColor: withAlpha(colour, on ? 0.26 : 0.14) }]}>
+                    <AppIcon emoji={s.icon} size={18} color={colour} />
                   </View>
-                  <Text style={[styles.railText, { fontSize: railLabelSize(s.label) }, on && { color: mod.color }]}
+                  <Text style={[styles.railText, { fontSize: railLabelSize(s.label) }, on && { color: colour }]}
                     numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75}>{s.label}</Text>
                 </Pressable>
               );
@@ -134,16 +135,16 @@ export function ModuleHubScreen({ navigation, moduleKey }: Props) {
               {sideBySide ? (
                 // The chosen section's name tops the grid, with its icon, so it is plain which one is open.
                 <View style={styles.paneHead}>
-                  <AppIcon emoji={s.icon} size={18} color={mod.color} />
+                  <AppIcon emoji={s.icon} size={18} color={iconColour(sections.indexOf(s))} />
                   <Text style={styles.paneTitle} numberOfLines={1}>{s.label}</Text>
                 </View>
               ) : (
                 <Text style={styles.sectionTitle}>{s.label}</Text>
               )}
               <View style={styles.grid}>
-                {s.tiles.map((t) => (
+                {s.tiles.map((t, i) => (
                   <Card key={t.key} padded={false} style={{ ...styles.tile, width: tileW }} onPress={() => open(t.target)}>
-                    <IconCircle icon={t.icon} color={mod.color} size={34} />
+                    <IconCircle icon={t.icon} color={iconColour(i)} size={34} />
                     <Text style={[styles.tileTitle, roomy && styles.tileTitleRoomy]} numberOfLines={2}
                       adjustsFontSizeToFit minimumFontScale={0.8}>{t.title}</Text>
                   </Card>

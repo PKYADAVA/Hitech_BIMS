@@ -1,12 +1,12 @@
 import React, { useState } from "react";
-import { Alert, Image, Linking, Pressable, Text, View } from "react-native";
+import { Alert, Image, Linking, Pressable, ScrollView, Text, View } from "react-native";
 
 import { MEDIA_BASE_URL } from "@/config";
 import { CardView } from "@/config/catalog";
 import { fileUrl, isImageFile } from "@/layer/files";
 import { makeStyles, radius, spacing, type, useTheme } from "@/theme";
 import { AppIcon, IconName } from "./AppIcon";
-import { PictureViewer } from "./PictureViewer";
+import { PictureViewer, ViewedPicture } from "./PictureViewer";
 import { Badge, Card, IconCircle } from "./ui";
 
 /**
@@ -49,6 +49,75 @@ const actionColour = (a: RecordAction, colors: ActionPalette) => {
   return colors[ACTION_COLOURS[a.key as keyof typeof ACTION_COLOURS] ?? "tint"];
 };
 
+/** The size of the picture box; a page of the pager is exactly this wide. */
+const BOX = 60;
+
+/**
+ * One box for all of a record's pictures: swipe it sideways to see the next,
+ * with a dot for each. Tapping opens the picture full screen; a PDF opens in
+ * whatever app on the phone reads it.
+ */
+function PictureBox({ pictures, accent, onOpen }: {
+  pictures: NonNullable<CardView["pictures"]>;
+  accent: string;
+  onOpen: (picture: ViewedPicture, all: ViewedPicture[]) => void;
+}) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const [page, setPage] = useState(0);
+  const at = Math.min(page, pictures.length - 1);
+  // What the full-screen view can swipe through: the pictures, not the PDFs.
+  const images = pictures.filter((p) => isImageFile(p.url))
+    .map((p) => ({ uri: fileUrl(MEDIA_BASE_URL, p.url), label: p.label }));
+  if (!pictures.length) {
+    return (
+      <View style={styles.pictures}>
+        <View style={styles.thumb} accessibilityLabel="No attachment" />
+      </View>
+    );
+  }
+  return (
+    <View style={styles.pictures}>
+      <ScrollView
+        horizontal pagingEnabled nestedScrollEnabled showsHorizontalScrollIndicator={false}
+        style={styles.pager} scrollEventThrottle={32}
+        onScroll={(e) => setPage(Math.round(e.nativeEvent.contentOffset.x / BOX))}
+      >
+        {pictures.map((picture, i) => {
+          const uri = fileUrl(MEDIA_BASE_URL, picture.url);
+          return (
+            <Pressable
+              key={`${picture.url}-${i}`}
+              onPress={() => (isImageFile(picture.url)
+                ? onOpen({ uri, label: picture.label }, images)
+                : Linking.openURL(uri).catch(() =>
+                  Alert.alert("Cannot open", "No app on this phone opens that file.")))}
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${picture.label}, ${i + 1} of ${pictures.length}`}
+            >
+              {isImageFile(picture.url) ? (
+                <Image source={{ uri }} style={styles.thumb} resizeMode="cover" />
+              ) : (
+                <View style={[styles.thumb, styles.fileThumb]}>
+                  <AppIcon name="file-document-outline" size={28} color={colors.danger} />
+                </View>
+              )}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      {pictures.length > 1 ? (
+        <View style={styles.dots}>
+          {pictures.map((picture, i) => (
+            <View key={`${picture.url}-${i}`}
+                  style={[styles.dot, i === at && { backgroundColor: accent, width: 12 }]} />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 /** Renders one catalog CardView: leading icon, title/subtitle, trailing value + badge. */
 export function RecordCard({
   view,
@@ -65,15 +134,23 @@ export function RecordCard({
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
-  const [viewing, setViewing] = useState<{ uri: string; label: string } | null>(null);
+  const [viewing, setViewing] = useState<{ picture: ViewedPicture; all: ViewedPicture[] } | null>(null);
   // A card carrying the record's details has its own arrangement: heading and
   // amount, the headed values, the numbers, the pictures, then the actions.
   const rich = !!(view.fields?.length || view.figures?.length);
 
+  // The record's papers, between its number and its amount.
+  // A list that takes attachments keeps the box even when a record has none yet.
+  const pictures = view.pictures ? (
+    <PictureBox pictures={view.pictures} accent={accent}
+                onOpen={(picture, all) => setViewing({ picture, all })} />
+  ) : null;
+
   const heading = (
     <View style={styles.main}>
-      <IconCircle icon={icon} color={accent} />
-      <View style={styles.body}>
+      {/* A detailed card gives the icon's room to the pictures: it is the same on every row. */}
+      {rich ? null : <IconCircle icon={icon} color={accent} />}
+      <View style={pictures ? styles.bodyBeside : styles.body}>
         <Text style={styles.title} numberOfLines={1}>
           {view.title}
         </Text>
@@ -88,6 +165,7 @@ export function RecordCard({
           </View>
         ) : null}
       </View>
+      {pictures}
       {view.trailing || (rich && view.badge) ? (
         // A card that lists its details cuts nothing short, the amount included.
         <View style={[styles.trailing, rich && styles.trailingWhole]}>
@@ -128,54 +206,29 @@ export function RecordCard({
           ))}
         </View>
       ) : null}
-      {view.pictures?.length ? (
-        <View style={styles.pictures}>
-          {view.pictures.map((picture, i) => {
-            const uri = fileUrl(MEDIA_BASE_URL, picture.url);
+      <PictureViewer picture={viewing?.picture ?? null} pictures={viewing?.all}
+                     onClose={() => setViewing(null)} />
+      {actions?.length ? (
+        <View style={styles.actions}>
+          {actions.map((a) => {
+            const colour = actionColour(a, colors);
             return (
-              <Pressable
-                key={`${picture.url}-${i}`}
-                style={styles.picture}
-                onPress={() => (isImageFile(picture.url)
-                  ? setViewing({ uri, label: picture.label })
-                  : Linking.openURL(uri).catch(() =>
-                    Alert.alert("Cannot open", "No app on this phone opens that file.")))}
-                accessibilityRole="button"
-                accessibilityLabel={`Open ${picture.label}`}
-              >
-                {isImageFile(picture.url) ? (
-                  <Image source={{ uri }} style={styles.thumb} resizeMode="cover" />
-                ) : (
-                  <View style={[styles.thumb, styles.fileThumb]}>
-                    <AppIcon name="file-document-outline" size={28} color={colors.danger} />
-                  </View>
-                )}
-                <Text style={styles.pictureLabel} numberOfLines={2}>{picture.label}</Text>
+              <Pressable key={a.key} onPress={a.disabled ? undefined : a.onPress}
+                         hitSlop={4} disabled={a.disabled}
+                         accessibilityRole="button" accessibilityLabel={a.label}
+                         accessibilityState={{ disabled: !!a.disabled }}
+                         style={({ pressed }) => [styles.action, a.disabled && styles.actionOff,
+                                                  pressed && styles.actionPressed]}>
+                {/* The module grid's icon: a wash of the action's own colour, no box round it all. */}
+                <View style={[styles.actionIcon, { backgroundColor: colour + "1f" }]}>
+                  <AppIcon name={a.icon} size={18} color={colour} />
+                </View>
+                <Text style={[styles.actionText, { color: colour }]} numberOfLines={2}>
+                  {a.label}
+                </Text>
               </Pressable>
             );
           })}
-        </View>
-      ) : null}
-      <PictureViewer picture={viewing} onClose={() => setViewing(null)} />
-      {actions?.length ? (
-        <View style={[styles.actions, rich && styles.actionsSpread]}>
-          {actions.map((a) => (
-            <Pressable key={a.key} onPress={a.disabled ? undefined : a.onPress}
-                       hitSlop={6} disabled={a.disabled}
-                       accessibilityLabel={a.label}
-                       accessibilityState={{ disabled: !!a.disabled }}
-                       style={[styles.action, rich && styles.actionWide, a.disabled && styles.actionOff,
-                               // A wash and an edge of the action's own colour.
-                               { backgroundColor: actionColour(a, colors) + "14",
-                                 borderColor: actionColour(a, colors) + "55" }]}>
-              <AppIcon name={a.icon} size={rich ? 18 : 16}
-                       color={actionColour(a, colors)} />
-              <Text style={[styles.actionText, rich && styles.actionTextWide, { color: actionColour(a, colors) }]}
-                    numberOfLines={1}>
-                {a.label}
-              </Text>
-            </Pressable>
-          ))}
         </View>
       ) : null}
     </Card>
@@ -206,36 +259,32 @@ const useStyles = makeStyles((colors) => ({
   figureRule: { borderLeftWidth: 1, borderLeftColor: colors.border },
   figureValue: { ...type.title, color: colors.text },
   figureLabel: { ...type.caption, fontSize: 10, lineHeight: 13, color: colors.textMuted },
-  pictures: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.sm },
-  picture: { width: 72, gap: 2 },
+  // Takes the room between the number and the amount, and sits in the middle of it.
+  pictures: { flex: 1, alignItems: "center", gap: 4 },
+  pager: { width: BOX, height: BOX, flexGrow: 0 },
+  dots: { flexDirection: "row", gap: 4 },
+  dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: colors.borderStrong },
   fileThumb: { alignItems: "center", justifyContent: "center" },
   thumb: {
-    width: 72, height: 72, borderRadius: radius.md,
+    width: BOX, height: BOX, borderRadius: radius.md,
     borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceAlt,
   },
-  pictureLabel: { ...type.caption, fontSize: 10, lineHeight: 13, color: colors.textMuted },
   main: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  // One bar under the record, shared evenly, icon over name.
   actions: {
-    flexDirection: "row", justifyContent: "flex-end", flexWrap: "wrap",
-    gap: spacing.xs, marginTop: spacing.sm,
+    flexDirection: "row", gap: spacing.xs, marginTop: spacing.sm,
     borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.sm,
   },
-  action: {
-    flexDirection: "row", alignItems: "center", gap: spacing.xs,
-    borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm,
-    paddingHorizontal: spacing.sm, paddingVertical: spacing.xs,
-  },
-  actionText: { ...type.caption, fontWeight: "700" },
-  // The rich card's actions share its width as one bar, icon over name.
-  actionsSpread: { justifyContent: "space-between", flexWrap: "nowrap", gap: spacing.xs },
-  actionWide: {
-    flex: 1, flexDirection: "column", justifyContent: "center",
-    gap: 2, paddingHorizontal: 0,
-  },
-  // Five share the width, so "WhatsApp" is set a size down to stay whole.
-  actionTextWide: { fontSize: 11, lineHeight: 14 },
+  action: { flex: 1, alignItems: "center", gap: 3 },
+  actionIcon: { width: 34, height: 34, borderRadius: 34 / 3, alignItems: "center", justifyContent: "center" },
+  actionPressed: { opacity: 0.6 },
+  // Five share the width, so the name is set small to keep "WhatsApp" whole.
+  actionText: { ...type.caption, fontSize: 11, lineHeight: 14, fontWeight: "700", textAlign: "center" },
   actionOff: { opacity: 0.55 },
   body: { flex: 1, gap: 3 },
+  // With pictures beside it, the number takes only what it needs. No `flex` here: any flex
+  // above zero starts the column at no width, and the number vanishes.
+  bodyBeside: { flexShrink: 1, gap: 3 },
   title: { ...type.title, color: colors.text },
   subtitle: { ...type.caption, color: colors.textMuted },
   badgeRow: { flexDirection: "row", marginTop: 2 },

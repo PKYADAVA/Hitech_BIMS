@@ -5,8 +5,8 @@ export interface ListFilterValues {
   to: string;
   month: string;
   year: string;
-  /** The branch or warehouse picked, whichever the register filters by. */
-  place: string;
+  /** The places picked, by query name (branch, farm, warehouse). */
+  places: Record<string, string>;
 }
 
 const day = (y: number, m: number, d: number) => {
@@ -43,19 +43,19 @@ export function changeFilters(
 
 /**
  * What to ask the server for. With the web's filter bar (filterOptionsPath):
- * dates, the place and search. Otherwise the date range on the register's own date
+ * dates, the places and search. Otherwise the date range on the register's own date
  * column, and the search stays on the phone, whose columns it was written for.
  */
 export function serverParams(
-  register: { dateField?: string; filterOptionsPath?: string; placeFilter?: { param: string } },
-  { from, to, place }: ListFilterValues,
+  register: { dateField?: string; filterOptionsPath?: string; placeFilters?: { param: string }[] },
+  { from, to, places }: ListFilterValues,
   search: string,
 ): Record<string, string | undefined> {
   if (register.filterOptionsPath) {
     return {
       from_date: from || undefined, to_date: to || undefined,
       search: search || undefined,
-      ...(register.placeFilter ? { [register.placeFilter.param]: place || undefined } : {}),
+      ...Object.fromEntries((register.placeFilters ?? []).map((p) => [p.param, places[p.param] || undefined])),
     };
   }
   if (!register.dateField) return {};

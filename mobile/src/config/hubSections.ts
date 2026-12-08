@@ -27,6 +27,18 @@ export interface HubSection {
   tiles: HubTile[];
 }
 
+/**
+ * Icon colours, handed out by position: neighbouring tiles differ, and a tile
+ * keeps its colour between the module page and the strip. Mid tones, so they
+ * read on both the light and the dark surface.
+ */
+const ICON_COLOURS = [
+  "#2563eb", "#16a34a", "#ea580c", "#9333ea", "#dc2626",
+  "#0891b2", "#db2777", "#ca8a04", "#6366f1", "#0d9488",
+];
+
+export const iconColour = (position: number) => ICON_COLOURS[position % ICON_COLOURS.length];
+
 /** Where opening a report goes: its own screen, else its web page, else the report screen. */
 export function reportTarget(rep: ReportLink): HubTarget | null {
   if (rep.nativeScreen) return { screen: rep.nativeScreen };

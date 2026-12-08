@@ -16,6 +16,7 @@ import { colors } from "@/theme";
 import { formatDate, formatDateTime, formatMoney, formatNumber, joinParts, pick } from "@/utils/format";
 import { birdReceiptCard } from "./birdReceiptCard";
 import { birdSaleCard } from "./birdSaleCard";
+import { chicksPlacementCard } from "./chicksPlacementCard";
 
 export type ModuleKey =
   | "broiler"
@@ -40,6 +41,12 @@ export interface CardView {
   figures?: [label: string, value: string][];
   /** Uploaded pictures, shown as thumbnails; anything else (a PDF) as a file to open. */
   pictures?: { url: string; label: string }[];
+}
+
+export interface PlaceFilter {
+  param: "branch" | "farm" | "warehouse";
+  label: string;
+  all: string;
 }
 
 export interface CardField {
@@ -94,8 +101,8 @@ export interface ResourceConfig {
    * come from. Without it only the dates go to the server.
    */
   filterOptionsPath?: string;
-  /** The place the web bar filters by: its query name and its heading. */
-  placeFilter?: { param: "branch" | "warehouse"; label: string; all: string };
+  /** The places the web bar filters by: each one's query name and heading. */
+  placeFilters?: PlaceFilter[];
   /** The WhatsApp document type behind the register's send button. */
   whatsappModule?: string;
   children?: ChildConfig[];
@@ -292,7 +299,7 @@ const broilerResources: ResourceConfig[] = [
     dateField: "date",
     searchKeys: ["sale_no", "doc_no", "vehicle", "driver"],
     filterOptionsPath: "/broiler/bird-sale-filters",
-    placeFilter: { param: "branch", label: "Branch", all: "All Branches" },
+    placeFilters: [{ param: "branch", label: "Branch", all: "All Branches" }],
     whatsappModule: "bird_sale",
     card: birdSaleCard,
   },
@@ -312,15 +319,13 @@ const broilerResources: ResourceConfig[] = [
     emptyMessage: "No chicks placed yet.",
     dateField: "date",
     searchKeys: ["trnum", "dc_no", "vehicle_no", "driver_name"],
-    card: (r) => ({
-      // The farm leads: a placement is read as "which flock got chicks", not
-      // as a transfer number.
-      title: pick(r, ["to_farm_label"], "Placement"),
-      subtitle: joinParts([pick(r, ["trnum"]), formatDate(r.date), pick(r, ["item_label"])]),
-      trailing: !isBlank(r.quantity)
-        ? { value: formatNumber(r.quantity), caption: "chicks" }
-        : undefined,
-    }),
+    filterOptionsPath: "/broiler/chicks-placement-filters",
+    placeFilters: [
+      { param: "branch", label: "Branch", all: "All Branches" },
+      { param: "farm", label: "Farm", all: "All Farms" },
+      { param: "warehouse", label: "Warehouse", all: "All Warehouses" },
+    ],
+    card: chicksPlacementCard,
   },
   {
     key: "broiler-sale-receipts",
@@ -335,7 +340,7 @@ const broilerResources: ResourceConfig[] = [
     dateField: "date",
     searchKeys: ["receipt_no", "reference_no", "customer_label", "farmer_label"],
     filterOptionsPath: "/broiler/bird-receipt-filters",
-    placeFilter: { param: "warehouse", label: "Warehouse", all: "All Warehouses" },
+    placeFilters: [{ param: "warehouse", label: "Warehouse", all: "All Warehouses" }],
     whatsappModule: "bird_receipt",
     card: birdReceiptCard,
   },

@@ -397,6 +397,7 @@ export function LayerFormScreen({ route, navigation }: NativeStackScreenProps<La
             {item.quick_post && item.may_post ? <Button title="Save & post" loading={busy} onPress={() => submit(true)} /> : null}
           </>
         )}
+        <Button title="Cancel" variant="ghost" onPress={() => navigation.goBack()} />
       </View>
     </ScrollView>
   );

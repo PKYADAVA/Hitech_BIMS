@@ -2,6 +2,7 @@ import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import React, { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, FlatList, Pressable, Text, View } from "react-native";
 
+import { Collapsible, useHideOnScroll } from "@/components/HideOnScroll";
 import { http } from "@/api/client";
 import { createChangeRequest } from "@/api/changeRequests";
 import { deleteDocument } from "@/api/documents";
@@ -109,14 +110,15 @@ export function ResourceListScreen({ route, navigation }: Props) {
   const opening = useMemo<ListFilterValues>(() => ({
     from: config.dateField ? daysAgo(6) : "",
     to: config.dateField ? toISODate(new Date()) : "",
-    month: "", year: "", place: "",
+    month: "", year: "", places: {},
   }), [config.dateField]);
   const [filters, setFilters] = useState(opening);
-  const { from, to, place } = filters;
+  const { from, to } = filters;
+  const placed = Object.values(filters.places).some(Boolean);
 
   // A From/To is put to the server, so it is answered over every record and
   // not just the page already on the phone. A register with the web's filter
-  // bar hands it the place and the search too.
+  // bar hands it the places and the search too.
   const search = useSettled(query.trim());
   const params = serverParams(config, filters, search);
   const asking = Object.values(params).some(Boolean);
@@ -135,6 +137,7 @@ export function ResourceListScreen({ route, navigation }: Props) {
     (s) => !!config.whatsappModule && s.whatsappModules.includes(config.whatsappModule));
   const { colors } = useTheme();
   const styles = useStyles();
+  const { hidden, scrollProps } = useHideOnScroll();
 
   /**
    * The register's Actions column, as a row under each card.
@@ -335,7 +338,7 @@ export function ResourceListScreen({ route, navigation }: Props) {
   // Told apart so the empty state can be honest: nothing filed at all, or
   // nothing inside the dates being asked about. Only the second is worth
   // offering a way out of.
-  const outOfRange = Boolean(config.dateField) && Boolean(from || to || place)
+  const outOfRange = Boolean(config.dateField) && Boolean(from || to || placed)
     && (answered || list.items.length > 0) && data.length === 0;
 
   /**
@@ -358,6 +361,24 @@ export function ResourceListScreen({ route, navigation }: Props) {
       return next;
     });
 
+  const addButton = hasCreateForm(config.key) && canAdd ? (
+    <Pressable
+      style={({ pressed }) => [
+        styles.fab,
+        hidden && styles.fabSmall,
+        { backgroundColor: config.accent },
+        shadow(3),
+        pressed && { opacity: 0.9, transform: [{ scale: 0.96 }] },
+      ]}
+      onPress={() => openRecordForm(navigation, config.key, "create")}
+      accessibilityRole="button"
+      accessibilityLabel={config.createLabel ?? `Add ${config.singular}`}
+    >
+      <AppIcon name="plus" size={22} color="#fff" />
+      {hidden ? null : <Text style={styles.fabText}>{config.createLabel ?? "New"}</Text>}
+    </Pressable>
+  ) : null;
+
   if (list.isLoading) {
     return (
       <View style={styles.screen}>
@@ -365,47 +386,59 @@ export function ResourceListScreen({ route, navigation }: Props) {
 <SearchBar value={query} onChangeText={setQuery} placeholder={`Search ${config.title}`} />
         </View>
         <ListSkeleton />
+        {addButton}
       </View>
     );
   }
   if (list.isError) {
     const message = (list.error as Error)?.message ?? "Failed to load.";
     return (
-      <EmptyOrError
-        icon="⚠️"
-        accent={colors.danger}
-        title="Couldn't load"
-        message={message}
-        onRetry={list.refresh}
-      />
+      <View style={styles.screen}>
+        <EmptyOrError
+          icon="⚠️"
+          accent={colors.danger}
+          title="Couldn't load"
+          message={message}
+          onRetry={list.refresh}
+        />
+        {addButton}
+      </View>
     );
   }
 
 
   return (
     <View style={styles.screen}>
-      <View style={styles.searchWrap}>
-        {/* A From/To range above the search, as the ERP reports have it: these
-            registers are looked up by when, not by name. */}
-        {config.dateField ? (
-          <ListFilterBar
-            values={filters}
-            optionsPath={config.filterOptionsPath}
-            place={config.placeFilter}
-            changed={JSON.stringify(filters) !== JSON.stringify(opening)}
-            onChange={(patch) => setFilters((f) => changeFilters(f, patch))}
-            onReset={() => setFilters(opening)}
-          />
-        ) : null}
-        {place && !answered && !filtered.isLoading ? (
-          <Text style={styles.offlineNote}>
-            {config.placeFilter?.label} filter needs a connection; showing saved records.
-          </Text>
-        ) : null}
+      {/* The search stays put; what is above and below it makes room for the records. */}
+      {config.dateField ? (
+        <Collapsible>
+          <View style={styles.filterWrap}>
+            {/* A From/To range above the search, as the ERP reports have it: these
+                registers are looked up by when, not by name. */}
+            <ListFilterBar
+              values={filters}
+              optionsPath={config.filterOptionsPath}
+              places={config.placeFilters}
+              changed={JSON.stringify(filters) !== JSON.stringify(opening)}
+              onChange={(patch) => setFilters((f) => changeFilters(f, patch))}
+              onReset={() => setFilters(opening)}
+            />
+            {placed && !answered && !filtered.isLoading ? (
+              <Text style={styles.offlineNote}>
+                Place filters need a connection; showing saved records.
+              </Text>
+            ) : null}
+          </View>
+        </Collapsible>
+      ) : null}
+      <View style={[styles.searchWrap, config.dateField && !hidden ? styles.underFilters : null]}>
         <SearchBar value={query} onChangeText={setQuery} placeholder={`Search ${config.title}`} />
       </View>
-      <ListKpiStrip resourceKey={config.key} accent={config.accent} />
+      <Collapsible>
+        <ListKpiStrip resourceKey={config.key} accent={config.accent} />
+      </Collapsible>
       <FlatList<Row | GroupItem>
+        {...scrollProps}
         data={groups ?? data}
         keyExtractor={(item) =>
           isGroup(item) ? `g:${item.key}` : String(item.id)}
@@ -429,8 +462,8 @@ export function ResourceListScreen({ route, navigation }: Props) {
             <EmptyOrError
               icon="📅"
               accent={config.accent}
-              title={place ? "Nothing for these filters" : "Nothing in these dates"}
-              message={place
+              title={placed ? "Nothing for these filters" : "Nothing in these dates"}
+              message={placed
                 ? `No ${config.title.toLowerCase()} match. Change or reset the filters.`
                 : `No ${config.title.toLowerCase()} ${rangeLabel(from, to)}. `
                   + "Widen the range, or clear it to see everything."}
@@ -521,22 +554,7 @@ export function ResourceListScreen({ route, navigation }: Props) {
         }}
       />
 
-      {hasCreateForm(config.key) && canAdd ? (
-        <Pressable
-          style={({ pressed }) => [
-            styles.fab,
-            { backgroundColor: config.accent },
-            shadow(3),
-            pressed && { opacity: 0.9, transform: [{ scale: 0.96 }] },
-          ]}
-          onPress={() => openRecordForm(navigation, config.key, "create")}
-          accessibilityRole="button"
-          accessibilityLabel={config.createLabel ?? `Add ${config.singular}`}
-        >
-          <AppIcon name="plus" size={22} color="#fff" />
-          <Text style={styles.fabText}>{config.createLabel ?? "New"}</Text>
-        </Pressable>
-      ) : null}
+      {addButton}
     </View>
   );
 }
@@ -544,7 +562,10 @@ export function ResourceListScreen({ route, navigation }: Props) {
 const useStyles = makeStyles((colors) => ({
   screen: { flex: 1, backgroundColor: colors.bg },
   offlineNote: { ...type.caption, color: colors.textMuted, marginBottom: spacing.sm },
+  filterWrap: { paddingHorizontal: spacing.md, paddingTop: spacing.md },
   searchWrap: { padding: spacing.md, paddingBottom: spacing.sm },
+  // The filters already leave the gap above it.
+  underFilters: { paddingTop: 0 },
   fill: { flexGrow: 1 },
   content: { padding: spacing.md, paddingTop: spacing.xs, gap: spacing.sm, paddingBottom: 96 },
   kpiRow: { flexDirection: "row", gap: spacing.sm,
@@ -588,6 +609,7 @@ const useStyles = makeStyles((colors) => ({
     alignItems: "center",
     gap: 6,
   },
+  fabSmall: { width: 52, paddingHorizontal: 0, justifyContent: "center" },
   fabPlus: { color: "#fff", fontSize: 22, fontWeight: "700", marginTop: -2 },
   fabText: { color: "#fff", ...type.title, fontWeight: "800" },
 }));

@@ -1,5 +1,5 @@
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
-import { DarkTheme, DefaultTheme, NavigationContainer, useNavigation } from "@react-navigation/native";
+import { DarkTheme, DefaultTheme, NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import React from "react";
 import { Pressable, Text, View } from "react-native";
@@ -12,7 +12,7 @@ import { Loading } from "@/components/ui";
 import { MODULES, ModuleKey, RESOURCES } from "@/config/catalog";
 import { isEditable } from "@/config/forms";
 import { ModuleTabBar } from "@/components/ModuleTabBar";
-import { MODULE_ICON, MODULE_PRIMARY } from "@/config/modulePrimary";
+import { MODULE_ICON } from "@/config/modulePrimary";
 import { openRecordForm } from "@/navigation/openForm";
 import { BatchFormScreen } from "@/screens/BatchFormScreen";
 import { BirdSaleFormScreen } from "@/screens/BirdSaleFormScreen";
@@ -133,34 +133,6 @@ const TabbedManageAccessScreen = withSectionTabs(ManageAccessScreen);
  * Root-presented ones (Accounts, Inventory), which return via the swipe/back
  * gesture rather than a header button.
  */
-/** The module header's create button, or nothing. */
-function ModulePrimaryButton({ moduleKey }: { moduleKey: ModuleKey }) {
-  const navigation = useNavigation<any>();
-  const { colors } = useTheme();
-  const primary = MODULE_PRIMARY[moduleKey];
-  const canResource = usePermissionsStore((s) => s.canResource);
-  // A record with a screen of its own does not need a generic form to
-  // exist before it can be created.
-  if (!primary || (!primary.screen && !isEditable(primary.resourceKey))) return null;
-  if (!canResource(primary.resourceKey, moduleKey, "add")) return null;
-  return (
-    <Pressable
-      hitSlop={12}
-      onPress={() =>
-        primary.screen
-          ? navigation.navigate(primary.screen)
-          : openRecordForm(navigation, primary.resourceKey, "create")
-      }
-      accessibilityRole="button"
-      accessibilityLabel={primary.label}
-      style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
-    >
-      <AppIcon name="plus" size={18} color={colors.onDark} />
-      <Text style={{ color: colors.onDark, fontWeight: "700" }}>{primary.label}</Text>
-    </Pressable>
-  );
-}
-
 function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
   const { colors } = useTheme();
   const mod = MODULES[moduleKey];
@@ -173,7 +145,6 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
         headerTintColor: colors.onDark,
         headerTitleStyle: { fontWeight: "800" },
         headerShadowVisible: false,
-        headerBackVisible: false,
         contentStyle: { backgroundColor: colors.bg },
         // Sits on every screen so the state of the queue is never more than a
         // glance away — the moment it matters is mid-round, not on the way to
@@ -196,13 +167,9 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
           // in the bottom bar. One control for the sidebar, always within a
           // thumb's reach, rather than an icon in the far top-left corner.
           headerBackVisible: false,
-          // The module's one create action, beside its title as the reference
-          // has it — hidden when the user may not add, and absent for modules
-          // with nothing obvious to create.
           headerRight: () => (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
               <SyncStatusChip tint={colors.onDark} />
-              <ModulePrimaryButton moduleKey={moduleKey} />
               <AlertBell />
             </View>
           ),
@@ -213,28 +180,12 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
       <ModuleStack.Screen
         name="List"
         component={TabbedResourceListScreen}
-        options={({ route, navigation }) => {
+        // No add button up here: the list has its own at the bottom, in reach.
+        options={({ route }) => {
           const key = route.params.resourceKey;
           return {
             title: RESOURCES[key].title,
             headerTitle: headerTitleWithIcon(RESOURCES[key].icon, RESOURCES[key].title),
-            // The chip travels with the add button rather than replacing it,
-            // and stays when there is nothing to add — a register is exactly
-            // where somebody wonders whether what they are reading is live.
-            headerRight: () => (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
-                <SyncStatusChip tint={colors.onDark} />
-                {isEditable(key) &&
-                usePermissionsStore.getState().canResource(key, RESOURCES[key].module, "add") ? (
-                  <Pressable
-                    hitSlop={12}
-                    onPress={() => openRecordForm(navigation, key, "create")}
-                  >
-                    <AppIcon name="plus" size={24} color={colors.onDark} />
-                  </Pressable>
-                ) : null}
-              </View>
-            ),
           };
         }}
       />

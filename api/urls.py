@@ -19,6 +19,7 @@ from api.serializers import serializer_factory
 from inventory.api import (FarmBatchListView, StockTransferItemLookupView,
                            StockTransferStockLookupView)
 from broiler.api import BirdReceiptFilesView, BirdReceiptFiltersView, BirdSaleFiltersView
+from broiler.api import ChicksPlacementFilesView, ChicksPlacementFiltersView
 from broiler.api import (
     BatchShedLookupView,
     BirdSaleFarmLookupView,
@@ -274,6 +275,10 @@ urlpatterns = [
     path("reports/petty-expense", PettyExpenseReportView.as_view(), name="report-petty-expense"),
     path("reports/petty-cash", PettyCashStatementReportView.as_view(), name="report-petty-cash"),
     path("broiler/bird-sale-filters", BirdSaleFiltersView.as_view(), name="bird-sale-filters"),
+    path("broiler/chicks-placement-filters", ChicksPlacementFiltersView.as_view(),
+         name="chicks-placement-filters"),
+    path("broiler/chicks-placement/<int:pk>/attachments", ChicksPlacementFilesView.as_view(),
+         name="chicks-placement-files"),
     path("broiler/bird-receipt-filters", BirdReceiptFiltersView.as_view(), name="bird-receipt-filters"),
     path("broiler/bird-sale-receipts/<int:pk>/attachments", BirdReceiptFilesView.as_view(),
          name="bird-receipt-files"),

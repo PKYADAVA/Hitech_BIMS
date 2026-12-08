@@ -1,13 +1,14 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import React, { useLayoutEffect, useState } from "react";
 import {
-  Alert, Image, Linking, Modal, Pressable, ScrollView, Text, View,
+  Alert, Image, Linking, Pressable, ScrollView, Text, View,
 } from "react-native";
 
 import { MEDIA_BASE_URL } from "@/config";
 import { reviewChangeRequest } from "@/api/changeRequests";
 import { retryMessage } from "@/api/sms";
 import { Row } from "@/api/types";
+import { PictureViewer } from "@/components/PictureViewer";
 import { RecordCard } from "@/components/RecordCard";
 import { AppIcon } from "@/components/AppIcon";
 import { Button, Card, DetailRow, Divider } from "@/components/ui";
@@ -249,6 +250,14 @@ export function RecordDetailScreen({ route, navigation }: Props) {
   }[];
   const attachments = files.filter((f) => f && f.url);
 
+  // Everything on this record that the full-screen view can swipe through.
+  const gallery = [
+    ...images.map(([k, uri]) => ({ uri, label: humanizeKey(k) })),
+    ...attachments.filter((f) => looksLikeImage(f.url)).map((f) => ({
+      uri: mediaUrl(f.url!), label: f.label || humanizeKey(f.kind ?? "File"),
+    })),
+  ];
+
   const entries = Object.entries(row).filter(([k, v]) => {
     if (HIDDEN.test(k) || k.endsWith("_label") || isEmpty(v)) return false;
     // Many-to-many / list-of-ids fields: only show when we have a readable
@@ -357,35 +366,7 @@ export function RecordDetailScreen({ route, navigation }: Props) {
         </Card>
       ) : null}
 
-      <Modal
-        visible={!!viewing}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setViewing(null)}
-      >
-        {/* Tapping anywhere closes: on a picture opened by accident that is
-            the only gesture anyone tries. */}
-        <Pressable style={styles.viewerBack} onPress={() => setViewing(null)}>
-          <View style={styles.viewerBar}>
-            <Text style={styles.viewerTitle} numberOfLines={1}>
-              {viewing?.label ?? ""}
-            </Text>
-            <Pressable hitSlop={12} onPress={() => setViewing(null)}
-                       accessibilityRole="button" accessibilityLabel="Close">
-              <AppIcon name="close" size={24} color="#fff" />
-            </Pressable>
-          </View>
-          {viewing ? (
-            <Image source={{ uri: viewing.uri }} style={styles.viewerImage}
-                   resizeMode="contain" />
-          ) : null}
-          <Pressable style={styles.viewerOpen}
-                     onPress={() => viewing && Linking.openURL(viewing.uri)}>
-            <AppIcon name="open-in-new" size={16} color="#fff" />
-            <Text style={styles.viewerOpenText}>Open full size</Text>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      <PictureViewer picture={viewing} pictures={gallery} onClose={() => setViewing(null)} />
 
       <Card>
         <Text style={styles.groupTitle}>Details</Text>
@@ -497,23 +478,5 @@ const useStyles = makeStyles((colors) => ({
   },
   thumbLabel: { ...type.caption, fontSize: 10, color: colors.textMuted },
 
-  viewerBack: {
-    flex: 1, backgroundColor: "rgba(0,0,0,0.92)",
-    alignItems: "center", justifyContent: "center",
-  },
-  viewerBar: {
-    position: "absolute", top: 0, left: 0, right: 0,
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingHorizontal: spacing.lg, paddingVertical: spacing.lg, gap: spacing.md,
-  },
-  viewerTitle: { ...type.title, color: "#fff", flex: 1 },
-  viewerImage: { width: "94%", height: "72%" },
-  viewerOpen: {
-    position: "absolute", bottom: spacing.xl,
-    flexDirection: "row", alignItems: "center", gap: spacing.xs,
-    paddingHorizontal: spacing.lg, paddingVertical: spacing.sm,
-    borderRadius: radius.pill ?? 999, borderWidth: 1, borderColor: "#ffffff55",
-  },
-  viewerOpenText: { ...type.label, color: "#fff" },
   photoLabel: { ...type.label, color: colors.textMuted },
 }));

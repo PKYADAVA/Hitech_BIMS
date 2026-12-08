@@ -78,6 +78,7 @@ MOBILE_ACTIONS = ["view", "add", "edit", "delete", "upload"]
 #: photos are not here: logging one's own trip is field work, as on the web.
 PHONE_UPLOAD_TABS = frozenset({
     "daily_entry_list", "bird_sale_list", "bird_sale_receipt_list", "farm_location_capture_list",
+    "chicks_placement_list",
     "farmer_farm_setup_request_list", "general_purchase_list",
     "petty_expense_list", "transfer_charge_list",
 })

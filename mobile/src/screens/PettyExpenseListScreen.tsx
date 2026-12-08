@@ -31,6 +31,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useQueryClient } from "@tanstack/react-query";
 
+import { useHideOnScroll } from "@/components/HideOnScroll";
 import {
   attachPettyBills,
   cancelPettyExpense,
@@ -96,6 +97,7 @@ const STATUSES: Option[] = [
 ];
 
 export function PettyExpenseListScreen({ navigation }: { navigation: Nav }) {
+  const { scrollProps } = useHideOnScroll();
   const styles = useStyles();
   const { colors } = useTheme();
 
@@ -282,6 +284,7 @@ export function PettyExpenseListScreen({ navigation }: { navigation: Nav }) {
   return (
     <Screen edges={["left", "right"]}>
       <ScrollView
+        {...scrollProps}
         contentContainerStyle={styles.page}
         keyboardShouldPersistTaps="handled"
         refreshControl={

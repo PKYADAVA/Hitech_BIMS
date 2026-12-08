@@ -12,7 +12,11 @@ Registered under ``/api/v1/inventory/…`` by :func:`register` (called from
 """
 from __future__ import annotations
 
-from api.viewsets import register_model
+from django.db.models import Q
+from rest_framework import serializers
+
+from api.serializers import serializer_factory
+from api.viewsets import dated_filter, register_model
 
 from .item_families import filter_by_item_family
 
@@ -94,6 +98,40 @@ class StockTransferStockLookupView(V1ViewMixin, APIView):
         return Response(json.loads(stock_transfer_stock_lookup(request).content))
 
 
+class StockTransferSerializer(serializer_factory(StockTransfer)):
+    """A transfer with the papers filed on it and, for a placement, its source."""
+
+    files = serializers.SerializerMethodField()
+    source_name = serializers.CharField(read_only=True)
+
+    def get_files(self, obj):
+        return [{"id": a.id, "label": a.caption or "Attachment",
+                 "name": a.file.name.rsplit("/", 1)[-1], "url": a.file.url}
+                for a in obj.attachments.all() if a.file]
+
+
+class _WithFiles:
+    def get_queryset(self):
+        return super().get_queryset().prefetch_related("attachments")
+
+
+def _either_warehouse(qs, value):
+    if not value.isdigit():
+        return qs
+    return qs.filter(Q(from_warehouse_id=value) | Q(to_warehouse_id=value))
+
+
+#: ?item_family=, and the Chicks Placement list's own filter bar.
+_TRANSFER_FILTERS = {
+    "item_family": filter_by_item_family,
+    "from_date": dated_filter("date__gte"),
+    "to_date": dated_filter("date__lte"),
+    "branch": lambda qs, value: qs.filter(to_farm__branch_id=value) if value.isdigit() else qs,
+    "farm": lambda qs, value: qs.filter(to_farm_id=value) if value.isdigit() else qs,
+    "warehouse": _either_warehouse,
+}
+
+
 def register(router) -> None:
     # --- Master data (full CRUD; list also serves as picker data) -------
     register_model(router, "inventory/item-categories", ItemCategory,
@@ -121,8 +159,8 @@ def register(router) -> None:
     # there is no id for the generic filter to take.
     register_model(router, "inventory/stock-transfers", StockTransfer, read_only=True,
                    search_fields=["trnum", "dc_no", "vehicle_no", "driver_name"],
-                   cursor=True,
-                   extra_filters={"item_family": filter_by_item_family})
+                   cursor=True, serializer=StockTransferSerializer, mixins=(_WithFiles,),
+                   extra_filters=_TRANSFER_FILTERS)
     register_model(router, "inventory/medicine-transfers", MedicineTransfer, read_only=True,
                    search_fields=["trnum", "dc_no", "vehicle_no", "driver_name"], cursor=True)
     register_model(router, "inventory/adjustments", InventoryAdjustment, read_only=True,

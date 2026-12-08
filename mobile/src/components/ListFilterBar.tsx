@@ -12,19 +12,19 @@ import { FormControl } from "./form";
 
 interface FilterOptions {
   years: number[];
-  places: { id: number; name: string }[];
+  places: Record<string, { id: number; name: string }[]>;
 }
 
 /**
  * The boxes above a register: From and To, and where the register has them on
- * the website, Month, Year and Branch or Warehouse behind "More filters".
+ * the website, Month, Year and its place boxes behind "More filters".
  */
-export function ListFilterBar({ values, optionsPath, place, changed, onChange, onReset }: {
+export function ListFilterBar({ values, optionsPath, places, changed, onChange, onReset }: {
   values: ListFilterValues;
   /** Where the years and places come from. Left out, only the dates show. */
   optionsPath?: string;
-  /** The heading of the place box, for a register that has one. */
-  place?: { label: string; all: string };
+  /** The place boxes, for a register that has any. */
+  places?: { param: string; label: string; all: string }[];
   /** Whether anything differs from how the register opened. */
   changed: boolean;
   onChange: (patch: Partial<ListFilterValues>) => void;
@@ -38,7 +38,13 @@ export function ListFilterBar({ values, optionsPath, place, changed, onChange, o
     queryFn: async () => (await http.get<Envelope<FilterOptions>>(optionsPath!)).data.data,
     enabled: !!optionsPath,
   });
-  const set = [values.month, values.year, values.place].filter(Boolean).length;
+  const set = [values.month, values.year, ...Object.values(values.places)].filter(Boolean).length;
+  // A box put back to "All" is dropped, so the filters read as untouched again.
+  const pick = (param: string, picked: string) => {
+    const next = { ...values.places, [param]: picked };
+    if (!picked) delete next[param];
+    onChange({ places: next });
+  };
 
   return (
     <View style={styles.bar}>
@@ -71,14 +77,16 @@ export function ListFilterBar({ values, optionsPath, place, changed, onChange, o
                                   options: (data?.years ?? []).map((y) => ({ value: String(y), label: String(y) })) }}
                          value={values.year} onChange={(year) => onChange({ year })} />
           </FilterCell>
-          {place ? (
-            <FilterCell>
-              <FormControl field={{ name: "place", label: place.label, type: "select", filter: true,
-                                    clearLabel: place.all,
-                                    options: (data?.places ?? []).map((p) => ({ value: String(p.id), label: p.name })) }}
-                           value={values.place} onChange={(picked) => onChange({ place: picked })} />
+          {(places ?? []).map((box) => (
+            <FilterCell key={box.param}>
+              <FormControl field={{ name: box.param, label: box.label, type: "select", filter: true,
+                                    clearLabel: box.all,
+                                    options: (data?.places?.[box.param] ?? []).map(
+                                      (p) => ({ value: String(p.id), label: p.name })) }}
+                           value={values.places[box.param] ?? ""}
+                           onChange={(picked) => pick(box.param, picked)} />
             </FilterCell>
-          ) : null}
+          ))}
         </FilterGrid>
       ) : null}
 

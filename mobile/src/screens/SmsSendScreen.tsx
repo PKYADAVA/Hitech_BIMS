@@ -92,6 +92,9 @@ export function SmsSendScreen({ route, navigation }: Props) {
         ))}
 
         <Button title="Send SMS" onPress={onSend} loading={sending} />
+        <View style={{ marginTop: spacing.sm }}>
+          <Button title="Cancel" variant="ghost" onPress={() => navigation.goBack()} />
+        </View>
         <View style={{ height: spacing.xxl }} />
     </KeyboardAwareScrollView>
   );

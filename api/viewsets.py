@@ -449,6 +449,14 @@ def registered_api_models():
     return found
 
 
+def dated_filter(lookup):
+    """A From/To filter; an unreadable date filters nothing, as on the website."""
+    def apply(qs, value):
+        on = date_from_query(value)
+        return qs.filter(**{lookup: on}) if on else qs
+    return apply
+
+
 def scope_api_queryset(user, qs):
     """Apply the data scope to an API queryset.
 

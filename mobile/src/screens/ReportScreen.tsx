@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import React, { useEffect, useLayoutEffect, useState } from "react";
 import { Alert, FlatList, Linking, Pressable, Text, View } from "react-native";
 
+import { useHideOnScroll } from "@/components/HideOnScroll";
 import { http } from "@/api/client";
 import { Envelope } from "@/api/types";
 import { FilterCell, FilterGrid } from "@/components/FilterGrid";
@@ -29,6 +30,7 @@ const LONG = 30;
  * which filters a report takes, so adding one needs no change here.
  */
 export function ReportScreen({ route, navigation }: Props) {
+  const { scrollProps } = useHideOnScroll();
   const { colors } = useTheme();
   const styles = useStyles();
   const { title, path } = route.params;
@@ -149,6 +151,7 @@ export function ReportScreen({ route, navigation }: Props) {
 
   return (
     <FlatList
+      {...scrollProps}
       style={styles.screen}
       contentContainerStyle={styles.content}
       data={rows}

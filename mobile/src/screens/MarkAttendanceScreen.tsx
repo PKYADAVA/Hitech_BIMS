@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import React, { useState } from "react";
 import { FlatList, Pressable, Text, TextInput, View } from "react-native";
 
+import { useHideOnScroll } from "@/components/HideOnScroll";
 import { http } from "@/api/client";
 import { Envelope } from "@/api/types";
 import { FilterCell, FilterGrid } from "@/components/FilterGrid";
@@ -41,6 +42,7 @@ const SHORT: Record<string, string> = { "On Leave": "Leave", "Half Day": "Half" 
 
 /** HR > Attendance > Mark Attendance: the web's editable grid, one card per employee. */
 export function MarkAttendanceScreen({ navigation }: Props) {
+  const { scrollProps } = useHideOnScroll();
   const styles = useStyles();
   const queryClient = useQueryClient();
   const canEdit = usePermissionsStore((s) => s.canResource)("hr-mark-attendance", "hr", "edit");
@@ -154,6 +156,7 @@ export function MarkAttendanceScreen({ navigation }: Props) {
   return (
     <View style={styles.screen}>
       <FlatList
+        {...scrollProps}
         contentContainerStyle={styles.content}
         data={rows}
         keyExtractor={(row) => String(row.employee_id)}
@@ -178,6 +181,9 @@ export function MarkAttendanceScreen({ navigation }: Props) {
             loading={saving}
             disabled={!marked.length}
           />
+          {marked.length && !saving ? (
+            <Button title="Cancel" variant="ghost" onPress={() => setChanges({})} />
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -338,5 +344,5 @@ const useStyles = makeStyles((colors) => ({
     ...type.label,
     color: colors.text,
   },
-  footer: { padding: spacing.md, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface },
+  footer: { padding: spacing.md, gap: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface },
 }));

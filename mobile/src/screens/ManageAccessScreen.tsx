@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import React, { useEffect, useLayoutEffect, useState } from "react";
 import { Alert, Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
 
+import { useHideOnScroll } from "@/components/HideOnScroll";
 import {
   createRole,
   createUser,
@@ -56,6 +57,7 @@ export function ManageAccessScreen({ navigation }: Props) {
 /* ------------------------------- Roles ---------------------------------- */
 
 function RolesPanel() {
+  const { scrollProps } = useHideOnScroll();
   const { colors } = useTheme();
   const styles = useStyles();
   const q = useQuery({ queryKey: ["access-roles"], queryFn: fetchRolesAccess });
@@ -154,7 +156,7 @@ function RolesPanel() {
     return <EmptyOrError icon="⚠️" message={(q.error as Error)?.message ?? "Failed."} onRetry={q.refetch} />;
 
   return (
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <ScrollView {...scrollProps} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.hint}>
         Turn a module on/off for a role. Web access grants it; mobile access only
         decides whether it also shows in this app. Users inherit both from their roles.
@@ -278,6 +280,7 @@ function RolesPanel() {
 /* ------------------------------- Users ---------------------------------- */
 
 function UsersPanel() {
+  const { scrollProps } = useHideOnScroll();
   const { colors } = useTheme();
   const styles = useStyles();
   const rolesQ = useQuery({ queryKey: ["access-roles"], queryFn: fetchRolesAccess });
@@ -315,7 +318,7 @@ function UsersPanel() {
   const users = usersQ.data?.items ?? [];
 
   return (
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <ScrollView {...scrollProps} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.hint}>Create a login user, then assign roles. They gain every module their roles allow.</Text>
       <CreateUserCard roles={roles} onCreated={() => usersQ.refetch()} />
       {roles.length === 0 ? (

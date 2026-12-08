@@ -191,6 +191,7 @@ export function LayerBatchScreen({ route, navigation }: NativeStackScreenProps<L
             {canPost ? <Button title="Save & post all" loading={busy} onPress={() => submit(true)} /> : null}
           </>
         )}
+        <Button title="Cancel" variant="ghost" onPress={() => navigation.goBack()} />
       </View>
     </ScrollView>
   );

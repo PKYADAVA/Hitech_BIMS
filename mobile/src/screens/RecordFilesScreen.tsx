@@ -118,8 +118,14 @@ export function RecordFilesScreen({ navigation, route }: Props) {
         {pending.length ? (
           <Button title={`Upload ${pending.length} file(s)`} loading={sending} onPress={send} />
         ) : null}
+        <Button title="Cancel" variant="ghost" onPress={() => navigation.goBack()} />
       </Card>
-      <PictureViewer picture={viewing} onClose={() => setViewing(null)} />
+      <PictureViewer
+        picture={viewing}
+        pictures={filed.filter((a) => isImageFile(a.name))
+          .map((a) => ({ uri: fileUrl(MEDIA_BASE_URL, a.url), label: a.caption || a.name }))}
+        onClose={() => setViewing(null)}
+      />
     </ScrollView>
   );
 }
