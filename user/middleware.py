@@ -16,8 +16,8 @@ from api.middleware import _requesting_user
 
 from .access import (LIMITED_ACCESS, MASTER_REFERENCE_URLS, METHOD_ACTIONS, PRINT_URLS, PUBLIC_URL_NAMES,
                      SHARED_TAB_URLS, UNMAPPED_WRITES, UNSAFE_METHODS, URLNAME_TO_TAB, derive_tab,
-                     missing_write_right, picker_read_allowed, resolve_action,
-                     upload_tabs_for, user_can, write_operation)
+                     missing_write_right, resolve_action, upload_tabs_for, user_can,
+                     web_picker_allowed, write_operation)
 from .services import place_guard
 from .services.record_reach import BY_URL, reach, record_for
 from .services.scoping import is_unscoped
@@ -165,17 +165,11 @@ class WebAccessMiddleware:
         if action == "view" and self._is_reference_read(request, url_name):
             return None
 
-        # A narrower version of the same idea for masters MASTER_REFERENCE_TABS
-        # deliberately excludes (coa, supplier, customer, ...) because they are
-        # not safe to open to anyone merely logged in. PICKER_MASTERS opens the
-        # read only to a user who holds one of the specific transaction tabs
-        # that actually asks for that master as a picker — already the rule the
-        # phone's own API enforces (api/permissions.py); the web page was never
-        # given the same exception, so a voucher-entry user without the Chart
-        # of Accounts master's own tab saw an empty account dropdown on a form
-        # that has nothing to do with managing the chart itself.
+        # Masters outside that set (accounts, customers, ...) are not safe to
+        # open to anyone merely logged in. A transaction page may still ask for
+        # the few it needs; see WEB_PICKER_URLS. Never the master's own pages.
         if (request.method in ("GET", "HEAD") and action == "view"
-                and picker_read_allowed(user, tab)):
+                and web_picker_allowed(user, url_name)):
             return None
 
         self._record(request, view_func, url_name, user, "denied", tab, action)

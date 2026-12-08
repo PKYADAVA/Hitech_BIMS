@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 
+from django.db import transaction
 from django.http import Http404 as DjangoHttp404
 from django.urls import path
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
@@ -122,10 +123,15 @@ def _load_line_location_doc(o) -> dict:
     }
 
 
+@transaction.atomic
 def _delegate(bound_method, request, *args) -> Response:
     """Run a web ``*API`` view method as the mobile user, then envelope its
     ``JsonResponse`` as a DRF ``Response`` (turning its 4xx ``{"error": …}``
-    into a DRF ``ValidationError`` so the mobile app shows it inline)."""
+    into a DRF ``ValidationError`` so the mobile app shows it inline).
+
+    Atomic around the web view, not only inside it: those methods catch their
+    own errors, so their transaction commits whatever was written before the
+    refusal. Raising here undoes it."""
     # The web views read ``json.loads(request.body)`` and ``request.user``; hand
     # them the raw Django request with the authenticated user attached. We never
     # touch ``request.data`` here, so the body stream stays readable downstream.

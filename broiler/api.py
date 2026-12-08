@@ -47,6 +47,7 @@ from .models import (
     BroilerBatch,
     BroilerDisease,
     BroilerFarm,
+    BroilerFarmImage,
     BroilerFarmShed,
     BroilerLine,
     DailyEntry,
@@ -247,6 +248,44 @@ class _ReceiptReach:
     def get_queryset(self):
         return records_in_reach(self.request.user, super().get_queryset()).prefetch_related(
             "attachments")
+
+
+class SupervisorSerializer(serializer_factory(Supervisor)):
+    """The web picks a supervisor from the employees and copies their details."""
+
+    name = serializers.CharField(max_length=100, required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        from .views import SupervisorAPI
+
+        employee = attrs.get("employee")
+        if employee:
+            copy = Supervisor()
+            SupervisorAPI._apply_employee(copy, employee)
+            attrs.update(name=copy.name, phone_no=copy.phone_no, address=copy.address)
+        elif not (attrs.get("name") or getattr(self.instance, "name", "")):
+            raise serializers.ValidationError({"employee": "Select an employee."})
+        elif "name" in attrs and not attrs["name"]:
+            attrs.pop("name")
+        return attrs
+
+    def save(self, **kwargs):
+        saved = super().save(**kwargs)
+        cache.delete("supervisor_list")
+        return saved
+
+
+class BroilerFarmSerializer(serializer_factory(BroilerFarm)):
+    """The web's farm form files pictures of the farm; the phone sends one a save."""
+
+    farm_picture = serializers.ImageField(write_only=True, required=False)
+
+    def save(self, **kwargs):
+        picture = self.validated_data.pop("farm_picture", None)
+        farm = super().save(**kwargs)
+        if picture:
+            BroilerFarmImage.objects.create(farm=farm, image=picture)
+        return farm
 
 
 class BirdSaleReceiptSerializer(serializer_factory(BirdSaleReceipt)):
@@ -1315,13 +1354,13 @@ def register(router) -> None:
                    search_fields=["scheme_code", "schema_name"], ordering=["-id"])
     register_model(router, "broiler/branches", Branch,
                    search_fields=["code", "branch_name"], ordering=["branch_name"])
-    register_model(router, "broiler/supervisors", Supervisor,
+    register_model(router, "broiler/supervisors", Supervisor, serializer=SupervisorSerializer,
                    search_fields=["name"], ordering=["name"])
     register_model(router, "broiler/lines", BroilerLine,
                    search_fields=["code", "description"], ordering=["code"])
     register_model(router, "broiler/farmers", Farmer,
                    search_fields=["farmer_name"], ordering=["farmer_name"])
-    register_model(router, "broiler/farms", BroilerFarm,
+    register_model(router, "broiler/farms", BroilerFarm, serializer=BroilerFarmSerializer,
                    search_fields=["farm_name", "farm_code"], ordering=["-id"])
     register_model(router, "broiler/sheds", BroilerFarmShed,
                    search_fields=["shed_code", "shed_name"])

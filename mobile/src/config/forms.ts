@@ -33,6 +33,8 @@ export type FieldType =
   | "time"
   | "boolean"
   | "select"
+  /** Several choices; the value is their ids joined by commas. */
+  | "multiselect"
   /** Camera / gallery capture; the value is a local file URI or a stored URL. */
   | "photo"
   /** One-tap GPS stamp; writes the pair of lat/long fields named in `geoFields`. */
@@ -512,34 +514,9 @@ export const FORMS: Record<string, FormSchema> = {
       area("remarks", "Remarks"),
     ],
   },
-  "hatchery-egg-gradings": {
-    fields: [
-      date("date", "Date", true),
-      WAREHOUSE("storage_location", "Storage Location", true),
-      SUPPLIER(true),
-      ITEM("item", "Item", true),
-      sel("purchase_invoice", "Purchase Invoice", "/hatchery/egg-purchases/", ["transaction_no"], true),
-      dec("quantity", "Quantity"),
-      dec("broken_eggs", "Broken Eggs"),
-      dec("damage_eggs", "Damage Eggs"),
-      dec("misshapped_eggs", "Misshapped Eggs"),
-      dec("dirty_eggs", "Dirty Eggs"),
-      calc("total_rejections", "Total Rejections"),
-      calc("eggs_to_stock", "Eggs to Stock"),
-    ],
-    // Mirrors egg_grading_form.js: rejections summed, stock = quantity − rejections.
-    compute: (v) => {
-      const rejections =
-        toNum(v.broken_eggs) + toNum(v.damage_eggs) + toNum(v.misshapped_eggs) + toNum(v.dirty_eggs);
-      return {
-        total_rejections: rejections.toFixed(2),
-        eggs_to_stock: Math.max(toNum(v.quantity) - rejections, 0).toFixed(2),
-      };
-    },
-  },
   "hatchery-hatch-entries": {
     fields: [
-      text("transaction_no", "Transaction No."),
+      ro(text("transaction_no", "Transaction No.")),
       sel("tray_setting", "Tray Setting", "/hatchery/tray-settings/", ["setting_no"], true),
       date("hatch_date", "Hatch Date", true),
       dec("eggs_total", "Eggs Total"),
@@ -566,7 +543,7 @@ export const FORMS: Record<string, FormSchema> = {
   "hatchery-chick-sales": {
     fields: [
       date("date", "Date", true),
-      text("bill_no", "Bill No."),
+      ro(text("bill_no", "Bill No.")),
       CUSTOMER(true),
       sel("delivery_challan", "Delivery Challan", "/hatchery/delivery-challans/", ["challan_no"]),
       WAREHOUSE("warehouse", "Warehouse", true),
@@ -651,15 +628,24 @@ export const FORMS: Record<string, FormSchema> = {
       dec("sale_rate", "Sale Rate"),
       dec("discount_percent", "Discount %"),
       dec("discount_amount", "Discount Amount"),
+      pick("discount_basis", "Discount ₹ is", [["line", "On the line"], ["unit", "Per unit"]]),
+      dec("tax_percent", "GST %"),
       ro(dec("amount", "Amount")),
     ],
-    // Mirrors chick_sale_form.js calcRow: saleable = total − mortality − culls;
-    // net (billed) = saleable − free; amount = net × rate − flat discount.
+    // ChickSaleItem.save(): Discount % is free chicks on top of what is billed;
+    // the flat discount comes off first, then GST goes on what is left.
     compute: (v) => {
       const saleQty = Math.max(0, Math.round(toNum(v.total_qty) - toNum(v.mortality) - toNum(v.culls)));
-      const net = Math.max(0, saleQty - toNum(v.free_qty));
-      const amount = net * toNum(v.sale_rate) - toNum(v.discount_amount);
-      return { sale_qty: String(saleQty), net_qty: String(net), amount: amount.toFixed(2) };
+      const percent = toNum(v.discount_percent);
+      const net = percent ? Math.round(saleQty / (1 + percent / 100)) : Math.max(0, saleQty - toNum(v.free_qty));
+      const flat = toNum(v.discount_amount) * (v.discount_basis === "unit" ? net : 1);
+      const amount = (net * toNum(v.sale_rate) - flat) * (1 + toNum(v.tax_percent) / 100);
+      return {
+        sale_qty: String(saleQty),
+        net_qty: String(net),
+        ...(percent ? { free_qty: String(saleQty - net) } : {}),
+        amount: amount.toFixed(2),
+      };
     },
   },
   "hatchery-delivery-challan-items": {
@@ -671,32 +657,39 @@ export const FORMS: Record<string, FormSchema> = {
       text("unit", "Unit"),
       dec("price", "Price"),
       dec("discount_percent", "Discount %"),
+      dec("discount_amount", "Discount Amount"),
+      pick("discount_basis", "Discount ₹ is", [["line", "On the line"], ["unit", "Per unit"]]),
       dec("tax_percent", "Tax %"),
       ro(dec("amount", "Amount")),
     ],
-    // Mirrors delivery_challan_form.js: amount = qty × price × (1 − disc%) × (1 + tax%).
+    // Mirrors DeliveryChallanItem: both discounts come off, then tax goes on.
     compute: (v) => {
-      const amount =
-        toNum(v.quantity) * toNum(v.price) * (1 - toNum(v.discount_percent) / 100) *
-        (1 + toNum(v.tax_percent) / 100);
+      const quantity = toNum(v.quantity);
+      const flat = toNum(v.discount_amount) * (v.discount_basis === "unit" ? quantity : 1);
+      const taxable = Math.max(
+        quantity * toNum(v.price) * (1 - toNum(v.discount_percent) / 100) - flat, 0);
+      const amount = taxable * (1 + toNum(v.tax_percent) / 100);
       return { amount: amount.toFixed(2) };
     },
   },
 
   /* ------------------------- Broiler master data ------------------------ */
-  "broiler-regions": { fields: [text("code", "Code", true), text("description", "Description", true), active()] },
+  "broiler-regions": { fields: [ro(text("code", "Code")), text("description", "Description", true), active()] },
   "broiler-branches": {
-    fields: [text("code", "Code", true), text("branch_name", "Branch Name", true), REGION(true), text("prefix", "Prefix", true), active()],
+    fields: [ro(text("code", "Code")), text("branch_name", "Branch Name", true), REGION(true), text("prefix", "Prefix", true), active()],
   },
   "broiler-lines": {
-    fields: [text("code", "Code", true), text("description", "Description", true), REGION(true), BRANCH(true), active()],
+    fields: [ro(text("code", "Code")), text("description", "Description", true), REGION(true), BRANCH(true), active()],
   },
   "broiler-supervisors": {
-    fields: [text("name", "Name", true), text("phone_no", "Phone"), text("email", "Email"), BRANCH(true), area("address", "Address")],
+    fields: [BRANCH(true),
+      sel("employee", "Supervisor (Employee)", "/hr/employees/?relieve=false", ["full_name"]),
+      // Filled from the employee when one is chosen, as on the website.
+      text("name", "Name"), text("phone_no", "Phone"), text("email", "Email"), area("address", "Address")],
   },
   "broiler-farmer-groups": {
     fields: [
-      text("code", "Code", true),
+      ro(text("code", "Code")),
       text("description", "Description", true),
       ACCOUNT("pay_account", "Payable Account", true),
       ACCOUNT("advance_account", "Advance Account", true),
@@ -731,7 +724,7 @@ export const FORMS: Record<string, FormSchema> = {
   },
   "broiler-farms": {
     fields: [
-      text("farm_code", "Farm Code", true),
+      ro(text("farm_code", "Farm Code")),
       text("farm_name", "Farm Name", true),
       BRANCH(true),
       SUPERVISOR(true),
@@ -754,6 +747,7 @@ export const FORMS: Record<string, FormSchema> = {
       num("agreement_months", "Agreement Months"),
       photo("agreement_copy", "Agreement Copy"),
       photo("other_documents", "Other Documents"),
+      photo("farm_picture", "Farm Picture"),
       text("cheque_1_no", "Security Cheque 1"),
       photo("cheque_1_file", "Security Cheque 1 Image"),
       text("cheque_2_no", "Security Cheque 2"),
@@ -768,11 +762,11 @@ export const FORMS: Record<string, FormSchema> = {
   "broiler-sheds": {
     fields: [
       sel("farm", "Farm", "/broiler/farms/", ["farm_name", "farm_code"], true),
-      text("shed_code", "Shed Code", true),
+      ro(text("shed_code", "Shed Code")),
       text("shed_name", "Shed Name"),
       text("shed_type", "Shed Type"),
       text("shed_no", "Shed No."),
-      num("unit_no", "Unit No."),
+      ro(num("unit_no", "Unit No.")),
       dec("length", "Length"),
       dec("width", "Width"),
       ro(text("sq_feet", "Sq Feet")),
@@ -794,10 +788,10 @@ export const FORMS: Record<string, FormSchema> = {
   // form; and Start Date, End Date and Closed, none of which the ERP's form
   // has — `is_closed` is set by a growing-charge settlement, so a phone ticking
   // it would close a flock without settling it.
-  "broiler-breeds": { fields: [text("code", "Code", true), text("description", "Description", true), active()] },
+  "broiler-breeds": { fields: [ro(text("code", "Code")), text("description", "Description", true), sel("bird_category", "Bird Category", "/broiler/bird-categories/", ["name"]), active()] },
   "broiler-breed-standards": {
     fields: [
-      text("code", "Code"),
+      ro(text("code", "Code")),
       BREED(true),
       num("age", "Age (days)", true),
       dec("body_weight", "Body Weight"),
@@ -815,7 +809,7 @@ export const FORMS: Record<string, FormSchema> = {
       sel("batch", "Batch", "/broiler/batches/", ["batch_name", "lot_no"]),
       area("symptoms", "Symptoms", true),
       area("diagnosis", "Diagnosis", true),
-      date("diagnosed_date", "Diagnosed Date"),
+      photo("image", "Image"),
     ],
   },
   "broiler-bird-categories": {
@@ -854,7 +848,7 @@ export const FORMS: Record<string, FormSchema> = {
   },
   "broiler-growing-charges": {
     fields: [
-      text("scheme_code", "Scheme Code", true),
+      ro(text("scheme_code", "Scheme Code")),
       text("schema_name", "Scheme Name", true),
       REGION(true),
       BRANCH(),
@@ -872,28 +866,6 @@ export const FORMS: Record<string, FormSchema> = {
   },
 
   /* ------------------------ Hatchery master data ------------------------ */
-  // Hatch Setting's create/edit is HatchSettingFormScreen (see
-  // navigation/openForm.ts's ROW_FORM_SCREEN) — its header alone, with none
-  // of the setter/hatcher/sales row groups, has no shape here to duplicate.
-  "hatchery-tray-settings": {
-    fields: [
-      text("setting_no", "Setting No.", true),
-      HATCHERY(true),
-      date("setting_date", "Setting Date", true),
-      date("transfer_date", "Transfer Date"),
-      date("hatch_date", "Hatch Date", true),
-      text("loaded_by", "Loaded By"),
-      sel("grading", "Egg Grading", "/hatchery/egg-gradings/", ["transaction_no"], true),
-    ],
-    // Setting Date → Transfer (+18) and Hatch (+21) dates (web tray_set_form).
-    autofill: {
-      on: "setting_date",
-      run: async (settingDate): Promise<Record<string, string>> => {
-        if (!settingDate) return {};
-        return { transfer_date: addDays(settingDate, 18), hatch_date: addDays(settingDate, 21) };
-      },
-    },
-  },
   "hatchery-hatcheries": {
     fields: [
       text("hatchery_name", "Hatchery Name", true),
@@ -903,6 +875,7 @@ export const FORMS: Record<string, FormSchema> = {
       text("email", "Email"),
       text("state", "State"),
       num("agreement_months", "Agreement Months"),
+      photo("document", "Upload Document"),
       active(),
     ],
   },
@@ -969,6 +942,7 @@ export const FORMS: Record<string, FormSchema> = {
       sel("sector", "Sector", "/inventory/sectors/", ["name"]),
       area("address", "Address"),
       text("location", "Location"),
+      sel("company", "Company", "/account/company-profiles/", ["name"]),
     ],
   },
   "inventory-price-list": {
@@ -1030,7 +1004,6 @@ export const FORMS: Record<string, FormSchema> = {
       sel("item_category", "Item Category", "/inventory/item-categories/", ["code", "name"]),
       ITEM("item", "Item"),
       dec("price", "Price", true),
-      date("date", "Date", true),
     ],
   },
 
@@ -1089,25 +1062,25 @@ export const FORMS: Record<string, FormSchema> = {
   },
   "purchase-debit-notes": {
     fields: [
-      text("note_no", "Note No.", true),
+      ro(text("note_no", "Note No.")),
       date("date", "Date", true),
       SUPPLIER(true),
       text("against_bill", "Against Bill"),
-      text("reason", "Reason"),
       dec("amount", "Amount", true),
       ACCOUNT("account", "Account"),
+      WAREHOUSE("sector", "Sector"),
       text("remarks", "Remarks"),
     ],
   },
   "purchase-credit-notes": {
     fields: [
-      text("note_no", "Note No.", true),
+      ro(text("note_no", "Note No.")),
       date("date", "Date", true),
       SUPPLIER(true),
       text("against_bill", "Against Bill"),
-      text("reason", "Reason"),
       dec("amount", "Amount", true),
       ACCOUNT("account", "Account"),
+      WAREHOUSE("sector", "Sector"),
       text("remarks", "Remarks"),
     ],
   },
@@ -1115,7 +1088,7 @@ export const FORMS: Record<string, FormSchema> = {
   /* -------------------------------- HR ---------------------------------- */
   "hr-designations": {
     fields: [
-      text("code", "Code", true),
+      ro(text("code", "Code")),
       text("title", "Title", true),
       text("description", "Description"),
       dec("base_salary", "Base Salary"),
@@ -1123,8 +1096,10 @@ export const FORMS: Record<string, FormSchema> = {
   },
   "hr-groups": {
     fields: [
-      text("name", "Name", true),
-      WAREHOUSE("warehouse", "Warehouse"),
+      WAREHOUSE("warehouse", "Branch"),
+      text("name", "Group Name", true),
+      { name: "employees", label: "Employees (of the branch)", type: "multiselect",
+        optionsPath: "/hr/employees/?relieve=false", optionLabelKeys: ["full_name"] },
     ],
   },
 };

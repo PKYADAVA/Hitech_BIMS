@@ -40,14 +40,27 @@ def _s(v) -> str:
     return str(v)
 
 
+def _invoice_header(o) -> dict:
+    return {
+        "transaction_type": o.transaction_type or "Sales Invoice",
+        "date": _s(o.date), "customer": _s(o.customer_id),
+        "billing_address": o.billing_address or "", "shipping_address": o.shipping_address or "",
+        "gstin": o.gstin or "",
+        "reference_no": o.reference_no or "", "reference_date": _s(o.reference_date),
+        "transportation": o.transportation or "", "vehicle_no": o.vehicle_no or "",
+        "place_of_supply": o.place_of_supply or "", "eway_bill_no": o.eway_bill_no or "",
+        "branch": _s(o.branch_id), "organization_centre": _s(o.organization_centre_id),
+        "sales_person": o.sales_person or "", "payment_terms": o.payment_terms or "",
+        "due_date": _s(o.due_date), "remarks": o.remarks or "",
+        "terms_conditions": _s(o.terms_conditions_id), "bank_account": _s(o.bank_account_id),
+        "print_bank_details": "on" if o.print_bank_details else "",
+        "other_charges_amount": _s(o.other_charges_amount), "round_off": _s(o.round_off),
+    }
+
+
 def _load_invoice(o) -> dict:
     return {
-        "header": {
-            "date": _s(o.date), "customer": _s(o.customer_id),
-            "reference_no": o.reference_no or "", "place_of_supply": o.place_of_supply or "",
-            "vehicle_no": o.vehicle_no or "", "other_charges_amount": _s(o.other_charges_amount),
-            "remarks": o.remarks or "",
-        },
+        "header": _invoice_header(o),
         "items": [{
             "item": _s(i.item_id), "uom": i.uom or "", "quantity": _s(i.quantity),
             "free_qty": _s(i.free_qty), "rate": _s(i.rate),
@@ -89,6 +102,10 @@ def _write_invoice(request, instance=None) -> Response:
     data = dict(request.data)
     items = data.pop("items", None)
     post = {k: ("" if v is None else v) for k, v in data.items()}
+    if instance is not None:
+        # An edit keeps whatever the phone did not send (see purchase.api_write).
+        for key, value in _invoice_header(instance).items():
+            post.setdefault(key, value)
     post["items_json"] = json.dumps(items or [])
     shim = _ShimRequest(post, request.user)
 
@@ -98,6 +115,11 @@ def _write_invoice(request, instance=None) -> Response:
         web._apply_posted_invoice(inst, shim)
         if not inst.customer_id:
             raise DjangoValidationError("Select a customer.")
+        if instance is None:
+            # The web form fills both addresses in from the customer.
+            address = (inst.customer.address or "") if inst.customer else ""
+            inst.billing_address = inst.billing_address or address
+            inst.shipping_address = inst.shipping_address or inst.billing_address
         inst.full_clean(exclude=["invoice_no"])
         with transaction.atomic():
             inst.save()

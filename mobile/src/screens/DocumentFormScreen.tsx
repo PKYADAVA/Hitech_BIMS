@@ -44,6 +44,10 @@ const asFormField = (f: DocField): FormField => ({
   placeholder: f.placeholder,
 });
 
+/** A field that only applies to some choices elsewhere on the same card. */
+const isShown = (f: DocField, values: Dict) =>
+  !f.showIf || values[f.showIf.key] === f.showIf.equals;
+
 /**
  * Lay a field list out, pairing neighbours marked `half`.
  *
@@ -53,7 +57,7 @@ const asFormField = (f: DocField): FormField => ({
  * width on its own.
  */
 function FieldRows({
-  fields,
+  fields: all,
   values,
   set,
   setMany,
@@ -72,6 +76,7 @@ function FieldRows({
   const styles = useStyles();
   const opts = (f: DocField) =>
     f.dynamicOptions && dynamic ? (dynamic[`${rowIndex}:${f.name}`] ?? []) : undefined;
+  const fields = all.filter((f) => isShown(f, values));
   const out: React.ReactNode[] = [];
   for (let i = 0; i < fields.length; i += 1) {
     const f = fields[i];
@@ -367,7 +372,7 @@ const initValues = (fields: DocField[], extra: Dict = {}): Dict => {
     }
     // A row carrying its own date starts on today, as the web grid's rows do —
     // a document whose date lives on the header has this seeded there instead.
-    if (f.type === "date" && v[f.name] === undefined) {
+    if (f.type === "date" && !f.blank && v[f.name] === undefined) {
       v[f.name] = localDay();
     }
   }
@@ -423,7 +428,12 @@ export function DocumentFormScreen({ route, navigation }: Props) {
         const detail = await loadDocument(doc.savePath, editId);
         if (!alive) return;
         setHeader(initValues(doc.header, detail.header));
-        setItems(detail.items.length ? detail.items : [initValues(itemFieldsOf(doc))]);
+        // A saved row's derived boxes (received qty, amount) are worked out here
+        // too, or they sit empty until something on the row is touched.
+        setItems(detail.items.length
+          ? detail.items.map((it: Dict) =>
+              doc.compute ? { ...it, ...doc.compute(it, detail.header) } : it)
+          : [initValues(itemFieldsOf(doc))]);
       } catch (e) {
         if (alive) setFormError((e as Error)?.message ?? "Could not load this record.");
       } finally {
@@ -546,7 +556,7 @@ export function DocumentFormScreen({ route, navigation }: Props) {
       const last = prev[prev.length - 1];
       if (last) {
         for (const f of fields) {
-          if (f.type === "date" && last[f.name]) seeded[f.name] = last[f.name];
+          if (f.type === "date" && !f.blank && last[f.name]) seeded[f.name] = last[f.name];
         }
       }
       return [...prev, seeded];
@@ -557,7 +567,7 @@ export function DocumentFormScreen({ route, navigation }: Props) {
     setFormError(null);
     // Header required checks.
     for (const f of doc.header) {
-      if (!f.required) continue;
+      if (!f.required || !isShown(f, header)) continue;
       const missing =
         f.type === "location" ? isEmpty(header[`${f.name}_id`]) : isEmpty(header[f.name]);
       if (missing) {
@@ -570,7 +580,7 @@ export function DocumentFormScreen({ route, navigation }: Props) {
       editId != null && doc.buildEdit ? doc.buildEdit(header, items) : doc.build(header, items);
     // Guard: at least one usable line (skip for flat single-record edits).
     const lineKey = Object.keys(payload).find((k) => Array.isArray((payload as never)[k]));
-    if (lineKey) {
+    if (lineKey && !doc.linesOptional) {
       const lines = (payload as Record<string, unknown[]>)[lineKey] as unknown[];
       if (!lines || lines.length === 0) {
         setFormError("Add at least one complete line.");
@@ -747,15 +757,14 @@ export function DocumentFormScreen({ route, navigation }: Props) {
                   </Pressable>
                 ) : null}
               </View>
-              {doc.itemFields.map((f) => (
-                <DocFieldControl
-                  key={f.name}
-                  field={f}
-                  values={it}
-                  set={(key, val) => setItemKey(idx, key, val)}
-                  setMany={(patch) => setItemKeys(idx, patch)}
-                />
-              ))}
+              <FieldRows
+                fields={doc.itemFields}
+                values={it}
+                set={(key, val) => setItemKey(idx, key, val)}
+                setMany={(patch) => setItemKeys(idx, patch)}
+                dynamic={dynamic}
+                rowIndex={idx}
+              />
             </>
           )}
         </Card>

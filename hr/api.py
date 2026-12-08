@@ -10,6 +10,7 @@ Registered under ``/api/v1/hr/…`` by :func:`register` (called from
 """
 from __future__ import annotations
 
+from django.db import transaction
 from rest_framework import serializers
 from rest_framework.permissions import IsAuthenticated
 
@@ -171,6 +172,44 @@ class SalaryComponentRules(ProtectedDeleteMixin):
                          "deleted; deactivate it instead.")
 
 
+class GroupSerializer(serializer_factory(Group)):
+    """The web's Employee Group: the group, and which of its branch's employees are in it."""
+
+    employees = serializers.PrimaryKeyRelatedField(
+        many=True, required=False, queryset=Employee.objects.all())
+
+    def validate(self, attrs):
+        warehouse = attrs.get("warehouse", getattr(self.instance, "warehouse", None))
+        others = [e.full_name for e in attrs.get("employees", ())
+                  if warehouse and e.warehouse_id != warehouse.pk]
+        if others:
+            raise serializers.ValidationError(
+                {"employees": "Not of this branch: %s." % ", ".join(others)})
+        return attrs
+
+    @staticmethod
+    def _assign(group, employees):
+        ids = [e.pk for e in employees]
+        Employee.objects.filter(id__in=ids).update(group=group)
+        Employee.objects.filter(group=group).exclude(id__in=ids).update(group=None)
+
+    @transaction.atomic
+    def create(self, validated_data):
+        employees = validated_data.pop("employees", None)
+        group = super().create(validated_data)
+        if employees is not None:
+            self._assign(group, employees)
+        return group
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        employees = validated_data.pop("employees", None)
+        group = super().update(instance, validated_data)
+        if employees is not None:
+            self._assign(group, employees)
+        return group
+
+
 def register(router) -> None:
     # --- Master data (full CRUD; list also serves as picker data) -------
     register_model(router, "hr/salary-components", SalaryComponent, mixins=(SalaryComponentRules,),
@@ -181,7 +220,7 @@ def register(router) -> None:
                    search_fields=["code", "title"], ordering=["title"])
     register_model(router, "hr/shifts", Shift,
                    search_fields=["name"], ordering=["name"])
-    register_model(router, "hr/groups", Group,
+    register_model(router, "hr/groups", Group, serializer=GroupSerializer,
                    search_fields=["name"], ordering=["name"])
 
     # --- Supervisor daily trips ----------------------------------------

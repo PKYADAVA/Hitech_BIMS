@@ -121,6 +121,12 @@ PICKER_FIELDS = {
     "hr.Employee": ["id", "employee_id", "full_name"],
     "account.ChartOfAccount": ["id", "code", "description"],
     "broiler.Breed": ["id", "code", "description"],
+    "broiler.BirdCategory": ["id", "name"],
+    "account.TermsConditions": ["id", "type", "condition"],
+    # The company record also holds its tax numbers and bank account.
+    "account.CompanyProfile": ["id", "name"],
+    "hatchery.EggPurchase": ["id", "transaction_no"],
+    "hatchery.EggGrading": ["id", "transaction_no"],
 }
 
 _picker_cache: dict[str, type[serializers.ModelSerializer]] = {}

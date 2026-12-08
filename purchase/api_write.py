@@ -100,16 +100,31 @@ def _load_chicks_purchase(o) -> dict:
         "header": {
             "date": _s(o.date), "supplier": _s(o.supplier_id), "hatchery": _s(o.hatchery_id),
             "item": _s(o.item_id), "bill_no": o.bill_no or "", "dc_no": o.dc_no or "",
+            "vehicle_no": o.vehicle_no or "", "driver_name": o.driver_name or "",
             # "Extra" was retired as a value; a header with none recorded is
             # one where nobody said there was any carriage.
             "freight_type": o.freight_type or "No Freight",
             "freight_settlement": o.freight_settlement or "In Purchase Bill",
             "freight_transporter": o.freight_transporter or "",
             "freight_amount": _s(o.freight_amount),
+            "payment_mode": o.payment_mode or "pay_later",
+            "pay_account": _s(o.pay_account_id), "freight_account": _s(o.freight_account_id),
+            "bag_type": o.bag_type or "", "no_of_bags": _s(o.no_of_bags),
+            "batch_no": o.batch_no or "", "expiry_date": _s(o.expiry_date),
+            "tds_code": o.tds_code or "", "tds_applicable": "on" if o.tds_applicable else "",
+            "tds_amount": _s(o.tds_amount),
+            "other_charges_account": _s(o.other_charges_account_id),
+            "other_charges_type": o.other_charges_type or "Add",
+            "other_charges_amount": _s(o.other_charges_amount),
             "remarks": o.remarks or "",
         },
         "items": [{
+            "dest_type": "farm" if i.farm_id else "warehouse",
+            "dest_id": _s(i.farm_id or i.farm_warehouse_id),
+            "dest_batch": _s(i.farm_batch_id),
+            "via": _s(i.farm_warehouse_id) if i.farm_id else "",
             "farm_warehouse": _s(i.farm_warehouse_id), "sent_qty": _s(i.sent_qty),
+            "free_percent": _s(i.free_percent),
             "mortality": _s(i.mortality), "shortage": _s(i.shortage), "weaks": _s(i.weaks),
             "excess_qty": _s(i.excess_qty), "rate": _s(i.rate), "batch": i.batch or "",
         } for i in o.items.all()],
@@ -130,6 +145,17 @@ def _load_payment(o) -> dict:
 
 def _messages(exc: DjangoValidationError) -> str:
     return " ".join(exc.messages) if hasattr(exc, "messages") else str(exc)
+
+
+def _refuse_old_chicks_rows(instance, lines):
+    """An older app sends lines with no Free % and no farm.  Saving those over a
+    bill that has either would drop the free chicks, or the farm's placement."""
+    rows = [r for r in (lines or []) if isinstance(r, dict)]
+    if any("free_percent" in r for r in rows):
+        return
+    if instance.items.exclude(farm=None, free_percent=0).exists():
+        raise ValidationError(
+            "This purchase has farm or free-chick lines. Update the app, or edit it on the website.")
 
 
 def _write_document(spec, request, instance=None) -> Response:
@@ -153,6 +179,16 @@ def _write_document(spec, request, instance=None) -> Response:
         except json.JSONDecodeError:
             lines = []
     post = {k: ("" if v is None else v) for k, v in data.items()}
+    if instance is not None:
+        # An edit keeps whatever the phone did not send: the web helpers read a
+        # missing box as an emptied one, and an app that has no such box must
+        # not blank what was entered on the website.
+        for key, value in spec[6](instance)["header"].items():
+            if isinstance(value, bool):
+                value = "on" if value else ""
+            post.setdefault(key, "" if value is None else value)
+        if model is ChicksPurchase:
+            _refuse_old_chicks_rows(instance, lines)
     post[lines_key] = json.dumps(lines or [])
 
     shim = _ShimRequest(post, request.user, request.FILES)

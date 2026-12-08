@@ -925,21 +925,40 @@ PICKER_MASTERS = {
     },
     "supplier": {
         "egg_purchase_list", "general_purchase_list", "chicks_purchase_list",
-        "payment_list",
+        "payment_list", "egg_grading_list", "tray_set_list",
     },
     # Bird Sale's Lifting Supervisor is any active employee, not the broiler
     # Supervisor master; the trip sheet names a driver the same way.
     "employee_list": {
         "bird_sale_list", "supervisor_trip_report",
+        # A supervisor is picked from the employees, and a group is made of them.
+        "supervisor_template", "employee_group",
     },
     "coa": {
-        "egg_purchase_list", "general_purchase_list", "vouchers",
+        "egg_purchase_list", "general_purchase_list", "chicks_purchase_list",
+        "vouchers",
     },
     # Not sensitive, but it belongs to the Growing Charges master and a batch
     # cannot be recorded without naming one.
     "breed": {
         "broiler_batch", "breed_standard",
     },
+    # The rest of the drop-downs on the app's copies of the web forms.
+    "terms": {"sales_invoice_list"},
+    "company_profile": {"warehouse"},
+    "bird_category": {"breed"},
+    "egg_purchase_list": {"egg_grading_list"},
+    "egg_grading_list": {"tray_set_list"},
+}
+
+#: The website's version of the same exception, by address rather than by
+#: master: only the data a transaction's own page asks for. It is not
+#: PICKER_MASTERS, because on the web that would open the master's own pages,
+#: exports and records in full.
+WEB_PICKER_URLS = {
+    "api_coa_list": {"vouchers"},                        # journal.html
+    "customer_shipping_address_list": {"sales_invoice_list"},
+    "customer_shipping_address_detail": {"sales_invoice_list"},
 }
 
 
@@ -960,6 +979,12 @@ def picker_read_allowed(user, tab, entitles=None) -> bool:
     return any(user_can(user, code, "view")
                and (entitles is None or entitles(code))
                for code in needed_by)
+
+
+def web_picker_allowed(user, url_name) -> bool:
+    """True when a page this user holds asks for the data at *url_name*."""
+    return any(user_can(user, code, "view")
+               for code in WEB_PICKER_URLS.get(url_name, ()))
 
 
 # ---------------------------------------------------------------------------

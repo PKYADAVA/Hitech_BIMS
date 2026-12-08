@@ -159,6 +159,8 @@ export function FormScreen({ route, navigation }: Props) {
       if (f.transient) continue; // display-only helper, never persisted
       const val = derived[f.name] ?? values[f.name];
       if (f.type === "boolean") payload[f.name] = val === "true";
+      // An empty list is sent too: it is how everybody is taken off again.
+      else if (f.type === "multiselect") payload[f.name] = String(val ?? "").split(",").filter(Boolean);
       else if (!isEmpty(val)) payload[f.name] = val;
     }
     return payload;

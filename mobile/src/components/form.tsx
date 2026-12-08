@@ -143,7 +143,7 @@ export function FormControl({
     );
   }
 
-  if (field.type === "select") {
+  if (field.type === "select" || field.type === "multiselect") {
     return (
       <FieldShell label={field.label} required={field.required} error={error}>
         <SelectControl field={field} value={value} fallbackLabel={fallbackLabel} onChange={onChange} />
@@ -306,9 +306,22 @@ function SelectControl({
   );
   const options = field.options ?? fetched;
 
-  const selectedLabel =
-    options.find((o) => o.value === value)?.label ||
-    (value ? fallbackLabel || (field.binding ? value : `#${value}`) : "");
+  // Several choices travel as one comma-joined string.
+  const many = field.type === "multiselect";
+  const chosen = many ? value.split(",").filter(Boolean) : [value];
+  const nameOf = (v: string) => options.find((o) => o.value === v)?.label ?? `#${v}`;
+  const selectedLabel = many
+    ? chosen.map(nameOf).join(", ")
+    : options.find((o) => o.value === value)?.label ||
+      (value ? fallbackLabel || (field.binding ? value : `#${value}`) : "");
+  const choose = (v: string) => {
+    if (!many) {
+      onChange(v);
+      setOpen(false);
+      return;
+    }
+    onChange((chosen.includes(v) ? chosen.filter((c) => c !== v) : [...chosen, v]).join(","));
+  };
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -340,7 +353,7 @@ function SelectControl({
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>{field.label}</Text>
             <Pressable onPress={() => setOpen(false)} hitSlop={12}>
-              <Text style={styles.modalClose}>Close</Text>
+              <Text style={styles.modalClose}>{many ? "Done" : "Close"}</Text>
             </Pressable>
           </View>
           <View style={{ padding: spacing.md }}>
@@ -385,15 +398,12 @@ function SelectControl({
               <Pressable
                 style={[styles.option, item.disabled && styles.optionDisabled]}
                 disabled={item.disabled}
-                onPress={() => {
-                  onChange(item.value);
-                  setOpen(false);
-                }}
+                onPress={() => choose(item.value)}
               >
                 <Text style={[styles.optionText, item.disabled && styles.optionDisabledText]}>
                   {item.label}
                 </Text>
-                {item.value === value ? <AppIcon name="check" size={18} color={colors.tint} /> : null}
+                {chosen.includes(item.value) ? <AppIcon name="check" size={18} color={colors.tint} /> : null}
               </Pressable>
             )}
           />

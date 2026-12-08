@@ -342,6 +342,8 @@ const broilerResources: ResourceConfig[] = [
     icon: "tractor",
     accent: B,
     emptyMessage: "No farms found.",
+    // The web adds sheds on the farm form; here they are added on the saved farm.
+    children: [{ resourceKey: "broiler-sheds", fkParam: "farm" }],
     searchKeys: ["farm_name", "farm_code", "district", "area"],
     card: (r) => ({
       title: pick(r, ["farm_name", "farm_code"], `Farm #${r.id}`),

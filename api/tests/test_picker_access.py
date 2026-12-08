@@ -14,7 +14,7 @@ exists — the full record carries salary, bank account, IFSC and Aadhaar.
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.cache import cache
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from api.serializers import picker_serializer
 from hr.models import Employee
@@ -298,6 +298,74 @@ class WebPagesFillTheirOwnPickersTests(TestCase):
 
         self.assertEqual(refused, [], "\n".join(refused))
         self.assertTrue(checked, "no transaction page was reachable to check")
+
+
+@override_settings(WEB_ACCESS_ENFORCE=True)
+class WebsiteOpensOnlyWhatItsPagesAskForTests(TestCase):
+    """On the website a drop-down must not open the list's own pages.
+
+    The API narrows each row to names; the website's pages, exports and records
+    do not, and show payroll, bank and tax details. So the website goes by
+    address (``WEB_PICKER_URLS``), never by ``PICKER_MASTERS``.
+    """
+
+    def holder(self, tab):
+        cache.clear()
+        number = get_user_model().objects.count()
+        user = get_user_model().objects.create_user(
+            f"web_only_{number}", f"w{number}@x.com", "Str0ngPass!")
+        group = Group.objects.create(name=f"Web only {number}")
+        user.groups.add(group)
+        GroupTabPermission.objects.create(group=group, tab_code=tab, can_view=True)
+        self.client.force_login(user)
+        return user
+
+    def shut(self, url):
+        return self.client.get(url).status_code in (302, 403)
+
+    def test_no_master_page_opens_for_any_entitling_tab(self):
+        from django.urls import reverse
+
+        from user.access import PICKER_MASTERS
+
+        opened = []
+        for master, needed_by in sorted(PICKER_MASTERS.items()):
+            for held in sorted(needed_by):
+                self.holder(held)
+                if not self.shut(reverse(master)):
+                    opened.append(f"{held} -> {reverse(master)}")
+        self.assertEqual(opened, [], "\n".join(opened))
+
+    def test_exports_and_single_records_stay_shut(self):
+        from django.urls import reverse
+
+        employee = Employee.objects.create(full_name="Suresh Kumar", salary=45000)
+        for held, url in (
+                ("vouchers", reverse("api_coa_export")),
+                ("vouchers", reverse("api_coa_audit")),
+                ("bird_sale_list", reverse("edit_employee", args=[employee.pk])),
+                ("broiler_batch", reverse("breed_list")),
+        ):
+            with self.subTest(url=url):
+                self.holder(held)
+                self.assertTrue(self.shut(url), f"{held} opened {url}")
+
+    def test_the_journal_still_gets_its_accounts(self):
+        from django.urls import reverse
+
+        self.holder("vouchers")
+        self.assertEqual(self.client.get(reverse("api_coa_list")).status_code, 200)
+        self.assertEqual(
+            self.client.post(reverse("api_coa_list"), {},
+                             content_type="application/json").status_code, 403)
+
+    def test_a_sales_invoice_still_gets_the_delivery_addresses(self):
+        from django.urls import reverse
+
+        customer = Customer.objects.create(code="C9", name="Ramesh Traders")
+        self.holder("sales_invoice_list")
+        url = reverse("customer_shipping_address_list", args=[customer.pk])
+        self.assertEqual(self.client.get(url).status_code, 200)
 
 
 class EnforcementWouldNotBreakTheApiTests(TestCase):

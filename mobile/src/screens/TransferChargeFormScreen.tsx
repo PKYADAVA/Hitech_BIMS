@@ -44,6 +44,9 @@ import {
   transferChargeMasters,
   TransferChargeRow,
 } from "@/api/transferCharges";
+import {
+  BasisFigures, basisOptions, countFor, countIsTyped, countLabel, isWorkedOut, rateLabel, workedOutAmount,
+} from "@/config/chargeBasis";
 import { capturePhoto, CapturedImage, CapturePermissionError, pickDocument, pickPhoto } from "@/capture";
 import { confirm, notify } from "@/ui/confirm";
 import { billUrl, chargeIcon, isoDate, transferChargeMoney as money } from "@/domain/transferCharge";
@@ -71,7 +74,7 @@ interface Option {
 
 /** One charge line as the screen holds it, plus what the server's
  *  allocation preview answered for it last. */
-interface Line extends TransferChargeLineInput {
+interface Line extends TransferChargeLineInput, BasisFigures {
   previewRows?: { farm_id: number; farm_name: string; allocated_amount: number; percentage: number }[];
 }
 
@@ -79,7 +82,7 @@ const BLANK_LINE: Line = {
   charge_type: "",
   description: "",
   charge_scope: "Common",
-  basis: "Fixed",
+  basis: "Fixed Amount",
   total_amount: "",
   allocation_method: "Equal",
   allocations: [],
@@ -915,6 +918,33 @@ function LineFields({
   const chargeTypes: Option[] = (masters?.charge_types ?? []).map((c) => ({ value: String(c.id), label: c.name }));
   const allocationMethods: Option[] = (masters?.allocation_methods ?? []).map((m) => ({ value: m, label: m }));
 
+  const nameOf = (id: string) => chargeTypes.find((c) => c.value === id)?.label ?? "";
+  const basis = line.basis || "Fixed Amount";
+  // A basis saved earlier stays on the list even if its type no longer offers it.
+  const offered = basisOptions(nameOf(line.charge_type));
+  const bases: Option[] = (offered.includes(basis) ? offered : [basis, ...offered])
+    .map((b) => ({ value: b, label: b }));
+
+  /** A rate or count typed: the amount is worked out from it. */
+  function setFigure(patch: BasisFigures) {
+    onChange({ ...patch, total_amount: workedOutAmount(basis, { ...line, ...patch }, farms) });
+  }
+
+  function figure(label: string, key: keyof BasisFigures) {
+    return (
+      <Field label={label}>
+        <TextInput
+          style={styles.input}
+          value={line[key] ?? ""}
+          onChangeText={(v) => setFigure({ [key]: v })}
+          keyboardType="decimal-pad"
+          placeholder="0"
+          placeholderTextColor={colors.textFaint}
+        />
+      </Field>
+    );
+  }
+
   function allocationFor(farmId: number): TransferChargeAllocationInput {
     return (
       (line.allocations || []).find((a) => a.destination_farm === farmId) || {
@@ -946,7 +976,13 @@ function LineFields({
       </View>
 
       <Field label="Charge Type" required>
-        <Picker title="Charge Type" value={line.charge_type} options={chargeTypes} onChange={(v) => onChange({ charge_type: v })} />
+        <Picker
+          title="Charge Type"
+          value={line.charge_type}
+          options={chargeTypes}
+          // The bases on offer follow the type, so it starts on the first of them.
+          onChange={(v) => onChange({ charge_type: v, basis: basisOptions(nameOf(v))[0] })}
+        />
       </Field>
       <Field label="Description">
         <TextInput
@@ -973,6 +1009,33 @@ function LineFields({
 
       {line.charge_scope === "Common" ? (
         <>
+          <Field label="Basis">
+            <Picker
+              title="Basis"
+              value={basis}
+              options={bases}
+              onChange={(v) => onChange(isWorkedOut(v)
+                ? { basis: v, total_amount: workedOutAmount(v, line, farms) }
+                : { basis: v })}
+            />
+          </Field>
+          {basis === "Percentage" ? (
+            <>
+              {figure("Percentage (%)", "percentage")}
+              {figure("Base Amount (₹)", "base_amount")}
+            </>
+          ) : isWorkedOut(basis) ? (
+            <>
+              {figure(`${rateLabel(basis)} (₹)`, "rate")}
+              {countIsTyped(basis) ? (
+                figure(countLabel(basis), "manual_qty")
+              ) : (
+                <Text style={styles.muted}>
+                  {countLabel(basis)}: {countFor(basis, line, farms)}
+                </Text>
+              )}
+            </>
+          ) : null}
           <Field label="Allocation Method" required>
             <Picker
               title="Allocation Method"

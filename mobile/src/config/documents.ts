@@ -11,7 +11,7 @@
 import { farmBatches, stockTransferItem, stockTransferStock } from "@/api/lookups";
 
 export type DocFieldType =
-  | "text" | "date" | "decimal" | "number" | "select" | "toggle" | "location"
+  | "text" | "date" | "time" | "decimal" | "number" | "select" | "toggle" | "location"
   /** Multi-line, with a character budget shown as you type. */
   | "textarea"
   /** Derived and not editable — shown so the row reads complete. */
@@ -29,6 +29,10 @@ export interface DocField {
   /** location: allow a Farm (+ batch) as well as a Warehouse */
   allowFarm?: boolean;
   withBatch?: boolean;
+  /** Show only while another field on the same card holds this value. */
+  showIf?: { key: string; equals: string };
+  /** date: start empty — for a date that is optional, like an expiry. */
+  blank?: boolean;
   /** textarea: character budget, shown as a counter. */
   maxLength?: number;
   /** Placeholder for a field the user does not fill in. */
@@ -114,6 +118,8 @@ export interface DocConfig {
     on: string[];
     run: (row: Dict, header: Dict) => Promise<Dict>;
   };
+  /** The rows may be left empty (an egg grading with no hatch items). */
+  linesOptional?: boolean;
   build: (header: Dict, items: Dict[]) => Record<string, unknown>;
   /**
    * Payload for *edit* (PUT), when it differs from create. The row-based
@@ -208,6 +214,9 @@ const fFreightSettlement = (): DocField => ({
   ],
 });
 const fText = (name: string, label: string): DocField => ({ name, label, type: "text" });
+const fLater = (name: string, label: string): DocField => ({ name, label, type: "date", blank: true });
+const NO_YES = [{ value: "", label: "No" }, { value: "on", label: "Yes" }];
+const fYesNo = (name: string, label: string): DocField => ({ name, label, type: "toggle", options: NO_YES });
 const fDec = (name: string, label: string, required = false): DocField => ({ name, label, type: "decimal", required });
 
 /* ------------------------------ documents ------------------------------- */
@@ -706,63 +715,127 @@ export const DOCUMENTS: Record<string, DocConfig> = {
     }),
   },
 
-  // Chicks Purchase — one item/hatchery, per-warehouse receiving lines.
+  // Chicks Purchase — one chick item per bill; each line goes to a warehouse,
+  // or straight onto a farm's flock through a warehouse.  Field for field the
+  // web form: a box the phone did not carry used to be blanked by its edit.
   "purchase-chicks-purchases": {
     resourceKey: "purchase-chicks-purchases",
     title: "Chicks Purchase",
     savePath: "/purchase/chicks-purchases/save",
     itemTitle: "Receiving Lines",
+    itemNoun: "Line",
     header: [
       fDate(),
       fSupplier(true),
-      { name: "hatchery", label: "Hatchery", type: "select", optionsPath: "/hatchery/hatcheries/", optionLabelKeys: ["hatchery_name"] },
-      { ...fItem(), required: false },
       fText("bill_no", "Bill No."),
-      fText("dc_no", "DC No."),
+      { name: "item", label: "Item", type: "select", optionsPath: "/broiler/chick-items",
+        optionLabelKeys: ["description", "item_code"] },
+      { ...fText("vehicle_no", "Vehicle"), half: true },
+      { ...fText("driver_name", "Driver"), half: true },
       fFreightType(),
       fFreightSettlement(),
       fText("freight_transporter", "Transporter"),
+      {
+        name: "payment_mode", label: "Payment", type: "toggle",
+        options: [{ value: "pay_later", label: "Credit" }, { value: "pay_in_bill", label: "Paid" }],
+      },
+      { ...fBankCash("pay_account", "Payment Account"), showIf: { key: "payment_mode", equals: "pay_in_bill" } },
+      fAccount("freight_account", "Freight Account"),
       fDec("freight_amount", "Freight Amount"),
+      {
+        name: "bag_type", label: "Bag Type", type: "select",
+        options: ["Jute Bag", "HDPE Bag", "Loose"].map((v) => ({ value: v, label: v })),
+      },
+      { ...fDec("no_of_bags", "No. of Bags"), half: true },
+      { ...fText("batch_no", "Batch No."), half: true },
+      fLater("expiry_date", "Expiry Date"),
+      fYesNo("tds_applicable", "TDS Applicable"),
+      { ...fText("tds_code", "TDS Code"), half: true },
+      { ...fDec("tds_amount", "TDS Amount"), half: true },
+      fAccount("other_charges_account", "Other Charges Account"),
+      {
+        name: "other_charges_type", label: "Other Charges Type", type: "toggle",
+        options: [{ value: "Add", label: "Add" }, { value: "Deduct", label: "Deduct" }],
+      },
+      fDec("other_charges_amount", "Other Charges Amount"),
       fText("remarks", "Remarks"),
     ],
     itemFields: [
-      fWarehouse("farm_warehouse", "Store", true),
-      fDec("sent_qty", "Sent Qty"),
-      fDec("mortality", "Mortality"),
-      fDec("shortage", "Shortage"),
-      fDec("weaks", "Weaks"),
-      fDec("excess_qty", "Excess Qty"),
-      fDec("rate", "Rate"),
-      fText("batch", "Batch"),
+      { ...fDec("sent_qty", "Sent Qty", true), half: true },
+      { ...fDec("free_percent", "Free %"), half: true },
+      { ...fDec("mortality", "Mortality"), third: true },
+      { ...fDec("shortage", "Shortage"), third: true },
+      { ...fDec("weaks", "Weaks"), third: true },
+      { ...fDec("excess_qty", "Excess Qty"), half: true },
+      { ...fDec("rate", "Rate", true), half: true },
+      { name: "received_qty", label: "Received Qty", type: "readonly", third: true },
+      { name: "free_qty", label: "Free Qty", type: "readonly", third: true },
+      { name: "total_qty", label: "Total Qty", type: "readonly", third: true },
+      { name: "amount_label", label: "Amount", type: "readonly" },
+      { ...fLoc("dest", "Sector / Farm") },
+      { ...fWarehouse("via", "Via Warehouse", true), showIf: { key: "dest_type", equals: "farm" } },
     ],
+    // ChicksPurchaseItem.recalculate(): the free chicks are not charged.
+    compute: (row) => {
+      const n = (k: string) => Number(row[k]) || 0;
+      const factor = 1 + n("free_percent") / 100;
+      const arrived = n("sent_qty") * factor - n("mortality") - n("shortage") - n("weaks") + n("excess_qty");
+      const received = Math.round(arrived / factor);
+      const free = Math.round((received * n("free_percent")) / 100);
+      return {
+        received_qty: String(received),
+        free_qty: String(free),
+        total_qty: String(received + free),
+        amount_label: (received * n("rate")).toFixed(2),
+      };
+    },
     build: (h, items) => ({
       date: h.date,
       supplier: h.supplier || null,
-      hatchery: h.hatchery || null,
       item: h.item || null,
       bill_no: h.bill_no || "",
-      dc_no: h.dc_no || "",
+      vehicle_no: h.vehicle_no || "",
+      driver_name: h.driver_name || "",
       // No Freight, not the old "Extra": a header that never had the field
       // filled in is one where nobody said there was any carriage.
       freight_type: h.freight_type || "No Freight",
       freight_settlement: h.freight_settlement || "In Purchase Bill",
       freight_transporter: h.freight_transporter || "",
+      payment_mode: h.payment_mode || "pay_later",
+      pay_account: h.payment_mode === "pay_in_bill" ? h.pay_account || null : null,
+      freight_account: h.freight_account || null,
       freight_amount: h.freight_amount || "0",
+      bag_type: h.bag_type || "",
+      no_of_bags: h.no_of_bags || "0",
+      batch_no: h.batch_no || "",
+      expiry_date: h.expiry_date || null,
+      tds_applicable: h.tds_applicable || "",
+      tds_code: h.tds_code || "",
+      tds_amount: h.tds_amount || "0",
+      other_charges_account: h.other_charges_account || null,
+      other_charges_type: h.other_charges_type || "Add",
+      other_charges_amount: h.other_charges_amount || "0",
       remarks: h.remarks || "",
       items: items
-        .filter((it) => has(it.farm_warehouse))
-        .map((it) => ({
-          farm_warehouse: it.farm_warehouse,
-          sent_qty: it.sent_qty || "0",
-          sent_free_percent: "0",
-          rcv_free_percent: "0",
-          mortality: it.mortality || "0",
-          shortage: it.shortage || "0",
-          weaks: it.weaks || "0",
-          excess_qty: it.excess_qty || "0",
-          rate: it.rate || "0",
-          batch: it.batch || "",
-        })),
+        .filter((it) => has(it.dest_id))
+        .map((it) => {
+          const dest = loc(it, "dest");
+          const where = dest.type === "farm"
+            ? { farm: dest.id, farm_warehouse: it.via || null, farm_batch: dest.batch }
+            : { farm_warehouse: dest.id };
+          return {
+            sent_qty: it.sent_qty || "0",
+            free_percent: it.free_percent || "0",
+            mortality: it.mortality || "0",
+            shortage: it.shortage || "0",
+            weaks: it.weaks || "0",
+            excess_qty: it.excess_qty || "0",
+            rate: it.rate || "0",
+            // A lot label saved earlier stays with its line.
+            batch: it.batch || "",
+            ...where,
+          };
+        }),
     }),
   },
 
@@ -815,12 +888,31 @@ export const DOCUMENTS: Record<string, DocConfig> = {
     savePath: "/sales/invoices/save",
     itemTitle: "Items",
     header: [
+      {
+        name: "transaction_type", label: "Transaction Type", type: "select",
+        options: ["Sales Invoice", "Delivery Challan", "Quotation"].map((v) => ({ value: v, label: v })),
+      },
       fDate(),
       { name: "customer", label: "Customer", type: "select", optionsPath: "/customers/", optionLabelKeys: ["name", "code"], required: true },
-      fText("reference_no", "Reference No."),
-      fText("place_of_supply", "Place of Supply"),
-      fText("vehicle_no", "Vehicle No."),
+      { ...fText("reference_no", "Reference No."), half: true },
+      { ...fLater("reference_date", "Reference Date"), half: true },
+      fText("gstin", "GSTIN"),
+      { name: "shipping_address", label: "Shipping Address", type: "textarea",
+        placeholder: "Left empty: the customer's address" },
+      { ...fText("transportation", "Transportation"), half: true },
+      { ...fText("vehicle_no", "Vehicle No."), half: true },
+      { ...fText("place_of_supply", "Place of Supply"), half: true },
+      { ...fText("eway_bill_no", "E-Way Bill No."), half: true },
+      fWarehouse("branch", "Branch"),
+      { name: "organization_centre", label: "Organization Centre", type: "select",
+        optionsPath: "/account/organization-centres/", optionLabelKeys: ["name"] },
+      fText("sales_person", "Sales Person"),
+      { ...fText("payment_terms", "Payment Terms"), half: true },
+      { ...fLater("due_date", "Due Date"), half: true },
       fDec("other_charges_amount", "Other Charges"),
+      { name: "terms_conditions", label: "Terms & Conditions", type: "select",
+        optionsPath: "/account/terms/", optionLabelKeys: ["type", "condition"] },
+      fYesNo("print_bank_details", "Print Bank Details"),
       fText("remarks", "Remarks"),
     ],
     itemFields: [
@@ -835,13 +927,25 @@ export const DOCUMENTS: Record<string, DocConfig> = {
       fText("hsn_sac", "HSN/SAC"),
     ],
     build: (h, items) => ({
-      transaction_type: "Sales Invoice",
+      transaction_type: h.transaction_type || "Sales Invoice",
       date: h.date,
       customer: h.customer || null,
       reference_no: h.reference_no || "",
-      place_of_supply: h.place_of_supply || "",
+      reference_date: h.reference_date || null,
+      gstin: h.gstin || "",
+      shipping_address: h.shipping_address || "",
+      transportation: h.transportation || "",
       vehicle_no: h.vehicle_no || "",
+      place_of_supply: h.place_of_supply || "",
+      eway_bill_no: h.eway_bill_no || "",
+      branch: h.branch || null,
+      organization_centre: h.organization_centre || null,
+      sales_person: h.sales_person || "",
+      payment_terms: h.payment_terms || "",
+      due_date: h.due_date || null,
       other_charges_amount: h.other_charges_amount || "0",
+      terms_conditions: h.terms_conditions || null,
+      print_bank_details: h.print_bank_details || "",
       remarks: h.remarks || "",
       items: items
         .filter((it) => has(it.item))
@@ -1147,6 +1251,7 @@ export const DOCUMENTS: Record<string, DocConfig> = {
       fDec("bank_charges", "Bank Charges"),
       fText("reference_no", "Reference No."),
       fText("remarks", "Remarks"),
+      { name: "narration", label: "Narration", type: "text", placeholder: "Written from this row if blank" },
     ],
     build: (h, items) => ({
       date: h.date,
@@ -1162,6 +1267,7 @@ export const DOCUMENTS: Record<string, DocConfig> = {
           bank_charges: it.bank_charges || "0",
           reference_no: it.reference_no || "",
           remarks: it.remarks || "",
+          narration: it.narration || "",
         })),
     }),
     // Editing a payment changes its one line; extra rows would become payments of their own.
@@ -1179,12 +1285,121 @@ export const DOCUMENTS: Record<string, DocConfig> = {
           bank_charges: it.bank_charges || "0",
           reference_no: it.reference_no || "",
           remarks: it.remarks || "",
+          narration: it.narration || "",
+          // What was settled against the charge stays with the payment.
+          gc_amount: it.gc_amount || "0",
         }],
       };
     },
   },
 
 };
+
+Object.assign(DOCUMENTS, {
+  // Egg Grading — the lot being graded, then what it was graded into.
+  "hatchery-egg-gradings": {
+    resourceKey: "hatchery-egg-gradings",
+    title: "Egg Grading",
+    savePath: "/hatchery/egg-gradings/save",
+    itemTitle: "Hatch Items",
+    itemNoun: "Item",
+    linesOptional: true,
+    header: [
+      fDate(),
+      fWarehouse("storage_location", "Storage Location", true),
+      fSupplier(true),
+      { ...fItem(), required: true },
+      { name: "purchase_invoice", label: "Purchase Invoice", type: "select", required: true,
+        optionsPath: "/hatchery/egg-purchases/", optionLabelKeys: ["transaction_no"] },
+      fDec("quantity", "Quantity"),
+      { ...fDec("broken_eggs", "Broken Eggs"), half: true },
+      { ...fDec("damage_eggs", "Damage Eggs"), half: true },
+      { ...fDec("misshapped_eggs", "Misshapped Eggs"), half: true },
+      { ...fDec("dirty_eggs", "Dirty Eggs"), half: true },
+    ],
+    itemFields: [
+      { ...fItem(), name: "hatch_item", label: "Hatch Item", required: false },
+      fDec("quantity", "Quantity"),
+    ],
+    build: (h, items) => ({
+      date: h.date,
+      storage_location: h.storage_location || null,
+      supplier: h.supplier || null,
+      item: h.item || null,
+      purchase_invoice: h.purchase_invoice || null,
+      quantity: h.quantity || "0",
+      broken_eggs: h.broken_eggs || "0",
+      damage_eggs: h.damage_eggs || "0",
+      misshapped_eggs: h.misshapped_eggs || "0",
+      dirty_eggs: h.dirty_eggs || "0",
+      hatch_items: items
+        .filter((it) => has(it.hatch_item))
+        .map((it) => ({ hatch_item: it.hatch_item, quantity: it.quantity || "0" })),
+    }),
+  },
+
+  // Tray Setting — one line per setter loaded; the website refuses one with none.
+  "hatchery-tray-settings": {
+    resourceKey: "hatchery-tray-settings",
+    title: "Tray Setting",
+    savePath: "/hatchery/tray-settings/save",
+    itemTitle: "Setter Lines",
+    itemNoun: "Line",
+    header: [
+      { name: "hatchery", label: "Hatchery", type: "select", required: true,
+        optionsPath: "/hatchery/hatcheries/", optionLabelKeys: ["hatchery_name"] },
+      { ...fDate(), name: "setting_date", label: "Setting Date" },
+      { ...fLater("transfer_date", "Transfer Date"), half: true },
+      { ...fLater("hatch_date", "Hatch Date"), half: true },
+      { name: "setting_time", label: "Setting Time", type: "time" },
+      fText("loaded_by", "Loaded By"),
+      { name: "grading", label: "Grading No.", type: "select", required: true,
+        optionsPath: "/hatchery/egg-gradings/", optionLabelKeys: ["transaction_no"] },
+    ],
+    itemFields: [
+      { ...fSupplier(false), label: "Supplier / Batch" },
+      { name: "setter", label: "Setter No.", type: "select", required: true,
+        optionsPath: "/hatchery/setters/", optionLabelKeys: ["setter_no", "hatchery_label"] },
+      { ...fItem(), required: false },
+      { ...fDec("no_trays", "No. of Trays"), half: true },
+      { ...fDec("tray_size", "Tray Size"), half: true },
+      fDec("eggs_set", "No. of Eggs Set"),
+      { ...fDec("avg_weight", "Avg. Wt."), half: true },
+      { ...fDec("expected_chicks", "Expected Chicks"), half: true },
+    ],
+    // Trays x tray size, until somebody types their own figure.
+    compute: (row): Record<string, string> => {
+      const auto = String((Number(row.no_trays) || 0) * (Number(row.tray_size) || 0) || "");
+      const untouched = !row.eggs_set || row.eggs_set === row.eggs_auto;
+      return untouched ? { eggs_set: auto, eggs_auto: auto } : { eggs_auto: auto };
+    },
+    build: (h, items) => ({
+      hatchery: h.hatchery || null,
+      grading: h.grading || null,
+      setting_date: h.setting_date,
+      // Left empty, the server counts 18 and 21 days on, as the website does.
+      transfer_date: h.transfer_date || null,
+      hatch_date: h.hatch_date || null,
+      setting_time: h.setting_time || null,
+      loaded_by: h.loaded_by || "",
+      lines: items
+        .filter((it) => has(it.setter))
+        .map((it) => ({
+          supplier: it.supplier || null,
+          setter: it.setter,
+          item: it.item || null,
+          no_trays: it.no_trays || "",
+          tray_size: it.tray_size || "",
+          total_eggs: String((Number(it.no_trays) || 0) * (Number(it.tray_size) || 0)),
+          broken: it.broken || "0",
+          damaged: it.damaged || "0",
+          eggs_set: it.eggs_set || "0",
+          avg_weight: it.avg_weight || "0",
+          expected_chicks: it.expected_chicks || "0",
+        })),
+    }),
+  },
+} satisfies Record<string, DocConfig>);
 
 export const WAREHOUSE_OPTIONS_PATH = WAREHOUSE_PATH;
 export const FARM_OPTIONS_PATH = FARM_PATH;
