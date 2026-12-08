@@ -1988,18 +1988,10 @@ def _self_attendance_row(r, today, employee=None):
     }
 
 
-@login_required
-def self_attendance(request):
-    """HR > Attendance > My Attendance — the logged-in user's own Check In /
-    Check Out, GPS-verified the same way a provider push is (geofence,
-    late/early, auto-approve) via tracking.services.attendance_service —
-    this just supplies the GPS event directly from the browser instead of
-    a vendor webhook, so there is one attendance pipeline, not two."""
+def self_attendance_data(employee):
+    """Today, this month and the last seven days for one employee. Shared by
+    the web page and the phone."""
     from tracking.models import EmployeeGpsAttendance
-
-    employee = getattr(request.user, "employee", None)
-    if employee is None:
-        return render(request, "self_attendance.html", {"no_employee": True})
 
     today = timezone.localdate()
     month_start = today.replace(day=1)
@@ -2035,34 +2027,48 @@ def self_attendance(request):
     attendance_rate = round((present_days + late_days) * 100.0 / working_days_so_far, 1) \
         if working_days_so_far else 0
 
-    hour = timezone.localtime().hour
-    greeting_part = "Morning" if hour < 12 else "Afternoon" if hour < 17 else "Evening"
-
-    from account.models import CompanyProfile
-
     todays_status = _self_attendance_row(todays_record, today, employee) if todays_record else None
-
-    from tracking.models import EmployeeGpsAttendance as _EGA
-    from tracking.models import TrackingSettings
-
-    return render(request, "self_attendance.html", {
-        "employee": employee,
+    return {
+        "today": today,
         "todays_record": todays_record,
         "todays_status": todays_status,
+        "todays_pending_reason": _pending_reason(todays_record) if todays_record else "",
+        "open_prior_day": open_prior_day,
         "present_days": present_days + late_days,
         "late_days": late_days,
         "half_day_days": half_day_days,
         "absent_days": absent_days,
-        "total_days_so_far": today.day,
         "working_days_so_far": working_days_so_far,
         "attendance_rate": attendance_rate,
         "week_log": [_self_attendance_row(r, today, employee) for r in week_records],
-        "todays_pending_reason": _pending_reason(todays_record) if todays_record else "",
-        "open_prior_day": open_prior_day,
-        "today": today,
+    }
+
+
+@login_required
+def self_attendance(request):
+    """HR > Attendance > My Attendance — the logged-in user's own Check In /
+    Check Out, GPS-verified the same way a provider push is (geofence,
+    late/early, auto-approve) via tracking.services.attendance_service —
+    this just supplies the GPS event directly from the browser instead of
+    a vendor webhook, so there is one attendance pipeline, not two."""
+    employee = getattr(request.user, "employee", None)
+    if employee is None:
+        return render(request, "self_attendance.html", {"no_employee": True})
+
+    data = self_attendance_data(employee)
+    hour = timezone.localtime().hour
+    greeting_part = "Morning" if hour < 12 else "Afternoon" if hour < 17 else "Evening"
+
+    from account.models import CompanyProfile
+    from tracking.models import EmployeeGpsAttendance, TrackingSettings
+
+    return render(request, "self_attendance.html", {
+        **data,
+        "employee": employee,
+        "total_days_so_far": data["today"].day,
         "greeting_part": greeting_part,
         "company_name": CompanyProfile.get_solo().name,
-        "attendance_type_choices": _EGA.ATTENDANCE_TYPE_CHOICES,
+        "attendance_type_choices": EmployeeGpsAttendance.ATTENDANCE_TYPE_CHOICES,
         "selfie_required": TrackingSettings.get_solo().selfie_required_for_attendance,
     })
 

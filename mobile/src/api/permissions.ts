@@ -132,6 +132,7 @@ export const RESOURCE_TABS: Record<string, string> = {
   "hr-supervisor-trips": "supervisor_trip_report",
   "hr-employees": "employee_list",
   "hr-attendance": "employee_attendance",
+  "hr-my-attendance": "self_attendance",
   "hr-mark-attendance": "mark_attendance",
   "hr-leaves": "leave_employee",
   "hr-leave-dates": "employee_leave_details",

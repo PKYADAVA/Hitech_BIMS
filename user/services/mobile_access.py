@@ -85,7 +85,7 @@ PHONE_UPLOAD_TABS = frozenset({
 
 #: Screens that do fewer things than View/Add/Edit/Delete, so no box is offered that decides
 #: nothing. Mark Attendance saves a day's grid: there is no separate add or delete.
-SCREEN_ACTION_SETS = {"mark_attendance": ["view", "edit"]}
+SCREEN_ACTION_SETS = {"mark_attendance": ["view", "edit"], "self_attendance": ["view"]}
 
 
 def screen_actions(tab):
@@ -204,6 +204,7 @@ PHONE_SCREENS = [
     # HR
     ("hr-employees", "employee_list"),
     ("hr-attendance", "employee_attendance"),
+    ("hr-my-attendance", "self_attendance"),
     ("hr-mark-attendance", "mark_attendance"),
     ("hr-leaves", "leave_employee"),
     ("hr-leave-dates", "employee_leave_details"),
@@ -313,7 +314,6 @@ WEB_SCREENS = [
     ("organization_centre_mapping", "organization_centre_mapping"),
     # Sales
     # HR
-    ("self_attendance", "self_attendance"),
     ("hr_leave_report", "hr_leave_report"),
     ("hr_payroll_report", "hr_payroll_report"),
     ("hr_employee_report", "hr_employee_report"),

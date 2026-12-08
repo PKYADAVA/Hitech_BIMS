@@ -103,39 +103,39 @@ class WebScreenAccessTests(TestCase):
         self.assertEqual(tabs, set(WEB_SCREEN_TABS))
 
     def test_a_row_carries_what_the_hub_needs(self):
-        row = next(s for s in self.screens(self.admin) if s["tab"] == "self_attendance")
-        self.assertEqual(row["url_name"], "self_attendance")
+        row = next(s for s in self.screens(self.admin) if s["tab"] == "hr_leave_report")
+        self.assertEqual(row["url_name"], "hr_leave_report")
         self.assertEqual(row["module"], "hr")
-        self.assertEqual(row["section"], "Attendance")
-        self.assertEqual(row["title"], "My Attendance")
+        self.assertEqual(row["section"], "Reports")
+        self.assertEqual(row["title"], "Leave Register")
 
     def test_a_member_gets_only_the_pages_the_matrix_lets_them_view(self):
-        self.grant("self_attendance", "daily_entry_list")
+        self.grant("hr_leave_report", "daily_entry_list")
         tabs = {s["tab"] for s in self.screens(self.member)}
-        self.assertEqual(tabs, {"self_attendance"})
+        self.assertEqual(tabs, {"hr_leave_report"})
 
     def test_a_member_with_nothing_gets_none(self):
         self.grant("daily_entry_list")
         self.assertEqual(self.screens(self.member), [])
 
     def test_the_view_tick_of_the_page_is_what_decides_once_the_group_is_set_up(self):
-        self.grant("self_attendance", "team_attendance")
-        GroupMobileTabPermission.objects.create(group=self.group, tab_code="self_attendance", can_view=True,
+        self.grant("hr_leave_report", "team_attendance")
+        GroupMobileTabPermission.objects.create(group=self.group, tab_code="hr_leave_report", can_view=True,
                                                 can_add=False, can_edit=False, can_delete=False)
         GroupMobileTabPermission.objects.create(group=self.group, tab_code="team_attendance", can_view=False,
                                                 can_add=False, can_edit=False, can_delete=False)
         tabs = {s["tab"] for s in self.screens(self.member)}
-        self.assertEqual(tabs, {"self_attendance"})
+        self.assertEqual(tabs, {"hr_leave_report"})
 
     def test_a_page_the_group_was_not_saved_a_row_for_still_follows_the_web(self):
         """Pages joined the registry after some groups were saved; those groups must not lose anything."""
-        self.grant("self_attendance", "daily_entry_list")
+        self.grant("hr_leave_report", "daily_entry_list")
         GroupMobileTabPermission.objects.create(group=self.group, tab_code="daily_entry_list", can_view=True,
                                                 can_add=False, can_edit=False, can_delete=False)
-        self.assertEqual({s["tab"] for s in self.screens(self.member)}, {"self_attendance"})
+        self.assertEqual({s["tab"] for s in self.screens(self.member)}, {"hr_leave_report"})
 
     def test_switching_the_module_off_removes_its_pages(self):
-        self.grant("self_attendance")
+        self.grant("hr_leave_report")
         self.configure(hr=False)
         self.assertEqual(self.screens(self.member), [])
 
@@ -147,25 +147,25 @@ class WebScreenAccessTests(TestCase):
         self.assertEqual(self.screens(self.member), [])
 
     def test_a_page_has_view_and_nothing_else_in_tab_actions(self):
-        self.grant("self_attendance")
+        self.grant("hr_leave_report")
         self.client.force_login(self.member)
-        actions = self.client.get(PERMISSIONS_URL).json()["data"]["tab_actions"]["self_attendance"]
+        actions = self.client.get(PERMISSIONS_URL).json()["data"]["tab_actions"]["hr_leave_report"]
         self.assertTrue(actions["view"])
         self.assertFalse(any(actions[a] for a in ("add", "edit", "delete")))
 
     def test_mobile_access_gives_each_page_one_view_box(self):
         self.client.force_login(self.admin)
         html = self.client.get(reverse("mobile_access_form"), {"group": self.group.id}).content.decode()
-        self.assertIn('name="p_self_attendance_view"', html)
-        self.assertNotIn('name="p_self_attendance_add"', html)
+        self.assertIn('name="p_hr_leave_report_view"', html)
+        self.assertNotIn('name="p_hr_leave_report_add"', html)
         self.assertIn('name="p_alert_catalog_view"', html)  # under Users
 
     def test_saving_stores_a_row_for_a_page(self):
         self.client.force_login(self.admin)
         self.client.post(reverse("mobile_access_form"),
-                         {"group": self.group.id, "p_self_attendance_view": "on"})
+                         {"group": self.group.id, "p_hr_leave_report_view": "on"})
         rows = {r.tab_code: r for r in GroupMobileTabPermission.objects.filter(group=self.group)}
-        self.assertTrue(rows["self_attendance"].can_view)
+        self.assertTrue(rows["hr_leave_report"].can_view)
         self.assertFalse(rows["team_attendance"].can_view)
 
 
@@ -183,14 +183,14 @@ class WebScreenLinkTests(TestCase):
         return self.client.get(LINK_URL, {"report": name})
 
     def test_a_page_opens_for_someone_who_may_view_it(self):
-        GroupTabPermission.objects.create(group=self.group, tab_code="self_attendance", can_view=True)
-        response = self.link(self.member, "self_attendance")
+        GroupTabPermission.objects.create(group=self.group, tab_code="hr_leave_report", can_view=True)
+        response = self.link(self.member, "hr_leave_report")
         self.assertEqual(response.status_code, 200)
         self.assertIn("mobile-login", response.json()["data"]["url"] if "data" in response.json() else response.json()["url"])
 
     def test_it_is_refused_for_someone_who_may_not(self):
         GroupTabPermission.objects.create(group=self.group, tab_code="daily_entry_list", can_view=True)
-        self.assertEqual(self.link(self.member, "self_attendance").status_code, 403)
+        self.assertEqual(self.link(self.member, "hr_leave_report").status_code, 403)
 
     def test_an_administrator_may_open_any_of_them(self):
         for name in WEB_SCREEN_URLS.values():
@@ -210,7 +210,7 @@ class WebScreenLinkTests(TestCase):
         from user.views import MOBILE_LOGIN_SALT
 
         token = signing.TimestampSigner(salt=MOBILE_LOGIN_SALT).sign(str(self.admin.pk))
-        for name in ("self_attendance", "alerthub:alert_catalog"):
+        for name in ("hr_leave_report", "alerthub:alert_catalog"):
             with self.subTest(name=name):
                 response = self.client.get(reverse("mobile_login_link"),
                                            {"token": token, "next": reverse(name)})

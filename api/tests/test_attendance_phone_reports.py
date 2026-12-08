@@ -125,11 +125,13 @@ class RegistryTests(ReachTestCase):
                          ("attendance-register", "hr_attendance_report")):
             self.assertEqual(reports[key], tab)
             self.assertNotIn(tab, mobile_access.WEB_SCREEN_TABS)
-        # Mark Attendance is a screen of the app; My Attendance stays a web page for now.
+        # Mark Attendance and My Attendance are screens of the app too.
         self.assertEqual(dict(mobile_access.PHONE_SCREENS)["hr-mark-attendance"], "mark_attendance")
         self.assertNotIn("mark_attendance", mobile_access.WEB_SCREEN_TABS)
         self.assertEqual(mobile_access.screen_actions("mark_attendance"), ["view", "edit"])
-        self.assertIn("self_attendance", mobile_access.WEB_SCREEN_TABS)
+        self.assertEqual(dict(mobile_access.PHONE_SCREENS)["hr-my-attendance"], "self_attendance")
+        self.assertNotIn("self_attendance", mobile_access.WEB_SCREEN_TABS)
+        self.assertEqual(mobile_access.screen_actions("self_attendance"), ["view"])
 
 
 class MarkAttendanceTests(AttendanceTestCase):

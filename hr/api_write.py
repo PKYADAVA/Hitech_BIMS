@@ -32,6 +32,7 @@ from api.permissions import DocumentPermission
 from api.viewsets import V1ViewMixin
 
 from .models import EmployeeAdvance, EmployeePayment, SupervisorTrip, SupervisorTripVisit
+from .api_phone import MyAttendancePunchView, MyAttendanceView
 
 # Fields the phone may set directly. Everything else on the trip — the number,
 # the distance, the status — is derived or driven by an explicit action.
@@ -567,6 +568,9 @@ def write_urls() -> list:
     """URL patterns for the HR write endpoints."""
     return [
         path("hr/mark-attendance", MarkAttendanceView.as_view(), name="hr-mark-attendance"),
+        path("hr/my-attendance", MyAttendanceView.as_view(), name="hr-my-attendance"),
+        path("hr/my-attendance/<str:event>", MyAttendancePunchView.as_view(),
+             name="hr-my-attendance-punch"),
         path("hr/trips/save", SupervisorTripWriteView.as_view(), name="hr-trips-save-new"),
         path("hr/trips/save/<int:pk>", SupervisorTripWriteView.as_view(), name="hr-trips-save"),
         path("hr/employee-payments/save", EmployeePaymentWriteView.as_view(),

@@ -96,7 +96,10 @@ function toCaptured(asset: ImagePicker.ImagePickerAsset): CapturedImage {
 /** Open the camera. Null if the user backs out; throws if permission is refused.
  *  Wrapped in `withPrivilegedUI` so the permission dialog + camera backgrounding
  *  the app doesn't trip biometric App Lock. */
-export async function capturePhoto(): Promise<CapturedImage | null> {
+export async function capturePhoto(
+  /** front: open on the selfie camera. */
+  options: { front?: boolean } = {},
+): Promise<CapturedImage | null> {
   return withPrivilegedUI(async () => {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) throw new CapturePermissionError("camera");
@@ -105,6 +108,7 @@ export async function capturePhoto(): Promise<CapturedImage | null> {
       mediaTypes: ["images"],
       quality: 0.6, // field photos travel over rural mobile data
       exif: false,
+      cameraType: options.front ? ImagePicker.CameraType.front : ImagePicker.CameraType.back,
     });
     if (result.canceled || !result.assets?.length) return null;
     return toCaptured(result.assets[0]);

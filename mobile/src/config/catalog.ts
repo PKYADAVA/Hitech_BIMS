@@ -2026,6 +2026,21 @@ const hrResources: ResourceConfig[] = [
     }),
   },
   {
+    key: "hr-my-attendance",
+    module: "hr",
+    // One's own check-in, not a list of records.
+    nativeScreen: "MyAttendance",
+    readOnly: true,
+    path: "/hr/my-attendance",
+    title: "My Attendance",
+    singular: "Attendance",
+    icon: "account-clock-outline",
+    accent: HR,
+    emptyMessage: "No attendance yet.",
+    searchKeys: [],
+    card: (r) => ({ title: pick(r, ["date_display"], "Attendance") }),
+  },
+  {
     key: "hr-mark-attendance",
     module: "hr",
     // An editable grid for one day, not a list of records.
@@ -2711,6 +2726,7 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
       {
         title: "Attendance",
         resourceKeys: [
+          "hr-my-attendance",
           "hr-attendance",
           "hr-leaves",
           "hr-mark-attendance",
