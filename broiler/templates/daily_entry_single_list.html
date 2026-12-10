@@ -6,6 +6,20 @@
 {% block content %}
 {% include '_broiler_transaction_subnavbar.html' with active_tab='daily_entry_single' %}
 <style>
+  /* Photo evidence as thumbnails in each entry row (as on Bird Sale); the
+     strip opens the full-size set. */
+  .de-thumbs { display:inline-flex; align-items:center; gap:3px; padding:0; border:0;
+               background:none; vertical-align:middle; cursor:zoom-in; }
+  .de-thumbs img { width:28px; height:28px; object-fit:cover; border-radius:4px;
+                   border:1px solid var(--bs-border-color, #dee2e6); background:#f1f5f9; }
+  /* Fixed size, never shrunk: a thumbnail still loading has no width of its
+     own, and the table would otherwise size the column to that. */
+  .de-thumbs > * { flex-shrink:0; }
+  .de-thumbs:hover img { border-color:var(--bs-primary, #2563eb); }
+  .de-thumbs .de-more { min-width:28px; height:28px; padding:0 4px; border-radius:4px;
+                        display:inline-flex; align-items:center; justify-content:center;
+                        font-size:.75rem; font-weight:600; color:#334155; background:#e2e8f0; }
+  .de-thumbs:focus-visible { outline:2px solid var(--bs-primary, #2563eb); outline-offset:2px; border-radius:4px; }
   /* Attachments as a thumbnail in their own column, same pattern as Bird Receipt. */
   .bsr-thumbs { position:relative; display:inline-flex; padding:0; border:0;
                background:none; vertical-align:middle; cursor:zoom-in; }
@@ -62,7 +76,7 @@
   <div class="table-responsive">
     <table class="table table-hover table-bordered mb-0 ds-grid" id="groups-table" style="width:100%">
       <thead class="table-dark">
-        <tr><th></th><th>Farm</th><th>Batch</th><th class="ds-mid">Status</th><th>Entries</th><th class="ds-mid text-center">Action</th></tr>
+        <tr><th></th><th>Branch / Farm</th><th>Batch</th><th class="ds-mid">Status</th><th>Entries</th><th class="ds-mid text-center">Action</th></tr>
       </thead>
       <tbody></tbody>
     </table>
@@ -70,6 +84,19 @@
 </div>
 
 <!-- Confirm Delete Modal -->
+<!-- Day photos: what the supervisor photographed for the entry -->
+<div class="modal fade" id="photosModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="fas fa-camera text-primary me-1"></i> Day Photos <span class="text-muted small" id="photos-title"></span></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body"><div class="row" id="photos-body"></div></div>
+    </div>
+  </div>
+</div>
+
 <div class="modal fade" id="deleteConfirmationModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog">
     <div class="modal-content">
@@ -194,6 +221,36 @@ $(function () {
   // date-filtered), so opening a group always shows every entry ever made
   // for it, not just the ones inside the current date search — the date
   // filter only controls which batches qualify to appear at all.
+  // The day's photographs — mortality, culls, feed — as thumbnails: the first
+  // two, then a count of the rest. The strip opens the full-size set.
+  const photosById = {};
+  function photoCell(r) {
+    const photos = r.photos || [];
+    if (!photos.length) return '<span class="text-muted">—</span>';
+    photosById[r.id] = { photos: photos, title: r.entry_no + " · " + fmtDate(r.date) };
+    const shown = photos.slice(0, 2);
+    const more = photos.length - shown.length;
+    return `<button type="button" class="de-thumbs photos-button" data-id="${r.id}"
+              title="View ${photos.length} photo${photos.length > 1 ? "s" : ""}">`
+      + shown.map(p => `<img src="${escapeHtml(p.url)}" alt="${escapeHtml(p.label)}"
+                            title="${escapeHtml(p.label)}" loading="lazy">`).join("")
+      + (more > 0 ? `<span class="de-more">+${more}</span>` : "")
+      + `</button>`;
+  }
+  $(document).on("click", ".photos-button", function () {
+    const set = photosById[$(this).data("id")];
+    if (!set) return;
+    $("#photos-title").text(set.title);
+    $("#photos-body").html(set.photos.map(p => `
+      <div class="col-6 col-md-4 mb-3 text-center">
+        <a href="${escapeHtml(p.url)}" target="_blank" rel="noopener">
+          <img src="${escapeHtml(p.url)}" class="img-fluid rounded border" alt="${escapeHtml(p.label)}">
+        </a>
+        <div class="small text-muted mt-1">${escapeHtml(p.label)}</div>
+      </div>`).join(""));
+    $("#photosModal").modal("show");
+  });
+
   function attachCell(row) {
     const files = row.attachments || [];
     if (!files.length) return '<span class="text-muted">—</span>';
@@ -271,7 +328,6 @@ $(function () {
   function detailHtml(g) {
     const lastId = g.rows[g.rows.length - 1].id;
     const rowsHtml = g.rows.map(function (r) {
-      const feedQty = (Number(r.feed_1_qty) || 0) + (Number(r.feed_2_qty) || 0);
       const canDelete = r.id === lastId;
       // Only the newest entry in a group may be individually deleted —
       // removing an older one would leave every later row's stored running
@@ -293,7 +349,14 @@ $(function () {
         <td>${escapeHtml(r.entry_no)}</td>
         <td>${r.age_days}</td>
         <td>${r.mortality}</td>
-        <td>${feedQty.toFixed(2)}</td>
+        <td>${r.culls}</td>
+        <td>${escapeHtml(r.feed_1_name) || "-"}</td>
+        <td>${Number(r.feed_1_qty).toFixed(2)}</td>
+        <td>${escapeHtml(r.feed_2_name) || "-"}</td>
+        <td>${Number(r.feed_2_qty).toFixed(2)}</td>
+        <td>${Number(r.avg_weight_gms).toFixed(2)}</td>
+        <td>${escapeHtml(r.entry_by) || "-"}</td>
+        <td class="text-center text-nowrap">${photoCell(r)}</td>
         <td class="text-center text-nowrap">${attachCell(r)}
           {% if page_perms.add %}<button type="button" class="btn btn-outline-success btn-sm bsr-upload-attach ms-1" data-id="${r.id}" title="Add attachment"><i class="fas fa-upload"></i></button>{% endif %}
         </td>
@@ -308,8 +371,12 @@ $(function () {
       <div class="table-responsive">
         <table class="table table-hover table-bordered mb-0 ds-grid">
           <thead class="table-light">
-            <tr><th class="ds-mid">Date</th><th>Trnum</th><th>Age</th><th>Mortality</th><th class="ds-num">Feed Qty</th>
-              <th class="text-center">Attachments</th><th class="ds-mid text-center">Action</th></tr>
+            <tr>
+              <th class="ds-mid">Date</th><th>Trnum</th><th>Age</th><th>Mortality</th><th>Culls</th>
+              <th>Feed 1</th><th class="ds-num">Qty 1</th><th>Feed 2</th><th class="ds-num">Qty 2</th>
+              <th>Avg Wt. (Gms)</th><th>Entry By</th><th class="text-center">Photos</th>
+              <th class="text-center">Attachments</th><th class="ds-mid text-center">Action</th>
+            </tr>
           </thead>
           <tbody>${rowsHtml}</tbody>
         </table>
@@ -325,7 +392,7 @@ $(function () {
     order: [],
     columns: [
       { data: null, orderable: false, className: "dt-control", defaultContent: '<i class="fas fa-chevron-right group-chevron"></i>' },
-      { data: "farm_name", render: v => escapeHtml(v) },
+      { data: null, render: g => `${escapeHtml(g.branch_name)} / ${escapeHtml(g.farm_name)}` },
       { data: "label", render: v => escapeHtml(v) },
       { data: "is_active", render: v => v ? '<span class="badge bg-success">Active</span>' : '<span class="badge bg-secondary">Inactive</span>' },
       { data: "rows", render: rws => rws.length },
@@ -354,7 +421,7 @@ $(function () {
       const key = groupKey(r);
       if (!groups[key]) {
         groups[key] = {
-          label: r.batch_name || "No Active Batch", farm_name: r.farm_name, is_active: r.is_active,
+          label: r.batch_name || "No Active Batch", farm_name: r.farm_name, branch_name: r.branch_name, is_active: r.is_active,
           batchId: r.batch || "", farmId: r.farm, rows: [],
         };
       }

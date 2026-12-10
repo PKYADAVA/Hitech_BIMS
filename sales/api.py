@@ -10,12 +10,17 @@ Registered under ``/api/v1/sales/…`` by :func:`register` (called from
 """
 from __future__ import annotations
 
+from django.db import transaction
 from django.utils import timezone
+from rest_framework import serializers
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from api.serializers import serializer_factory
 from api.viewsets import V1ViewMixin, register_model
+from broiler.api import _attached, _WebFilesView
+from user.services.record_reach import records_in_reach
 
 from .models import (
     Customer,
@@ -28,6 +33,39 @@ from .models import (
     SalesPriceMaster,
     SalesReceipt,
 )
+
+
+def shipping_address_serializer(model, owner: str):
+    """The web's shipping address rules, for a customer's or a supplier's addresses: the label is
+    the address itself (as the party page composes it) unless one is given, and only one address
+    of a party is the default. ``owner`` names the party field on ``model``."""
+
+    class ShippingAddressSerializer(serializer_factory(model)):
+        def to_internal_value(self, data):
+            data = data.copy() if hasattr(data, "copy") else dict(data)
+            if not str(data.get("label") or "").strip():
+                kept = self.instance.label if self.instance is not None else ""
+                data["label"] = kept or str(data.get("address") or "").strip()[:100]
+            return super().to_internal_value(data)
+
+        @staticmethod
+        def _one_default(record):
+            if record.is_default:
+                model.objects.filter(**{owner: getattr(record, owner), "is_default": True})                     .exclude(pk=record.pk).update(is_default=False)
+
+        @transaction.atomic
+        def create(self, validated_data):
+            record = super().create(validated_data)
+            self._one_default(record)
+            return record
+
+        @transaction.atomic
+        def update(self, instance, validated_data):
+            record = super().update(instance, validated_data)
+            self._one_default(record)
+            return record
+
+    return ShippingAddressSerializer
 
 
 class CustomerBalanceView(V1ViewMixin, APIView):
@@ -68,6 +106,72 @@ class CustomerBalanceView(V1ViewMixin, APIView):
         })
 
 
+def _as_listed(model, row_name):
+    """The model's serializer plus the web register's own row for it, built by
+    the web's function so the two cannot drift."""
+    base = serializer_factory(model)
+
+    class Listed(base):
+        files = serializers.SerializerMethodField()
+
+        def get_files(self, obj):
+            return _attached(obj)
+
+        def to_representation(self, obj):
+            from . import views
+
+            data = super().to_representation(obj)
+            row = getattr(views, row_name)(obj)
+            row.pop("attachments", None)
+            for key, value in row.items():
+                data.setdefault(key, value)
+            return data
+
+    Listed.__name__ = f"{model.__name__}ListedSerializer"
+    return Listed
+
+
+def _bring(*paths):
+    class _Bring:
+        def get_queryset(self):
+            return super().get_queryset().prefetch_related(*paths)
+    return _Bring
+
+
+class _NoteReach:
+    """Held to the user's own places, as the web note lists are
+    (``views._customer_note_api``)."""
+
+    def get_queryset(self):
+        qs = records_in_reach(self.request.user, super().get_queryset())
+        return qs.prefetch_related("attachments")
+
+
+class _Files(_WebFilesView):
+    view_name = ""
+
+    def web_view(self, pk):
+        from . import views
+
+        return getattr(views, self.view_name)
+
+
+def _files_view(model, tab, view_name):
+    return type(f"{model.__name__}FilesView", (_Files,),
+                {"tab_code": tab, "record_model": model, "view_name": view_name})
+
+
+#: path segment -> the view adding files to that register's records.
+FILE_VIEWS = {
+    "invoices": _files_view(SalesInvoice, "sales_invoice_list", "sales_invoice_attachments"),
+    "receipts": _files_view(SalesReceipt, "sales_receipt_list", "sales_receipt_attachments"),
+    "customer-debit-notes": _files_view(
+        CustomerDebitNote, "customer_debit_note_list", "customer_debit_note_attachments"),
+    "customer-credit-notes": _files_view(
+        CustomerCreditNote, "customer_credit_note_list", "customer_credit_note_attachments"),
+}
+
+
 def register(router) -> None:
     # --- Master data (full CRUD; list also serves as picker data) -------
     register_model(router, "sales/customer-groups", CustomerGroup,
@@ -79,20 +183,29 @@ def register(router) -> None:
                    search_fields=["item__item_code", "item__description"],
                    ordering=["-date", "-id"])
     register_model(router, "sales/shipping-addresses", CustomerShippingAddress,
+                   serializer=shipping_address_serializer(CustomerShippingAddress, "customer"),
                    search_fields=["label", "contact_person", "mobile"])
 
     # --- Invoices (read-only: line-item children + GST computations) ----
     register_model(router, "sales/invoices", SalesInvoice, read_only=True,
-                   search_fields=["invoice_no", "reference_no", "vehicle_no", "gstin"],
-                   cursor=True)
+                   serializer=_as_listed(SalesInvoice, "_sales_invoice_list_dict"),
+                   mixins=(_bring("items", "attachments"),),
+                   search_fields=["invoice_no", "reference_no", "vehicle_no", "gstin",
+                                  "customer__name"], cursor=True)
     register_model(router, "sales/invoice-items", SalesInvoiceItem, read_only=True)
 
     # --- Receipts (read-only list; created via the /sales/receipts/save API) --
     register_model(router, "sales/receipts", SalesReceipt, read_only=True,
-                   search_fields=["receipt_no", "reference_no"], cursor=True)
+                   serializer=_as_listed(SalesReceipt, "_sales_receipt_to_dict"),
+                   mixins=(_bring("attachments"),),
+                   search_fields=["receipt_no", "reference_no", "customer__name"], cursor=True)
 
     # --- Customer debit / credit notes (read-only: each moves the customer's ledger) --
     register_model(router, "sales/customer-debit-notes", CustomerDebitNote, read_only=True,
+                   serializer=_as_listed(CustomerDebitNote, "_customer_note_list_dict"),
+                   mixins=(_NoteReach,),
                    search_fields=["note_no", "against_bill", "customer__name"], ordering=["-date", "-id"])
     register_model(router, "sales/customer-credit-notes", CustomerCreditNote, read_only=True,
+                   serializer=_as_listed(CustomerCreditNote, "_customer_note_list_dict"),
+                   mixins=(_NoteReach,),
                    search_fields=["note_no", "against_bill", "customer__name"], ordering=["-date", "-id"])

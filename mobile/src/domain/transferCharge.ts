@@ -128,3 +128,44 @@ export { billUrl } from "./pettyExpense";
 export function lineIsBlank(line: { charge_type: string; total_amount?: string }): boolean {
   return !line.charge_type && !Number(line.total_amount || 0);
 }
+
+/** One charge line, reduced to what the Farm-wise Total Charges table needs. */
+export interface FarmShareLine {
+  /** The charge type's name ("Transport", "Loading"…) — a column in the web table. */
+  type: string;
+  /** What each destination farm carries of this line, as the server allocated it. */
+  shares: { farm_id: number; amount: number }[];
+}
+
+export interface FarmChargeRow {
+  farm_id: number;
+  farm_name: string;
+  total: number;
+  /** Charge type -> amount, in the order the types first appear. */
+  byType: { type: string; amount: number }[];
+}
+
+/**
+ * The web Add page's step 4, "Farm-wise Total Charges (All Types)": every destination farm and what it
+ * carries across all the lines, split by charge type. The shares are the server's own allocation (preview or
+ * saved), added up here — nothing is split on the phone. A line with no shares yet adds nothing.
+ */
+export function farmWiseTotals(
+  farms: { farm_id: number; farm_name: string }[],
+  lines: FarmShareLine[]
+): FarmChargeRow[] {
+  const rows = new Map<number, FarmChargeRow>();
+  for (const f of farms) rows.set(f.farm_id, { farm_id: f.farm_id, farm_name: f.farm_name, total: 0, byType: [] });
+  for (const line of lines) {
+    for (const share of line.shares) {
+      const row = rows.get(share.farm_id);
+      const amount = Number(share.amount) || 0;
+      if (!row || !amount) continue;
+      row.total += amount;
+      const slot = row.byType.find((b) => b.type === line.type);
+      if (slot) slot.amount += amount;
+      else row.byType.push({ type: line.type, amount });
+    }
+  }
+  return Array.from(rows.values());
+}

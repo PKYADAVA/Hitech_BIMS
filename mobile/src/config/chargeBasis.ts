@@ -21,6 +21,27 @@ const BY_TYPE: Record<string, string[]> = {
 export const basisOptions = (chargeType: string): string[] =>
   BY_TYPE[chargeType] ?? ["Fixed Amount", "Per Trip", "Per Quantity"];
 
+/**
+ * Suggested wording per charge type — the web form's own list. A starting point, not a master: the
+ * description stays free text so a farm-specific wording still fits.
+ */
+const DESCRIPTIONS: Record<string, string[]> = {
+  Transport: ["Primary Freight", "Secondary Freight", "Vehicle Freight", "Farm Delivery Freight", "Inter-Branch Transport"],
+  Loading: ["Loading Labour", "Loading Charges", "Warehouse Loading"],
+  Unloading: ["Farm Unloading", "Unloading Labour", "Farm Handling"],
+  Toll: ["Toll Plaza", "Road Toll", "Entry Fee"],
+};
+
+export const descriptionSuggestions = (chargeType: string): string[] => DESCRIPTIONS[chargeType] ?? [];
+
+/** Payee suggestions: ledger names containing what has been typed (all of them, capped, when nothing is). */
+export function payeeSuggestions(ledgers: string[], typed: string, limit = 6): string[] {
+  const q = typed.trim().toLowerCase();
+  const hits = q ? ledgers.filter((l) => l.toLowerCase().includes(q)) : ledgers;
+  // A name typed out in full needs no suggesting.
+  return hits.filter((l) => l.toLowerCase() !== q).slice(0, limit);
+}
+
 const RATE_LABEL: Record<string, string> = {
   "Per KM": "Rate / KM", "By Distance": "Rate / KM", "Per Quantity": "Rate / Qty",
   "Per Bag": "Rate / Bag", "Per Bird": "Rate / Bird", "Per Farm": "Rate / Farm",

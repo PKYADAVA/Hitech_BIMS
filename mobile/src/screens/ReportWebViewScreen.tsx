@@ -12,85 +12,9 @@ import { EmptyOrError, Loading } from "@/components/ui";
 import { ModuleStackParams } from "@/navigation/types";
 import { makeStyles, spacing } from "@/theme";
 
+import { INJECT_REPORT_COMPACT_CSS } from "./reportCompactCss";
+
 type Props = NativeStackScreenProps<ModuleStackParams, "ReportWebView">;
-
-/**
- * Shrinks text, the company letterhead, the filter bar and the table down to
- * something a phone screen can actually show more of at once — injected into
- * the page rather than changed in the Django templates themselves, since
- * every one of these reports is also the desktop ERP page and has no reason
- * to shrink there.
- *
- * Every report shares the same three structural classes underneath its own
- * page-specific ones — .rpt-head (letterhead), .rpt-filter (the search/filter
- * bar), .rpt-table (the data table, alongside e.g. .lfs-table) — so targeting
- * those three plus plain table/input/button tags covers all twelve reports
- * without listing any of them individually.
- *
- * The table itself does NOT get width:auto or a relaxed white-space here —
- * tried, and measured: a ~50-column report has nowhere near enough width to
- * fit even at 9px, and letting columns shrink to content collapses each
- * header down to one letter per line ("S / T / D") rather than something
- * smaller-but-readable. Every column at its natural width with one flat
- * horizontal scroll (the desktop behaviour, kept as-is) reads correctly at
- * any zoom; a same-width table that merely tries to be narrower does not.
- * Smaller font and tighter padding are what actually buys back space,
- * because they shrink the SAME layout instead of fighting it — more of the
- * unchanged table fits on screen before the scroll has to start.
- *
- * A plain <style> tag, not per-row inline styles, so it still reaches rows
- * these pages render in after load (most of them fetch and build their own
- * table body via JS) — CSS applies to elements as they appear, not just what
- * existed the moment this ran.
- */
-const COMPACT_CSS = `
-  body { font-size: 10px !important; }
-
-  /* The module's own sub-nav bar — a hamburger that expands into the
-     module's other pages (Master, Transactions, other reports…). This
-     screen already has its own Close button, and browsing to a different
-     ERP page from inside one focused report view isn't a thing the in-app
-     browser needs to offer. */
-  .module-subnav { display: none !important; }
-  /* A handful of reports (Production P&L, Production Cost, Farmer & Farm,
-     Supervisor Trip) render the full ERP top navbar ABOVE their own
-     .module-subnav too — two stacked nav bars, not one. Selector matches
-     nothing on the other reports, so this is safe unconditionally. */
-  #mainNavbar { display: none !important; }
-
-  .rpt-head { padding: 2px 6px !important; }
-  .rpt-head .co-name { font-size: 9px !important; }
-  .rpt-head .co-meta, .rpt-head .co-crit, .rpt-head .co-stamp { font-size: 8px !important; }
-  .rpt-head .co-title { font-size: 11px !important; }
-
-  .rpt-filter { padding: 2px 4px !important; }
-  .rpt-filter .form-label { font-size: 8px !important; margin-bottom: 0 !important; }
-  .card-body { padding: 3px !important; }
-
-  table, .table, .rpt-table {
-    font-size: 9px !important;
-  }
-  table th, table td, .rpt-table th, .rpt-table td {
-    padding: 1px 4px !important;
-  }
-
-  .form-control, .form-select, input, select, textarea,
-  .rpt-filter .form-control-sm, .rpt-filter .form-select-sm {
-    font-size: 9px !important; padding: 1px 4px !important; height: auto !important;
-  }
-  .btn, .rpt-filter .btn-sm {
-    font-size: 9px !important; padding: 1px 6px !important;
-  }
-  h1, h2, h3, h4, h5 { font-size: 85% !important; }
-`;
-const INJECT_COMPACT_CSS = `
-  (function() {
-    var s = document.createElement("style");
-    s.innerHTML = ${JSON.stringify(COMPACT_CSS)};
-    document.head.appendChild(s);
-  })();
-  true;
-`;
 
 /**
  * The full web report, inside the app rather than a tab switch away.
@@ -177,7 +101,7 @@ export function ReportWebViewScreen({ route, navigation }: Props) {
         // it, landing on a zoomed-out, blurry render. Off, the page sizes
         // itself the same way it would in a phone's own browser.
         scalesPageToFit={false}
-        injectedJavaScript={INJECT_COMPACT_CSS}
+        injectedJavaScript={INJECT_REPORT_COMPACT_CSS}
       />
     );
   }

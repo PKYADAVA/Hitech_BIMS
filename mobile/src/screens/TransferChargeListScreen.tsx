@@ -330,6 +330,15 @@ export function TransferChargeListScreen({ navigation }: { navigation: Nav }) {
                 />
               </View>
 
+              <View>
+                <Text style={styles.label}>Vehicle No.</Text>
+                <SearchBar
+                  value={strip.vehicle}
+                  onChangeText={(v) => set({ vehicle: v })}
+                  placeholder="Vehicle No."
+                />
+              </View>
+
               <Pick
                 label="Status"
                 value={strip.status}

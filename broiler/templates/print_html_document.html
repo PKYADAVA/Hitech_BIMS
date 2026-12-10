@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=832">
+<title>{{ title }}</title>
+<style id="sheet">
+@page { size: A4; margin: 1.5cm; }
+body { margin: 0; background: #fff; font-family: Arial, Helvetica, sans-serif; }
+#doc { width: 800px; background: #fff; }
+@media print { #doc { width: 100%; } }
+{{ styles|safe }}
+</style>
+</head>
+<body>
+<div id="doc">{{ body|safe }}</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" async></script>
+<script>
+(function () {
+  var doc = document.getElementById('doc');
+  function tell(message) {
+    if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(message));
+  }
+  // The finished sheet without its scripts, for the phone to print or make a PDF of.
+  tell({ kind: 'sheet', html: '<!DOCTYPE html><html><head><meta charset="utf-8"><base href="'
+    + document.baseURI + '"><style>' + document.getElementById('sheet').textContent
+    + '</style></head><body>' + doc.outerHTML + '</body></html>' });
+
+  window.sendImage = function () {
+    if (!window.html2canvas) { tell({ kind: 'failed' }); return; }
+    window.html2canvas(doc, { scale: 2, backgroundColor: '#ffffff', useCORS: true })
+      .then(function (canvas) { tell({ kind: 'image', data: canvas.toDataURL('image/png').split(',')[1] }); })
+      .catch(function () { tell({ kind: 'failed' }); });
+  };
+})();
+</script>
+</body>
+</html>

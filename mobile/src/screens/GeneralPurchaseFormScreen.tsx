@@ -193,7 +193,10 @@ export function GeneralPurchaseFormScreen({ navigation, route }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
   /** The saved purchase being corrected, or null when recording a new one. */
-  const editing = route.params?.row ?? null;
+  const copying = route.params?.copy ?? false;
+  /** The purchase on screen: the one being corrected, or the one a new purchase starts from. */
+  const source = route.params?.row ?? null;
+  const editing = copying ? null : source;
   const propose = route.params?.propose ?? false;
 
   const [head, setHead] = useState<Record<string, string>>({
@@ -214,7 +217,7 @@ export function GeneralPurchaseFormScreen({ navigation, route }: Props) {
   const [refDocs, setRefDocs] = useState<string[]>(["", "", ""]);
   const [batchOptionsByFarm, setBatchOptionsByFarm] = useState<Record<string, Option[]>>({});
   const [saving, setSaving] = useState(false);
-  const [loading, setLoading] = useState(!!editing);
+  const [loading, setLoading] = useState(!!source);
   const [error, setError] = useState<string | null>(null);
 
   useLayoutEffect(() => {
@@ -224,13 +227,19 @@ export function GeneralPurchaseFormScreen({ navigation, route }: Props) {
   // An existing purchase is loaded fresh rather than trusting the list row —
   // the list's own row is a summary, not the full item rows this form needs.
   useEffect(() => {
-    if (!editing) return;
+    if (!source) return;
     (async () => {
       try {
         const { data } = await http.get<Envelope<Record<string, unknown>>>(
-          `/purchase/general-purchases/save/${editing.id}`);
+          `/purchase/general-purchases/save/${source.id}`);
         const d = data.data as { header: Record<string, any>; items: Record<string, any>[] };
-        const h = d.header;
+        const h = copying
+          // What a copy must not inherit, as on the web: the number is the next one in the series,
+          // the bill number and date are today's business, the expiry is the lot's, and the scans
+          // are the original's evidence.
+          ? { ...d.header, purchase_no: "", bill_no: "", date: today(), expiry_date: "",
+              reference_document_1: "", reference_document_2: "", reference_document_3: "" }
+          : d.header;
         setHead({
           purchase_no: h.purchase_no ?? "", date: h.date ?? today(), supplier: h.supplier ?? "",
           bill_no: h.bill_no ?? "", dc_no: h.dc_no ?? "",
@@ -279,7 +288,7 @@ export function GeneralPurchaseFormScreen({ navigation, route }: Props) {
         setLoading(false);
       }
     })();
-  }, [editing]);
+  }, [source, copying]);
 
   const onHead = (name: string) => (value: string) => setHead((cur) => ({ ...cur, [name]: value }));
   const onItem = (index: number, key: keyof ItemRow) => (value: string) =>

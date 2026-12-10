@@ -846,7 +846,8 @@ class DeliveryChallanFormTemplateView(View):
             "delivery_challan_id": id,
             "request_mode": request_mode,
             "customers": Customer.objects.filter(contact_type__in=["Customer", "Supplier & Customer"]).order_by("name"),
-            "warehouses": warehouses_for(request.user, Warehouse.objects.all().order_by("name")),
+            "warehouses": warehouse_choices(
+                request.user, DeliveryChallan.objects.filter(id=id).first() if id else None),
             "items": _items_for_form(id, ("hatchery.DeliveryChallanItem", "challan_id", "item_id")),
             "next_challan_no": DeliveryChallan.next_challan_no() if id is None else None,
             "states_and_union_territories": STATES_AND_TERRITORIES,
@@ -1028,7 +1029,10 @@ class DeliveryChallanAPI(BaseAPIView):
                   "transport_document_date", "eway_bill_no", "eway_bill_date", "terms"]
         values = {field: data.get(field) or (None if field.endswith("_date") else "") for field in fields}
         values["customer"] = get_object_or_404(Customer, id=data["customer"])
-        values["warehouse"] = Warehouse.objects.filter(id=data.get("warehouse") or 0).first()
+        # A change request raised before the form sent it says nothing about the
+        # stock point, which is not the same as clearing it.
+        if "warehouse" in data:
+            values["warehouse"] = Warehouse.objects.filter(id=data.get("warehouse") or 0).first()
         values["print_price_details"] = bool(data.get("print_price_details", True))
         values["overall_discount"] = Decimal(str(data.get("overall_discount") or 0))
         if challan_id:
@@ -1800,6 +1804,20 @@ class ChickSaleListTemplateView(View):
         })
 
 
+def _challan_prefill(challan):
+    """What a new chick sale takes from the delivery challan it converts."""
+    return {
+        "id": challan.id, "challan_no": challan.challan_no,
+        "customer": challan.customer_id, "shipping_address": challan.shipping_address,
+        "vehicle": challan.vehicle_no, "driver": challan.driver_name,
+        "terms": challan.terms,
+        "items": [{
+            "item": row.item_id, "total_qty": str(row.quantity),
+            "sale_rate": str(row.price),
+        } for row in challan.items.all()],
+    }
+
+
 @method_decorator(login_required, name="dispatch")
 class ChickSaleFormTemplateView(View):
     def get(self, request, id: Optional[int] = None, request_mode: bool = False):
@@ -1810,16 +1828,7 @@ class ChickSaleFormTemplateView(View):
             if challan and challan.chick_sales.exists():
                 challan = None  # already converted; conversion re-opens only if that sale is deleted
             if challan:
-                from_challan = {
-                    "id": challan.id, "challan_no": challan.challan_no,
-                    "customer": challan.customer_id, "shipping_address": challan.shipping_address,
-                    "vehicle": challan.vehicle_no, "driver": challan.driver_name,
-                    "terms": challan.terms,
-                    "items": [{
-                        "item": row.item_id, "total_qty": str(row.quantity),
-                        "sale_rate": str(row.price),
-                    } for row in challan.items.all()],
-                }
+                from_challan = _challan_prefill(challan)
         from account.services.bank_cash import bank_cash_accounts
         company = CompanyProfile.get_solo()
         return render(request, "chick_sale_form.html", {

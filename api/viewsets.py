@@ -280,6 +280,8 @@ API_SCOPES = {
     "hr.EmployeePayment": {"mode": "any", "sectors": "location_id"},
     "hr.EmployeeAdvance": {"mode": "any", "sectors": "location_id"},
     "hatchery.ChickSaleReceipt": {"mode": "any", "sectors": "location_id"},
+    # broiler/views.py::_scoped_settlements, behind the register and every lookup.
+    "broiler.GrowingChargeSettlement": {"branches": "farm__branch_id", "farms": "farm_id"},
     # broiler/views_gc_payment.py scopes the register by the farms on its lines.
     "broiler.FarmerGCPayment": {"mode": "any", "farms": "lines__farm_id"},
 
@@ -399,10 +401,9 @@ UNSCOPED_API_MODELS = {
     "broiler.BroilerDisease": "The web does not scope it either",
     "broiler.BroilerLine": "The web does not scope it either",
     "broiler.GrowingChargeScheme": "The web does not scope it either",
-    "broiler.GrowingChargeSettlement": "The web does not scope it either",
     "broiler.MedicineVaccineEntry": "The web does not scope it either",
     "hatchery.ChangeRequest": "Workflow record, not location data",
-    "hatchery.EggGrading": "The web does not scope it either",
+    "hatchery.EggGrading": "Narrowed by records_in_reach in hatchery.api, as the web list is",
     "hatchery.HatchEntry": "The web does not scope it either",
     "hatchery.HatchSetting": "The web does not scope it either",
     "hatchery.TraySetting": "The web does not scope it either",
@@ -411,8 +412,8 @@ UNSCOPED_API_MODELS = {
     "hr.EmployeeLeave": "HR is unscoped on the web",
     "hr.Group": "HR is unscoped on the web",
     "hr.Payroll": "HR is unscoped on the web",
-    "purchase.CreditNote": "The web does not scope it either",
-    "purchase.DebitNote": "The web does not scope it either",
+    "purchase.CreditNote": "Narrowed in purchase.api._NoteReach, as the web list is",
+    "purchase.DebitNote": "Narrowed in purchase.api._NoteReach, as the web list is",
 
     # RBAC configuration. Admin-only already, and not location data.
     "user.GroupAccessProfile": "Admin-only RBAC config",

@@ -29,7 +29,7 @@ from account.templatetags.account_tags import financial_years
 from api.permissions import DocumentPermission
 from api.serializers import serializer_factory
 from api.viewsets import V1ViewMixin, dated_filter, register_model
-from api.vouchers import PrefetchLines, voucher_serializer
+from api.vouchers import voucher_serializer
 from Hitech_BIMS.entry_dates import date_from_query
 from user.access import user_can
 from user.services.list_filters import place_filter_options
@@ -235,6 +235,102 @@ class _MedicineEntryFiles:
         return super().get_queryset().prefetch_related("attachments")
 
 
+class GCSettlementFiltersView(_ListFiltersView):
+    tab_code = "gc_settlement"
+
+    def places(self, user):
+        return {"branch": _branch_choices(user)}
+
+
+class GCPaymentFiltersView(_ListFiltersView):
+    tab_code = "farmer_gc_payment"
+
+    def places(self, user):
+        return {"branch": _branch_choices(user)}
+
+
+_GC_SETTLEMENT_FILTERS = {
+    "from_date": dated_filter("gc_date__gte"),
+    "to_date": dated_filter("gc_date__lte"),
+    "branch": lambda qs, value: qs.filter(farm__branch_id=value) if value.isdigit() else qs,
+}
+
+
+def _gc_payment_branch(qs, value):
+    """A payment has no branch of its own: it is found through its lines' farms."""
+    return qs.filter(lines__farm__branch_id=value).distinct() if value.isdigit() else qs
+
+
+_GC_PAYMENT_FILTERS = {
+    "from_date": dated_filter("date__gte"),
+    "to_date": dated_filter("date__lte"),
+    "branch": _gc_payment_branch,
+}
+
+
+class GCSettlementSerializer(serializer_factory(GrowingChargeSettlement)):
+    """A settlement with what the web register shows beside it."""
+
+    closed_date = serializers.SerializerMethodField()
+    start_date = serializers.SerializerMethodField()
+    files = serializers.SerializerMethodField()
+
+    def get_closed_date(self, obj):
+        return timezone.localtime(obj.created_at).date().isoformat() if obj.created_at else ""
+
+    def get_start_date(self, obj):
+        placed = obj.placement_date or obj.batch.start_date
+        return placed.isoformat() if placed else ""
+
+    def get_files(self, obj):
+        return _attached(obj)
+
+
+class _SettlementFiles:
+    def get_queryset(self):
+        return super().get_queryset().prefetch_related("attachments")
+
+
+class GCPaymentSerializer(voucher_serializer(FarmerGCPayment)):
+    """A payment with the web register's columns, which sum up its lines."""
+
+    farm_summary = serializers.SerializerMethodField()
+    pay_type_summary = serializers.SerializerMethodField()
+    mode_summary = serializers.SerializerMethodField()
+    method_summary = serializers.SerializerMethodField()
+    reference_summary = serializers.SerializerMethodField()
+    files = serializers.SerializerMethodField()
+
+    def _of_lines(self, obj, value):
+        # Read from the lines already fetched, not one query per column.
+        return obj._summary(value(line) for line in obj.lines.all())
+
+    def get_farm_summary(self, obj):
+        return self._of_lines(obj, lambda line: line.farm.farm_name)
+
+    def get_pay_type_summary(self, obj):
+        return self._of_lines(obj, lambda line: line.pay_type)
+
+    def get_mode_summary(self, obj):
+        return self._of_lines(obj, lambda line: line.mode)
+
+    def get_method_summary(self, obj):
+        return self._of_lines(
+            obj, lambda line: line.pay_account.description if line.pay_account else "")
+
+    def get_reference_summary(self, obj):
+        return self._of_lines(obj, lambda line: line.reference_no)
+
+    def get_files(self, obj):
+        return _attached(obj)
+
+
+class _PaymentRows:
+    def get_queryset(self):
+        return super().get_queryset().prefetch_related(
+            "lines__farm", "lines__pay_account", "attachments")
+
+
 _BIRD_RECEIPT_FILTERS = {
     "from_date": dated_filter("date__gte"),
     "to_date": dated_filter("date__lte"),
@@ -363,6 +459,30 @@ class BirdReceiptFilesView(_WebFilesView):
         return bird_sale_receipt_attachments
 
 
+class GCSettlementFilesView(_WebFilesView):
+    """Register scans filed against a settlement."""
+
+    tab_code = "gc_settlement"
+    record_model = GrowingChargeSettlement
+
+    def web_view(self, pk):
+        from .views import gc_settlement_attachments
+
+        return gc_settlement_attachments
+
+
+class GCPaymentFilesView(_WebFilesView):
+    """Payment proof on a GC Payment voucher."""
+
+    tab_code = "farmer_gc_payment"
+    record_model = FarmerGCPayment
+
+    def web_view(self, pk):
+        from .views_gc_payment import farmer_gc_payment_attachments
+
+        return farmer_gc_payment_attachments
+
+
 class ChicksPlacementFilesView(_WebFilesView):
     """Papers on a placement, which is a stock transfer; only a placement is
     reached through here."""
@@ -485,6 +605,13 @@ class BirdSaleSerializer(serializer_factory(BirdSale)):
             raise serializers.ValidationError(
                 {"farmer": "The selected farm has no farmer on record — pick a different farm."}
             )
+
+        # Lifting supervisor: an employee picked from the list, or a name typed by hand — never both, as on
+        # the web form (broiler.views, where a typed name is kept only when nobody was picked).
+        if "lifting_supervisor" in attrs or "lifting_supervisor_other" in attrs:
+            picked = attrs.get("lifting_supervisor", getattr(instance, "lifting_supervisor", None))
+            typed = attrs.get("lifting_supervisor_other", getattr(instance, "lifting_supervisor_other", "")) or ""
+            attrs["lifting_supervisor_other"] = "" if picked else typed.strip()[:100]
         return attrs
 
     def create(self, validated_data):
@@ -1420,9 +1547,16 @@ def register(router) -> None:
 
     # --- Growing-charge settlement / batch closing (read-only) ----------
     register_model(router, "broiler/gc-settlements", GrowingChargeSettlement, read_only=True,
-                   search_fields=["settlement_code"], ordering=["-id"])
+                   serializer=GCSettlementSerializer, mixins=(_SettlementFiles,),
+                   extra_filters=_GC_SETTLEMENT_FILTERS,
+                   search_fields=["settlement_code", "farm__farm_name", "batch__batch_name",
+                                  "grade"],
+                   ordering=["-gc_date", "-id"])
     # Money paid to farmers against their growing charges: a voucher with one line per farmer.
     register_model(router, "broiler/gc-payments", FarmerGCPayment, read_only=True,
-                   serializer=voucher_serializer(FarmerGCPayment), mixins=(PrefetchLines,),
-                   search_fields=["payment_no", "narration"], ordering=["-date", "-id"])
+                   serializer=GCPaymentSerializer, mixins=(_PaymentRows,),
+                   extra_filters=_GC_PAYMENT_FILTERS,
+                   search_fields=["payment_no", "narration", "lines__farm__farm_name",
+                                  "lines__reference_no"],
+                   ordering=["-date", "-id"])
     register_model(router, "broiler/gc-payment-lines", FarmerGCPaymentLine, read_only=True)

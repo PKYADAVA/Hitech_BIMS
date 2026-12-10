@@ -20,7 +20,7 @@ import { ListSkeleton } from "@/components/Skeleton";
 import { EmptyOrError, SearchBar } from "@/components/ui";
 import { ListFilterBar } from "@/components/ListFilterBar";
 import { RESOURCES } from "@/config/catalog";
-import { extraRowActions } from "@/config/rowActions";
+import { extraRowActions, orderActions } from "@/config/rowActions";
 import { canProposeEdit, hasCreateForm, hasEditForm, openRecordForm } from "@/navigation/openForm";
 import { ModuleStackParams } from "@/navigation/types";
 import { queryClient } from "@/query/queryClient";
@@ -135,6 +135,10 @@ export function ResourceListScreen({ route, navigation }: Props) {
   // The server lists the documents this user may send.
   const maySendWhatsapp = usePermissionsStore(
     (s) => !!config.whatsappModule && s.whatsappModules.includes(config.whatsappModule));
+  const mayPrint = usePermissionsStore(
+    (s) => !!config.printTab && s.printTabs.includes(config.printTab));
+  const mayConvert = usePermissionsStore((s) => s.canResource)("hatchery-chick-sales", "hatchery", "add");
+  const mayRelieve = config.key === "hr-employees" && can("hr-employees", "hr", "edit");
   const { colors } = useTheme();
   const styles = useStyles();
   const { hidden, scrollProps } = useHideOnScroll();
@@ -206,9 +210,10 @@ export function ResourceListScreen({ route, navigation }: Props) {
       (screen, params) => (navigation.navigate as (s: string, p: unknown) => void)(
         screen, params),
       { add: canAdd, edit: canEdit, delete: canDelete, upload: canUpload,
-        whatsapp: maySendWhatsapp ? config.whatsappModule : undefined },
-      { clearLocation: confirmClearLocation }));
-    return actions;
+        whatsapp: maySendWhatsapp ? config.whatsappModule : undefined,
+        print: mayPrint, convert: mayConvert, relieve: mayRelieve },
+      { clearLocation: confirmClearLocation, relieve: confirmRelieve }));
+    return orderActions(config.key, actions);
   };
 
   /**
@@ -241,6 +246,23 @@ export function ResourceListScreen({ route, navigation }: Props) {
       queryClient.invalidateQueries({ queryKey: ["list", config.path] });
     } catch (e) {
       notify("Could not clear", (e as Error)?.message ?? "Please try again.");
+    }
+  };
+
+  /** Relieving takes the employee out of payroll, payments and advances, so it asks first. */
+  const confirmRelieve = async (row: Row) => {
+    const label = config.card(row).title;
+    if (!(await confirm({
+      title: "Relieve employee?",
+      message: `${label} will no longer be offered for payroll, payments or advances.`,
+      confirmLabel: "Relieve",
+      destructive: true,
+    }))) return;
+    try {
+      await http.post(`/hr/employees/${row.id}/relieve`);
+      queryClient.invalidateQueries({ queryKey: ["list", config.path] });
+    } catch (e) {
+      notify("Could not relieve", (e as Error)?.message ?? "Please try again.");
     }
   };
 

@@ -1449,19 +1449,14 @@ class StockTransferPreviewView(View):
         return render(request, "stock_transfer_ui_preview.html")
 
 
-@login_required
-@xframe_options_sameorigin
-def stock_transfer_transaction_history(request, pk):
-    """Transaction History Report — every alerts.AuditLog entry for one
-    StockTransfer, printed in the same letterhead as the app's other reports.
+def stock_transfer_history_rows(transfer):
+    """The Transaction History rows for one StockTransfer, oldest first.
 
-    Reuses the audit trail every model already writes to (see
-    alerts.signals), rather than adding separate change-tracking: the data
-    this report needs has existed since the row was first created.
+    Shared by the printed report and the phone, so both list the same events.
     """
     from alerts.models import AuditLog
 
-    transfer = get_object_or_404(StockTransfer, pk=pk)
+    pk = transfer.pk
     logs = AuditLog.objects.filter(
         model_name="inventory.StockTransfer", object_id=str(pk)
     ).order_by("created_at")
@@ -1524,7 +1519,21 @@ def stock_transfer_transaction_history(request, pk):
             "amount": quantity * rate,
             "changed": changed,
         })
+    return rows
 
+
+@login_required
+@xframe_options_sameorigin
+def stock_transfer_transaction_history(request, pk):
+    """Transaction History Report — every alerts.AuditLog entry for one
+    StockTransfer, printed in the same letterhead as the app's other reports.
+
+    Reuses the audit trail every model already writes to (see
+    alerts.signals), rather than adding separate change-tracking: the data
+    this report needs has existed since the row was first created.
+    """
+    transfer = get_object_or_404(StockTransfer, pk=pk)
+    rows = stock_transfer_history_rows(transfer)
     from_loc = _location_dict(transfer.from_location_type, transfer.from_warehouse, transfer.from_farm)
     to_loc = _location_dict(transfer.to_location_type, transfer.to_warehouse, transfer.to_farm)
 

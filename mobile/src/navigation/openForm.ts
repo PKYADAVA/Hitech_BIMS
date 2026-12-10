@@ -23,7 +23,8 @@ const CUSTOM_FORM_SCREEN: Record<string, "BirdSaleForm" | "BirdSaleReceiptForm">
 const ROW_FORM_SCREEN: Record<string,
   "DailyEntryGrid" | "MedicineEntryForm" | "FarmCaptureForm"
   | "SupervisorTripForm" | "BatchForm" | "FarmerFarmSetupRequestForm" | "EggPurchaseForm"
-  | "GeneralPurchaseForm" | "HatchSettingForm"> = {
+  | "GeneralPurchaseForm" | "HatchSettingForm" | "DeliveryChallanForm" | "ChickSaleForm" | "SalesInvoiceForm" | "SalesReceiptForm" | "ChickReceiptForm"
+  | "CustomerDebitNoteForm" | "CustomerCreditNoteForm" | "DebitNoteForm" | "CreditNoteForm" | "SupplierPaymentForm" | "EmployeePaymentForm" | "EmployeeAdvanceForm"> = {
   // The shed picker has to know which units are free, and the batch number is
   // minted server-side — neither fits the generic form.
   "broiler-batches": "BatchForm",
@@ -49,6 +50,25 @@ const ROW_FORM_SCREEN: Record<string,
   // output rows and customer sale rows — plus running Damage%/Hatch%/Unsold
   // Chicks totals the generic form has no shape for.
   "hatchery-hatch-settings": "HatchSettingForm",
+  // Four folding sections over item lines, with the customer's balance,
+  // addresses and stock beside them, saved as one document.
+  "hatchery-delivery-challans": "DeliveryChallanForm",
+  // The same shape, plus freight, accounts and the margin summary.
+  "hatchery-chick-sales": "ChickSaleForm",
+  // The web New Sales Invoice page: details, item lines, terms and the price summary.
+  "sales-invoices": "SalesInvoiceForm",
+  // One date and location over any number of customer payments, as the web Add Receipt page.
+  "sales-receipts": "SalesReceiptForm",
+  "hatchery-chick-sale-receipts": "ChickReceiptForm",
+  // The web grid: each row a note of its own, with its own date and sector.
+  "sales-customer-debit-notes": "CustomerDebitNoteForm",
+  "sales-customer-credit-notes": "CustomerCreditNoteForm",
+  "purchase-debit-notes": "DebitNoteForm",
+  "purchase-credit-notes": "CreditNoteForm",
+  // The web Add Payment page: one date and location over any number of supplier payment lines.
+  "purchase-supplier-payments": "SupplierPaymentForm",
+  "hr-employee-payments": "EmployeePaymentForm",
+  "hr-employee-advances": "EmployeeAdvanceForm",
 };
 
 /**

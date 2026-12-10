@@ -38,6 +38,8 @@ const ACTION_COLOURS = {
   "request-edit": "warning",
   upload: "textMuted",
   whatsapp: "success",
+  print: "textMuted",
+  convert: "success",
 } as const;
 
 type ActionPalette = Record<
@@ -48,6 +50,9 @@ const actionColour = (a: RecordAction, colors: ActionPalette) => {
   if (a.danger) return colors.danger;
   return colors[ACTION_COLOURS[a.key as keyof typeof ACTION_COLOURS] ?? "tint"];
 };
+
+/** With more actions than this, they are drawn smaller to stay in one row. */
+const ROOMY = 5;
 
 /** The size of the picture box; a page of the pager is exactly this wide. */
 const BOX = 60;
@@ -209,7 +214,7 @@ export function RecordCard({
       <PictureViewer picture={viewing?.picture ?? null} pictures={viewing?.all}
                      onClose={() => setViewing(null)} />
       {actions?.length ? (
-        <View style={styles.actions}>
+        <View style={[styles.actions, actions.length > ROOMY && styles.actionsTight]}>
           {actions.map((a) => {
             const colour = actionColour(a, colors);
             return (
@@ -220,10 +225,16 @@ export function RecordCard({
                          style={({ pressed }) => [styles.action, a.disabled && styles.actionOff,
                                                   pressed && styles.actionPressed]}>
                 {/* The module grid's icon: a wash of the action's own colour, no box round it all. */}
-                <View style={[styles.actionIcon, { backgroundColor: colour + "1f" }]}>
-                  <AppIcon name={a.icon} size={18} color={colour} />
+                <View style={[styles.actionIcon, actions.length > ROOMY && styles.actionIconTight,
+                              { backgroundColor: colour + "1f" }]}>
+                  <AppIcon name={a.icon} size={actions.length > ROOMY ? 16 : 18} color={colour} />
                 </View>
-                <Text style={[styles.actionText, { color: colour }]} numberOfLines={2}>
+                <Text
+                  style={[styles.actionText, actions.length > ROOMY && styles.actionTextTight,
+                          { color: colour }]}
+                  numberOfLines={actions.length > ROOMY ? 1 : 2}
+                  adjustsFontSizeToFit={actions.length > ROOMY} minimumFontScale={0.8}
+                >
                   {a.label}
                 </Text>
               </Pressable>
@@ -276,6 +287,9 @@ const useStyles = makeStyles((colors) => ({
     borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.sm,
   },
   action: { flex: 1, alignItems: "center", gap: 3 },
+  actionsTight: { gap: 0 },
+  actionIconTight: { width: 30, height: 30, borderRadius: 10 },
+  actionTextTight: { fontSize: 9, lineHeight: 12, letterSpacing: -0.3 },
   actionIcon: { width: 34, height: 34, borderRadius: 34 / 3, alignItems: "center", justifyContent: "center" },
   actionPressed: { opacity: 0.6 },
   // Five share the width, so the name is set small to keep "WhatsApp" whole.

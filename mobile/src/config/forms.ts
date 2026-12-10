@@ -14,6 +14,7 @@ import { http } from "@/api/client";
 export { farmBatches, stockTransferItem, stockTransferStock } from "@/api/lookups";
 import { Envelope } from "@/api/types";
 import { isDocumentForm } from "@/config/documents";
+import { composeAddress, parseComposedAddress } from "@/domain/shippingAddress";
 import { Advice, adviseDailyEntry, DailyEntryLookup } from "@/domain/dailyEntry";
 
 /** What the Daily Entry form's advisories are computed from. */
@@ -90,6 +91,8 @@ export interface FormField {
   disabled?: boolean;
   /** Display-only helper (e.g. a running total) — shown but never sent to the API. */
   transient?: boolean;
+  /** Not drawn at all: a value the form works out from other boxes and sends. */
+  hidden?: boolean;
   /** For `geo`: the [latitude, longitude] field names this control fills. */
   geoFields?: [string, string];
   /**
@@ -123,6 +126,8 @@ export interface FormSchema {
    * (amounts, totals, derived quantities). Re-runs on every keystroke.
    */
   compute?: (values: Record<string, string>) => Record<string, string>;
+  /** Starting values for boxes with no field on the record, worked out from a saved row (an address split into its parts). */
+  seed?: (row: Record<string, unknown>) => Record<string, string>;
   /**
    * Async auto-fill: when the `on` field changes, derive related values and
    * merge them into the form (e.g. Farm → active Batch + Age), exactly like the
@@ -289,6 +294,32 @@ const pick = (
 });
 /** Mark a field as one the web binds to an admin-defined pick list ("app.Model.field"). */
 const bind = (f: FormField, binding: string): FormField => ({ ...f, binding });
+
+/** The states and union territories the web Hatchery master offers. */
+const HATCHERY_STATES = ["Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal", "Andaman and Nicobar Islands", "Chandigarh", "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Jammu and Kashmir", "Ladakh", "Lakshadweep", "Puducherry"];
+
+/**
+ * The web's shipping address modal: Street, State, Pincode, City, Contact Person,
+ * Mobile and the default tick. The address is saved as one line, so the boxes are
+ * helpers and the line is worked out from them; a saved address is split back.
+ */
+const ADDRESS_FIELDS: FormField[] = [
+  { ...area("address_street", "Street Address", true), transient: true },
+  { ...pick("address_state", "State", HATCHERY_STATES.map((x): [string, string] => [x, x])), transient: true, group: "state" },
+  { ...text("address_pincode", "Pincode"), transient: true, group: "state" },
+  { ...text("address_city", "City"), transient: true },
+  { ...text("address", "Address"), hidden: true },
+  text("contact_person", "Contact Person"),
+  text("mobile", "Mobile"),
+  bool("is_default", "Set as default shipping address"),
+];
+const addressCompute = (v: Record<string, string>) => ({
+  address: composeAddress(v.address_street ?? "", v.address_city ?? "", v.address_state ?? "", v.address_pincode ?? ""),
+});
+const addressSeed = (row: Record<string, unknown>) => {
+  const p = parseComposedAddress(String(row.address ?? ""), HATCHERY_STATES);
+  return { address_street: p.street, address_city: p.city, address_state: p.state, address_pincode: p.pincode };
+};
 
 // Reusable picker sources.
 const SUPERVISOR = (r = false) => sel("supervisor", "Supervisor", "/broiler/supervisors/", ["name"], r);
@@ -759,6 +790,19 @@ export const FORMS: Record<string, FormSchema> = {
       area("remarks", "Remarks"),
     ],
   },
+  // A customer's delivery address, added from the customer's detail (which supplies the
+  // customer). The label is made from the address, as the web page does.
+  "sales-shipping-addresses": {
+    fields: ADDRESS_FIELDS,
+    compute: addressCompute,
+    seed: addressSeed,
+  },
+  // A supplier's dispatch address, added from the supplier's detail (which supplies the supplier).
+  "purchase-shipping-addresses": {
+    fields: ADDRESS_FIELDS,
+    compute: addressCompute,
+    seed: addressSeed,
+  },
   "broiler-sheds": {
     fields: [
       sel("farm", "Farm", "/broiler/farms/", ["farm_name", "farm_code"], true),
@@ -806,7 +850,6 @@ export const FORMS: Record<string, FormSchema> = {
     fields: [
       text("disease_code", "Disease Code", true),
       text("disease_name", "Disease Name", true),
-      sel("batch", "Batch", "/broiler/batches/", ["batch_name", "lot_no"]),
       area("symptoms", "Symptoms", true),
       area("diagnosis", "Diagnosis", true),
       photo("image", "Image"),
@@ -840,6 +883,7 @@ export const FORMS: Record<string, FormSchema> = {
   },
   "hr-salary-components": {
     fields: [
+      ro(text("code", "Code")),
       text("name", "Name", true),
       { ...pick("component_type", "Type", [["Earning", "Earning"], ["Deduction", "Deduction"]], true), defaultValue: "Earning" },
       { ...pick("calculation", "Calculation", [["Fixed", "Fixed Amount"], ["Percent of Basic", "Percent of Basic"]], true), defaultValue: "Fixed" },
@@ -868,12 +912,12 @@ export const FORMS: Record<string, FormSchema> = {
   /* ------------------------ Hatchery master data ------------------------ */
   "hatchery-hatcheries": {
     fields: [
-      text("hatchery_name", "Hatchery Name", true),
-      text("operation_type", "Operation Type", true),
+      text("hatchery_name", "Hatchery", true),
+      pick("operation_type", "Operation Type", [["own", "Own"], ["contract", "Contract"], ["lease", "Lease"]], true),
       text("owner_name", "Owner Name"),
       text("contact", "Contact"),
-      text("email", "Email"),
-      text("state", "State"),
+      text("email", "Email Id"),
+      pick("state", "State", HATCHERY_STATES.map((x): [string, string] => [x, x])),
       num("agreement_months", "Agreement Months"),
       photo("document", "Upload Document"),
       active(),
@@ -885,7 +929,7 @@ export const FORMS: Record<string, FormSchema> = {
   "hatchery-hatchers": {
     fields: [HATCHERY(true), text("hatcher_no", "Hatcher No.", true), num("capacity", "Capacity", true), active()],
   },
-  "hatchery-expense-types": { fields: [text("name", "Name", true), active()] },
+  "hatchery-expense-types": { fields: [text("name", "Expense Type", true), active()] },
 
   /* --------------------------- SMS module ------------------------------- */
   "sms-templates": {
@@ -919,14 +963,15 @@ export const FORMS: Record<string, FormSchema> = {
     fields: [
       date("start_date", "Start Date", true),
       date("end_date", "End Date", true),
-      active(),
+      { ...active(), label: "Active Financial Year" },
     ],
   },
   "account-terms": {
+    // The web's modal: Type, For (Supplier / Customer) and Condition, all required.
     fields: [
       text("type", "Type", true),
-      text("party_type", "Party Type"),
-      area("condition", "Condition"),
+      { ...pick("party_type", "For", [["Supplier", "Supplier"], ["Customer", "Customer"]], true), defaultValue: "Customer" },
+      area("condition", "Condition", true),
     ],
   },
 
@@ -964,28 +1009,30 @@ export const FORMS: Record<string, FormSchema> = {
       ACCOUNT("advance_account", "Advance Account"),
     ],
   },
+  // The web Customer page's fields, labels and order. Phone is left off as the web leaves it
+  // off: it only mirrors the mobile number.
   "sales-customers": {
     fields: [
       text("code", "Code"),
       text("name", "Name", true),
-      text("mobile", "Mobile", true),
-      text("phone", "Phone"),
-      text("email", "Email"),
+      text("mobile", "SMS/WhatsApp No", true),
       text("mobile_2", "Mobile No 2"),
+      text("email", "Email"),
+      text("pan_tin", "PAN"),
       text("aadhar", "Aadhar"),
       bind(text("contact_type", "Party Type", true), "sales.Customer.contact_type"),
       bind(text("party_category", "Party Category", true), "sales.Customer.party_category"),
       sel("customer_group", "Customer Group", "/sales/customer-groups/", ["code", "description"]),
       text("gstin", "GSTIN"),
-      text("pan_tin", "PAN / TIN"),
-      text("place", "Place"),
       bind(text("state", "State of Supply"), "sales.Customer.state"),
-      area("address", "Address", true),
-      dec("credit_limit", "Credit Limit"),
-      num("credit_period", "Credit Period (days)"),
+      text("place", "Place"),
+      area("address", "Billing Address", true),
       dec("opening_balance", "Opening Balance"),
       pick("to_pay_to_receive", "To Pay / To Receive", [["To Pay", "To Pay"], ["To Receive", "To Receive"]]),
       date("as_on_date", "As on Date"),
+      text("note", "Remarks"),
+      num("credit_period", "Credit Period"),
+      dec("credit_limit", "Credit Limit"),
       text("country", "Country"),
       text("currency", "Currency"),
       text("account_no", "Account No"),
@@ -996,7 +1043,6 @@ export const FORMS: Record<string, FormSchema> = {
       num("agreement_months", "Agreement Months"),
       photo("agreement_copy", "Agreement Copy"),
       photo("other_documents", "Other Documents"),
-      text("note", "Note"),
     ],
   },
   "sales-prices": {
@@ -1094,9 +1140,47 @@ export const FORMS: Record<string, FormSchema> = {
       dec("base_salary", "Base Salary"),
     ],
   },
+  // The web's Add/Edit Employee, in its order: personal, official, documents, then money.
+  "hr-employees": {
+    fields: [
+      pick("title", "Title", [["Mr.", "Mr."], ["Ms.", "Ms."], ["Dr.", "Dr."]]),
+      text("full_name", "Full Name", true),
+      text("father_name", "Father Name"),
+      pick("marital_status", "Marital Status", [["Married", "Married"], ["Single", "Single"], ["Divorced", "Divorced"]]),
+      pick("gender", "Gender", [["Male", "Male"], ["Female", "Female"]]),
+      date("date_of_birth", "Date of Birth"),
+      sel("designation", "Designation", "/hr/designations/", ["title"]),
+      dec("salary", "Salary"),
+      text("qualification", "Qualification"),
+      text("country", "Country"),
+      num("personal_contact", "Personal Contact"),
+      WAREHOUSE("warehouse", "Warehouse", true),
+      sel("group", "Group", "/hr/groups/", ["name"]),
+      sel("department", "Department", "/hr/departments/", ["name"]),
+      sel("shift", "Shift", "/hr/shifts/", ["name"]),
+      pick("salary_type", "Salary Type", [["Monthly", "Monthly"], ["Hourly", "Hourly"]]),
+      sel("user", "User Login", "/hr/employee-logins", ["username"]),
+      date("date_of_joining", "Date of Joining"),
+      text("report_to", "Report To"),
+      photo("image", "Profile Photo"),
+      text("pan_card", "PAN Card"),
+      text("aadhar_number", "Aadhar Number"),
+      text("blood_group", "Blood Group"),
+      num("emergency_contact", "Emergency Contact"),
+      area("correspondence_address", "Correspondence Address"),
+      bool("driving_license", "Driving License"),
+      text("driving_license_no", "Driving License No."),
+      dec("advance", "Advance Salary"),
+      dec("savings", "Savings Amount"),
+      text("bank_name", "Bank Name"),
+      text("branch_name", "Branch Name"),
+      text("salary_account", "Salary Account Number"),
+      text("ifsc_code", "IFSC Code"),
+    ],
+  },
   "hr-groups": {
     fields: [
-      WAREHOUSE("warehouse", "Branch"),
+      WAREHOUSE("warehouse", "Branch", true),
       text("name", "Group Name", true),
       { name: "employees", label: "Employees (of the branch)", type: "multiselect",
         optionsPath: "/hr/employees/?relieve=false", optionLabelKeys: ["full_name"] },

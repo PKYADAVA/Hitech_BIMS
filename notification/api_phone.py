@@ -91,3 +91,15 @@ class BirdSaleWhatsappView(_DocumentWhatsappView):
 
 class BirdReceiptWhatsappView(_DocumentWhatsappView):
     tab_code = "bird_sale_receipt_list"
+
+
+class ChickSaleWhatsappView(_DocumentWhatsappView):
+    tab_code = "chick_sale_list"
+
+
+class ChickReceiptWhatsappView(_DocumentWhatsappView):
+    tab_code = "chick_sale_receipt_list"
+
+
+class DeliveryChallanWhatsappView(_DocumentWhatsappView):
+    tab_code = "delivery_challan_list"

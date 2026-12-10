@@ -9,12 +9,30 @@ Mounted under ``/api/v1/hatchery/<txn>/save[/<id>]`` by ``api/urls.py``.
 """
 from __future__ import annotations
 
-from django.urls import path
+import json
 
-from inventory.api_write import _make_write_view, _s
+from django.urls import path
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from account.models import ChartOfAccount, TermsConditions
+from account.services.bank_cash import bank_cash_accounts
+from api.permissions import DocumentPermission
+from api.viewsets import V1ViewMixin
+from hatchery_master.models import STATES_AND_TERRITORIES
+from inventory.api_write import _delegate, _make_write_view, _s
+from sales.api_write import _receipt_form_data
+from sales.models import Customer
+from sales.views import CustomerShippingAddressAPI
+from user.services.record_reach import records_in_reach
+from user.services.scoping import allowed_ids, customers_for, warehouse_choices
 
 from . import views as web
-from .models import ChickSaleReceipt, EggGrading, EggPurchase, HatchSetting, TraySetting
+from .api_print import ChickSalePrintView, DeliveryChallanPrintView
+from .models import (ChickSale, ChickSaleReceipt, DeliveryChallan, EggGrading,
+                     EggPurchase, HatchSetting, TraySetting)
 
 
 def _load_egg_purchase(o) -> dict:
@@ -166,6 +184,262 @@ EggGradingWriteView = _make_write_view(web.EggGradingAPI, EggGrading, _load_egg_
 TraySettingWriteView = _make_write_view(web.TraySettingAPI, TraySetting, _load_tray_setting)
 
 
+# --------------------------------------------------------------------------
+# Delivery Challan: the whole document, and what its form needs to be filled.
+# --------------------------------------------------------------------------
+
+def _load_delivery_challan(o) -> dict:
+    """An existing challan in the shape the phone's form fields use."""
+    return {
+        "challan_no": o.challan_no,
+        "date": _s(o.date),
+        "warehouse": _s(o.warehouse_id),
+        "place_of_supply": o.place_of_supply,
+        "customer": _s(o.customer_id),
+        "shipping_address": o.shipping_address,
+        "transport_mode": o.transport_mode,
+        "vehicle_no": o.vehicle_no,
+        "driver_name": o.driver_name,
+        "driver_mobile": o.driver_mobile,
+        "transporter_name": o.transporter_name,
+        "transport_document_no": o.transport_document_no,
+        "transport_document_date": _s(o.transport_document_date),
+        "eway_bill_no": o.eway_bill_no,
+        "eway_bill_date": _s(o.eway_bill_date),
+        "overall_discount": _s(o.overall_discount),
+        "print_price_details": o.print_price_details,
+        "terms": o.terms,
+        "items": [{
+            "item": _s(row.item_id),
+            "packing_size": _s(row.packing_size),
+            "units": _s(row.units),
+            "quantity": _s(row.quantity),
+            "unit": row.unit,
+            "price": _s(row.price),
+            "discount_percent": _s(row.discount_percent),
+            "discount_amount": _s(row.discount_amount),
+            "discount_basis": row.discount_basis,
+            "tax_percent": _s(row.tax_percent),
+        } for row in o.items.all()],
+    }
+
+
+def _check_document(request, record, what):
+    """The web form will not send a document with no items, and offers only the
+    user's own stock points; the web save itself asks neither."""
+    try:
+        data = json.loads(request._request.body or b"{}")
+    except ValueError:
+        raise ValidationError(f"The {what} could not be read.")
+    rows = data.get("items") if isinstance(data, dict) else None
+    if not rows or not all(isinstance(r, dict) and r.get("item") for r in rows):
+        raise ValidationError("Add at least one item.")
+    warehouse = str(data.get("warehouse") or "")
+    if warehouse and allowed_ids(request.user, "sectors") is not None:
+        offered = warehouse_choices(request.user, record).values_list("id", flat=True)
+        if warehouse not in {str(i) for i in offered}:
+            raise PermissionDenied("That stock point is outside your access.")
+
+
+class DeliveryChallanWriteView(
+        _make_write_view(web.DeliveryChallanAPI, DeliveryChallan, _load_delivery_challan)):
+
+    def post(self, request):
+        _check_document(request, None, "challan")
+        return super().post(request)
+
+    def put(self, request, pk):
+        _check_document(request, DeliveryChallan.objects.filter(pk=pk).first(), "challan")
+        return super().put(request, pk)
+
+
+def _form_record(request, model):
+    """The saved record a form is being opened on (``?record=``), if any."""
+    raw = request.query_params.get("record") or ""
+    if not raw.isdigit():
+        return None
+    record = records_in_reach(request.user, model.objects.all()).filter(pk=raw).first()
+    if record is None:
+        raise NotFound("Record not found.")
+    return record
+
+
+def _form_parties(user, record, item_model, item_parent, extra_items=()):
+    """The stock points, customers, items and terms a sale-side form offers."""
+    customers = customers_for(user, Customer.objects.filter(
+        contact_type__in=["Customer", "Supplier & Customer"]))
+    if record is not None:
+        customers = customers | Customer.objects.filter(pk=record.customer_id)
+    items = web._items_for_form(
+        record.id if record else None, (item_model, item_parent, "item_id"),
+        extra=extra_items,
+    ).select_related("storage_uom")
+    terms = (TermsConditions.objects
+             .filter(party_type=TermsConditions.PartyType.CUSTOMER)
+             .exclude(condition__isnull=True).exclude(condition__exact="")
+             .order_by("type"))
+    return {
+        "warehouses": [{"id": w.id, "name": w.name}
+                       for w in warehouse_choices(user, record)],
+        "customers": [{
+            "id": c.id, "name": c.name, "mobile": c.mobile or "",
+            "address": c.address or "", "state": c.state or "",
+            "gstin": c.gstin or "",
+        } for c in customers.distinct().order_by("name")],
+        "items": [{
+            "id": i.id, "code": i.item_code, "name": i.description,
+            "hsn": i.hsn_code or "",
+            "unit": (i.storage_uom.symbol or i.storage_uom.name) if i.storage_uom else "",
+        } for i in items],
+        "terms": [{"name": t.type or "Unnamed", "condition": t.condition} for t in terms],
+        "states": list(STATES_AND_TERRITORIES),
+    }
+
+
+class DeliveryChallanFormDataView(V1ViewMixin, APIView):
+    """GET /api/v1/hatchery/delivery-challan-form[?record=<id>] — what the web
+    form is rendered with: the next number, stock points, customers, items and
+    terms. The web hands these to anyone holding the page, so the phone does
+    not also ask for the masters."""
+
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "delivery_challan_list"
+
+    def get(self, request):
+        record = _form_record(request, DeliveryChallan)
+        return Response({
+            "next_challan_no": "" if record else DeliveryChallan.next_challan_no(),
+            **_form_parties(request.user, record,
+                            "hatchery.DeliveryChallanItem", "challan_id"),
+        })
+
+
+# --------------------------------------------------------------------------
+# Chick Sale: the same two pieces as the challan.
+# --------------------------------------------------------------------------
+
+def _load_chick_sale(o) -> dict:
+    """An existing chick sale in the shape the phone's form fields use."""
+    return {
+        "bill_no": o.bill_no,
+        "date": _s(o.date),
+        "customer": _s(o.customer_id),
+        "warehouse": _s(o.warehouse_id),
+        # Carried through an edit, or the sale loses the challan it came from.
+        "delivery_challan": _s(o.delivery_challan_id),
+        "dc_no": o.delivery_challan.challan_no if o.delivery_challan else "",
+        "shipping_address": o.shipping_address,
+        "vehicle": o.vehicle,
+        "driver": o.driver,
+        "freight_type": o.freight_type,
+        "payment_mode": o.payment_mode,
+        "pay_account": _s(o.pay_account_id),
+        "freight_account": _s(o.freight_account_id),
+        "freight_amount": _s(o.freight_amount),
+        "profit_amount": _s(o.profit_amount),
+        "terms": o.terms,
+        "remarks": o.remarks,
+        "items": [{
+            "item": _s(row.item_id),
+            "farm": row.farm,
+            "total_qty": _s(row.total_qty),
+            "mortality": _s(row.mortality),
+            "culls": _s(row.culls),
+            "sale_qty": _s(row.sale_qty),
+            "discount_percent": _s(row.discount_percent),
+            "discount_amount": _s(row.discount_amount),
+            "discount_basis": row.discount_basis,
+            "free_qty": _s(row.free_qty),
+            "net_qty": _s(row.net_qty),
+            "sale_rate": _s(row.sale_rate),
+            "tax_percent": _s(row.tax_percent),
+        } for row in o.items.all()],
+    }
+
+
+class ChickSaleWriteView(
+        _make_write_view(web.ChickSaleAPI, ChickSale, _load_chick_sale)):
+
+    def post(self, request):
+        _check_document(request, None, "chick sale")
+        return super().post(request)
+
+    def put(self, request, pk):
+        _check_document(request, ChickSale.objects.filter(pk=pk).first(), "chick sale")
+        return super().put(request, pk)
+
+
+def _converting(request):
+    """The challan a new chick sale is converting (``?from_challan=``), if any."""
+    wanted = request.query_params.get("from_challan")
+    if not wanted:
+        return None
+    challan = (records_in_reach(request.user, DeliveryChallan.objects.all())
+               .filter(pk=wanted if wanted.isdigit() else 0).first())
+    if challan is None:
+        raise NotFound("That delivery challan was not found.")
+    if challan.chick_sales.exists():
+        raise ValidationError("That challan has already been converted.")
+    return web._challan_prefill(challan)
+
+
+class ChickSaleFormDataView(V1ViewMixin, APIView):
+    """GET /api/v1/hatchery/chick-sale-form[?record=<id>|?from_challan=<id>] —
+    what the web Chick Sale form is rendered with, accounts included."""
+
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "chick_sale_list"
+
+    def get(self, request):
+        record = _form_record(request, ChickSale)
+        prefill = None if record else _converting(request)
+
+        def account(a):
+            return {"id": a.id, "name": f"{a.code} - {a.description}"}
+
+        return Response({
+            "next_bill_no": "" if record else ChickSale.next_bill_no(),
+            "from_challan": prefill,
+            **_form_parties(request.user, record, "hatchery.ChickSaleItem", "sale_id",
+                            extra_items=[row["item"] for row in (prefill or {}).get("items", [])]),
+            # Pay Account = Bank/Cash master only, as on the web.
+            "pay_accounts": [account(a) for a in bank_cash_accounts()],
+            "accounts": [account(a) for a in ChartOfAccount.objects.all().order_by("code")],
+        })
+
+
+class ChickSaleReceiptFormDataView(V1ViewMixin, APIView):
+    """GET /api/v1/hatchery/chick-sale-receipt-form — the same lookups as the Sales Receipt form."""
+
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "chick_sale_receipt_list"
+
+    def get(self, request):
+        return Response(_receipt_form_data(
+            request, ChickSaleReceipt, web.chick_sale_receipt_balance_lookup))
+
+
+class ChallanShippingAddressView(V1ViewMixin, APIView):
+    """POST / PUT a customer's shipping address from the challan or chick sale
+    form, through the web's own address save (which keeps one default). Writing
+    it needs the Customer master's rights, as on the web."""
+
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "customer"
+
+    def _customer(self, request, customer_id):
+        if not customers_for(request.user, Customer.objects.all()).filter(pk=customer_id).exists():
+            raise NotFound("Customer not found.")
+
+    def post(self, request, customer_id):
+        self._customer(request, customer_id)
+        return _delegate(CustomerShippingAddressAPI().post, request, customer_id)
+
+    def put(self, request, customer_id, address_id):
+        self._customer(request, customer_id)
+        return _delegate(CustomerShippingAddressAPI().put, request, customer_id, address_id)
+
+
 def write_urls() -> list:
     """URL patterns for the hatchery document write endpoints."""
     return [
@@ -189,4 +463,26 @@ def write_urls() -> list:
              name="hatchery-chick-sale-receipts-save-new"),
         path("hatchery/chick-sale-receipts/save/<int:pk>", ChickSaleReceiptWriteView.as_view(),
              name="hatchery-chick-sale-receipts-save"),
+        path("hatchery/chick-sale-receipt-form", ChickSaleReceiptFormDataView.as_view(),
+             name="hatchery-chick-sale-receipt-form"),
+        path("hatchery/delivery-challans/save", DeliveryChallanWriteView.as_view(),
+             name="hatchery-delivery-challans-save-new"),
+        path("hatchery/delivery-challans/save/<int:pk>", DeliveryChallanWriteView.as_view(),
+             name="hatchery-delivery-challans-save"),
+        path("hatchery/delivery-challan-form", DeliveryChallanFormDataView.as_view(),
+             name="hatchery-delivery-challan-form"),
+        path("hatchery/delivery-challan-form/addresses/<int:customer_id>",
+             ChallanShippingAddressView.as_view(), name="hatchery-challan-address-new"),
+        path("hatchery/delivery-challan-form/addresses/<int:customer_id>/<int:address_id>",
+             ChallanShippingAddressView.as_view(), name="hatchery-challan-address"),
+        path("hatchery/chick-sales/save", ChickSaleWriteView.as_view(),
+             name="hatchery-chick-sales-save-new"),
+        path("hatchery/chick-sales/save/<int:pk>", ChickSaleWriteView.as_view(),
+             name="hatchery-chick-sales-save"),
+        path("hatchery/chick-sale-form", ChickSaleFormDataView.as_view(),
+             name="hatchery-chick-sale-form"),
+        path("hatchery/delivery-challans/print/<int:pk>", DeliveryChallanPrintView.as_view(),
+             name="hatchery-delivery-challans-print"),
+        path("hatchery/chick-sales/print/<int:pk>", ChickSalePrintView.as_view(),
+             name="hatchery-chick-sales-print"),
     ]

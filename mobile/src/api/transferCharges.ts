@@ -16,8 +16,11 @@ import { http } from "./client";
  *  own entered amount — both come back in this shape. */
 export interface AllocationRow {
   id?: number;
+  /** A saved allocation names its farm as destination_farm; the live preview names it farm_id / farm_name. */
   destination_farm: number;
   destination_farm_name?: string;
+  farm_id?: number;
+  farm_name?: string;
   quantity_basis?: number;
   stock_value_basis?: number;
   distance_basis?: number | null;

@@ -1,4 +1,6 @@
-import { basisOptions, countFor, isWorkedOut, workedOutAmount } from "./chargeBasis";
+import {
+  basisOptions, countFor, descriptionSuggestions, isWorkedOut, payeeSuggestions, workedOutAmount,
+} from "./chargeBasis";
 
 const farms = [{ quantity: 300 }, { quantity: 200 }];
 
@@ -19,5 +21,21 @@ describe("transfer charge basis", () => {
     expect(workedOutAmount("Percentage", { base_amount: "1000", percentage: "2" }, farms)).toBe("20.00");
     expect(isWorkedOut("Fixed Amount")).toBe(false);
     expect(isWorkedOut("Per Trip")).toBe(false);
+  });
+});
+
+describe("transfer charge suggestions", () => {
+  it("suggests wording for the types the web form does, and nothing for the rest", () => {
+    expect(descriptionSuggestions("Transport")).toContain("Primary Freight");
+    expect(descriptionSuggestions("Toll")).toEqual(["Toll Plaza", "Road Toll", "Entry Fee"]);
+    expect(descriptionSuggestions("Parking")).toEqual([]);
+  });
+
+  it("offers ledgers that contain what was typed, capped, and not one already typed in full", () => {
+    const ledgers = ["2101 - Sharma Transport", "2102 - Verma Transport", "2103 - Ali Carriers"];
+    expect(payeeSuggestions(ledgers, "transport")).toEqual(["2101 - Sharma Transport", "2102 - Verma Transport"]);
+    expect(payeeSuggestions(ledgers, "")).toHaveLength(3);
+    expect(payeeSuggestions(ledgers, "", 2)).toHaveLength(2);
+    expect(payeeSuggestions(ledgers, "2103 - ali carriers")).toEqual([]);
   });
 });

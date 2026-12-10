@@ -12,6 +12,8 @@ import { KeyboardAwareScrollView } from "@/components/KeyboardAwareScrollView";
 import { Button, Card, Loading } from "@/components/ui";
 import { RESOURCES } from "@/config/catalog";
 import { AUTO_KEYS, applyDerived, forgetTyped } from "@/config/derived";
+import { computeRowInfo } from "@/config/rowInfo";
+import { stockTransferItem } from "@/api/lookups";
 import {
   DOCUMENTS,
   DocConfig,
@@ -260,6 +262,9 @@ function ToggleControl({
   );
 }
 
+/** An item's unit, for the Unit box. */
+const itemUnitOf = async (item: string, date: string) => (await stockTransferItem(item, date)).unit || "";
+
 /** Renders any DocField by type (delegating plain types to FormControl). */
 function DocFieldControl({
   field,
@@ -444,6 +449,26 @@ export function DocumentFormScreen({ route, navigation }: Props) {
       alive = false;
     };
   }, [editId, doc]);
+
+  /**
+   * The read-only Unit and Stock boxes, for the documents that show them. Worked
+   * out over every line together, because a line's stock is what the lines above
+   * it for the same item have left. Answers are cached, so typing a quantity
+   * recalculates without asking the server anything.
+   */
+  const [rowInfo, setRowInfo] = useState<Dict[]>([]);
+  const rowInfoCache = React.useRef(new Map<string, string>());
+  useEffect(() => {
+    const spec = doc.rowInfo;
+    if (!spec) return;
+    let alive = true;
+    const timer = setTimeout(() => {
+      computeRowInfo(spec, header, items, { unit: itemUnitOf }, rowInfoCache.current)
+        .then((found) => { if (alive) setRowInfo(found); })
+        .catch(() => { /* advisory */ });
+    }, 300);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [doc, header, items]);
 
   const setHeaderKey = (key: string, val: string) => setHeader((p) => ({ ...p, [key]: val }));
   /**
@@ -739,7 +764,7 @@ export function DocumentFormScreen({ route, navigation }: Props) {
                 </View>
                 <FieldRows
                   fields={section.fields}
-                  values={it}
+                  values={{ ...it, ...(rowInfo[idx] ?? {}) }}
                   set={(key, val) => setItemKey(idx, key, val)}
                   setMany={(patch) => setItemKeys(idx, patch)}
                   dynamic={dynamic}
@@ -759,7 +784,7 @@ export function DocumentFormScreen({ route, navigation }: Props) {
               </View>
               <FieldRows
                 fields={doc.itemFields}
-                values={it}
+                values={{ ...it, ...(rowInfo[idx] ?? {}) }}
                 set={(key, val) => setItemKey(idx, key, val)}
                 setMany={(patch) => setItemKeys(idx, patch)}
                 dynamic={dynamic}

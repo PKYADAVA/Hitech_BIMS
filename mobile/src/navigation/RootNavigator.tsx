@@ -21,10 +21,21 @@ import { SendWhatsappScreen } from "@/screens/SendWhatsappScreen";
 import { ModuleKeyContext, withSectionTabs } from "@/components/SectionTabs";
 import { BirdSaleReceiptFormScreen } from "@/screens/BirdSaleReceiptFormScreen";
 import { RecordFilesScreen } from "@/screens/RecordFilesScreen";
+import { TransactionHistoryScreen } from "@/screens/TransactionHistoryScreen";
 import { DailyEntryGridScreen } from "@/screens/DailyEntryGridScreen";
 import { DocumentFormScreen } from "@/screens/DocumentFormScreen";
 import { FarmCaptureFillScreen } from "@/screens/FarmCaptureFillScreen";
 import { FarmCaptureFormScreen } from "@/screens/FarmCaptureFormScreen";
+import { ChickSaleFormScreen } from "@/screens/ChickSaleFormScreen";
+import { DocumentPrintScreen } from "@/screens/DocumentPrintScreen";
+import { DeliveryChallanFormScreen } from "@/screens/DeliveryChallanFormScreen";
+import { SalesInvoiceFormScreen } from "@/screens/SalesInvoiceFormScreen";
+import { ChickReceiptFormScreen, SalesReceiptFormScreen } from "@/screens/ReceiptFormScreen";
+import { EmployeeAdvanceFormScreen } from "@/screens/EmployeeAdvanceFormScreen";
+import { EmployeePaymentFormScreen, SupplierPaymentFormScreen } from "@/screens/SupplierPaymentFormScreen";
+import {
+  CreditNoteFormScreen, CustomerCreditNoteFormScreen, CustomerDebitNoteFormScreen, DebitNoteFormScreen,
+} from "@/screens/CustomerNoteFormScreen";
 import { EggPurchaseFormScreen } from "@/screens/EggPurchaseFormScreen";
 import { GeneralPurchaseFormScreen } from "@/screens/GeneralPurchaseFormScreen";
 import { PettyExpenseFormScreen } from "@/screens/PettyExpenseFormScreen";
@@ -196,6 +207,7 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
       <ModuleStack.Screen name="SendWhatsapp" component={SendWhatsappScreen} />
       <ModuleStack.Screen name="BirdSaleReceiptForm" component={BirdSaleReceiptFormScreen} />
       <ModuleStack.Screen name="RecordFiles" component={RecordFilesScreen} />
+      <ModuleStack.Screen name="TransactionHistory" component={TransactionHistoryScreen} />
       <ModuleStack.Screen name="DailyEntryGrid" component={DailyEntryGridScreen} />
       <ModuleStack.Screen name="MedicineEntryForm" component={MedicineEntryFormScreen} />
       <ModuleStack.Screen name="MyAttendance" component={TabbedMyAttendanceScreen}
@@ -220,6 +232,19 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
       <ModuleStack.Screen name="FarmCaptureFill" component={FarmCaptureFillScreen} />
       <ModuleStack.Screen name="FarmerFarmSetupRequestForm" component={FarmerFarmSetupRequestFormScreen} />
       <ModuleStack.Screen name="EggPurchaseForm" component={EggPurchaseFormScreen} />
+      <ModuleStack.Screen name="DeliveryChallanForm" component={DeliveryChallanFormScreen} />
+      <ModuleStack.Screen name="SalesInvoiceForm" component={SalesInvoiceFormScreen} />
+      <ModuleStack.Screen name="SalesReceiptForm" component={SalesReceiptFormScreen} />
+      <ModuleStack.Screen name="ChickReceiptForm" component={ChickReceiptFormScreen} />
+      <ModuleStack.Screen name="CustomerDebitNoteForm" component={CustomerDebitNoteFormScreen} />
+      <ModuleStack.Screen name="CustomerCreditNoteForm" component={CustomerCreditNoteFormScreen} />
+      <ModuleStack.Screen name="DebitNoteForm" component={DebitNoteFormScreen} />
+      <ModuleStack.Screen name="CreditNoteForm" component={CreditNoteFormScreen} />
+      <ModuleStack.Screen name="SupplierPaymentForm" component={SupplierPaymentFormScreen} />
+      <ModuleStack.Screen name="EmployeePaymentForm" component={EmployeePaymentFormScreen} />
+      <ModuleStack.Screen name="EmployeeAdvanceForm" component={EmployeeAdvanceFormScreen} />
+      <ModuleStack.Screen name="ChickSaleForm" component={ChickSaleFormScreen} />
+      <ModuleStack.Screen name="DocumentPrint" component={DocumentPrintScreen} />
       <ModuleStack.Screen name="GeneralPurchaseForm" component={GeneralPurchaseFormScreen} />
       <ModuleStack.Screen name="HatchSettingForm" component={HatchSettingFormScreen} />
       <ModuleStack.Screen name="SupervisorTripForm" component={SupervisorTripFormScreen} />

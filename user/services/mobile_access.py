@@ -92,7 +92,14 @@ PHONE_UPLOAD_TABS = frozenset({
     "daily_entry_list", "bird_sale_list", "bird_sale_receipt_list", "farm_location_capture_list",
     "chicks_placement_list", "medicine_entry_list",
     "farmer_farm_setup_request_list", "general_purchase_list",
-    "petty_expense_list", "transfer_charge_list",
+    "petty_expense_list", "transfer_charge_list", "gc_settlement", "farmer_gc_payment",
+    "egg_purchase_list", "egg_grading_list", "tray_set_list", "hatch_entry_list",
+    "delivery_challan_list", "chick_sale_list", "chick_sale_receipt_list",
+    "chicks_purchase_list", "payment_list", "debit_note_list", "credit_note_list",
+    "sales_invoice_list", "sales_receipt_list", "customer_debit_note_list",
+    "customer_credit_note_list",
+    "stock_transfer_list", "medicine_transfer_list", "inventory_adjustment_list",
+    "stock_issue_list", "stock_receive_list",
 })
 
 

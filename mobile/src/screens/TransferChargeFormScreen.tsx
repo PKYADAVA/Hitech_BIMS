@@ -35,6 +35,7 @@ import {
   detachTransferChargeFile,
   getTransferCharge,
   lookupStockTransferTrips,
+  nextChargeNoPreview,
   previewAllocation,
   saveTransferCharge,
   StockTransferTripGroup,
@@ -45,11 +46,11 @@ import {
   TransferChargeRow,
 } from "@/api/transferCharges";
 import {
-  BasisFigures, basisOptions, countFor, countIsTyped, countLabel, isWorkedOut, rateLabel, workedOutAmount,
+  BasisFigures, basisOptions, countFor, descriptionSuggestions, payeeSuggestions, countIsTyped, countLabel, isWorkedOut, rateLabel, workedOutAmount,
 } from "@/config/chargeBasis";
 import { capturePhoto, CapturedImage, CapturePermissionError, pickDocument, pickPhoto } from "@/capture";
 import { confirm, notify } from "@/ui/confirm";
-import { billUrl, chargeIcon, isoDate, transferChargeMoney as money } from "@/domain/transferCharge";
+import { billUrl, chargeIcon, farmWiseTotals, isoDate, transferChargeMoney as money } from "@/domain/transferCharge";
 import { AppIcon, IconName } from "@/components/AppIcon";
 import { DateField } from "@/components/DateField";
 import { Card, Screen, SearchBar } from "@/components/ui";
@@ -120,6 +121,13 @@ export function TransferChargeFormScreen({ route, navigation }: Props) {
 
   // Trip search (Step 1).
   const [tripQuery, setTripQuery] = useState("");
+  // The web page opens on the last seven days, today included on the "to" side.
+  const [tripFrom, setTripFrom] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 7);
+    return isoDate(d);
+  });
+  const [tripTo, setTripTo] = useState(() => isoDate(new Date()));
   const [tripResults, setTripResults] = useState<StockTransferTripGroup[]>([]);
   const [searchingTrips, setSearchingTrips] = useState(false);
 
@@ -156,7 +164,8 @@ export function TransferChargeFormScreen({ route, navigation }: Props) {
           row.quantity += Number(f.quantity || 0);
           row.stock_value += Number(f.stock_value || 0);
         } else {
-          byFarm.set(f.farm_id, { ...f });
+          // The server sends quantities as strings; a sum over them would join them end to end.
+          byFarm.set(f.farm_id, { ...f, quantity: Number(f.quantity || 0), stock_value: Number(f.stock_value || 0) });
         }
       })
     );
@@ -165,6 +174,28 @@ export function TransferChargeFormScreen({ route, navigation }: Props) {
 
   const totalCharges = lines.reduce((sum, l) => sum + lineTotal(l), 0);
   const buckets = useMemo(() => chargeBuckets(lines, chargeTypes), [lines, chargeTypes]);
+  // The web page's step 4: what each destination farm carries across every line.
+  const farmCharges = useMemo(
+    () =>
+      farmWiseTotals(
+        farms,
+        lines.map((l) => {
+          const type = chargeTypes.find((c) => c.value === l.charge_type)?.label || "Charge";
+          const total = lineTotal(l);
+          const saved = (l.allocations || []).map((a) => ({
+            farm_id: a.destination_farm,
+            amount: Number(a.allocated_amount) || 0,
+          }));
+          let shares: { farm_id: number; amount: number }[] = [];
+          if (l.charge_scope === "Farm-wise") shares = saved;
+          else if (l.previewRows?.length) shares = l.previewRows.map((r) => ({ farm_id: r.farm_id, amount: Number(r.allocated_amount) || 0 }));
+          else if (saved.length) shares = saved;
+          else if (farms.length === 1) shares = [{ farm_id: farms[0].farm_id, amount: total }];
+          return { type, shares };
+        })
+      ),
+    [farms, lines, chargeTypes]
+  );
 
   /* -- opening a saved charge ------------------------------------------ */
 
@@ -217,9 +248,19 @@ export function TransferChargeFormScreen({ route, navigation }: Props) {
   /* -- the preview number, until a real one exists ---------------------- */
 
   useEffect(() => {
-    if (id) return;
-    setChargeNo((was) => was || "Preview pending");
-  }, [id]);
+    if (id || !date) return;
+    let alive = true;
+    nextChargeNoPreview(date)
+      .then((no) => {
+        if (alive && no) setChargeNo(no);
+      })
+      .catch(() => {
+        if (alive) setChargeNo((was) => was || "Preview pending");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [id, date]);
 
   /* -- the sentence, until somebody writes their own --------------------- */
 
@@ -239,19 +280,22 @@ export function TransferChargeFormScreen({ route, navigation }: Props) {
   /* -- trip search (Step 1) --------------------------------------------- */
 
   useEffect(() => {
-    if (!tripQuery.trim()) {
-      setTripResults([]);
-      return;
-    }
+    if (readOnly) return;
     let alive = true;
     setSearchingTrips(true);
     const timer = setTimeout(async () => {
       try {
+        // Several DC numbers, comma-separated, match any of them — as on the web page.
+        const terms = tripQuery.split(",").map((t) => t.trim()).filter(Boolean);
         const rows = await lookupStockTransferTrips({
-          q: tripQuery.trim(),
+          ...(tripFrom ? { from_date: tripFrom } : {}),
+          ...(tripTo ? { to_date: tripTo } : {}),
+          ...(terms.length ? { q: terms.join(",") } : {}),
           exclude_header: id,
         });
         if (alive) setTripResults(Array.isArray(rows) ? rows : [rows]);
+      } catch {
+        if (alive) setTripResults([]);
       } finally {
         if (alive) setSearchingTrips(false);
       }
@@ -260,7 +304,7 @@ export function TransferChargeFormScreen({ route, navigation }: Props) {
       alive = false;
       clearTimeout(timer);
     };
-  }, [tripQuery, id]);
+  }, [tripQuery, tripFrom, tripTo, id, readOnly]);
 
   function isPicked(t: StockTransferTripGroup) {
     return trips.some((p) => p.dc_no === t.dc_no && p.date === t.date);
@@ -296,8 +340,9 @@ export function TransferChargeFormScreen({ route, navigation }: Props) {
             ? {
                 ...l,
                 previewRows: resp.rows.map((r) => ({
-                  farm_id: r.destination_farm,
-                  farm_name: r.destination_farm_name || "",
+                  // The live preview answers farm_id / farm_name; reading only the saved shape left both blank.
+                  farm_id: r.farm_id ?? r.destination_farm,
+                  farm_name: r.farm_name || r.destination_farm_name || "",
                   allocated_amount: r.allocated_amount,
                   percentage: r.percentage || 0,
                 })),
@@ -494,8 +539,26 @@ export function TransferChargeFormScreen({ route, navigation }: Props) {
 
           {!readOnly ? (
             <>
-              <SearchBar value={tripQuery} onChangeText={setTripQuery} placeholder="Search by DC No." />
+              <View style={styles.rangeRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.label}>Transfer Date From</Text>
+                  <DateField value={tripFrom} placeholder="On or after" clearable onChange={setTripFrom} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.label}>Transfer Date To</Text>
+                  <DateField value={tripTo} placeholder="On or before" clearable onChange={setTripTo} />
+                </View>
+              </View>
+              <Text style={styles.label}>DC / Transfer No.</Text>
+              <SearchBar
+                value={tripQuery}
+                onChangeText={setTripQuery}
+                placeholder="Filter by DC No. — comma-separate"
+              />
               {searchingTrips ? <ActivityIndicator style={{ marginVertical: spacing.sm }} /> : null}
+              {!searchingTrips && tripResults.length === 0 ? (
+                <Text style={styles.muted}>No matching Stock Transfer in this range.</Text>
+              ) : null}
               {tripResults.map((t) => (
                 <TripRow key={`${t.dc_no}-${t.date}`} trip={t} picked={isPicked(t)} onPress={() => pickTrip(t)} />
               ))}
@@ -523,9 +586,20 @@ export function TransferChargeFormScreen({ route, navigation }: Props) {
 
           {farms.length > 0 ? (
             <View style={styles.farmSummary}>
-              <Text style={styles.label}>
-                {farms.length} destination {farms.length === 1 ? "farm" : "farms"}
-              </Text>
+              <Text style={styles.label}>Transfer Summary (read only, from the Stock Transfer)</Text>
+              <View style={styles.summaryTiles}>
+                {([
+                  ["Destination Farms", String(farms.length)],
+                  ["Items", String(new Set(trips.flatMap((t) => t.item_codes)).size || trips.reduce((n, t) => n + t.item_count, 0))],
+                  ["Quantity", farms.reduce((sum, f) => sum + f.quantity, 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })],
+                ] as const).map(([label, value]) => (
+                  <View key={label} style={styles.summaryTile}>
+                    <Text style={styles.bucketLabel}>{label}</Text>
+                    <Text style={styles.bucketAmount}>{value}</Text>
+                  </View>
+                ))}
+              </View>
+              <Text style={styles.label}>Destination Farms</Text>
               {farms.map((f) => (
                 <Text key={f.farm_id} style={styles.muted}>
                   {f.farm_name} — {f.quantity.toLocaleString("en-IN")} qty
@@ -610,6 +684,22 @@ export function TransferChargeFormScreen({ route, navigation }: Props) {
             <Text style={styles.grandTotalLabel}>Total Transfer Charges</Text>
             <Text style={styles.grandTotalAmount}>{money(totalCharges)}</Text>
           </View>
+          {farmCharges.some((r) => r.total > 0) ? (
+            <View style={styles.farmCharges}>
+              <Text style={styles.label}>Farm-wise Total Charges (All Types)</Text>
+              {farmCharges.map((r) => (
+                <View key={r.farm_id} style={styles.farmChargeRow}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.tripDc} numberOfLines={1}>{r.farm_name}</Text>
+                    <Text style={styles.muted} numberOfLines={2}>
+                      {r.byType.map((b) => `${b.type} ${money(b.amount)}`).join(" · ") || "Nothing allocated yet"}
+                    </Text>
+                  </View>
+                  <Text style={styles.bucketAmount}>{money(r.total)}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
         </Section>
 
         <Section step={4} title="Supporting Documents & Remarks">
@@ -734,13 +824,20 @@ export function TransferChargeFormScreen({ route, navigation }: Props) {
               <Picker title="Payable Ledger" value={payableAccount} options={payableAccounts} onChange={setPayableAccount} />
             </Field>
           )}
-          <Field label="Paid To">
+          <Field label={paymentMode === "Pay Later" ? "Payable To" : "Paid To"}>
             <TextInput
               style={styles.input}
               value={payeeName}
               onChangeText={setPayeeName}
               placeholder="Transporter / Driver name"
               placeholderTextColor={colors.textFaint}
+            />
+            <SuggestionChips
+              options={payeeSuggestions(
+                (M?.payable_accounts ?? []).map((a) => `${a.code} - ${a.description}`),
+                payeeName
+              )}
+              onPick={setPayeeName}
             />
           </Field>
         </Section>
@@ -844,6 +941,12 @@ function TripRow({
         <Text style={styles.muted} numberOfLines={1}>
           {trip.from_location || "—"} → {trip.farm_count} {trip.farm_count === 1 ? "farm" : "farms"}
         </Text>
+        <Text style={styles.muted} numberOfLines={2}>
+          {trip.item_count} {trip.item_count === 1 ? "item" : "items"} ·{" "}
+          {Number(trip.total_quantity).toLocaleString("en-IN", { maximumFractionDigits: 2 })} qty
+          {trip.vehicle_no ? ` · ${trip.vehicle_no}` : ""}
+          {trip.driver_name ? ` · ${trip.driver_name}` : ""}
+        </Text>
         {trip.already_charged ? (
           <Text style={styles.warnText}>Already on {trip.existing_charge_nos.join(", ")}</Text>
         ) : null}
@@ -854,6 +957,21 @@ function TripRow({
         color={picked ? colors.tint : colors.textFaint}
       />
     </Pressable>
+  );
+}
+
+/** Tap-to-fill suggestions under a free-text field (the web form's datalist). */
+function SuggestionChips({ options, onPick }: { options: string[]; onPick: (v: string) => void }) {
+  const styles = useStyles();
+  if (!options.length) return null;
+  return (
+    <View style={styles.suggestions}>
+      {options.map((o) => (
+        <Pressable key={o} style={styles.suggestion} onPress={() => onPick(o)} accessibilityRole="button">
+          <Text style={styles.suggestionText} numberOfLines={1}>{o}</Text>
+        </Pressable>
+      ))}
+    </View>
   );
 }
 
@@ -991,6 +1109,10 @@ function LineFields({
           onChangeText={(v) => onChange({ description: v })}
           placeholder="What this charge was for"
           placeholderTextColor={colors.textFaint}
+        />
+        <SuggestionChips
+          options={descriptionSuggestions(nameOf(line.charge_type)).filter((d) => d !== line.description)}
+          onPick={(v) => onChange({ description: v })}
         />
       </Field>
       <Field label="Scope" required>
@@ -1291,6 +1413,37 @@ const useStyles = makeStyles((colors) => ({
   chipText: { ...type.caption, color: colors.tint, fontWeight: "700" },
 
   farmSummary: { marginTop: spacing.sm, gap: 2 },
+  suggestions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs, marginTop: spacing.xs },
+  suggestion: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surfaceAlt,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    maxWidth: "100%",
+  },
+  suggestionText: { ...type.caption, color: colors.textMuted, fontWeight: "600" },
+  rangeRow: { flexDirection: "row", gap: spacing.sm },
+  summaryTiles: { flexDirection: "row", gap: spacing.sm, marginVertical: spacing.xs },
+  summaryTile: {
+    flex: 1,
+    alignItems: "center",
+    gap: 2,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surfaceAlt,
+  },
+  farmCharges: { marginTop: spacing.md, gap: spacing.xs },
+  farmChargeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.sm,
+    padding: spacing.sm,
+  },
 
   costingLine: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   bucketRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.sm },

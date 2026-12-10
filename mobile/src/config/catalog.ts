@@ -15,6 +15,15 @@ import { BadgeTone } from "@/components/ui";
 import { colors } from "@/theme";
 import { formatDate, formatDateTime, formatMoney, formatNumber, joinParts, pick } from "@/utils/format";
 import { birdReceiptCard } from "./birdReceiptCard";
+import { gcPaymentCard, gcSettlementCard } from "./gcCards";
+import {
+  chickReceiptCard, chickSaleCard, deliveryChallanCard, eggGradingCard, eggPurchaseCard,
+  hatchEntryCard, traySettingCard,
+} from "./hatcheryCards";
+import {
+  chicksPurchaseCard, generalPurchaseCard, supplierNoteCard, supplierPaymentCard,
+} from "./purchaseCards";
+import { customerNoteCard, salesInvoiceCard, salesReceiptCard } from "./salesCards";
 import { dailyEntryCard } from "./dailyEntryCard";
 import { medicineCard } from "./medicineCard";
 import { farmCaptureCard } from "./farmCaptureCard";
@@ -48,7 +57,7 @@ export interface CardView {
 }
 
 export interface PlaceFilter {
-  param: "branch" | "farm" | "warehouse" | "status";
+  param: "branch" | "farm" | "warehouse" | "status" | "category";
   label: string;
   all: string;
 }
@@ -109,6 +118,8 @@ export interface ResourceConfig {
   placeFilters?: PlaceFilter[];
   /** The WhatsApp document type behind the register's send button. */
   whatsappModule?: string;
+  /** The web tab whose Print tick offers Print and Share on this list's cards. */
+  printTab?: string;
   children?: ChildConfig[];
   /**
    * Collapse the list into groups instead of one card per record.
@@ -393,6 +404,7 @@ const broilerResources: ResourceConfig[] = [
   {
     key: "broiler-gc-settlements",
     module: "broiler",
+    printTab: "gc_settlement",
     path: "/broiler/gc-settlements/",
     title: "GC Settlements",
     singular: "Growing Charge Settlement",
@@ -400,14 +412,10 @@ const broilerResources: ResourceConfig[] = [
     accent: B,
     emptyMessage: "No settlements yet.",
     dateField: "gc_date",
-    searchKeys: ["settlement_code"],
-    card: (r) => ({
-      title: pick(r, ["settlement_code"], `Settlement #${r.id}`),
-      subtitle: joinParts([pick(r, ["batch_label", "farm_label"]), formatDate(r.gc_date)]),
-      trailing: !isBlank(r.farmer_payable)
-        ? { value: formatMoney(r.farmer_payable), caption: "payable" }
-        : undefined,
-    }),
+    searchKeys: ["settlement_code", "farm_label", "batch_label", "grade"],
+    filterOptionsPath: "/broiler/gc-settlement-filters",
+    placeFilters: [{ param: "branch", label: "Branch", all: "All Branches" }],
+    card: gcSettlementCard,
   },
   {
     key: "broiler-gc-payments",
@@ -419,17 +427,10 @@ const broilerResources: ResourceConfig[] = [
     accent: B,
     emptyMessage: "No GC payments yet.",
     dateField: "date",
-    searchKeys: ["payment_no", "narration"],
-    card: (r) => ({
-      title: pick(r, ["payment_no"], `Payment #${r.id}`),
-      subtitle: joinParts([
-        formatDate(r.date),
-        !isBlank(r.line_count) ? `${r.line_count} ${Number(r.line_count) === 1 ? "farmer" : "farmers"}` : "",
-      ]),
-      trailing: !isBlank(r.total_amount)
-        ? { value: formatMoney(r.total_amount), caption: "paid" }
-        : undefined,
-    }),
+    searchKeys: ["payment_no", "narration", "farm_summary", "reference_summary"],
+    filterOptionsPath: "/broiler/gc-payment-filters",
+    placeFilters: [{ param: "branch", label: "Branch", all: "All Branches" }],
+    card: gcPaymentCard,
     children: [{ resourceKey: "broiler-gc-payment-lines", fkParam: "payment" }],
   },
   {
@@ -718,17 +719,8 @@ const hatcheryResources: ResourceConfig[] = [
     accent: H,
     emptyMessage: "No egg purchases yet.",
     dateField: "date",
-    searchKeys: ["transaction_no", "dc_no", "vehicle", "driver"],
-    card: (r) => ({
-      title: pick(r, ["transaction_no"], `Purchase #${r.id}`),
-      subtitle: joinParts([pick(r, ["supplier_label"]), formatDate(r.date)]),
-      trailing: !isBlank(r.freight_amount)
-        ? { value: formatMoney(r.freight_amount), caption: "freight" }
-        : undefined,
-      badge: !isBlank(r.payment_mode)
-        ? { label: String(r.payment_mode), tone: "brand" }
-        : undefined,
-    }),
+    searchKeys: ["transaction_no", "dc_no", "supplier_label", "item_names", "vehicle", "driver"],
+    card: eggPurchaseCard,
     children: [{ resourceKey: "hatchery-egg-purchase-items", fkParam: "egg_purchase" }],
   },
   {
@@ -741,22 +733,14 @@ const hatcheryResources: ResourceConfig[] = [
     accent: H,
     emptyMessage: "No egg gradings yet.",
     dateField: "date",
-    searchKeys: ["transaction_no"],
-    card: (r) => ({
-      title: pick(r, ["transaction_no"], `Grading #${r.id}`),
-      subtitle: joinParts([
-        pick(r, ["supplier_label"]),
-        formatDate(r.date),
-        !isBlank(r.broken_eggs) ? `${formatNumber(r.broken_eggs)} broken` : "",
-      ]),
-      trailing: !isBlank(r.quantity)
-        ? { value: formatNumber(r.quantity), caption: "eggs" }
-        : undefined,
-    }),
+    searchKeys: ["transaction_no", "item_code", "storage_location_label"],
+    card: eggGradingCard,
   },
   {
     key: "hatchery-delivery-challans",
     module: "hatchery",
+    whatsappModule: "dispatch",
+    printTab: "delivery_challan_list",
     path: "/hatchery/delivery-challans/",
     title: "Delivery Challans",
     singular: "Delivery Challan",
@@ -764,14 +748,8 @@ const hatcheryResources: ResourceConfig[] = [
     accent: H,
     emptyMessage: "No delivery challans yet.",
     dateField: "date",
-    searchKeys: ["challan_no", "vehicle_no", "driver_name", "eway_bill_no"],
-    card: (r) => ({
-      title: pick(r, ["challan_no"], `Challan #${r.id}`),
-      subtitle: joinParts([pick(r, ["customer_label"]), formatDate(r.date), pick(r, ["vehicle_no"])]),
-      badge: !isBlank(r.transport_mode)
-        ? { label: String(r.transport_mode), tone: "info" }
-        : undefined,
-    }),
+    searchKeys: ["challan_no", "customer_label", "vehicle_no", "driver_name", "eway_bill_no"],
+    card: deliveryChallanCard,
     children: [{ resourceKey: "hatchery-delivery-challan-items", fkParam: "challan" }],
   },
   {
@@ -784,21 +762,14 @@ const hatcheryResources: ResourceConfig[] = [
     accent: H,
     emptyMessage: "No hatch entries yet.",
     dateField: "hatch_date",
-    searchKeys: ["transaction_no", "remarks"],
-    card: (r) => ({
-      title: pick(r, ["transaction_no"], `Hatch #${r.id}`),
-      subtitle: joinParts([
-        formatDate(r.hatch_date),
-        !isBlank(r.eggs_total) ? `${formatNumber(r.eggs_total)} eggs` : "",
-      ]),
-      trailing: !isBlank(r.chicks_total)
-        ? { value: formatNumber(r.chicks_total), caption: "chicks" }
-        : undefined,
-    }),
+    searchKeys: ["transaction_no", "setting_no", "hatchery_name", "remarks"],
+    card: hatchEntryCard,
   },
   {
     key: "hatchery-chick-sales",
     module: "hatchery",
+    whatsappModule: "sales",
+    printTab: "chick_sale_list",
     path: "/hatchery/chick-sales/",
     title: "Chick Sales",
     singular: "Chick Sale",
@@ -806,20 +777,14 @@ const hatcheryResources: ResourceConfig[] = [
     accent: H,
     emptyMessage: "No chick sales yet.",
     dateField: "date",
-    searchKeys: ["bill_no", "vehicle", "driver"],
-    card: (r) => ({
-      title: pick(r, ["bill_no"], `Bill #${r.id}`),
-      subtitle: joinParts([pick(r, ["customer_label"]), formatDate(r.date)]),
-      trailing: !isBlank(r.final_amount) ? { value: formatMoney(r.final_amount) } : undefined,
-      badge: !isBlank(r.payment_mode)
-        ? { label: String(r.payment_mode), tone: "brand" }
-        : undefined,
-    }),
+    searchKeys: ["bill_no", "dc_no", "customer_label", "item_names", "vehicle", "driver"],
+    card: chickSaleCard,
     children: [{ resourceKey: "hatchery-chick-sale-items", fkParam: "sale" }],
   },
   {
     key: "hatchery-chick-sale-receipts",
     module: "hatchery",
+    whatsappModule: "chick_receipt",
     path: "/hatchery/chick-sale-receipts/",
     title: "Chick Receipt",
     singular: "Chick Receipt",
@@ -827,15 +792,8 @@ const hatcheryResources: ResourceConfig[] = [
     accent: H,
     emptyMessage: "No receipts yet.",
     dateField: "date",
-    searchKeys: ["receipt_no", "reference_no", "customer__name"],
-    card: (r) => ({
-      title: pick(r, ["receipt_no"], `Receipt #${r.id}`),
-      subtitle: joinParts([pick(r, ["customer_label"]), formatDate(r.date)]),
-      trailing: !isBlank(r.amount)
-        ? { value: formatMoney(r.amount), caption: "received" }
-        : undefined,
-      badge: !isBlank(r.mode) ? { label: String(r.mode), tone: "info" } : undefined,
-    }),
+    searchKeys: ["receipt_no", "reference_no", "customer_label"],
+    card: chickReceiptCard,
   },
   {
     key: "hatchery-hatch-settings",
@@ -882,11 +840,8 @@ const hatcheryResources: ResourceConfig[] = [
     accent: H,
     emptyMessage: "No tray settings yet.",
     dateField: "setting_date",
-    searchKeys: ["setting_no", "loaded_by"],
-    card: (r) => ({
-      title: pick(r, ["setting_no"], `Tray #${r.id}`),
-      subtitle: joinParts([formatDate(r.setting_date), pick(r, ["loaded_by"])]),
-    }),
+    searchKeys: ["setting_no", "grading_no", "supplier_names", "loaded_by"],
+    card: traySettingCard,
   },
   {
     key: "hatchery-expenses",
@@ -1621,17 +1576,8 @@ const salesResources: ResourceConfig[] = [
     accent: SA,
     emptyMessage: "No invoices yet.",
     dateField: "date",
-    searchKeys: ["invoice_no", "reference_no", "vehicle_no", "gstin"],
-    card: (r) => ({
-      title: pick(r, ["invoice_no"], `Invoice #${r.id}`),
-      subtitle: joinParts([pick(r, ["customer_label"]), formatDate(r.date)]),
-      trailing: !isBlank(r.other_charges_amount)
-        ? { value: formatMoney(r.other_charges_amount), caption: "charges" }
-        : undefined,
-      badge: !isBlank(r.transaction_type)
-        ? { label: String(r.transaction_type), tone: "info" }
-        : undefined,
-    }),
+    searchKeys: ["invoice_no", "reference_no", "vehicle_no", "gstin", "customer_name"],
+    card: salesInvoiceCard,
     children: [{ resourceKey: "sales-invoice-items", fkParam: "invoice" }],
   },
   {
@@ -1644,15 +1590,8 @@ const salesResources: ResourceConfig[] = [
     accent: SA,
     emptyMessage: "No receipts yet.",
     dateField: "date",
-    searchKeys: ["receipt_no", "reference_no"],
-    card: (r) => ({
-      title: pick(r, ["receipt_no"], `Receipt #${r.id}`),
-      subtitle: joinParts([pick(r, ["customer_label"]), formatDate(r.date)]),
-      trailing: !isBlank(r.amount)
-        ? { value: formatMoney(r.amount), caption: "amount" }
-        : undefined,
-      badge: !isBlank(r.mode) ? { label: String(r.mode), tone: "info" } : undefined,
-    }),
+    searchKeys: ["receipt_no", "reference_no", "customer_name"],
+    card: salesReceiptCard,
   },
   {
     key: "sales-customer-debit-notes",
@@ -1664,12 +1603,8 @@ const salesResources: ResourceConfig[] = [
     accent: SA,
     emptyMessage: "No debit notes yet.",
     dateField: "date",
-    searchKeys: ["note_no", "against_bill", "customer__name"],
-    card: (r) => ({
-      title: pick(r, ["note_no"], `Note #${r.id}`),
-      subtitle: joinParts([pick(r, ["customer_label"]), formatDate(r.date)]),
-      trailing: !isBlank(r.amount) ? { value: formatMoney(r.amount) } : undefined,
-    }),
+    searchKeys: ["note_no", "against_bill", "customer_name"],
+    card: customerNoteCard,
   },
   {
     key: "sales-customer-credit-notes",
@@ -1681,12 +1616,8 @@ const salesResources: ResourceConfig[] = [
     accent: SA,
     emptyMessage: "No credit notes yet.",
     dateField: "date",
-    searchKeys: ["note_no", "against_bill", "customer__name"],
-    card: (r) => ({
-      title: pick(r, ["note_no"], `Note #${r.id}`),
-      subtitle: joinParts([pick(r, ["customer_label"]), formatDate(r.date)]),
-      trailing: !isBlank(r.amount) ? { value: formatMoney(r.amount) } : undefined,
-    }),
+    searchKeys: ["note_no", "against_bill", "customer_name"],
+    card: customerNoteCard,
   },
   {
     key: "sales-customers",
@@ -1704,6 +1635,24 @@ const salesResources: ResourceConfig[] = [
       trailing: !isBlank(r.credit_limit)
         ? { value: formatMoney(r.credit_limit), caption: "credit" }
         : undefined,
+    }),
+    children: [{ resourceKey: "sales-shipping-addresses", fkParam: "customer" }],
+  },
+  // A customer's delivery addresses — listed inside the customer's detail, added there.
+  {
+    key: "sales-shipping-addresses",
+    module: "sales",
+    path: "/sales/shipping-addresses/",
+    title: "Shipping Addresses",
+    singular: "Shipping Address",
+    icon: "map-marker-outline",
+    accent: SA,
+    emptyMessage: "No shipping addresses.",
+    searchKeys: ["label", "contact_person", "mobile"],
+    card: (r) => ({
+      title: pick(r, ["label", "address"], `Address #${r.id}`),
+      subtitle: joinParts([pick(r, ["contact_person"]), pick(r, ["mobile"])]),
+      badge: r.is_default ? { label: "Default", tone: "success" } : undefined,
     }),
   },
   {
@@ -1774,15 +1723,13 @@ const purchaseResources: ResourceConfig[] = [
     accent: P,
     emptyMessage: "No purchases yet.",
     dateField: "date",
-    searchKeys: ["purchase_no", "bill_no", "vehicle_no"],
-    card: (r) => ({
-      title: pick(r, ["purchase_no"], `Purchase #${r.id}`),
-      subtitle: joinParts([pick(r, ["supplier_label"]), formatDate(r.date)]),
-      trailing: !isBlank(r.freight_amount)
-        ? { value: formatMoney(r.freight_amount), caption: "freight" }
-        : undefined,
-      badge: !isBlank(r.payment_mode) ? { label: String(r.payment_mode), tone: "brand" } : undefined,
-    }),
+    searchKeys: ["purchase_no", "bill_no", "supplier_name", "item_names", "vehicle_no", "driver_name"],
+    filterOptionsPath: "/purchase/general-purchase-filters",
+    placeFilters: [
+      { param: "category", label: "Category", all: "All Categories" },
+      { param: "warehouse", label: "Warehouse", all: "All Warehouses" },
+    ],
+    card: generalPurchaseCard,
     children: [{ resourceKey: "purchase-general-purchase-items", fkParam: "purchase" }],
   },
   {
@@ -1795,14 +1742,8 @@ const purchaseResources: ResourceConfig[] = [
     accent: P,
     emptyMessage: "No chicks purchases yet.",
     dateField: "date",
-    searchKeys: ["purchase_no", "bill_no"],
-    card: (r) => ({
-      title: pick(r, ["purchase_no"], `Purchase #${r.id}`),
-      subtitle: joinParts([pick(r, ["supplier_label", "hatchery_label"]), formatDate(r.date)]),
-      trailing: !isBlank(r.no_of_bags)
-        ? { value: formatNumber(r.no_of_bags), caption: "bags" }
-        : undefined,
-    }),
+    searchKeys: ["purchase_no", "bill_no", "supplier_name", "farm_warehouse_names"],
+    card: chicksPurchaseCard,
     children: [{ resourceKey: "purchase-chicks-purchase-items", fkParam: "purchase" }],
   },
   {
@@ -1815,11 +1756,8 @@ const purchaseResources: ResourceConfig[] = [
     accent: P,
     emptyMessage: "No payments yet.",
     dateField: "date",
-    searchKeys: ["payment_no"],
-    card: (r) => ({
-      title: pick(r, ["payment_no"], `Payment #${r.id}`),
-      subtitle: joinParts([formatDate(r.date), pick(r, ["location_label"])]),
-    }),
+    searchKeys: ["payment_no", "supplier_name", "method"],
+    card: supplierPaymentCard,
     children: [{ resourceKey: "purchase-supplier-payment-lines", fkParam: "payment" }],
   },
   {
@@ -1832,12 +1770,8 @@ const purchaseResources: ResourceConfig[] = [
     accent: P,
     emptyMessage: "No debit notes yet.",
     dateField: "date",
-    searchKeys: ["note_no", "against_bill"],
-    card: (r) => ({
-      title: pick(r, ["note_no"], `Note #${r.id}`),
-      subtitle: joinParts([pick(r, ["supplier_label"]), formatDate(r.date)]),
-      trailing: !isBlank(r.amount) ? { value: formatMoney(r.amount) } : undefined,
-    }),
+    searchKeys: ["note_no", "against_bill", "supplier_name"],
+    card: supplierNoteCard,
   },
   {
     key: "purchase-credit-notes",
@@ -1849,12 +1783,8 @@ const purchaseResources: ResourceConfig[] = [
     accent: P,
     emptyMessage: "No credit notes yet.",
     dateField: "date",
-    searchKeys: ["note_no", "against_bill"],
-    card: (r) => ({
-      title: pick(r, ["note_no"], `Note #${r.id}`),
-      subtitle: joinParts([pick(r, ["supplier_label"]), formatDate(r.date)]),
-      trailing: !isBlank(r.amount) ? { value: formatMoney(r.amount) } : undefined,
-    }),
+    searchKeys: ["note_no", "against_bill", "supplier_name"],
+    card: supplierNoteCard,
   },
   {
     key: "purchase-suppliers",
@@ -1872,6 +1802,24 @@ const purchaseResources: ResourceConfig[] = [
       trailing: !isBlank(r.credit_limit)
         ? { value: formatMoney(r.credit_limit), caption: "credit" }
         : undefined,
+    }),
+    children: [{ resourceKey: "purchase-shipping-addresses", fkParam: "supplier" }],
+  },
+  // A supplier's dispatch addresses — listed inside the supplier's detail, added there.
+  {
+    key: "purchase-shipping-addresses",
+    module: "purchase",
+    path: "/purchase/shipping-addresses/",
+    title: "Shipping Addresses",
+    singular: "Shipping Address",
+    icon: "map-marker-outline",
+    accent: P,
+    emptyMessage: "No shipping addresses.",
+    searchKeys: ["label", "contact_person", "mobile"],
+    card: (r) => ({
+      title: pick(r, ["label", "address"], `Address #${r.id}`),
+      subtitle: joinParts([pick(r, ["contact_person"]), pick(r, ["mobile"])]),
+      badge: r.is_default ? { label: "Default", tone: "success" } : undefined,
     }),
   },
   {

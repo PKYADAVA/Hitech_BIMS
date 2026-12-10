@@ -34,6 +34,8 @@ export interface Permissions {
   web_screens?: WebScreen[];
   /** Documents this user may send on WhatsApp ("bird_sale", ...). Absent from an older server. */
   whatsapp_modules?: string[];
+  /** Registers this user may print from. Absent from an older server. */
+  print_tabs?: string[];
 }
 
 export type ActionKind = keyof ModuleActions;

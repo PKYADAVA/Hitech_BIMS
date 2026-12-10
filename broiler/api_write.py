@@ -34,6 +34,7 @@ from . import views as web
 from . import views_gc_payment as gc_web
 from .models import (BirdSaleReceipt, BroilerBatch, DailyEntry, FarmerFarmSetupRequest,
                      FarmerGCPayment, FarmLocationCapture, MedicineVaccineEntry)
+from .api_print import GCSettlementPrintView
 from .services import gc_posting
 
 
@@ -471,6 +472,8 @@ class GCPaymentWriteView(V1ViewMixin, APIView):
 def write_urls() -> list:
     """URL patterns for the broiler document write endpoints."""
     return [
+        path("broiler/gc-settlements/print/<int:pk>", GCSettlementPrintView.as_view(),
+             name="broiler-gc-settlements-print"),
         path("broiler/bird-sale-receipts/save", BirdSaleReceiptWriteView.as_view(),
              name="broiler-receipts-save-new"),
         path("broiler/bird-sale-receipts/save/<int:pk>", BirdSaleReceiptWriteView.as_view(),

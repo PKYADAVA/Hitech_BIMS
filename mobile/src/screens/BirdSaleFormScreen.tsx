@@ -18,6 +18,7 @@ import { FormField } from "@/config/forms";
 import { reverseGeocode } from "@/domain/reverseGeocode";
 import { ModuleStackParams } from "@/navigation/types";
 import { queryClient } from "@/query/queryClient";
+import { usePickerOptions } from "@/query/usePickerOptions";
 import { usePermissionsStore } from "@/store/permissionsStore";
 import { makeStyles, radius, spacing, type, useTheme, withAlpha } from "@/theme";
 import { isEmpty, localDay } from "@/utils/format";
@@ -102,6 +103,12 @@ const F_SUPERVISOR: FormField = {
   optionsPath: "/hr/employees/?relieve=false", optionLabelKeys: ["full_name"], required: true,
 };
 
+/** The web form's last entry in the supervisor list: nobody on the employee list, so a name is typed. */
+const SUPERVISOR_OTHER = "__other__";
+const F_SUPERVISOR_OTHER: FormField = {
+  name: "lifting_supervisor_other", label: "Supervisor Name", type: "text", required: true,
+};
+
 /** The farm's open batches, as the picker's options. One is chosen for the
  *  user; more than one has to be asked, because a sale takes birds off
  *  whichever flock it names. */
@@ -146,7 +153,7 @@ const blankBlock = (): SaleBlock => ({
   values: {
     date: today(), doc_no: "", customer: "", farm: "", batch: "",
     birds: "", net_weight: "", rate: "",
-    lifting_supervisor: "", vehicle: "", driver: "", remarks: "",
+    lifting_supervisor: "", lifting_supervisor_other: "", vehicle: "", driver: "", remarks: "",
     latitude: "", longitude: "",
   },
   batches: [], farmerId: "", farmerName: "", balance: null,
@@ -181,7 +188,10 @@ export function BirdSaleFormScreen({ route, navigation }: Props) {
       birds: str(row.birds),
       net_weight: str(row.net_weight),
       rate: str(row.rate),
-      lifting_supervisor: str(row.lifting_supervisor),
+      // A sale saved with a typed name has no employee; it opens on "Other" with the name in its box.
+      lifting_supervisor: !row.lifting_supervisor && str(row.lifting_supervisor_other)
+        ? SUPERVISOR_OTHER : str(row.lifting_supervisor),
+      lifting_supervisor_other: row.lifting_supervisor ? "" : str(row.lifting_supervisor_other),
       vehicle: str(row.vehicle),
       driver: str(row.driver),
       remarks: str(row.remarks),
@@ -422,6 +432,7 @@ export function BirdSaleFormScreen({ route, navigation }: Props) {
       const fresh = blankBlock();
       fresh.values.date = prev.values.date;
       fresh.values.lifting_supervisor = prev.values.lifting_supervisor;
+      fresh.values.lifting_supervisor_other = prev.values.lifting_supervisor_other;
       fresh.values.vehicle = prev.values.vehicle;
       fresh.values.driver = prev.values.driver;
       fresh.values.latitude = prev.values.latitude;
@@ -446,6 +457,9 @@ export function BirdSaleFormScreen({ route, navigation }: Props) {
         if (isEmpty(b.values.rate) || num(b.values.rate) <= 0) e.rate = "Required";
         if (isEmpty(b.values.birds) || num(b.values.birds) <= 0) e.birds = "Required";
         if (isEmpty(b.values.lifting_supervisor)) e.lifting_supervisor = "Required";
+        else if (b.values.lifting_supervisor === SUPERVISOR_OTHER && isEmpty(b.values.lifting_supervisor_other.trim())) {
+          e.lifting_supervisor_other = "Required";
+        }
         if (isEmpty(b.values.vehicle)) e.vehicle = "Required";
         if (isEmpty(b.values.driver)) e.driver = "Required";
         // A farm running two flocks must be told which one; one open flock has
@@ -525,7 +539,10 @@ export function BirdSaleFormScreen({ route, navigation }: Props) {
     rate: b.values.rate || "0",
     // round_off and amount are derived in BirdSale.save(); sending them would
     // be ignored, and disagreeing with them would be worse.
-    lifting_supervisor: b.values.lifting_supervisor || null,
+    // Someone off the employee list is a typed name, never an id — and a listed employee carries no name.
+    lifting_supervisor: b.values.lifting_supervisor === SUPERVISOR_OTHER ? null : b.values.lifting_supervisor || null,
+    lifting_supervisor_other:
+      b.values.lifting_supervisor === SUPERVISOR_OTHER ? b.values.lifting_supervisor_other.trim() : "",
     vehicle: b.values.vehicle || "",
     driver: b.values.driver || "",
     remarks: b.values.remarks || "",
@@ -825,6 +842,13 @@ function SaleBlockView({
   const styles = useStyles();
   const { colors } = useTheme();
 
+  // The employee list, then the web form's closing "Other — type a name" for anyone not on it.
+  const employees = usePickerOptions(F_SUPERVISOR.optionsPath, F_SUPERVISOR.optionLabelKeys);
+  const supervisorField: FormField = {
+    ...F_SUPERVISOR,
+    options: [...employees.options, { value: SUPERVISOR_OTHER, label: "Other — type a name" }],
+  };
+
   // Mirrors BirdSale.save(). Round off is derived, not typed: a lifting is
   // billed to the rupee, the paise fall off the total, and Round Off records
   // what that cost or gained.
@@ -917,9 +941,14 @@ function SaleBlockView({
       </Section>
 
       <Section n={3} icon="truck" title="LIFTING & LOGISTICS">
-        <FormControl field={F_SUPERVISOR} value={b.values.lifting_supervisor}
+        <FormControl field={supervisorField} value={b.values.lifting_supervisor}
                      error={b.errors.lifting_supervisor}
                      onChange={(v) => onValue("lifting_supervisor", v)} />
+        {b.values.lifting_supervisor === SUPERVISOR_OTHER ? (
+          <FormControl field={F_SUPERVISOR_OTHER} value={b.values.lifting_supervisor_other}
+                       error={b.errors.lifting_supervisor_other}
+                       onChange={(v) => onValue("lifting_supervisor_other", v)} />
+        ) : null}
         <Pair>
           <FormControl field={F_VEHICLE} value={b.values.vehicle} error={b.errors.vehicle}
                        onChange={(v) => onValue("vehicle", v)} />

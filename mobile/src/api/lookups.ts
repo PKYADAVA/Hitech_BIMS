@@ -37,6 +37,17 @@ export const stockTransferStock = async (
     params: { location_type: locationType, location_id: locationId, item: itemId, date },
   })).data.data.stock;
 
+/** The stock an Inventory Adjustment's Stock box starts from at a location. */
+export const adjustmentStock = async (
+  locationType: string,
+  locationId: string,
+  itemId: string,
+  date: string
+): Promise<string> =>
+  (await http.get<Envelope<{ stock: string }>>("/inventory/adjustment-stock", {
+    params: { location_type: locationType, location_id: locationId, item: itemId, date },
+  })).data.data.stock;
+
 export interface FarmBatch {
   id: number;
   batch_name: string;

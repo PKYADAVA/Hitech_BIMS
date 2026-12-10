@@ -16,10 +16,16 @@ from account.api import register as register_account
 from account.api_write import write_urls as account_write_urls
 from account.models import ChartOfAccount
 from api.serializers import serializer_factory
-from inventory.api import (FarmBatchListView, StockTransferItemLookupView,
-                           StockTransferStockLookupView)
+from inventory.api import (AdjustmentStockLookupView, FarmBatchListView, StockTransferHistoryView,
+                           StockTransferItemLookupView, StockTransferStockLookupView)
 from broiler.api import BirdReceiptFilesView, BirdReceiptFiltersView, BirdSaleFiltersView
 from broiler.api import ChicksPlacementFilesView, ChicksPlacementFiltersView
+from hatchery.api import FILE_VIEWS as HATCHERY_FILE_VIEWS
+from inventory.api import FILE_VIEWS as INVENTORY_FILE_VIEWS
+from purchase.api import FILE_VIEWS as PURCHASE_FILE_VIEWS
+from purchase.api import GeneralPurchaseFiltersView
+from broiler.api import (GCPaymentFilesView, GCPaymentFiltersView, GCSettlementFilesView,
+                         GCSettlementFiltersView)
 from broiler.api import (DailyEntryFilesView, DailyEntryFiltersView, MedicineEntryFilesView,
                          MedicineEntryFiltersView)
 from broiler.api import FarmCaptureFiltersView, SetupRequestFilesView, SetupRequestFiltersView
@@ -55,6 +61,7 @@ from purchase.api import register as register_purchase
 from purchase.api_write import write_urls as purchase_write_urls
 from picklist.api import PicklistFieldConfigView
 from sales.api import CustomerBalanceView
+from sales.api import FILE_VIEWS as SALES_FILE_VIEWS
 from user.api import (AppVersionView, DashboardWidgetsView, MobileReportLinkView,
                       RoleMobileModuleView, RoleModuleView, RolesAccessView, RoleView,
                       UserCreateView, UserRolesView)
@@ -73,7 +80,9 @@ from notification.api import (
     SmsTransactionPreviewView,
     SmsTransactionSendView,
 )
-from notification.api_phone import BirdReceiptWhatsappView, BirdSaleWhatsappView
+from notification.api_phone import (BirdReceiptWhatsappView, BirdSaleWhatsappView,
+                                    ChickReceiptWhatsappView, ChickSaleWhatsappView,
+                                    DeliveryChallanWhatsappView)
 from notification.models import (SmsMessage, SmsSettings, SmsTemplate, WhatsappMessage,
                                  WhatsappTemplate)
 from purchase.models import Supplier
@@ -220,6 +229,9 @@ urlpatterns = [
     # What a customer owes, for a form raising a document against them.
     path("sales/customer-balance", CustomerBalanceView.as_view(),
          name="sales-customer-balance"),
+    *[path(f"sales/{register}/<int:pk>/attachments", view.as_view(),
+           name=f"sales-{register}-attachments")
+      for register, view in SALES_FILE_VIEWS.items()],
     # Bird Sale form: farm → active batch + owning farmer (declared before router).
     path("broiler/farm-lookup", BirdSaleFarmLookupView.as_view(), name="broiler-farm-lookup"),
     # Medicine/Vaccine Consumption: the two columns the phone form was missing.
@@ -249,6 +261,10 @@ urlpatterns = [
          name="inventory-stock-transfer-item"),
     path("inventory/stock-transfer-stock", StockTransferStockLookupView.as_view(),
          name="inventory-stock-transfer-stock"),
+    path("inventory/stock-transfers/<int:pk>/history", StockTransferHistoryView.as_view(),
+         name="inventory-stock-transfer-history"),
+    path("inventory/adjustment-stock", AdjustmentStockLookupView.as_view(),
+         name="inventory-adjustment-stock"),
     path("inventory/farm-batches", FarmBatchListView.as_view(), name="inventory-farm-batches"),
     # Chicks Placement form: the two pickers the phone has no list endpoint for.
     path("broiler/chicks-sources", ChicksSourceListView.as_view(), name="broiler-chicks-sources"),
@@ -278,6 +294,24 @@ urlpatterns = [
     path("reports/petty-expense", PettyExpenseReportView.as_view(), name="report-petty-expense"),
     path("reports/petty-cash", PettyCashStatementReportView.as_view(), name="report-petty-cash"),
     path("broiler/bird-sale-filters", BirdSaleFiltersView.as_view(), name="bird-sale-filters"),
+    *[path(f"hatchery/{register}/<int:pk>/attachments", view.as_view(),
+           name=f"hatchery-{register}-files")
+      for register, view in HATCHERY_FILE_VIEWS.items()],
+    *[path(f"purchase/{register}/<int:pk>/attachments", view.as_view(),
+           name=f"purchase-{register}-files")
+      for register, view in PURCHASE_FILE_VIEWS.items()],
+    *[path(f"inventory/{register}/<int:pk>/attachments", view.as_view(),
+           name=f"inventory-{register}-files")
+      for register, view in INVENTORY_FILE_VIEWS.items()],
+    path("purchase/general-purchase-filters", GeneralPurchaseFiltersView.as_view(),
+         name="general-purchase-filters"),
+    path("broiler/gc-settlement-filters", GCSettlementFiltersView.as_view(),
+         name="gc-settlement-filters"),
+    path("broiler/gc-settlements/<int:pk>/attachments", GCSettlementFilesView.as_view(),
+         name="gc-settlement-files"),
+    path("broiler/gc-payment-filters", GCPaymentFiltersView.as_view(), name="gc-payment-filters"),
+    path("broiler/gc-payments/<int:pk>/attachments", GCPaymentFilesView.as_view(),
+         name="gc-payment-files"),
     path("broiler/chicks-placement-filters", ChicksPlacementFiltersView.as_view(),
          name="chicks-placement-filters"),
     path("broiler/chicks-placement/<int:pk>/attachments", ChicksPlacementFilesView.as_view(),
@@ -298,6 +332,13 @@ urlpatterns = [
     path("broiler/bird-receipt-filters", BirdReceiptFiltersView.as_view(), name="bird-receipt-filters"),
     path("broiler/bird-sale-receipts/<int:pk>/attachments", BirdReceiptFilesView.as_view(),
          name="bird-receipt-files"),
+    # The last part names the document as the web's send does.
+    path("whatsapp/document/sales/<int:doc_id>", ChickSaleWhatsappView.as_view(),
+         name="whatsapp-document-sales"),
+    path("whatsapp/document/chick_receipt/<int:doc_id>", ChickReceiptWhatsappView.as_view(),
+         name="whatsapp-document-chick-receipt"),
+    path("whatsapp/document/dispatch/<int:doc_id>", DeliveryChallanWhatsappView.as_view(),
+         name="whatsapp-document-dispatch"),
     path("whatsapp/document/bird_receipt/<int:doc_id>", BirdReceiptWhatsappView.as_view(),
          name="whatsapp-document-bird-receipt"),
     path("whatsapp/document/bird_sale/<int:doc_id>", BirdSaleWhatsappView.as_view(),

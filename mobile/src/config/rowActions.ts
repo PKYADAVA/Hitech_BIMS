@@ -16,10 +16,12 @@ import { RecordAction } from "@/components/RecordCard";
  */
 export type RowActionNavigate = (
   screen: "SupervisorTripForm" | "FarmCaptureFill" | "BirdSalePhotos" | "HatchSettingForm"
-    | "SendWhatsapp" | "RecordFiles",
+    | "SendWhatsapp" | "RecordFiles" | "DocumentPrint" | "ChickSaleForm" | "GeneralPurchaseForm"
+    | "TransactionHistory",
   params: {
     row?: Row; ending?: boolean; completing?: boolean; module?: string;
     path?: string; listPath?: string; title?: string; hint?: string;
+    action?: "print" | "share"; fromChallan?: number; copy?: boolean;
   },
 ) => void;
 
@@ -33,6 +35,12 @@ export interface RowActionPerms {
   upload?: boolean;
   /** The document type, when the record may be sent on WhatsApp. */
   whatsapp?: string;
+  /** Print and Share, on the lists that have a printed document. */
+  print?: boolean;
+  /** Raising a chick sale, for the challan's Convert. */
+  convert?: boolean;
+  /** Relieving an employee: Edit on the Employee list, which the read-only register itself never offers. */
+  relieve?: boolean;
 }
 
 /**
@@ -151,6 +159,102 @@ function customerWhatsappAction(row: Row, navigate: RowActionNavigate, module: s
   };
 }
 
+/** The register's Print, and its Share as PDF or image. */
+function printActions(row: Row, navigate: RowActionNavigate, path: string, number: unknown): RecordAction[] {
+  const open = (action: "print" | "share") => () => navigate("DocumentPrint", {
+    path: `/${path}/print/${row.id}`, title: String(number ?? "Document"), action,
+  });
+  return [
+    { key: "print", label: "Print", icon: "printer-outline", onPress: open("print") },
+    { key: "share", label: "Share", icon: "share-variant-outline", onPress: open("share") },
+  ];
+}
+
+/** A challan becomes a chick sale once; after that the web shows a lock. */
+function convertAction(row: Row, navigate: RowActionNavigate): RecordAction {
+  const done = !!row.converted_bill_no;
+  return {
+    key: "convert",
+    label: done ? "Converted" : "Convert",
+    icon: done ? "lock-outline" : "file-document-edit-outline",
+    disabled: done,
+    onPress: () => navigate("ChickSaleForm", { fromChallan: Number(row.id) }),
+  };
+}
+
+/** A new purchase started from this one — the web's Duplicate. Nothing is saved until it is saved. */
+const duplicateAction = (row: Row, navigate: RowActionNavigate): RecordAction => ({
+  key: "duplicate",
+  label: "Duplicate",
+  icon: "content-copy",
+  onPress: () => navigate("GeneralPurchaseForm", { row, copy: true }),
+});
+
+/** Who added and edited the record, and when — the web list's Transaction History icon. */
+const historyAction = (row: Row, navigate: RowActionNavigate, path: string, number: unknown): RecordAction => ({
+  key: "history",
+  label: "History",
+  icon: "history",
+  onPress: () => navigate("TransactionHistory", {
+    path: `/${path}/${row.id}/history`, title: `History · ${number ?? ""}`,
+  }),
+});
+
+/** Send the record on WhatsApp; the server says who it would go to. */
+const sendAction = (row: Row, navigate: RowActionNavigate, module: string): RecordAction => ({
+  key: "whatsapp",
+  label: "WhatsApp",
+  icon: "whatsapp",
+  onPress: () => navigate("SendWhatsapp", { row, module }),
+});
+
+/**
+ * The order of each web list's Action column, where it is not simply View, Edit,
+ * Delete. The phone's View stays first.
+ */
+const PRINTED = ["view", "print", "share", "upload", "whatsapp", "edit", "convert", "delete"];
+const EDIT_FIRST = ["view", "edit", "upload", "whatsapp", "delete"];
+const UPLOAD_FIRST = ["view", "upload", "whatsapp", "edit", "delete"];
+const ACTION_ORDER: Record<string, string[] | undefined> = {
+  "hatchery-delivery-challans": PRINTED,
+  "hatchery-chick-sales": PRINTED,
+  "broiler-bird-sales": EDIT_FIRST,
+  "hatchery-chick-sale-receipts": EDIT_FIRST,
+  "broiler-chicks-placement": EDIT_FIRST,
+  "purchase-general-purchases": ["view", "edit", "upload", "whatsapp", "duplicate", "delete"],
+  "purchase-chicks-purchases": EDIT_FIRST,
+  "purchase-supplier-payments": EDIT_FIRST,
+  "sales-receipts": EDIT_FIRST,
+  "broiler-sale-receipts": UPLOAD_FIRST,
+  "broiler-gc-payments": UPLOAD_FIRST,
+  "hatchery-egg-purchases": UPLOAD_FIRST,
+  "hatchery-egg-gradings": UPLOAD_FIRST,
+  "hatchery-tray-settings": UPLOAD_FIRST,
+  "hatchery-hatch-entries": UPLOAD_FIRST,
+  "purchase-debit-notes": UPLOAD_FIRST,
+  "purchase-credit-notes": UPLOAD_FIRST,
+  "sales-invoices": UPLOAD_FIRST,
+  "sales-customer-debit-notes": UPLOAD_FIRST,
+  "sales-customer-credit-notes": UPLOAD_FIRST,
+  "inventory-stock-transfers": ["view", "history", "upload", "whatsapp", "edit", "delete"],
+  "inventory-medicine-transfers": UPLOAD_FIRST,
+  "inventory-adjustments": UPLOAD_FIRST,
+  "inventory-stock-issues": UPLOAD_FIRST,
+  "inventory-stock-receives": UPLOAD_FIRST,
+};
+
+/** A card's actions in its web list's order. */
+export function orderActions(resourceKey: string, actions: RecordAction[]): RecordAction[] {
+  const order = ACTION_ORDER[resourceKey];
+  if (!order) return actions;
+  // A request to change stands where the change itself would.
+  const at = (a: RecordAction) => {
+    const i = order.indexOf(a.key.replace(/^request-/, ""));
+    return i < 0 ? order.length : i;
+  };
+  return [...actions].sort((a, b) => at(a) - at(b));
+}
+
 /** Papers added to a record already filed, on the screen that lists and takes them. */
 function filesAction(
   navigate: RowActionNavigate,
@@ -164,13 +268,45 @@ function filesAction(
   };
 }
 
+/** Registers that take files the same way: their address and number column. */
+const FILE_REGISTERS: Record<string, { path: string; number: string } | undefined> = {
+  "inventory-stock-transfers": { path: "inventory/stock-transfers", number: "trnum" },
+  "inventory-medicine-transfers": { path: "inventory/medicine-transfers", number: "trnum" },
+  "inventory-adjustments": { path: "inventory/adjustments", number: "trnum" },
+  "inventory-stock-issues": { path: "inventory/stock-issues", number: "trnum" },
+  "inventory-stock-receives": { path: "inventory/stock-receives", number: "trnum" },
+  "hatchery-egg-purchases": { path: "hatchery/egg-purchases", number: "transaction_no" },
+  "hatchery-egg-gradings": { path: "hatchery/egg-gradings", number: "transaction_no" },
+  "hatchery-tray-settings": { path: "hatchery/tray-settings", number: "setting_no" },
+  "hatchery-hatch-entries": { path: "hatchery/hatch-entries", number: "transaction_no" },
+  "hatchery-delivery-challans": { path: "hatchery/delivery-challans", number: "challan_no" },
+  "hatchery-chick-sales": { path: "hatchery/chick-sales", number: "bill_no" },
+  "hatchery-chick-sale-receipts": { path: "hatchery/chick-sale-receipts", number: "receipt_no" },
+  "purchase-general-purchases": { path: "purchase/general-purchases", number: "purchase_no" },
+  "purchase-chicks-purchases": { path: "purchase/chicks-purchases", number: "purchase_no" },
+  "purchase-supplier-payments": { path: "purchase/supplier-payments", number: "payment_no" },
+  "purchase-debit-notes": { path: "purchase/debit-notes", number: "note_no" },
+  "purchase-credit-notes": { path: "purchase/credit-notes", number: "note_no" },
+  "sales-invoices": { path: "sales/invoices", number: "invoice_no" },
+  "sales-receipts": { path: "sales/receipts", number: "receipt_no" },
+  "sales-customer-debit-notes": { path: "sales/customer-debit-notes", number: "note_no" },
+  "sales-customer-credit-notes": { path: "sales/customer-credit-notes", number: "note_no" },
+};
+
 export function extraRowActions(
   resourceKey: string,
   row: Row,
   navigate: RowActionNavigate,
   perms: RowActionPerms,
-  handlers?: { clearLocation?: (row: Row) => void },
+  handlers?: { clearLocation?: (row: Row) => void; relieve?: (row: Row) => void },
 ): RecordAction[] {
+  if (resourceKey === "hr-employees") {
+    // The web list's Relieve: gone once the employee has left.
+    return perms.relieve && handlers?.relieve && !row.relieve ? [{
+      key: "relieve", label: "Relieve", icon: "account-cancel-outline", danger: true,
+      onPress: () => handlers.relieve!(row),
+    }] : [];
+  }
   if (resourceKey === "hr-supervisor-trips") {
     return perms.edit || perms.add ? [endTripAction(row, navigate)] : [];
   }
@@ -194,6 +330,52 @@ export function extraRowActions(
     })] : [];
     if (perms.whatsapp) out.push(customerWhatsappAction(row, navigate, perms.whatsapp));
     return out;
+  }
+  const register = FILE_REGISTERS[resourceKey];
+  if (register) {
+    const out: RecordAction[] = perms.print
+      ? printActions(row, navigate, register.path, row[register.number]) : [];
+    if (perms.add && perms.upload !== false) {
+      out.push(filesAction(navigate, {
+        path: `/${register.path}/${row.id}/attachments`,
+        listPath: `/${register.path}/`,
+        title: `Attachments · ${row[register.number] ?? ""}`,
+        hint: "Pictures and PDF.",
+      }));
+    }
+    if (perms.whatsapp) out.push(sendAction(row, navigate, perms.whatsapp));
+    if (resourceKey === "purchase-general-purchases" && perms.add) {
+      out.push(duplicateAction(row, navigate));
+    }
+    if (resourceKey === "inventory-stock-transfers") {
+      out.push(historyAction(row, navigate, register.path, row[register.number]));
+    }
+    if (resourceKey === "hatchery-delivery-challans" && perms.convert) {
+      out.push(convertAction(row, navigate));
+    }
+    return out;
+  }
+  if (resourceKey === "broiler-gc-settlements") {
+    // The farmer's printed settlement: Print and Share, then the scans filed against it.
+    const out: RecordAction[] = perms.print
+      ? printActions(row, navigate, "broiler/gc-settlements", row.settlement_code) : [];
+    if (perms.add && perms.upload !== false) {
+      out.push(filesAction(navigate, {
+        path: `/broiler/gc-settlements/${row.id}/attachments`,
+        listPath: "/broiler/gc-settlements/",
+        title: `Attachments · ${row.settlement_code ?? ""}`,
+        hint: "Scans of the farm register. Pictures and PDF.",
+      }));
+    }
+    return out;
+  }
+  if (resourceKey === "broiler-gc-payments") {
+    return perms.add && perms.upload !== false ? [filesAction(navigate, {
+      path: `/broiler/gc-payments/${row.id}/attachments`,
+      listPath: "/broiler/gc-payments/",
+      title: `Payment Proof · ${row.payment_no ?? ""}`,
+      hint: "Bank slip, UPI screenshot or scanned cheque. Pictures and PDF.",
+    })] : [];
   }
   if (resourceKey === "broiler-daily-entries") {
     return perms.add && perms.upload !== false ? [filesAction(navigate, {

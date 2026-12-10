@@ -5,6 +5,7 @@ import {
   lineIsBlank,
   openingStrip,
   chargeIcon,
+  farmWiseTotals,
   transferChargeQuery,
   transferChargeTileStrip,
 } from "./transferCharge";
@@ -121,5 +122,32 @@ describe("a line nobody has filled in yet", () => {
   it("is not blank once either is set", () => {
     expect(lineIsBlank({ charge_type: "3", total_amount: "" })).toBe(false);
     expect(lineIsBlank({ charge_type: "", total_amount: "500" })).toBe(false);
+  });
+});
+
+
+describe("farmWiseTotals", () => {
+  const farms = [
+    { farm_id: 1, farm_name: "Green Valley Farm" },
+    { farm_id: 2, farm_name: "Test Farm DE" },
+  ];
+
+  it("adds every line's share per farm, split by charge type", () => {
+    const rows = farmWiseTotals(farms, [
+      { type: "Transport", shares: [{ farm_id: 1, amount: 250 }, { farm_id: 2, amount: 250 }] },
+      { type: "Loading", shares: [{ farm_id: 1, amount: 100 }] },
+      { type: "Transport", shares: [{ farm_id: 2, amount: 50 }] },
+    ]);
+    expect(rows[0]).toEqual({
+      farm_id: 1, farm_name: "Green Valley Farm", total: 350,
+      byType: [{ type: "Transport", amount: 250 }, { type: "Loading", amount: 100 }],
+    });
+    expect(rows[1].total).toBe(300);
+    expect(rows[1].byType).toEqual([{ type: "Transport", amount: 300 }]);
+  });
+
+  it("keeps a farm with nothing allocated yet at zero, and ignores a farm that is not on the trip", () => {
+    const rows = farmWiseTotals(farms, [{ type: "Toll", shares: [{ farm_id: 99, amount: 40 }] }]);
+    expect(rows.map((r) => r.total)).toEqual([0, 0]);
   });
 });

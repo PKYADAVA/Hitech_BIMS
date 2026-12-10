@@ -2143,10 +2143,24 @@ class BroilerDiseaseAPI(BaseAPIView):
         except Exception as e:
             return self.handle_exception(e)
 
-    def post(self, request) -> JsonResponse:
+    def post(self, request, id: Optional[int] = None) -> JsonResponse:
         try:
             data = request.POST
             image = request.FILES.get("image")
+            if id:
+                # The Edit form posts here (broiler_disease/<id>/update/). A
+                # picture is replaced only when a new one is chosen; leaving the
+                # file box empty keeps the stored one.
+                with transaction.atomic():
+                    broiler_disease = BroilerDisease.objects.get(id=id)
+                    for field in ("disease_code", "disease_name", "symptoms", "diagnosis"):
+                        if field in data:
+                            setattr(broiler_disease, field, data[field])
+                    if image:
+                        broiler_disease.image = image
+                    broiler_disease.save()
+                    cache.delete("broiler_disease_list")
+                return JsonResponse({"message": "BroilerDisease updated"})
             with transaction.atomic():
                 BroilerDisease.objects.create(
                     disease_code=data["disease_code"],

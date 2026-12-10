@@ -31,7 +31,7 @@ from rest_framework.views import APIView
 from api.permissions import DocumentPermission
 from api.viewsets import V1ViewMixin
 
-from .models import EmployeeAdvance, EmployeePayment, SupervisorTrip, SupervisorTripVisit
+from .models import Employee, EmployeeAdvance, EmployeePayment, SupervisorTrip, SupervisorTripVisit
 from .api_phone import MyAttendancePunchView, MyAttendanceView
 
 # Fields the phone may set directly. Everything else on the trip — the number,
@@ -385,6 +385,113 @@ class EmployeePaymentWriteView(V1ViewMixin, APIView):
         return Response({"deleted": True})
 
 
+class EmployeePaymentFormDataView(V1ViewMixin, APIView):
+    """GET /api/v1/hr/employee-payment-form[?record=<id>] — what the web Add Employee Payment page
+    is rendered with: the next number, the employees (not relieved) and locations the user may
+    use, the payment modes with the codes each allows, and every Bank/Cash code."""
+
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "employee_payment_list"
+
+    def get(self, request):
+        from hr import views as web
+        from user.services.record_reach import records_in_reach
+        from .models import Employee
+
+        raw = request.query_params.get("record") or ""
+        record = None
+        if raw.isdigit():
+            record = records_in_reach(request.user, EmployeePayment.objects.all()).filter(pk=raw).first()
+            if record is None:
+                raise NotFound("Employee payment not found.")
+        ctx = web._employee_payment_form_context(request.user, record)
+        employees = ctx["employees"]
+        if record is not None:
+            # A payment keeps showing an employee who has since left.
+            employees = employees | Employee.objects.filter(
+                pk__in=record.lines.values_list("employee_id", flat=True))
+        from account.services.bank_cash import payment_mode_map
+        return Response({
+            "next_payment_no": ctx["next_payment_no"] or "",
+            "locations": [{"id": w.id, "name": w.name} for w in ctx["locations"]],
+            "employees": [{"id": e.id, "name": e.full_name} for e in employees.distinct().order_by("full_name")],
+            "modes": list(ctx["payment_modes"]),
+            "mode_codes": payment_mode_map("payment"),
+            "accounts": [{"id": a.id, "label": str(a)} for a in ctx["accounts"]],
+        })
+
+
+class EmployeeAdvanceFormDataView(V1ViewMixin, APIView):
+    """GET /api/v1/hr/employee-advance-form — what the web Add Employee Advance page is rendered
+    with: the employees (not relieved), locations, payment modes with their codes, every code."""
+
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "employee_advance_list"
+
+    def get(self, request):
+        from hr import views as web
+        from account.services.bank_cash import payment_mode_map
+        from .models import Employee
+
+        raw = request.query_params.get("record") or ""
+        record = None
+        if raw.isdigit():
+            record = EmployeeAdvance.objects.filter(pk=raw).first()
+            if record is None:
+                raise NotFound("Employee advance not found.")
+        ctx = web._employee_advance_form_context(request.user, record)
+        employees = ctx["employees"]
+        if record is not None:
+            employees = employees | Employee.objects.filter(pk=record.employee_id)
+        return Response({
+            "next_advance_no": ctx["next_advance_no"] or "",
+            "locations": [{"id": w.id, "name": w.name} for w in ctx["locations"]],
+            "employees": [{"id": e.id, "name": e.full_name} for e in employees.distinct().order_by("full_name")],
+            "modes": list(ctx["payment_modes"]),
+            "mode_codes": payment_mode_map("payment"),
+            "accounts": [{"id": a.id, "label": str(a)} for a in ctx["accounts"]],
+        })
+
+
+class EmployeeLoginsView(V1ViewMixin, APIView):
+    """GET /api/v1/hr/employee-logins[?record=<id>] — the logins the Add/Edit Employee page offers:
+    those nobody else holds, plus the employee's own when ``record`` names one. A plain list, so the
+    app's drop-down reads it like any other. Needs View on the Employee list."""
+
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "employee_list"
+
+    def get(self, request):
+        from .views import available_logins
+
+        employee = None
+        if request.query_params.get("record"):
+            employee = Employee.objects.filter(pk=request.query_params["record"]).first()
+        return Response([{"id": u.pk, "username": u.username, "full_name": u.get_full_name()}
+                         for u in available_logins(employee)])
+
+
+class EmployeeRelieveView(V1ViewMixin, APIView):
+    """POST /api/v1/hr/employees/<pk>/relieve — the web Employee list's Relieve button: the
+    employee stops being offered for payroll, payments and advances. Needs Edit on the list."""
+
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "employee_list"
+    record_model = Employee
+
+    def post(self, request, pk):
+        from user.services.record_reach import records_in_reach
+
+        employee = records_in_reach(request.user, Employee.objects.all()).filter(pk=pk).first()
+        if employee is None:
+            raise NotFound("Employee not found.")
+        if employee.relieve:
+            raise ValidationError("Employee is already relieved.")
+        employee.relieve = True
+        employee.save()
+        return Response({"id": employee.id, "relieve": True, "message": "Employee relieved successfully."})
+
+
 def _load_employee_advance(o) -> dict:
     return {
         "header": {"date": _text(o.date), "location": _text(o.location_id)},
@@ -577,6 +684,13 @@ def write_urls() -> list:
              name="hr-employee-payments-save-new"),
         path("hr/employee-payments/save/<int:pk>", EmployeePaymentWriteView.as_view(),
              name="hr-employee-payments-save"),
+        path("hr/employee-logins", EmployeeLoginsView.as_view(), name="hr-employee-logins"),
+        path("hr/employees/<int:pk>/relieve", EmployeeRelieveView.as_view(),
+             name="hr-employee-relieve"),
+        path("hr/employee-payment-form", EmployeePaymentFormDataView.as_view(),
+             name="hr-employee-payment-form"),
+        path("hr/employee-advance-form", EmployeeAdvanceFormDataView.as_view(),
+             name="hr-employee-advance-form"),
         path("hr/employee-advances/save", EmployeeAdvanceWriteView.as_view(),
              name="hr-employee-advances-save-new"),
         path("hr/employee-advances/save/<int:pk>", EmployeeAdvanceWriteView.as_view(),

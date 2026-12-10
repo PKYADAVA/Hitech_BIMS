@@ -129,3 +129,38 @@ class BirdSalePartialUpdateTests(TestCase):
         }, content_type="application/json")
         self.assertEqual(response.status_code, 400)
         self.assertIn(b"Customer is required", response.content)
+
+
+class LiftingSupervisorTests(TestCase):
+    """The supervisor is an employee picked from the list or a name typed by hand — never both (as on the web)."""
+
+    setUp = BirdSalePartialUpdateTests.setUp
+    patch = BirdSalePartialUpdateTests.patch
+
+    def employee(self):
+        from hr.models import Employee
+        return Employee.objects.create(full_name="Ramesh Kumar", relieve=False)
+
+    def test_a_typed_name_is_kept_when_nobody_is_picked(self):
+        response = self.patch({"lifting_supervisor": None, "lifting_supervisor_other": "  Ramesh (contractor)  "})
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        self.sale.refresh_from_db()
+        self.assertIsNone(self.sale.lifting_supervisor_id)
+        self.assertEqual(self.sale.lifting_supervisor_other, "Ramesh (contractor)")
+
+    def test_a_picked_employee_clears_any_typed_name(self):
+        emp = self.employee()
+        self.sale.lifting_supervisor_other = "Old name"
+        self.sale.save()
+        response = self.patch({"lifting_supervisor": emp.pk, "lifting_supervisor_other": "Ignored"})
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        self.sale.refresh_from_db()
+        self.assertEqual(self.sale.lifting_supervisor_id, emp.pk)
+        self.assertEqual(self.sale.lifting_supervisor_other, "")
+
+    def test_a_write_that_names_neither_leaves_the_supervisor_alone(self):
+        self.sale.lifting_supervisor_other = "Ramesh (contractor)"
+        self.sale.save()
+        self.assertEqual(self.patch({"lift_place": "Somewhere"}).status_code, 200)
+        self.sale.refresh_from_db()
+        self.assertEqual(self.sale.lifting_supervisor_other, "Ramesh (contractor)")

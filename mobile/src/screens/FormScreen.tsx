@@ -71,6 +71,8 @@ export function FormScreen({ route, navigation }: Props) {
         v[coord] = isEmpty(row?.[coord]) ? "" : String(row?.[coord]);
       }
     }
+    // Boxes with no field on the record, such as an address split into its parts.
+    if (row && schema.seed) Object.assign(v, schema.seed(row));
     return v;
   }, [schema, row]);
 
@@ -284,7 +286,7 @@ export function FormScreen({ route, navigation }: Props) {
     <KeyboardAwareScrollView style={styles.screen} contentContainerStyle={styles.content}>
         {formError ? <Text style={styles.formError}>{formError}</Text> : null}
 
-        {groupFields(fields).map((chunk, i) => {
+        {groupFields(fields.filter((f) => !f.hidden)).map((chunk, i) => {
           const control = (f: FormField) => (
             <View key={f.name} style={chunk.length > 1 ? styles.groupCell : undefined}>
               <FormControl

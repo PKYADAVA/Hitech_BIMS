@@ -12,11 +12,14 @@ Registered under ``/api/v1/inventory/…`` by :func:`register` (called from
 """
 from __future__ import annotations
 
+from decimal import Decimal
+
 from django.db.models import Q
 from rest_framework import serializers
 
 from api.serializers import serializer_factory
 from api.viewsets import dated_filter, register_model
+from broiler.api import _WebFilesView
 
 from .item_families import filter_by_item_family
 
@@ -98,6 +101,68 @@ class StockTransferStockLookupView(V1ViewMixin, APIView):
         return Response(json.loads(stock_transfer_stock_lookup(request).content))
 
 
+class AdjustmentStockLookupView(V1ViewMixin, APIView):
+    """GET /api/v1/inventory/adjustment-stock?location_type=&location_id=&item=
+    &date=<iso> — the opening stock the Inventory Adjustment grid's Stock box
+    starts from. Calls the web form's own lookup, so the two cannot disagree.
+    """
+
+    from api.permissions import DocumentPermission
+
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "inventory_adjustment_list"
+
+    def get(self, request):
+        import json
+
+        from inventory.views import inventory_adjustment_stock_lookup
+
+        return Response(json.loads(inventory_adjustment_stock_lookup(request).content))
+
+
+class StockTransferHistoryView(V1ViewMixin, APIView):
+    """GET /api/v1/inventory/stock-transfers/<pk>/history — the Transaction
+    History a Stock Transfer's card shows: who added and edited it, and when.
+
+    The rows come from the same function as the website's printed report, so the
+    two cannot list different events. Only a transfer the user can see is shown.
+    """
+
+    from api.permissions import DocumentPermission
+
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "stock_transfer_list"
+    record_model = StockTransfer
+
+    def get(self, request, pk: int):
+        from rest_framework.exceptions import NotFound
+
+        from user.services.record_reach import records_in_reach
+
+        from . import views
+
+        transfer = records_in_reach(request.user, StockTransfer.objects.all()).filter(pk=pk).first()
+        if transfer is None:
+            raise NotFound("That transfer was not found.")
+        rows = views.stock_transfer_history_rows(transfer)
+        return Response({
+            "number": transfer.trnum,
+            "rows": [{
+                "sl_no": r["sl_no"],
+                "activity": r["activity_type"],
+                "date": str(r["date"]),
+                "mortality": str(r["mortality"]),
+                "culls": str(r["culls"]),
+                "quantity": str(r["quantity"]),
+                "rate": str(r["rate"]),
+                "amount": str(r["amount"].quantize(Decimal("0.01"))),
+                "changed": sorted(r["changed"]),
+                "when": r["log"].created_at.isoformat(),
+                "user": r["log"].actor_label or "",
+            } for r in rows],
+        })
+
+
 class StockTransferSerializer(serializer_factory(StockTransfer)):
     """A transfer with the papers filed on it and, for a placement, its source."""
 
@@ -113,6 +178,32 @@ class StockTransferSerializer(serializer_factory(StockTransfer)):
 class _WithFiles:
     def get_queryset(self):
         return super().get_queryset().prefetch_related("attachments")
+
+
+class _Files(_WebFilesView):
+    view_name = ""
+
+    def web_view(self, pk):
+        from . import views
+
+        return getattr(views, self.view_name)
+
+
+def _files_view(model, tab, view_name):
+    return type(f"{model.__name__}FilesView", (_Files,),
+                {"tab_code": tab, "record_model": model, "view_name": view_name})
+
+
+#: path segment -> the view adding files to that register's records (the website's Upload).
+FILE_VIEWS = {
+    "stock-transfers": _files_view(StockTransfer, "stock_transfer_list", "stock_transfer_attachments"),
+    "medicine-transfers": _files_view(
+        MedicineTransfer, "medicine_transfer_list", "medicine_transfer_attachments"),
+    "adjustments": _files_view(
+        InventoryAdjustment, "inventory_adjustment_list", "inventory_adjustment_attachments"),
+    "stock-issues": _files_view(StockIssue, "stock_issue_list", "stock_issue_attachments"),
+    "stock-receives": _files_view(StockReceive, "stock_receive_list", "stock_receive_attachments"),
+}
 
 
 def _either_warehouse(qs, value):

@@ -172,6 +172,65 @@ class SalaryComponentRules(ProtectedDeleteMixin):
                          "deleted; deactivate it instead.")
 
 
+class EmployeeSerializer(serializer_factory(
+        Employee, exclude=["employee_id"], read_only=["relieve"])):
+    """The web's Add/Edit Employee: the same required boxes and the same checks.
+
+    The checks are hr.validation.validate_employee_data, the function the web's edit page uses, so a
+    value the website refuses is refused here in the same words. Relieving is its own action and the
+    Employee ID is generated, so neither can be set from a form. The login link is limited to logins
+    nobody else holds, as the web's picker is: a OneToOne taken over silently unscopes its old holder.
+    """
+
+    # The website offers Married, Single and Divorced; the model's own list is shorter. Take what the
+    # website takes rather than refuse a value it has always saved.
+    marital_status = serializers.CharField(max_length=10, required=False, allow_null=True, allow_blank=True)
+
+    def validate(self, attrs):
+        from .validation import validate_employee_data
+        from .views import available_logins
+
+        def value(name):
+            """What the saved record would hold: the new value, else the one already there."""
+            if name in attrs:
+                return getattr(attrs[name], "pk", attrs[name])
+            if not self.instance:
+                return None
+            return getattr(self.instance, "warehouse_id" if name == "warehouse" else name, None)
+
+        merged = {name: value(name) for name in (
+            "full_name", "warehouse", "personal_contact", "emergency_contact",
+            "aadhar_number", "pan_card", "salary")}
+        ok, message = validate_employee_data(merged)
+        if not ok:
+            raise serializers.ValidationError(message)
+        login = attrs.get("user")
+        if login is not None and not available_logins(self.instance).filter(pk=login.pk).exists():
+            raise serializers.ValidationError({"user": "That login already belongs to another employee."})
+        # As the web saves it: a licence number means nothing without a licence.
+        licensed = attrs.get("driving_license", getattr(self.instance, "driving_license", False))
+        if not licensed:
+            attrs["driving_license_no"] = None
+        return attrs
+
+
+class EmployeeRules:
+    """An employee with payments, advances, payroll or leave on record cannot be deleted from the phone.
+
+    The website deletes the row and everything hanging off it. For money that is not something a
+    phone should do; the employee is Relieved instead, which keeps the history.
+    """
+
+    def perform_destroy(self, instance):
+        for relation in Employee._meta.related_objects:
+            if relation.one_to_many or relation.one_to_one:
+                if relation.related_model._default_manager.filter(**{relation.field.name: instance}).exists():
+                    raise serializers.ValidationError(
+                        "This employee has payments, attendance or other records and cannot be deleted. "
+                        "Relieve the employee instead.")
+        super().perform_destroy(instance)
+
+
 class GroupSerializer(serializer_factory(Group)):
     """The web's Employee Group: the group, and which of its branch's employees are in it."""
 
@@ -235,8 +294,9 @@ def register(router) -> None:
                    serializer=SupervisorTripVisitSerializer,
                    ordering=["checked_in_at", "id"])
 
-    # --- Employees (read-only: user link + many fields) -----------------
-    register_model(router, "hr/employees", Employee, read_only=True,
+    # --- Employees: the web's Add/Edit Employee, with its own checks ----
+    register_model(router, "hr/employees", Employee, serializer=EmployeeSerializer,
+                   mixins=(EmployeeRules,),
                    search_fields=["full_name", "pan_card", "aadhar_number"],
                    ordering=["full_name"])
 

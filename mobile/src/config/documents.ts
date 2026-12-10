@@ -8,7 +8,8 @@
  * `<name>_id`, and `<name>_batch` — and the per-document `build()` folds the
  * header + items into the exact payload each web API expects.
  */
-import { farmBatches, stockTransferItem, stockTransferStock } from "@/api/lookups";
+import { adjustmentStock, farmBatches, stockTransferItem, stockTransferStock } from "@/api/lookups";
+import type { RowInfoSpec } from "./rowInfo";
 
 export type DocFieldType =
   | "text" | "date" | "time" | "decimal" | "number" | "select" | "toggle" | "location"
@@ -118,6 +119,8 @@ export interface DocConfig {
     on: string[];
     run: (row: Dict, header: Dict) => Promise<Dict>;
   };
+  /** The read-only Unit and Stock boxes the web grid shows beside each item. See rowInfo.ts. */
+  rowInfo?: RowInfoSpec;
   /** The rows may be left empty (an egg grading with no hatch items). */
   linesOptional?: boolean;
   build: (header: Dict, items: Dict[]) => Record<string, unknown>;
@@ -132,6 +135,12 @@ export interface DocConfig {
 /* ------------------------------- helpers -------------------------------- */
 
 const has = (v: unknown) => v !== undefined && v !== null && String(v).trim() !== "";
+/** The item's unit and the stock at a place, shown but never typed. */
+const fUnit = (): DocField => ({ name: "uom_label", label: "Unit", type: "readonly", placeholder: "auto" });
+const fStock = (): DocField => ({ name: "stock_label", label: "Stock", type: "readonly", placeholder: "auto" });
+const itemUnit = async (item: string, date: string) => (await stockTransferItem(item, date)).unit || "";
+/** Add puts stock in, Deduct takes it out — the two values the server stores. */
+const adjustmentEffect = (r: Dict) => (r.adjustment_type === "Deduct" ? -1 : 1) * (Number(r.quantity) || 0);
 /** Read a `location` field's three keys off a values dict. */
 const loc = (v: Dict, name: string) => ({
   type: v[`${name}_type`] || "warehouse",
@@ -156,6 +165,12 @@ const fItem = (): DocField => ({
 });
 const fQty = (): DocField => ({ name: "quantity", label: "Quantity", type: "decimal", required: true });
 const fRate = (): DocField => ({ name: "rate", label: "Rate", type: "decimal" });
+const fRateRequired = (): DocField => ({ ...fRate(), required: true });
+/** The web grid's Amount column: quantity x rate, shown and never sent. */
+const fAmountShown = (): DocField => ({ name: "amount_label", label: "Amount", type: "readonly" });
+const amountOf = (row: Record<string, string>) => ({
+  amount_label: ((Number(row.quantity) || 0) * (Number(row.rate) || 0)).toFixed(2),
+});
 const fRemarks = (): DocField => ({ name: "remarks", label: "Remarks", type: "text" });
 const fDate = (): DocField => ({ name: "date", label: "Date", type: "date", required: true });
 const fAccount = (name = "chart_of_account", label = "Account", required = false): DocField => ({
@@ -547,14 +562,22 @@ export const DOCUMENTS: Record<string, DocConfig> = {
     header: [
       fDate(),
       { name: "dc_no", label: "DC No.", type: "text" },
-      fLoc("from", "From"),
-      fLoc("to", "To"),
-      { name: "vehicle_no", label: "Vehicle No.", type: "text" },
+      fLoc("from", "From Location"),
+      fLoc("to", "To Location"),
+      { name: "vehicle_no", label: "Vehicle", type: "text" },
       { name: "driver_name", label: "Driver", type: "text" },
       { name: "transport_cost", label: "Transport Cost", type: "decimal" },
-      fAccount("paid_by", "Paid By (Account)"),
+      fAccount("paid_by", "Paid By"),
     ],
-    itemFields: [fItem(), fQty(), fRate(), fRemarks()],
+    itemFields: [fItem(), fQty(), fRate(), fRemarks(), fStock()],
+    // What is at the From location, less each line already taken from it.
+    rowInfo: {
+      stock: {
+        at: (h) => { const l = loc(h, "from"); return l.id ? { type: l.type, id: String(l.id) } : null; },
+        opening: stockTransferStock,
+        effect: (r) => -(Number(r.quantity) || 0),
+      },
+    },
     build: (h, items) => {
       const from = loc(h, "from");
       const to = loc(h, "to");
@@ -578,7 +601,7 @@ export const DOCUMENTS: Record<string, DocConfig> = {
     },
   },
 
-  // Inventory Adjustment — single location header + Add/Less item lines.
+  // Inventory Adjustment — single location header + Add/Deduct item lines.
   "inventory-adjustments": {
     resourceKey: "inventory-adjustments",
     title: "Inventory Adjustment",
@@ -587,19 +610,31 @@ export const DOCUMENTS: Record<string, DocConfig> = {
     header: [
       fDate(),
       { name: "bill_no", label: "Bill No.", type: "text" },
-      fLoc("loc", "Location"),
-      fAccount(),
+      fLoc("loc", "Location/Warehouse"),
+      fAccount("chart_of_account", "Chart of Account", true),
     ],
     itemFields: [
       fItem(),
+      fUnit(),
       {
-        name: "adjustment_type", label: "Type", type: "toggle", required: true,
-        options: [{ value: "Add", label: "Add" }, { value: "Less", label: "Less" }],
+        name: "adjustment_type", label: "Add/Deduct", type: "toggle", required: true,
+        options: [{ value: "Add", label: "Add" }, { value: "Deduct", label: "Deduct" }],
       },
       fQty(),
-      fRate(),
+      fRateRequired(),
+      fAmountShown(),
       fRemarks(),
+      fStock(),
     ],
+    rowInfo: {
+      unit: true,
+      stock: {
+        at: (h) => { const l = loc(h, "loc"); return l.id ? { type: l.type, id: String(l.id) } : null; },
+        opening: adjustmentStock,
+        effect: adjustmentEffect,
+      },
+    },
+    compute: amountOf,
     build: (h, items) => {
       const l = loc(h, "loc");
       return {
@@ -628,8 +663,10 @@ export const DOCUMENTS: Record<string, DocConfig> = {
     title: "Stock Issue",
     savePath: "/inventory/stock-issues/save",
     itemTitle: "Issued Items",
-    header: [fDate(), fAccount()],
-    itemFields: [fItem(), fLoc("loc", "From Location"), fQty(), fRate(), fRemarks()],
+    header: [fDate(), fAccount("chart_of_account", "Chart of Account", true)],
+    itemFields: [fItem(), fUnit(), fQty(), fRateRequired(), fAmountShown(), fLoc("loc", "Location"), fRemarks()],
+    rowInfo: { unit: true },
+    compute: amountOf,
     build: (h, items) => ({
       date: h.date,
       chart_of_account: h.chart_of_account || null,
@@ -729,7 +766,7 @@ export const DOCUMENTS: Record<string, DocConfig> = {
       fSupplier(true),
       fText("bill_no", "Bill No."),
       { name: "item", label: "Item", type: "select", optionsPath: "/broiler/chick-items",
-        optionLabelKeys: ["description", "item_code"] },
+        optionLabelKeys: ["description", "item_code"], required: true },
       { ...fText("vehicle_no", "Vehicle"), half: true },
       { ...fText("driver_name", "Driver"), half: true },
       fFreightType(),
@@ -1023,8 +1060,10 @@ export const DOCUMENTS: Record<string, DocConfig> = {
     title: "Stock Receive",
     savePath: "/inventory/stock-receives/save",
     itemTitle: "Received Items",
-    header: [fDate(), fAccount()],
-    itemFields: [fItem(), fLoc("loc", "Into Location"), fQty(), fRate(), fRemarks()],
+    header: [fDate(), fAccount("chart_of_account", "Chart of Account", true)],
+    itemFields: [fItem(), fUnit(), fQty(), fRateRequired(), fAmountShown(), fLoc("loc", "Location"), fRemarks()],
+    rowInfo: { unit: true },
+    compute: amountOf,
     build: (h, items) => ({
       date: h.date,
       chart_of_account: h.chart_of_account || null,

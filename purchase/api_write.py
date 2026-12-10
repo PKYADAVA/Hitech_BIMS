@@ -27,7 +27,7 @@ from api.permissions import MODEL_TABS, DocumentPermission
 from api.viewsets import V1ViewMixin
 
 from . import views as web
-from .models import ChicksPurchase, GeneralPurchase, SupplierPayment
+from .models import ChicksPurchase, CreditNote, DebitNote, GeneralPurchase, SupplierPayment
 
 
 class _ShimRequest:
@@ -265,8 +265,58 @@ _WRITE_VIEWS = [
 ]
 
 
+class SupplierPaymentFormDataView(V1ViewMixin, APIView):
+    """GET /api/v1/purchase/supplier-payment-form[?record=<id>] — what the web Add Payment page is
+    rendered with: the next number, the suppliers and locations the user may use, the payment
+    modes with the codes each allows, and every Bank/Cash code."""
+
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "payment_list"
+
+    def get(self, request):
+        from account.services.bank_cash import active_payment_modes, bank_cash_accounts, payment_mode_map
+        from user.services.record_reach import records_in_reach
+        from user.services.scoping import suppliers_for, warehouse_choices
+        from .models import Supplier
+
+        raw = request.query_params.get("record") or ""
+        record = None
+        if raw.isdigit():
+            record = records_in_reach(request.user, SupplierPayment.objects.all()).filter(pk=raw).first()
+            if record is None:
+                raise NotFound("Payment not found.")
+        suppliers = suppliers_for(request.user, Supplier.objects.order_by("name"))
+        if record is not None:
+            suppliers = suppliers | Supplier.objects.filter(
+                pk__in=record.lines.values_list("supplier_id", flat=True))
+        return Response({
+            "next_payment_no": "" if record else SupplierPayment._next_payment_no(),
+            "locations": [{"id": w.id, "name": w.name} for w in warehouse_choices(request.user, record)],
+            "suppliers": [{"id": x.id, "name": x.name} for x in suppliers.distinct().order_by("name")],
+            "modes": list(active_payment_modes("payment")),
+            "mode_codes": payment_mode_map("payment"),
+            "accounts": [{"id": a.id, "label": str(a)} for a in bank_cash_accounts()],
+        })
+
+
+# Debit / Credit Notes: the web grid's own row rules, one note per row, as the Sales notes.
+def _purchase_note_views():
+    from sales.api_write import _make_note_form_view, _make_note_view
+    out = []
+    for suffix, model, tab in (("debit-notes", DebitNote, "debit_note_list"),
+                               ("credit-notes", CreditNote, "credit_note_list")):
+        out.append((suffix, _make_note_view(model, tab, party="supplier", apply=web._apply_note_row),
+                    _make_note_form_view(model, tab, party="supplier")))
+    return out
+
+
 def write_urls() -> list:
-    urls = []
+    urls = [path("purchase/supplier-payment-form", SupplierPaymentFormDataView.as_view(),
+                 name="purchase-supplier-payment-form")]
+    for suffix, write, form in _purchase_note_views():
+        urls.append(path(f"purchase/{suffix}/save", write.as_view(), name=f"purchase-{suffix}-save-new"))
+        urls.append(path(f"purchase/{suffix}/save/<int:pk>", write.as_view(), name=f"purchase-{suffix}-save"))
+        urls.append(path(f"purchase/{suffix[:-1]}-form", form.as_view(), name=f"purchase-{suffix[:-1]}-form"))
     for suffix, view in _WRITE_VIEWS:
         urls.append(path(f"purchase/{suffix}/save", view.as_view(),
                          name=f"purchase-{suffix}-save-new"))

@@ -45,6 +45,7 @@ export type ModuleStackParams = {
   SendWhatsapp: { module: string; row: Row };
   /** Files on one record: what is filed, and add more. */
   RecordFiles: { path: string; listPath: string; title: string; hint: string };
+  TransactionHistory: { path: string; title: string };
   /** Bespoke Bird Receipt form (customer/farmer toggle). */
   BirdSaleReceiptForm: { mode: "create" | "edit"; row?: Row; propose?: boolean };
   /**
@@ -95,10 +96,32 @@ export type ModuleStackParams = {
   /** `row` corrects a saved egg purchase, loaded fresh (its list row is only
    *  a summary — item_names, not the full item rows this form edits). */
   EggPurchaseForm: { row?: Row; propose?: boolean } | undefined;
+  /** `row` corrects a saved delivery challan, loaded fresh with its items. */
+  DeliveryChallanForm: { row?: Row; propose?: boolean } | undefined;
+  /** `row` corrects a saved sales invoice, loaded fresh with its items. */
+  SalesInvoiceForm: { row?: Row; propose?: boolean } | undefined;
+  /** `row` corrects one saved receipt; a new one takes any number of payments. */
+  SalesReceiptForm: { row?: Row; propose?: boolean } | undefined;
+  ChickReceiptForm: { row?: Row; propose?: boolean } | undefined;
+  /** Each row is a note of its own on the web grid; `row` corrects one saved note. */
+  CustomerDebitNoteForm: { row?: Row; propose?: boolean } | undefined;
+  CustomerCreditNoteForm: { row?: Row; propose?: boolean } | undefined;
+  DebitNoteForm: { row?: Row; propose?: boolean } | undefined;
+  CreditNoteForm: { row?: Row; propose?: boolean } | undefined;
+  /** `row` reopens a saved payment with all its lines. */
+  SupplierPaymentForm: { row?: Row; propose?: boolean } | undefined;
+  EmployeePaymentForm: { row?: Row; propose?: boolean } | undefined;
+  EmployeeAdvanceForm: { row?: Row; propose?: boolean } | undefined;
+  /** `row` corrects a saved chick sale, loaded fresh with its items;
+   *  `fromChallan` starts one from a delivery challan. */
+  ChickSaleForm: { row?: Row; propose?: boolean; fromChallan?: number } | undefined;
+  /** A document as the ERP prints it; `path` is its print address. */
+  /** A saved document fetched from `path`, or a page already built here (`html`), such as an unsaved invoice's preview. */
+  DocumentPrint: { path?: string; html?: string; title: string; action: "print" | "share" | "preview" };
   /** `row` corrects a saved general purchase, loaded fresh — same reason as
    *  EggPurchaseForm, plus the destination toggle and TDS/bag fields the
    *  list's summary row doesn't carry. */
-  GeneralPurchaseForm: { row?: Row; propose?: boolean } | undefined;
+  GeneralPurchaseForm: { row?: Row; propose?: boolean; copy?: boolean } | undefined;
   /** `row` corrects a saved hatch setting, loaded fresh — its list row is only
    *  a summary, not the full egg-intake/hatcher-output/sales-line rows this
    *  form edits. `completing` opens the same form with every already-filled

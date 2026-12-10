@@ -242,6 +242,8 @@ class PermissionsView(APIView):
             user_has_any_matrix_config,
         )
         from user.services.mobile_access import governed_tabs, phone_configured
+        from broiler.api_print import PRINT_TABS as BROILER_PRINT_TABS
+        from hatchery.api_print import PRINT_TABS
 
         u = request.user
         unrestricted = bool(_user_is_unrestricted(u))
@@ -395,6 +397,8 @@ class PermissionsView(APIView):
             "module_actions": module_actions,
             "tab_actions": tab_actions,
             "web_screens": web_screens,
+            # The registers this user may print from, for the cards' Print and Share.
+            "print_tabs": sorted(tab for tab in (*PRINT_TABS, *BROILER_PRINT_TABS) if user_can(u, tab, "print")),
             # The documents this user may send on WhatsApp, for the cards' button.
             "whatsapp_modules": sorted(
                 module for module in SEND_COLUMNS["whatsapp"]["screens"].values()

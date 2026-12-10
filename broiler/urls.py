@@ -64,6 +64,7 @@ urlpatterns = [
     path('broiler_disease/', BroilerDiseaseAPI.as_view(), name='broiler_disease_list'),
     path('broiler_disease/<int:id>/', BroilerDiseaseAPI.as_view(), name='broiler_disease_detail'),
     path('create-broiler-disease/', BroilerDiseaseAPI.as_view(), name='broiler_disease_create'),  # For creating new broiler disease    
+    path('broiler_disease/<int:id>/update/', BroilerDiseaseAPI.as_view(), name='broiler_disease_update'),  # For updating a broiler disease
     path('broiler_disease/<int:id>/delete/', BroilerDiseaseAPI.as_view(), name='broiler_disease_delete'), # For deleting broiler disease
 
     path('broiler-farm-shed/', BroilerFarmShedTemplateView.as_view(), name='broiler_farm_shed'),
