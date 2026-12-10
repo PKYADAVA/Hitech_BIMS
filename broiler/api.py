@@ -17,6 +17,7 @@ from decimal import Decimal
 from urllib.parse import quote
 
 from django.core.cache import cache
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
@@ -748,6 +749,9 @@ class DailyEntrySerializer(serializer_factory(DailyEntry)):
 
         attrs = super().validate(attrs)
         self._already_filed, self._take_phone_figures = None, False
+        # How far from the farm is worked out here, never taken from the client.
+        attrs.pop("distance_from_farm_m", None)
+        attrs.pop("away_from_farm", None)
         # One tidy, comma-separated string whichever way the names arrive.
         if "diseases" in attrs:
             attrs["diseases"] = clean_diseases(attrs["diseases"])
@@ -783,12 +787,41 @@ class DailyEntrySerializer(serializer_factory(DailyEntry)):
             if not self._take_phone_figures:
                 return attrs                    # the same figures: nothing to do
 
+        self._check_geofence(attrs, existing)
+
         # DRF does not run Model.clean, so the same guards are called here. Both
         # doors have to be shut: the phone posts through this serializer and the
         # web form through full_clean, and a rule enforced on one of them is a
         # rule the other route walks straight past.
         self._check_rules(attrs, existing or self.instance)
         return attrs
+
+    def _check_geofence(self, attrs, existing):
+        """Where the entry is being made from — see services.entry_geofence.
+
+        Judged on a new entry, when the farm changes, or when a position comes
+        with the edit; an edit that brings none is left as it was saved.
+        """
+        from .services.entry_geofence import apply_to_entry
+
+        request = self.context.get("request")
+        farm = attrs.get("farm") or getattr(self.instance, "farm", None)
+        if request is None or farm is None:
+            return
+        saved = self.instance or existing
+        sent = (attrs.get("entry_latitude") is not None
+                and attrs.get("entry_longitude") is not None)
+        if not (saved is None or sent or farm != saved.farm):
+            return
+        probe = DailyEntry()
+        try:
+            apply_to_entry(probe, request.user, farm,
+                           attrs.get("entry_latitude"), attrs.get("entry_longitude"))
+        except DjangoValidationError as error:
+            raise serializers.ValidationError({"non_field_errors": error.messages})
+        if probe.distance_from_farm_m is not None or probe.away_from_farm:
+            attrs["distance_from_farm_m"] = probe.distance_from_farm_m
+            attrs["away_from_farm"] = probe.away_from_farm
 
     def _require_farm(self, farm):
         """The same farm limit the web forms apply."""

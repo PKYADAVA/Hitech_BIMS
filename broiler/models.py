@@ -1251,6 +1251,14 @@ class DailyEntry(models.Model):
                                        help_text="GPS latitude where the entry was recorded")
     entry_longitude = models.FloatField(null=True, blank=True,
                                         help_text="GPS longitude where the entry was recorded")
+    distance_from_farm_m = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="How far from the farm's recorded position the entry was made, "
+                  "in metres. Set only while the Daily Entry geofence is on.")
+    away_from_farm = models.BooleanField(
+        default=False,
+        help_text="Saved from beyond the allowed distance (or with no position) "
+                  "while the geofence was set to flag rather than refuse.")
 
     entry_by = models.ForeignKey('auth.User', on_delete=models.SET_NULL, null=True, blank=True,
                                  related_name='broiler_daily_entries')
@@ -3573,6 +3581,70 @@ class FarmerGCPaymentAttachment(models.Model):
 
     def __str__(self):
         return f"{self.payment.payment_no} — {self.file.name.rsplit('/', 1)[-1]}"
+
+
+class DailyEntryGeofenceSettings(models.Model):
+    """The company-wide rule for where, and from where, a Daily Entry may be made.
+
+    When on, a farm's Daily Entry needs the farm's own position to be on file
+    and the entry to be made within ``radius_m`` of it. ``mode`` says what
+    happens beyond that: refuse the save, or save it flagged. Who it applies to
+    is set per person in :class:`DailyEntryGeofenceUserRule`; this row is what
+    anyone left on "Follow company" gets.
+    """
+
+    MODE_BLOCK = "block"
+    MODE_FLAG = "flag"
+    MODE_CHOICES = [(MODE_BLOCK, _("Block the save")),
+                    (MODE_FLAG, _("Save, but flag it"))]
+
+    enabled = models.BooleanField(default=False)
+    radius_m = models.PositiveIntegerField(
+        default=500, validators=[MinValueValidator(10), MaxValueValidator(50000)],
+        help_text=_("How close to the farm an entry has to be made, in metres."))
+    mode = models.CharField(max_length=10, choices=MODE_CHOICES, default=MODE_BLOCK)
+    modified_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Daily Entry Geofence Settings")
+        verbose_name_plural = _("Daily Entry Geofence Settings")
+
+    def __str__(self):
+        return "Daily Entry Geofence Settings"
+
+    @classmethod
+    def get_solo(cls):
+        obj, _created = cls.objects.get_or_create(pk=1)
+        return obj
+
+
+class DailyEntryGeofenceUserRule(models.Model):
+    """One person's own geofence rule, over the company setting.
+
+    ``rule`` is Follow company (the default — no row is needed for that), On, or
+    Off. A radius or mode left empty falls back to the company's.
+    """
+
+    RULE_FOLLOW, RULE_ON, RULE_OFF = "follow", "on", "off"
+    RULE_CHOICES = [(RULE_FOLLOW, _("Follow company")), (RULE_ON, _("On")),
+                    (RULE_OFF, _("Off"))]
+
+    user = models.OneToOneField('auth.User', on_delete=models.CASCADE,
+                                related_name='daily_entry_geofence_rule')
+    rule = models.CharField(max_length=10, choices=RULE_CHOICES, default=RULE_FOLLOW)
+    radius_m = models.PositiveIntegerField(
+        null=True, blank=True,
+        validators=[MinValueValidator(10), MaxValueValidator(50000)])
+    mode = models.CharField(max_length=10, blank=True,
+                            choices=DailyEntryGeofenceSettings.MODE_CHOICES)
+    modified_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Daily Entry Geofence User Rule")
+        verbose_name_plural = _("Daily Entry Geofence User Rules")
+
+    def __str__(self):
+        return f"{self.user} — {self.get_rule_display()}"
 
 
 class GCPostingSettings(models.Model):

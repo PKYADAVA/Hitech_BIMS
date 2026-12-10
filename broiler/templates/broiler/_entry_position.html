@@ -1,0 +1,18 @@
+{# Where a Daily Entry is being made from, for the geofence rule. Only asks the browser when the rule applies to this person. #}
+{{ geofence_active|json_script:"geofence-active" }}
+<script>
+// Resolves to {entry_latitude, entry_longitude}, or {} when the rule is off for
+// this person, the browser has no location, or the person said no. The server
+// decides what an entry with no position means (refuse or flag).
+function entryPosition() {
+  let on = false;
+  try { on = JSON.parse(document.getElementById('geofence-active').textContent) === true; } catch (e) {}
+  if (!on || !navigator.geolocation) return Promise.resolve({});
+  return new Promise(resolve => {
+    navigator.geolocation.getCurrentPosition(
+      p => resolve({ entry_latitude: p.coords.latitude, entry_longitude: p.coords.longitude }),
+      () => resolve({}),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
+  });
+}
+</script>

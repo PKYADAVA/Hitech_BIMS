@@ -5,6 +5,22 @@ import type { CardView } from "./catalog";
 const text = (value: unknown) => (isEmpty(value) ? "" : String(value));
 const count = (value: unknown) => (isEmpty(value) ? "" : formatNumber(value));
 
+/**
+ * How far from the farm the entry was made, once the company has the Daily
+ * Entry geofence on. "Away" marks one saved from beyond the allowed distance.
+ */
+export function fromFarm(r: Row): string {
+  const metres = r.distance_from_farm_m;
+  const away = r.away_from_farm === true;
+  const far = isEmpty(metres)
+    ? ""
+    : Number(metres) >= 1000
+      ? `${(Number(metres) / 1000).toFixed(1)} km`
+      : `${Number(metres)} m`;
+  if (!far) return away ? "Away (no position)" : "";
+  return away ? `${far} (Away)` : far;
+}
+
 export function entryPictures(r: Row): NonNullable<CardView["pictures"]> {
   const files = (Array.isArray(r.files) ? r.files : []) as { url?: string; label?: string }[];
   return files.filter((f) => f.url).map((f) => ({ url: String(f.url), label: f.label || "Attachment" }));
@@ -24,6 +40,7 @@ export function dailyEntryCard(r: Row): CardView {
 
   // The day's diseases, when any were noted — the web register's two columns.
   fields.push(["Disease", text(r.diseases)], ["Disease Remarks", text(r.disease_remarks)]);
+  fields.push(["From Farm", fromFarm(r)]);
 
   const figures: [string, string][] = [
     ["Age", count(r.age_days)],

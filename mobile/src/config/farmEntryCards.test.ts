@@ -27,6 +27,15 @@ describe("the Daily Entries card", () => {
       .toEqual(["Feed 1", "Qty 1 (kg)"]);
   });
 
+  it("says how far from the farm an entry was made, and when it was away", () => {
+    const from = (extra: object) =>
+      dailyEntryCard({ ...row, ...extra }).fields?.find((f) => f.label === "From Farm")?.value;
+    expect(from({})).toBeUndefined();
+    expect(from({ distance_from_farm_m: 320, away_from_farm: false })).toBe("320 m");
+    expect(from({ distance_from_farm_m: 2200, away_from_farm: true })).toBe("2.2 km (Away)");
+    expect(from({ distance_from_farm_m: null, away_from_farm: true })).toBe("Away (no position)");
+  });
+
   it("keeps remarks and who entered it off the card", () => {
     expect(JSON.stringify(dailyEntryCard(row))).not.toMatch(/asha|"ok"/);
   });

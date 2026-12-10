@@ -1,6 +1,7 @@
 # broiler/urls.py
 from django.urls import path
 from . import views
+from . import geofence_views
 from . import views_route_planner as route_planner
 from . import views_gc_payment as gc_payment
 from . import views_farmer_ledger as farmer_ledger
@@ -64,6 +65,7 @@ urlpatterns = [
     path('broiler_disease/', BroilerDiseaseAPI.as_view(), name='broiler_disease_list'),
     path('broiler_disease/<int:id>/', BroilerDiseaseAPI.as_view(), name='broiler_disease_detail'),
     path('create-broiler-disease/', BroilerDiseaseAPI.as_view(), name='broiler_disease_create'),  # For creating new broiler disease    
+    path('daily-entry-geofence/', geofence_views.geofence_page, name='daily_entry_geofence'),
     path('broiler_disease/<int:id>/update/', BroilerDiseaseAPI.as_view(), name='broiler_disease_update'),  # For updating a broiler disease
     path('broiler_disease/<int:id>/delete/', BroilerDiseaseAPI.as_view(), name='broiler_disease_delete'), # For deleting broiler disease
 

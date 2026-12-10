@@ -38,6 +38,7 @@ from account.models import ChartOfAccount
 from .services import gc_posting
 from .services.open_batches import entry_farms, farm_ids_with_open_batch
 from .services.entry_diseases import clean_diseases, disease_details
+from .services.entry_geofence import apply_to_entry as apply_geofence, rule_for
 from inventory.models import Item, Warehouse
 from sales.models import Customer
 from hatchery_master.models import Hatchery
@@ -2635,6 +2636,7 @@ def _daily_entry_to_dict(row):
         "feed_2_qty": str(row.feed_2_qty), "feed_2_stock": str(row.feed_2_stock),
         "avg_weight_gms": str(row.avg_weight_gms), "remarks": row.remarks,
         "diseases": row.diseases, "disease_remarks": row.disease_remarks,
+        "distance_from_farm_m": row.distance_from_farm_m, "away_from_farm": row.away_from_farm,
         "is_active": row.is_batch_active,
         "entry_by": row.entry_by.username if row.entry_by_id else "",
         "entry_time": timezone.localtime(row.entry_time).strftime("%Y-%m-%d %H:%M") if row.entry_time else "",
@@ -2796,6 +2798,7 @@ def _apply_daily_entry_row(instance, row, entry_date, user, default_farm_id=None
             raise ValidationError(
                 "This farm has more than one open batch. Choose the batch.")
         batch = _resolve_batch(farm_id, chosen)
+    farm_moved = bool(instance.pk) and instance.farm_id != farm_id
     instance.date = entry_date
     instance.farm_id = farm_id
     instance.batch = batch
@@ -2825,6 +2828,16 @@ def _apply_daily_entry_row(instance, row, entry_date, user, default_farm_id=None
         instance.diseases = clean_diseases(row.get("diseases"))
     if "disease_remarks" in row:
         instance.disease_remarks = str(row.get("disease_remarks") or "").strip()[:255]
+    sent_position = (row.get("entry_latitude") not in (None, "")
+                     and row.get("entry_longitude") not in (None, ""))
+    if sent_position:
+        instance.entry_latitude = float(row["entry_latitude"])
+        instance.entry_longitude = float(row["entry_longitude"])
+    # Where it was made from. An edit that brings no position and stays on the
+    # same farm is not judged again — the entry keeps what it was saved with.
+    if not instance.pk or farm_moved or sent_position:
+        apply_geofence(instance, user, BroilerFarm.objects.get(pk=farm_id),
+                       instance.entry_latitude, instance.entry_longitude)
     if not instance.pk:
         instance.entry_by = user
     prev1 = DailyEntry.previous_stock(farm_id, instance.feed_1_id, entry_date, instance.pk)
@@ -3087,6 +3100,7 @@ class SingleBatchDailyEntryFormTemplateView(View):
             # page, and the whole master offered Day Old Chicks among them.
             "items": _form_feed_items(id),
             "disease_details": disease_details(),
+            "geofence_active": rule_for(request.user).active,
             "today": timezone.localdate().isoformat(),
             # The register's Edit action loads this same page (in a modal
             # iframe) in edit mode for one saved row. request_mode mirrors the
@@ -3112,6 +3126,7 @@ class DailyEntryFormTemplateView(View):
             # page, and the whole master offered Day Old Chicks among them.
             "items": _form_feed_items(id),
             "disease_details": disease_details(),
+            "geofence_active": rule_for(request.user).active,
             "today": timezone.localdate().isoformat(),
             # The register's Edit action loads this same page (in a modal
             # iframe) in edit mode for one saved row. request_mode mirrors the

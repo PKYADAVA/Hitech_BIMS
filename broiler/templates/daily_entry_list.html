@@ -237,6 +237,14 @@ $(function () {
   // The day's photographs — mortality, culls, feed — as thumbnails: the first
   // two, then a count of the rest. The strip opens the full-size set.
   const photosById = {};
+  function fromFarmCell(r) {
+    // How far from the farm the entry was made — only filled while the
+    // Daily Entry geofence is on. "Away" is an entry saved from beyond the limit.
+    const m = r.distance_from_farm_m;
+    const text = m === null || m === undefined ? "" : (m >= 1000 ? (m / 1000).toFixed(1) + " km" : m + " m");
+    const away = r.away_from_farm ? ' <span class="badge bg-warning text-dark" title="Made away from the farm">Away</span>' : "";
+    return (text || (r.away_from_farm ? "No position" : "-")) + away;
+  }
   function photoCell(r) {
     const photos = r.photos || [];
     if (!photos.length) return '<span class="text-muted">—</span>';
@@ -370,6 +378,7 @@ $(function () {
         <td>${Number(r.avg_weight_gms).toFixed(2)}</td>
         <td>${escapeHtml(r.diseases) || "-"}</td>
         <td>${escapeHtml(r.disease_remarks) || "-"}</td>
+        <td class="text-nowrap">${fromFarmCell(r)}</td>
         <td>${escapeHtml(r.entry_by) || "-"}</td>
         <td class="text-center text-nowrap">${photoCell(r)}</td>
         <td class="text-center text-nowrap">${attachCell(r)}
@@ -389,7 +398,7 @@ $(function () {
             <tr>
               <th class="ds-mid">Date</th><th>Trnum</th><th>Age</th><th>Mortality</th><th>Culls</th>
               <th>Feed 1</th><th class="ds-num">Qty 1</th><th>Feed 2</th><th class="ds-num">Qty 2</th>
-              <th>Avg Wt. (Gms)</th><th>Disease</th><th>Disease Remarks</th><th>Entry By</th><th class="text-center">Photos</th>
+              <th>Avg Wt. (Gms)</th><th>Disease</th><th>Disease Remarks</th><th>From Farm</th><th>Entry By</th><th class="text-center">Photos</th>
               <th class="text-center">Attachments</th><th class="ds-mid text-center">Action</th>
             </tr>
           </thead>

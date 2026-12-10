@@ -186,6 +186,7 @@
 {% block js %}
 {% include 'broiler/_feed_plan_panel.html' %}
 {% include 'broiler/_disease_cell.html' %}
+{% include 'broiler/_entry_position.html' %}
 <script src="{% static 'js/change_requests.js' %}"></script>
 <script>
 const EDIT_ID = {{ edit_id|default:"null" }};
@@ -1033,6 +1034,10 @@ get('daily-entry-form').addEventListener('submit', async function (e) {
     window.bimsAlert('Select a Batch on every row.');
     return;
   }
+
+  // Where it is being made from — only a new entry; an edit keeps what it was saved with.
+  const where = EDIT_ID ? {} : await entryPosition();
+  rows.forEach(r => Object.assign(r, where));
 
   if (EDIT_ID) {
     if (REQUEST_MODE) {
