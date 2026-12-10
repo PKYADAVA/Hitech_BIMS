@@ -38,6 +38,7 @@
     <div class="page-header-subtitle">Backfill multiple days for one farm/batch in a single session</div>
   </div>
   <div class="page-header-right">
+    {% if request.user.is_superuser %}<a class="btn btn-outline-secondary" href="{% url 'daily_entry_geofence' %}" title="Where Daily Entries may be made from"><i class="fas fa-location-crosshairs"></i> Geofence</a>{% endif %}
     {% if page_perms.add %}<a class="btn btn-primary" href="{% url 'daily_entry_single_add' %}"><i class="fas fa-plus"></i> Add</a>{% endif %}
   </div>
 </div>
