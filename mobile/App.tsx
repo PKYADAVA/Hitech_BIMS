@@ -6,6 +6,7 @@ import { StatusBar } from "expo-status-bar";
 import React, { useEffect, useRef } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
+import { LocationGate } from "@/components/LocationGate";
 import { LockGate } from "@/components/LockGate";
 import { OfflineBar } from "@/components/OfflineBar";
 import { OtaGate } from "@/components/OtaGate";
@@ -123,6 +124,7 @@ export default function App() {
             <OfflineBar />
             <UpdateGate />
             <OtaGate />
+            <LocationGate />
             <RootNavigator />
           </LockGate>
         </PersistQueryClientProvider>

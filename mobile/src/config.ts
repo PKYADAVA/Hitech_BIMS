@@ -131,3 +131,10 @@ export const REQUEST_TIMEOUT_MS = 20000;
  *  what was actually built. */
 export const APP_VERSION: string = Constants.expoConfig?.version ?? "0.0.0";
 export const APP_VERSION_CODE: number = Constants.expoConfig?.android?.versionCode ?? 0;
+
+/**
+ * Whether the phone must have location (GPS) switched on, and allowed for this
+ * app, before it can be used. On by default; a build made with
+ * EXPO_PUBLIC_REQUIRE_LOCATION=0 does without it (a desk device, a test build).
+ */
+export const REQUIRE_LOCATION: boolean = process.env.EXPO_PUBLIC_REQUIRE_LOCATION !== "0";
