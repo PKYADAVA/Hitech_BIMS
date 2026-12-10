@@ -16,6 +16,17 @@ describe("the Daily Entries card", () => {
     expect(card.pictures).toEqual([{ url: "/media/a.jpg", label: "Mortality" }]);
   });
 
+  it("shows the diseases and their remarks only on a day that has them", () => {
+    const sick = dailyEntryCard({ ...row, diseases: "Newcastle, IBD", disease_remarks: "isolated one shed" });
+    expect(sick.fields).toEqual([
+      { label: "Feed 1", value: "Starter" }, { label: "Qty 1 (kg)", value: "40" },
+      { label: "Disease", value: "Newcastle, IBD" },
+      { label: "Disease Remarks", value: "isolated one shed" },
+    ]);
+    expect(dailyEntryCard({ ...row, diseases: "", disease_remarks: null }).fields?.map((f) => f.label))
+      .toEqual(["Feed 1", "Qty 1 (kg)"]);
+  });
+
   it("keeps remarks and who entered it off the card", () => {
     expect(JSON.stringify(dailyEntryCard(row))).not.toMatch(/asha|"ok"/);
   });

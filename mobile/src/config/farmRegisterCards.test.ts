@@ -1,7 +1,7 @@
 import { farmCaptureCard } from "./farmCaptureCard";
 import { setupRequestCard } from "./setupRequestCard";
 
-describe("the Farm Location & Photos card", () => {
+describe("the Farm Geo Positioning & Photos card", () => {
   it("counts the files and pictures only the photos, not the identity papers", () => {
     const card = farmCaptureCard({
       id: 1, capture_no: "C-1", date: "2026-12-01", farm_label: "Farm A", farmer_label: "Asha",
@@ -13,7 +13,7 @@ describe("the Farm Location & Photos card", () => {
     });
     expect(card.figures).toEqual([["Photos", "1"], ["Documents", "1"]]);
     expect(card.pictures).toEqual([{ url: "/m/a.jpg", label: "Farm Picture" }]);
-    expect(card.fields?.map((f) => f.label)).toEqual(["Farm", "Farmer", "Branch", "Location"]);
+    expect(card.fields?.map((f) => f.label)).toEqual(["Farm", "Farmer", "Branch", "Geo Position"]);
     expect(card.badge?.label).toBe("pinned");
   });
 });

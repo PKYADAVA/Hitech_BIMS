@@ -157,6 +157,8 @@
               <th class="c-num m-num ds-num fg2">Stock-2</th>
               <th class="c-fit m-short fg2">Kgs</th>
               <th class="c-fit m-short">Avg. Wt.</th>
+              <th class="c-fit m-mid">Disease</th>
+              <th class="c-fit m-mid">Disease Remarks</th>
               <th class="c-fit m-mid">Remarks</th>
               <th class="c-fit"></th>
             </tr>
@@ -183,6 +185,7 @@
 
 {% block js %}
 {% include 'broiler/_feed_plan_panel.html' %}
+{% include 'broiler/_disease_cell.html' %}
 <script src="{% static 'js/change_requests.js' %}"></script>
 <script>
 const EDIT_ID = {{ edit_id|default:"null" }};
@@ -283,6 +286,7 @@ function row() {
     <td class="fg2"><input class="form-control bg-light stock-2" readonly placeholder="auto"><div class="stock-warn small mt-1"></div></td>
     <td class="fg2"><input class="form-control kgs-2" type="number" min="0" step=".01" value="0"></td>
     <td><input class="form-control avg-wt" type="number" min="0" step=".01" value="0"><div class="wt-hint small mt-1"></div><div class="last-wt small text-muted mt-1"></div></td>
+    ${diseaseCellsHtml()}
     <td><input class="form-control remarks"></td>
     <td class="text-nowrap">
       <button type="button" class="btn btn-sm btn-outline-primary add-row-inline me-1" title="Add Row"><i class="fas fa-plus"></i></button>
@@ -297,6 +301,7 @@ function row() {
   const carried = carryFarmAndBatch(prev, tr);
   if (carried) fillRowForFarm(tr, carried);
   refreshRowAddButtons();
+  initDiseaseCell(tr);
   return tr;
 }
 
@@ -546,7 +551,7 @@ function updateFeedFeedback() {
     const statusClass = n.status === 'warn' ? 'feed-note-warn' : n.status === 'near' ? 'feed-note-near' : 'feed-note-ok';
     const statusLabel = n.status === 'warn' ? 'Needs Review' : n.status === 'near' ? 'Near Limit' : 'Within Standard';
     note.className = 'feed-note-row ' + statusClass;
-    note.innerHTML = `<td colspan="17" class="small">
+    note.innerHTML = `<td colspan="19" class="small">
       <div class="fp-split">
         <div class="fp-left">
           <span class="dr-status-pill">${statusLabel}</span>
@@ -1000,6 +1005,8 @@ get('daily-entry-form').addEventListener('submit', async function (e) {
     feed_2_qty: tr.querySelector('.kgs-2').value,
     avg_weight_gms: tr.querySelector('.avg-wt').value,
     remarks: tr.querySelector('.remarks').value,
+    diseases: readDiseases(tr),
+    disease_remarks: tr.querySelector('.disease-remarks').value,
   }));
   if (!rows.length || rows.some(r => !r.farm)) {
     window.bimsAlert('Add at least one row with Farm selected.');
@@ -1095,6 +1102,8 @@ if (EDIT_ID) {
     tr.querySelector('.kgs-2').value = entry.feed_2_qty;
     tr.querySelector('.avg-wt').value = entry.avg_weight_gms;
     tr.querySelector('.remarks').value = entry.remarks || '';
+    writeDiseases(tr, entry.diseases);
+    tr.querySelector('.disease-remarks').value = entry.disease_remarks || '';
     if (window.jQuery) {
       jQuery(tr.querySelector('.feed-1')).trigger('change.select2');
       jQuery(tr.querySelector('.feed-2')).trigger('change.select2');

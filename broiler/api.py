@@ -36,6 +36,7 @@ from user.services.list_filters import place_filter_options
 from inventory.models import StockTransfer
 from user.services.record_reach import records_in_reach
 from user.services.scoping import farms_for
+from .services.entry_diseases import clean_diseases
 
 from .models import (
     Branch,
@@ -151,6 +152,24 @@ class _FarmEntryFiltersView(_ListFiltersView):
 
 class DailyEntryFiltersView(_FarmEntryFiltersView):
     tab_code = "daily_entry_list"
+
+
+class DailyEntryDiseasesView(V1ViewMixin, APIView):
+    """The Disease master's names, for the Disease box on a Daily Entry.
+
+    Offered to anyone who can use Daily Entry rather than only to those who
+    can open the Disease master: a supervisor filling in the day needs the
+    list to pick from, not the master's screen.
+    """
+
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "daily_entry_list"
+
+    def get(self, request):
+        from .services.entry_diseases import disease_details
+
+        details = disease_details()
+        return Response({"diseases": [d["name"] for d in details], "details": details})
 
 
 class MedicineEntryFiltersView(_FarmEntryFiltersView):
@@ -729,6 +748,11 @@ class DailyEntrySerializer(serializer_factory(DailyEntry)):
 
         attrs = super().validate(attrs)
         self._already_filed, self._take_phone_figures = None, False
+        # One tidy, comma-separated string whichever way the names arrive.
+        if "diseases" in attrs:
+            attrs["diseases"] = clean_diseases(attrs["diseases"])
+        if "disease_remarks" in attrs:
+            attrs["disease_remarks"] = (attrs["disease_remarks"] or "").strip()[:255]
 
         farm = attrs.get("farm") or getattr(self.instance, "farm", None)
         if farm is not None:

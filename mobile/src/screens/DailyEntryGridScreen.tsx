@@ -11,6 +11,7 @@ import {
   CapturedPoint, capturePhoto, CapturePermissionError, captureLocation, isLocalCapture,
 } from "@/capture";
 import { AppIcon, IconName } from "@/components/AppIcon";
+import { DiseaseField } from "@/components/DiseaseField";
 import { FormControl } from "@/components/form";
 import { KeyboardAwareScrollView } from "@/components/KeyboardAwareScrollView";
 import { Button } from "@/components/ui";
@@ -134,6 +135,12 @@ const F_AVG_WT: FormField = {
   placeholder: "grams",
 };
 const F_REMARKS: FormField = { name: "remarks", label: "Remarks", type: "textarea" };
+const F_DISEASE_REMARKS: FormField = {
+  name: "disease_remarks", label: "Disease Remarks", type: "text",
+  placeholder: "Symptoms / treatment",
+};
+/** Sent even when empty, so an edit can clear them. */
+const CLEARABLE = ["diseases", "disease_remarks"];
 
 /** One farm's row: its own values, its own server context, its own advice. */
 interface GridRow {
@@ -192,6 +199,8 @@ const rowFromRecord = (rec: Row): GridRow => ({
     feed_2_qty: str(rec.feed_2_qty),
     avg_weight_gms: str(rec.avg_weight_gms),
     remarks: str(rec.remarks),
+    diseases: str(rec.diseases),
+    disease_remarks: str(rec.disease_remarks),
     entry_latitude: str(rec.entry_latitude),
     entry_longitude: str(rec.entry_longitude),
   },
@@ -781,7 +790,9 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
     const isPhoto = (k: string) => PHOTO_FIELDS.includes(k as (typeof PHOTO_FIELDS)[number]);
     const plain: Record<string, unknown> = { date: r.date, supervisor };
     for (const [k, v] of Object.entries(values)) {
-      if (v === "" || v == null) continue;
+      // Disease boxes are sent even when empty: on an edit, an empty box is how
+      // a disease written by mistake is taken off again.
+      if ((v === "" || v == null) && !CLEARABLE.includes(k)) continue;
       // Photos never travel as text. On an edit the value is the stored URL of
       // a picture that has not been retaken — sending it would overwrite the
       // image field with a URL string; leaving it out keeps the stored file.
@@ -863,9 +874,9 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
     if (stillMissing.length) {
       setSaving(false);
       setFormError(
-        `GPS location is mandatory. No location for ${stillMissing
+        `Geo positioning is mandatory. No position for ${stillMissing
           .map(farmLabel)
-          .join(", ")} — turn location on, stand outside if you can, then use Retake Location.`
+          .join(", ")} — turn location on, stand outside if you can, then use Retake.`
       );
       return;
     }
@@ -1292,10 +1303,21 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
                 <ValidationSummary issues={a.issues} notes={a.notes} label={farmLabel(r)} />
               ) : null}
 
-              <SectionHead n={3} title="Location (GPS)" icon="map-marker-outline" required />
+              <SectionHead n={3} title="Geo Positioning" icon="map-marker-outline" required />
               <LocationPanel row={r} onRetake={() => takeLocation(r.key)} />
 
-              <SectionHead n={4} title="Remarks" icon="message-text-outline" />
+              <SectionHead n={4} title="Disease" icon="virus-outline" />
+              <DiseaseField
+                value={r.values.diseases ?? ""}
+                onChange={setRowValue(r.key, "diseases")}
+              />
+              <FormControl
+                field={F_DISEASE_REMARKS}
+                value={r.values.disease_remarks ?? ""}
+                onChange={setRowValue(r.key, "disease_remarks")}
+              />
+
+              <SectionHead n={5} title="Remarks" icon="message-text-outline" />
               <FormControl
                 field={F_REMARKS}
                 value={r.values.remarks ?? ""}
@@ -1764,7 +1786,7 @@ function LocationPanel({ row, onRetake }: { row: GridRow; onRetake: () => void }
         />
         <View style={styles.geoText}>
           <Text style={styles.geoTitle}>
-            {row.locating ? "Getting location…" : has ? "Location Captured" : "No location yet"}
+            {row.locating ? "Getting position…" : has ? "Position Captured" : "No position yet"}
           </Text>
           {has ? (
             <Text style={styles.geoCoords}>
@@ -1791,7 +1813,7 @@ function LocationPanel({ row, onRetake }: { row: GridRow; onRetake: () => void }
         <Pressable onPress={onRetake} disabled={row.locating} hitSlop={8}>
           <View style={styles.geoBtn}>
             <AppIcon name="crosshairs-gps" size={16} color={colors.tint} />
-            <Text style={styles.geoBtnText}>{has ? "Retake" : "Get Location"}</Text>
+            <Text style={styles.geoBtnText}>{has ? "Retake" : "Get Position"}</Text>
           </View>
         </Pressable>
       </View>

@@ -365,6 +365,8 @@ export const FORMS: Record<string, FormSchema> = {
       FEED_ITEM("feed_2", "Feed 2"),
       dec("feed_2_qty", "Feed 2 Qty"),
       dec("avg_weight_gms", "Avg Weight (g)"),
+      text("diseases", "Disease"),
+      text("disease_remarks", "Disease Remarks"),
       text("remarks", "Remarks"),
       // Field capture — the model reserves these for the mobile app; the web
       // form has no equivalent. All optional: a refused camera/GPS prompt must
@@ -372,7 +374,7 @@ export const FORMS: Record<string, FormSchema> = {
       photo("mort_image", "Mortality Photo"),
       photo("cull_image", "Culls Photo"),
       photo("feed_image", "Feed Photo"),
-      geo("entry_location", "Location", ["entry_latitude", "entry_longitude"]),
+      geo("entry_location", "Geo Positioning", ["entry_latitude", "entry_longitude"]),
     ],
     // Farm → active batch, age, and next entry date (web daily_entry_farm_lookup).
     autofill: {
@@ -770,7 +772,7 @@ export const FORMS: Record<string, FormSchema> = {
       text("area", "Area"),
       text("farm_pincode", "Pincode"),
       area("farm_address", "Address"),
-      geo("farm_geo", "Farm Location", ["farm_latitude", "farm_longitude"]),
+      geo("farm_geo", "Farm Geo Positioning", ["farm_latitude", "farm_longitude"]),
       bool("location_verified", "Location verified"),
       pick("visit_priority", "Visit Priority", [["normal", "Normal"], ["high", "High"], ["critical", "Critical"]]),
       date("agreement_start_date", "Agreement Start Date"),

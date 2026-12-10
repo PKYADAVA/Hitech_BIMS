@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{% if capture %}Edit{% else %}Add{% endif %} Farm Location Capture - BIMS{% endblock %}
+{% block title %}{% if capture %}Edit{% else %}Add{% endif %} Farm Geo Positioning Capture - BIMS{% endblock %}
 {% block nav %}{% include 'main_top_navbar.html' with active_tab='broiler' %}{% endblock %}
 {% block content %}
 {% include '_broiler_transaction_subnavbar.html' with active_tab='farm_location_capture' %}
@@ -22,7 +22,7 @@
 
 <div class="page-header">
   <div class="page-header-title"><i class="fas fa-location-dot"></i>
-    {% if capture %}Edit{% else %}Add{% endif %} Farm Location Capture</div>
+    {% if capture %}Edit{% else %}Add{% endif %} Farm Geo Positioning Capture</div>
   <div class="page-header-right">
     <a class="btn btn-outline-secondary" href="{% url 'farm_location_capture_list' %}">
       <i class="fas fa-arrow-left"></i> Register</a>

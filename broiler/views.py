@@ -37,6 +37,7 @@ from .models import (
 from account.models import ChartOfAccount
 from .services import gc_posting
 from .services.open_batches import entry_farms, farm_ids_with_open_batch
+from .services.entry_diseases import clean_diseases, disease_details
 from inventory.models import Item, Warehouse
 from sales.models import Customer
 from hatchery_master.models import Hatchery
@@ -2633,6 +2634,7 @@ def _daily_entry_to_dict(row):
         "feed_2": row.feed_2_id, "feed_2_name": row.feed_2.description if row.feed_2_id else "",
         "feed_2_qty": str(row.feed_2_qty), "feed_2_stock": str(row.feed_2_stock),
         "avg_weight_gms": str(row.avg_weight_gms), "remarks": row.remarks,
+        "diseases": row.diseases, "disease_remarks": row.disease_remarks,
         "is_active": row.is_batch_active,
         "entry_by": row.entry_by.username if row.entry_by_id else "",
         "entry_time": timezone.localtime(row.entry_time).strftime("%Y-%m-%d %H:%M") if row.entry_time else "",
@@ -2818,6 +2820,11 @@ def _apply_daily_entry_row(instance, row, entry_date, user, default_farm_id=None
         raise ValidationError("A chosen feed item no longer exists.")
     instance.avg_weight_gms = _row_figure(row, "avg_weight_gms", "Avg. Weight")
     instance.remarks = str(row.get("remarks") or "")
+    # A row that does not mention diseases (an older client) leaves them alone.
+    if "diseases" in row:
+        instance.diseases = clean_diseases(row.get("diseases"))
+    if "disease_remarks" in row:
+        instance.disease_remarks = str(row.get("disease_remarks") or "").strip()[:255]
     if not instance.pk:
         instance.entry_by = user
     prev1 = DailyEntry.previous_stock(farm_id, instance.feed_1_id, entry_date, instance.pk)
@@ -3079,6 +3086,7 @@ class SingleBatchDailyEntryFormTemplateView(View):
             # Feed only: the Feed-1/Feed-2 columns are the only pickers on this
             # page, and the whole master offered Day Old Chicks among them.
             "items": _form_feed_items(id),
+            "disease_details": disease_details(),
             "today": timezone.localdate().isoformat(),
             # The register's Edit action loads this same page (in a modal
             # iframe) in edit mode for one saved row. request_mode mirrors the
@@ -3103,6 +3111,7 @@ class DailyEntryFormTemplateView(View):
             # Feed only: the Feed-1/Feed-2 columns are the only pickers on this
             # page, and the whole master offered Day Old Chicks among them.
             "items": _form_feed_items(id),
+            "disease_details": disease_details(),
             "today": timezone.localdate().isoformat(),
             # The register's Edit action loads this same page (in a modal
             # iframe) in edit mode for one saved row. request_mode mirrors the
@@ -7429,8 +7438,8 @@ def farm_detailed_daily_entry_report(request):
         ("diseases_name", "Diseases Names"),
         ("remarks", "Remarks"), ("line", "Line"), ("branch", "Branch"),
         ("farmer_contact", "Farmer Contact"), ("entry_time", "Entry Time"),
-        ("entry_by", "Entry By"), ("farm_location", "Farm Location"),
-        ("entry_location", "Entry Location"),
+        ("entry_by", "Entry By"), ("farm_location", "Farm Geo Position"),
+        ("entry_location", "Entry Geo Position"),
     ]
 
     return render(request, "farm_detailed_daily_entry_report.html", {
@@ -12893,7 +12902,7 @@ _CR_HANDLERS.update({
     },
     "farm_location_capture": {
         "api": "",
-        "label": "Farm Location & Photos", "tab": "farm_location_capture_list",
+        "label": "Farm Geo Positioning & Photos", "tab": "farm_location_capture_list",
         "model": FarmLocationCapture,
         "save": _save_farm_location_capture,
         "number": lambda obj: obj.capture_no,

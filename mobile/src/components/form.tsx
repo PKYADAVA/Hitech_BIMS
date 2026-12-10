@@ -559,7 +559,7 @@ function GeoControl({
               ? "Locating…"
               : has
               ? `${Number(latitude).toFixed(5)}, ${Number(longitude).toFixed(5)}`
-              : "Stamp location"}
+              : "Stamp geo position"}
           </Text>
         </Pressable>
         {has ? (

@@ -26,7 +26,7 @@ from purchase.api import FILE_VIEWS as PURCHASE_FILE_VIEWS
 from purchase.api import GeneralPurchaseFiltersView
 from broiler.api import (GCPaymentFilesView, GCPaymentFiltersView, GCSettlementFilesView,
                          GCSettlementFiltersView)
-from broiler.api import (DailyEntryFilesView, DailyEntryFiltersView, MedicineEntryFilesView,
+from broiler.api import (DailyEntryDiseasesView, DailyEntryFilesView, DailyEntryFiltersView, MedicineEntryFilesView,
                          MedicineEntryFiltersView)
 from broiler.api import FarmCaptureFiltersView, SetupRequestFilesView, SetupRequestFiltersView
 from broiler.api import (
@@ -317,6 +317,7 @@ urlpatterns = [
     path("broiler/chicks-placement/<int:pk>/attachments", ChicksPlacementFilesView.as_view(),
          name="chicks-placement-files"),
     path("broiler/daily-entry-filters", DailyEntryFiltersView.as_view(), name="daily-entry-filters"),
+    path("broiler/daily-entry-diseases", DailyEntryDiseasesView.as_view(), name="daily-entry-diseases"),
     path("broiler/daily-entries/<int:pk>/attachments", DailyEntryFilesView.as_view(),
          name="daily-entry-files"),
     path("broiler/medicine-entry-filters", MedicineEntryFiltersView.as_view(),

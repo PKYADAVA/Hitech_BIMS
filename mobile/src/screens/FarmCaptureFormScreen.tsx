@@ -143,7 +143,7 @@ export function FarmCaptureFormScreen({ navigation, route }: Props) {
 
   useLayoutEffect(() => {
     navigation.setOptions({
-      title: editing ? "Edit Farm Location Capture" : "Farm Location Capture",
+      title: editing ? "Edit Farm Geo Positioning Capture" : "Farm Geo Positioning Capture",
     });
   }, [navigation, editing]);
 

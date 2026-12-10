@@ -1,0 +1,93 @@
+{# The Disease and Disease Remarks columns of a Daily Entry sheet. Included by #}
+{# both sheets (Daily Entry and Single Batch Daily Entry) so the two behave alike. #}
+{{ disease_details|json_script:"disease-details" }}
+<style>
+  /* A tag box inside a table cell: wide enough to read a name, never tall enough to push the row. */
+  .dr-table td.dz-cell { min-width: 240px; }
+  .dr-table td.dz-cell .select2-container { width: 100% !important; }
+  /* The design system fixes a control's height; several names must make the box (and the row) taller instead. */
+  .dr-table td.dz-cell .select2-selection--multiple { height: auto !important; min-height: 32px; }
+  .dr-table td.dz-cell .select2-selection--multiple .select2-selection__rendered { display: flex; flex-wrap: wrap; gap: 3px; padding: 2px 4px; }
+  .dr-table td.dz-cell .select2-selection__choice {
+    font-size: .78rem !important; margin: 0 !important; max-width: 100%; padding: 0 8px 0 4px !important; line-height: 20px !important;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .dr-table td.dz-remarks-cell { min-width: 170px; }
+  /* In the open list only: what the Disease master says about each name. */
+  .dz-dropdown .dz-opt-info { font-size: .72rem; line-height: 1.25; color: #6b7280; white-space: normal; margin-top: 1px; }
+  .dz-dropdown .select2-results__option--highlighted .dz-opt-info { color: inherit; opacity: .85; }
+  .dz-dropdown .select2-results__option { white-space: normal; }
+</style>
+<script>
+// Diseases seen that day: pick from the Disease master and/or type a new name.
+// Stored as one comma-separated string, the shape the server cleans and keeps.
+const DISEASE_DETAILS = JSON.parse(document.getElementById('disease-details').textContent || '[]');
+const DISEASE_NAMES = DISEASE_DETAILS.map(d => d.name);
+const DISEASE_BY_NAME = {};
+DISEASE_DETAILS.forEach(d => { DISEASE_BY_NAME[d.name.toLowerCase()] = d; });
+
+// A line in the open pick list: the name, and what the master says about it, so
+// the right disease can be chosen. Shown only while choosing — once picked, the
+// row keeps just the name.
+function diseaseOption(item) {
+  if (!item.id) return item.text;                       // the "searching…" line
+  const d = DISEASE_BY_NAME[String(item.id).toLowerCase()];
+  const box = document.createElement('div');
+  const name = document.createElement('div');
+  name.textContent = item.text;
+  box.append(name);
+  if (d && (d.symptoms || d.diagnosis)) {
+    const info = document.createElement('div');
+    info.className = 'dz-opt-info';
+    if (d.symptoms) info.append(Object.assign(document.createElement('div'), { textContent: 'Symptoms: ' + d.symptoms }));
+    if (d.diagnosis) info.append(Object.assign(document.createElement('div'), { textContent: 'Diagnosis: ' + d.diagnosis }));
+    box.append(info);
+  }
+  return jQuery(box);
+}
+
+function diseaseCellsHtml() {
+  const opts = DISEASE_NAMES.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
+  return `<td class="dz-cell"><select class="form-select diseases" multiple data-no-search
+              data-placeholder="Pick or type">${opts}</select></td>
+    <td class="dz-remarks-cell"><input class="form-control disease-remarks" maxlength="255"
+              placeholder="Symptoms / treatment"></td>`;
+}
+
+// Turn a row's Disease select into a pick-or-type box. Call once the row is in the page.
+function initDiseaseCell(tr) {
+  const sel = tr.querySelector('.diseases');
+  if (!sel || !window.jQuery || !jQuery.fn.select2 || sel.classList.contains('select2-hidden-accessible')) return;
+  jQuery(sel).select2({
+    theme: 'bootstrap-5', width: '100%', tags: true, multiple: true,
+    placeholder: 'Pick or type', tokenSeparators: [','], closeOnSelect: false,
+    templateResult: diseaseOption, dropdownCssClass: 'dz-dropdown',
+    dropdownParent: jQuery(document.body),
+    createTag: p => { const t = (p.term || '').trim(); return t ? { id: t, text: t } : null; },
+  });
+  // The list stays open so several can be picked in a row, which leaves what was
+  // typed sitting in the search box: the next name would be glued onto it.
+  jQuery(sel).on('select2:select', function () {
+    const box = this.parentElement.querySelector('.select2-search__field');
+    if (box) { box.value = ''; jQuery(box).trigger('input'); }
+  });
+}
+
+function readDiseases(tr) {
+  const sel = tr.querySelector('.diseases');
+  return sel ? Array.from(sel.selectedOptions).map(o => o.value).join(', ') : '';
+}
+
+function writeDiseases(tr, text) {
+  const sel = tr.querySelector('.diseases');
+  if (!sel) return;
+  const names = String(text || '').split(',').map(s => s.trim()).filter(Boolean);
+  names.forEach(n => {
+    if (!Array.from(sel.options).some(o => o.value.toLowerCase() === n.toLowerCase())) {
+      sel.append(new Option(n, n, false, false));
+    }
+  });
+  Array.from(sel.options).forEach(o => { o.selected = names.some(n => n.toLowerCase() === o.value.toLowerCase()); });
+  if (window.jQuery) jQuery(sel).trigger('change.select2');
+}
+</script>

@@ -22,6 +22,9 @@ export function dailyEntryCard(r: Row): CardView {
     fields.push([`Feed ${slot}`, feed], [`Qty ${slot} (kg)`, count(r[`feed_${slot}_qty`])]);
   }
 
+  // The day's diseases, when any were noted — the web register's two columns.
+  fields.push(["Disease", text(r.diseases)], ["Disease Remarks", text(r.disease_remarks)]);
+
   const figures: [string, string][] = [
     ["Age", count(r.age_days)],
     ["Mortality", count(r.mortality)],

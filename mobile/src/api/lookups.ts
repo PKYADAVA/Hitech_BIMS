@@ -68,3 +68,20 @@ export const farmBatches = async (farmId: string, keep = ""): Promise<FarmBatch[
 
 export const farmBatchLabel = (b: FarmBatch): string =>
   `${b.batch_name} (${b.is_active ? "Active" : "Closed"})`;
+
+/**
+ * The Disease master for the Disease box on a Daily Entry: each name with its
+ * symptoms and diagnosis, shown while choosing. Open to anyone who can use
+ * Daily Entry — a supervisor filling in the day needs the list, not the
+ * master's screen.
+ */
+export interface DiseaseInfo {
+  name: string;
+  symptoms: string;
+  diagnosis: string;
+}
+
+export const dailyEntryDiseases = async (): Promise<DiseaseInfo[]> =>
+  (await http.get<Envelope<{ diseases: string[]; details?: DiseaseInfo[] }>>(
+    "/broiler/daily-entry-diseases"
+  )).data.data.details ?? [];

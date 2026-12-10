@@ -42,7 +42,7 @@ describe("the ERP's order", () => {
   it("lists tabs as the ERP menu does, not by name", () => {
     expect(titles("broiler", "Transactions")).toEqual([
       "Daily Entries", "Medicine & Vaccine", "Bird Sales", "Bird Receipt", "Chicks Placement",
-      "Farm Location & Photos", "New Farm Setup Request",
+      "Farm Geo Positioning & Photos", "New Farm Setup Request",
     ]);
   });
 

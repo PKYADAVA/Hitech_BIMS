@@ -1232,6 +1232,12 @@ class DailyEntry(models.Model):
 
     avg_weight_gms = models.DecimalField(max_digits=8, decimal_places=2, default=0)
     remarks = models.CharField(max_length=255, blank=True)
+    # Diseases seen that day: names picked from the Disease master and/or typed,
+    # kept as one comma-separated string (see services.entry_diseases).
+    diseases = models.CharField(max_length=500, blank=True, default="",
+                                help_text="Diseases seen that day, comma-separated")
+    disease_remarks = models.CharField(max_length=255, blank=True, default="",
+                                       help_text="Symptoms or treatment noted that day")
 
     # Field-capture attachments & geo-tag — populated by the mobile app when a
     # supervisor records the day at the farm; optional (blank until captured).

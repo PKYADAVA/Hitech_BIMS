@@ -18,7 +18,7 @@ export function farmCaptureCard(r: Row): CardView {
     ["Farm", text(r.farm_label)],
     ["Farmer", text(r.farmer_label)],
     ["Branch", text(r.branch_label)],
-    ["Location", pinned ? `${Number(r.latitude).toFixed(6)}, ${Number(r.longitude).toFixed(6)}` : ""],
+    ["Geo Position", pinned ? `${Number(r.latitude).toFixed(6)}, ${Number(r.longitude).toFixed(6)}` : ""],
     ["Address", text(r.address)],
   ];
 
