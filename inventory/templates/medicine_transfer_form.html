@@ -97,6 +97,7 @@
           <thead class="table-light">
             <tr>
               <th class="c-grow m-long">Item <span class="text-danger">*</span></th>
+              <th class="c-fit m-short">UOM</th>
               <th class="c-num m-num ds-num">Quantity <span class="text-danger">*</span></th>
               <th class="c-num m-num ds-num">Rate</th>
               <th class="c-fit m-mid">Remarks</th>
@@ -178,6 +179,7 @@ function row(data = {}) {
   const tr = document.createElement('tr');
   tr.innerHTML = `
     <td><select class="form-select item" required>${itemOptions}</select></td>
+    <td><input class="form-control bg-light uom" readonly placeholder="auto"></td>
     <td><input class="form-control quantity" type="number" min="0" step=".01" value="${data.quantity || 0}"></td>
     <td><input class="form-control rate" type="number" min="0" step=".01" value="${data.rate || 0}"></td>
     <td><input class="form-control remarks" value="${data.remarks || ''}"></td>
@@ -188,8 +190,15 @@ function row(data = {}) {
     </td>`;
   get('row-table').tBodies[0].append(tr);
   if (data.item) tr.querySelector('.item').value = data.item;
+  showUom(tr);
   refreshRowAddButtons();
   return tr;
+}
+
+// The unit the chosen item is stocked in, shown beside the quantity.
+function showUom(tr) {
+  const opt = tr.querySelector('.item').selectedOptions[0];
+  tr.querySelector('.uom').value = opt ? (opt.dataset.uom || '') : '';
 }
 
 // Only the last row offers "+" (add another row); earlier rows just delete.
@@ -257,6 +266,7 @@ async function refreshRate(tr) {
 get('row-table').addEventListener('change', e => {
   if (e.target.classList.contains('item')) {
     const tr = e.target.closest('tr');
+    showUom(tr);
     refreshRate(tr);
     recomputeStockPreview();
   }

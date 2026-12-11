@@ -1934,6 +1934,9 @@ def _medicine_transfer_list_dict(header):
         "to_batch": header.to_batch_id, "to_batch_name": header.to_batch.batch_name if header.to_batch_id else "",
         "description": ", ".join(l.item.description for l in lines if l.item_id),
         "quantity": str(sum((l.quantity for l in lines), Decimal('0'))),
+        # The units of the lines, each once, so a one-item transfer reads "Kg" and a mixed one "Kg, Nos".
+        "uom": ", ".join(dict.fromkeys(
+            _uom_label(l.item.storage_uom) for l in lines if l.item_id and l.item.storage_uom_id)),
         "vehicle_no": header.vehicle_no, "driver_name": header.driver_name,
         "attachments": [{"id": a.id, "url": a.file.url,
                         "name": a.file.name.rsplit("/", 1)[-1], "caption": a.caption}
@@ -2119,14 +2122,14 @@ class MedicineTransferAPI(View):
             try:
                 header = MedicineTransfer.objects.select_related(
                     "from_warehouse", "from_farm", "from_batch", "to_warehouse", "to_farm", "to_batch", "paid_by"
-                ).prefetch_related("items__item", "attachments").get(id=id)
+                ).prefetch_related("items__item__storage_uom", "attachments").get(id=id)
                 return JsonResponse(_medicine_transfer_detail_dict(header))
             except MedicineTransfer.DoesNotExist:
                 raise Http404("Medicine transfer not found")
 
         qs = _scope_transfer(request.user, MedicineTransfer.objects.select_related(
             "from_warehouse", "from_farm", "from_batch", "to_warehouse", "to_farm", "to_batch"
-        ).prefetch_related("items__item", "attachments"))
+        ).prefetch_related("items__item__storage_uom", "attachments"))
         from_date = (request.GET.get("from_date") or "").strip()
         to_date = (request.GET.get("to_date") or "").strip()
         category = (request.GET.get("category") or "").strip()
