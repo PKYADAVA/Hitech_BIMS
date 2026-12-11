@@ -4193,12 +4193,15 @@ def medicine_entry_farm_lookup(request):
     placed_on = _placement_date(batch)
     if placed_on:
         age_days = max((timezone.localdate() - placed_on).days, 0)
+    from .services.entry_geofence import farm_notice
+
     return JsonResponse({
         "batch": batch.id if batch else None,
         "batch_name": batch.batch_name if batch else "",
         "batches": _batch_options(farm_id),
         "age_days": age_days,
         "start_date": placed_on.isoformat() if placed_on else None,
+        "gps_notice": farm_notice(request.user, farm_id, kind="medicine_entry", channel="web"),
     })
 
 

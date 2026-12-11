@@ -24,6 +24,7 @@ import {
   priorListFeed, PriorFeed,
   todayISO, Tone,
 } from "@/domain/dailyEntry";
+import { positionFields } from "@/domain/entryPosition";
 import { ModuleStackParams } from "@/navigation/types";
 import { useQuery } from "@tanstack/react-query";
 
@@ -186,13 +187,7 @@ const num = (s?: string): number => Number(s) || 0;
  * location supplied it. Carried with the entry, so one queued offline arrives
  * with the position and time it was really made at.
  */
-const fixValues = (p: CapturedPoint): Record<string, string> => ({
-  entry_latitude: p.latitude,
-  entry_longitude: p.longitude,
-  entry_accuracy_m: p.accuracy ?? "",
-  entry_position_at: p.takenAt ?? "",
-  entry_mocked: p.mocked ? "true" : "",
-});
+const fixValues = (p: CapturedPoint): Record<string, string> => positionFields(p);
 
 const hasFix = (r: GridRow): boolean => !!r.values.entry_latitude && !!r.values.entry_longitude;
 

@@ -555,6 +555,29 @@ class OtherTransactionTests(base.DailyEntryEndpointTestCase):
         # Daily Entry is not covered in this setup, so it saves from anywhere.
         self.assertEqual(self.add([{"date": self.day(5), "batch": self.batch.id}]).status_code, 201)
 
+    def test_the_phone_form_sends_its_position_as_text_and_keeps_it_with_the_row(self):
+        turn_on()
+        self.cover("medicine_entry")
+        row = {"farm": self.farm.id, "batch": self.batch.id, "date": self.day(3),
+               "item": self.feed.id, "qty": "1",
+               # Exactly what the app's Medicine form sends: every value a string.
+               "entry_latitude": str(NEAR[0]), "entry_longitude": str(NEAR[1]),
+               "entry_accuracy_m": "9.5", "entry_position_at": "", "entry_mocked": "",
+               "transaction_id": "phone-save-1-1"}
+        response = self.phone.post("/api/v1/broiler/medicine-entries/save",
+                                   {"supervisor": self.sup.id, "date": self.day(3), "rows": [row]},
+                                   format="json")
+        self.assertEqual(response.status_code, 201)
+        record = GpsValidationRecord.objects.get(transaction_id="phone-save-1-1")
+        self.assertEqual((record.result, record.source), ("allowed", "phone"))
+        self.assertEqual(float(record.accuracy_m), 9.5)
+        # A far reading from the same form is refused, and nothing is saved.
+        row.update(entry_latitude=str(FAR[0]), transaction_id="phone-save-2-1")
+        refused = self.phone.post("/api/v1/broiler/medicine-entries/save",
+                                  {"supervisor": self.sup.id, "date": self.day(4), "rows": [dict(row, date=self.day(4))]},
+                                  format="json")
+        self.assertEqual(refused.status_code, 400)
+
     def test_the_settings_page_chooses_what_is_covered_and_records_it(self):
         boss = User.objects.create_superuser("boss", password="pw")
         self.client.force_login(boss)
@@ -709,6 +732,19 @@ class FarmNoticeTests(base.DailyEntryEndpointTestCase):
         company.allow_without_farm_location = True
         company.save()
         self.assertEqual(self.web()["gps_notice"], "")
+
+    def test_the_medicine_form_is_told_too_and_only_when_medicine_is_covered(self):
+        self.login("daily_entry_list", "medicine_entry_list", view=True, add=True, edit=True, delete=True)
+        turn_on()
+        url = "%s?farm=%d" % (reverse("medicine_entry_farm_lookup"), self.farm.id)
+        self.assertEqual(self.send("get", url).json()["gps_notice"], "")     # only Daily Entry is covered
+        company = Company.get_solo()
+        company.applies_to = ["daily_entry", "medicine_entry"]
+        company.save()
+        notice = self.send("get", url).json()["gps_notice"]
+        self.assertIn("no position on file", notice)
+        self.assertIn("Medicine & Vaccine entry", notice)
+        self.assertNotIn("Daily Entry", notice)
 
     def test_the_refusal_at_save_carries_the_same_instructions(self):
         turn_on()

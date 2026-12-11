@@ -233,6 +233,8 @@ function loadBatchFor(tr, farmId, batchId) {
   const q = batchId ? `&batch=${batchId}` : '';
   fetch(`{% url 'medicine_entry_farm_lookup' %}?farm=${farmId}${q}`)
     .then(r => r.json()).then(data => {
+      if (tr.querySelector('.farm').value !== String(farmId)) return;
+      showGpsNotice(tr.querySelector('.farm'), data.gps_notice);
       if (!batchId) fillBatchSelect(tr.querySelector('.batch'), data.batches);
       tr.dataset.placedOn = data.batch ? (data.start_date || '') : '';
       recomputeAge(tr);
@@ -259,7 +261,7 @@ get('row-table').addEventListener('change', e => {
   if (e.target.classList.contains('farm')) {
     const tr = e.target.closest('tr');
     const farmId = e.target.value;
-    if (!farmId) { fillBatchSelect(tr.querySelector('.batch'), []); tr.dataset.placedOn = ''; recomputeAge(tr); recomputeStockPreview(); return; }
+    if (!farmId) { showGpsNotice(e.target, ''); fillBatchSelect(tr.querySelector('.batch'), []); tr.dataset.placedOn = ''; recomputeAge(tr); recomputeStockPreview(); return; }
     fillBatchSelect(tr.querySelector('.batch'), []);   // drop the old farm's batch
     loadBatchFor(tr, farmId);
   }

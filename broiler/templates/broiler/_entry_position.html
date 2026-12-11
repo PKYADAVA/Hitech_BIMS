@@ -1,19 +1,50 @@
 {# Where a Daily Entry is being made from, for the geofence rule. Only asks the browser when the rule applies to this person. #}
 {{ geofence_active|json_script:"geofence-active" }}
+<style>.gps-locked td:not(:has(.gps-notice)), .gps-locked tbody td { opacity: .55; }</style>
 <script>
 // Says, under the Farm picker, what is wrong with the farm just chosen (for now:
 // no position on file) so it is known before the figures are typed in.
 function showGpsNotice(farmSelect, text) {
   const cell = farmSelect.closest('td, .col-md-3, .col-sm-6, .col, div');
   let box = cell.querySelector('.gps-notice');
-  if (!text) { if (box) box.remove(); return; }
-  if (!box) {
-    box = document.createElement('div');
-    box.className = 'gps-notice small text-danger mt-1';
-    cell.appendChild(box);
+  if (!text) {
+    if (box) box.remove();
+  } else {
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'gps-notice small text-danger mt-1';
+      cell.appendChild(box);
+    }
+    box.innerHTML = '<i class="fas fa-location-dot me-1"></i>';
+    box.appendChild(document.createTextNode(text));
   }
-  box.innerHTML = '<i class="fas fa-location-dot me-1"></i>';
-  box.appendChild(document.createTextNode(text));
+  lockForGpsNotice(farmSelect, !!text);
+}
+
+// A farm with no position on file cannot have its entry saved, so the entry is not
+// started either: the rest of its row (or, where the farm is picked once at the
+// top, every row) is greyed out, and Submit waits until the farm is changed or
+// its position is recorded. Only what this switched off is switched back on.
+function lockForGpsNotice(farmSelect, on) {
+  const row = farmSelect.closest('tr');
+  const scope = row || document.getElementById('row-table');
+  if (scope) {
+    scope.classList.toggle('gps-locked', on);
+    scope.querySelectorAll('input, select, textarea, button').forEach(el => {
+      if (el === farmSelect || el.classList.contains('remove') || el.classList.contains('gps-keep')) return;
+      if (on) {
+        if (!el.disabled) { el.disabled = true; el.dataset.gpsLocked = '1'; }
+      } else if (el.dataset.gpsLocked) {
+        el.disabled = false; delete el.dataset.gpsLocked;
+      }
+      if (el.tagName === 'SELECT' && window.jQuery) jQuery(el).trigger('change.select2');
+    });
+  }
+  const blocked = !!document.querySelector('.gps-notice');
+  document.querySelectorAll('button[data-right="commit"]').forEach(btn => {
+    if (blocked) { btn.disabled = true; btn.dataset.gpsLocked = '1'; }
+    else if (btn.dataset.gpsLocked) { btn.disabled = false; delete btn.dataset.gpsLocked; }
+  });
 }
 
 // Resolves to the browser's fix (latitude, longitude, accuracy, time, device), or {} when the rule is off for

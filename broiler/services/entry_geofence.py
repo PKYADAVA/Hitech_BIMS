@@ -275,12 +275,14 @@ def farm_notice(user, farm_id, kind="daily_entry", channel="web"):
     farm = BroilerFarm.objects.filter(pk=farm_id).first() if farm_id else None
     if farm is None or (farm.farm_latitude is not None and farm.farm_longitude is not None):
         return ""
-    return NO_FARM_POSITION_NOTICE % farm.farm_name
+    return NO_FARM_POSITION_NOTICE % (farm.farm_name, _KIND_WORDS.get(kind, "entry"))
 
+
+_KIND_WORDS = {"daily_entry": "Daily Entry", "medicine_entry": "Medicine & Vaccine entry"}
 
 #: Said in the entry screens when the picked farm has no position on file.
 NO_FARM_POSITION_NOTICE = (
-    "%s has no position on file, so its Daily Entry cannot be saved. "
+    "%s has no position on file, so its %s cannot be saved. "
     "Someone at the farm must record it first: Farm Geo Positioning & Photos > "
     "Add, stand at the farm, tap Get Position and Save. Or ask your administrator "
     "to allow entries for farms without a location.")

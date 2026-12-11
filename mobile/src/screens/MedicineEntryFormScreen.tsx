@@ -4,9 +4,12 @@ import { Alert, Pressable, ScrollView, Text, View } from "react-native";
 
 import { http } from "@/api/client";
 import { Envelope } from "@/api/types";
+import { captureLocation } from "@/capture";
 import { FormControl } from "@/components/form";
 import { FormField } from "@/config/forms";
 import { ageAt } from "@/domain/flockAge";
+import { positionFields, rowTransactionId } from "@/domain/entryPosition";
+import { newLocalId } from "@/offline/identity";
 import { ModuleStackParams } from "@/navigation/types";
 import { queryClient } from "@/query/queryClient";
 import { makeStyles, radius, spacing, type, useTheme } from "@/theme";
@@ -97,6 +100,9 @@ export function MedicineEntryFormScreen({ navigation }: Props) {
   const [error, setError] = useState<string | null>(null);
   /** Discards a stock recompute that a newer one has overtaken. */
   const stockToken = useRef(0);
+  // One id for this save, kept across a retry, so the GPS audit trail holds one
+  // record per saved row and a refused attempt can be sent again.
+  const saveId = useRef<string | null>(null);
 
   useLayoutEffect(() => {
     navigation.setOptions({ title: "Add Medicine/Vaccine Record" });
@@ -231,11 +237,18 @@ export function MedicineEntryFormScreen({ navigation }: Props) {
 
     setSaving(true);
     try {
+      // The position is read as the entry is made. If it cannot be read nothing is
+      // sent, and the server decides what that means under the company's rule.
+      const fix = positionFields(await captureLocation({ high: true }));
+      if (!saveId.current) saveId.current = await newLocalId();
+      const base = saveId.current;
       await http.post("/broiler/medicine-entries/save", {
         supervisor: head.supervisor,
         date: head.date,
         // The header governs every line; only the item and quantity differ.
-        rows: filled.map((l) => ({
+        rows: filled.map((l, i) => ({
+          ...fix,
+          transaction_id: rowTransactionId(base, i + 1),
           farm: head.farm,
           batch: head.batch || null,
           age_days: head.age_days || null,
