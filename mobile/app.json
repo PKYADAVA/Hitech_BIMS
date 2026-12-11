@@ -37,7 +37,7 @@
     "extra": {
       "apiBaseUrl": "https://hitechfarms.co.in/api/v1",
       "eas": {
-        "projectId": "5d635b88-b87b-4998-97e9-818546c72b9e"
+        "projectId": "93819148-ac24-4028-a814-96e3f605cd03"
       }
     },
     "plugins": [
@@ -70,12 +70,12 @@
       ],
       "expo-sqlite"
     ],
-    "owner": "prabhatexpo",
+    "owner": "akash17s",
     "runtimeVersion": {
       "policy": "appVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/5d635b88-b87b-4998-97e9-818546c72b9e",
+      "url": "https://u.expo.dev/93819148-ac24-4028-a814-96e3f605cd03",
       "enabled": true,
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 0,

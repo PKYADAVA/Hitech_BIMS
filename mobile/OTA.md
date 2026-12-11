@@ -28,7 +28,7 @@ restart, so it never lands in the middle of a form.
 2. **Build a new APK once.** Phones only receive updates if the installed build contains the update library, so
    the first build after this change has to go out the normal way (Gradle release + the server's APK update).
    Builds made before this cannot receive updates.
-3. Sign in to Expo as the project owner (`prabhatexpo`): `npx eas-cli login`.
+3. Sign in to Expo as the project owner (`akash17s`): `npx eas-cli login`.
 
 ## Publishing an update
 
