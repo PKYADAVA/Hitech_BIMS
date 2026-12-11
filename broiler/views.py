@@ -38,7 +38,9 @@ from account.models import ChartOfAccount
 from .services import gc_posting
 from .services.open_batches import entry_farms, farm_ids_with_open_batch
 from .services.entry_diseases import clean_diseases, disease_details
-from .services.entry_geofence import apply_to_entry as apply_geofence, rule_for
+from .services.entry_geofence import (
+    GeofenceRefused, apply_to_entry as apply_geofence, covers, farm_notice, log_refusal,
+    rule_for, write_audit)
 from inventory.models import Item, Warehouse
 from sales.models import Customer
 from hatchery_master.models import Hatchery
@@ -2636,7 +2638,7 @@ def _daily_entry_to_dict(row):
         "feed_2_qty": str(row.feed_2_qty), "feed_2_stock": str(row.feed_2_stock),
         "avg_weight_gms": str(row.avg_weight_gms), "remarks": row.remarks,
         "diseases": row.diseases, "disease_remarks": row.disease_remarks,
-        "distance_from_farm_m": row.distance_from_farm_m, "away_from_farm": row.away_from_farm,
+        "distance_from_farm_m": row.distance_from_farm_m, "away_from_farm": row.away_from_farm, "gps_reason": row.gps_reason, "entry_accuracy_m": row.entry_accuracy_m,
         "is_active": row.is_batch_active,
         "entry_by": row.entry_by.username if row.entry_by_id else "",
         "entry_time": timezone.localtime(row.entry_time).strftime("%Y-%m-%d %H:%M") if row.entry_time else "",
@@ -2781,6 +2783,25 @@ def _entry_day(value):
         raise ValidationError("%s is not a valid date." % value)
 
 
+def _parse_fix_time(value):
+    """The moment a device took its position, as an aware datetime, or None."""
+    from django.utils.dateparse import parse_datetime
+
+    if not value:
+        return None
+    when = parse_datetime(str(value))
+    if when is None:
+        return None
+    return timezone.make_aware(when) if timezone.is_naive(when) else when
+
+
+def _fix_accuracy(value):
+    try:
+        return None if value in (None, "") else float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def _apply_daily_entry_row(instance, row, entry_date, user, default_farm_id=None):
     # Daily Entry sends farm per row; Single Batch Daily Entry fixes one farm
     # for the whole submission and only varies date/mortality/etc per row —
@@ -2830,14 +2851,21 @@ def _apply_daily_entry_row(instance, row, entry_date, user, default_farm_id=None
         instance.disease_remarks = str(row.get("disease_remarks") or "").strip()[:255]
     sent_position = (row.get("entry_latitude") not in (None, "")
                      and row.get("entry_longitude") not in (None, ""))
+    taken = _parse_fix_time(row.get("entry_position_at"))
     if sent_position:
         instance.entry_latitude = float(row["entry_latitude"])
         instance.entry_longitude = float(row["entry_longitude"])
+        instance.entry_accuracy_m = _fix_accuracy(row.get("entry_accuracy_m"))
+        instance.entry_position_at = taken
     # Where it was made from. An edit that brings no position and stays on the
     # same farm is not judged again — the entry keeps what it was saved with.
     if not instance.pk or farm_moved or sent_position:
-        apply_geofence(instance, user, BroilerFarm.objects.get(pk=farm_id),
-                       instance.entry_latitude, instance.entry_longitude)
+        apply_geofence(
+            instance, user, BroilerFarm.objects.get(pk=farm_id),
+            instance.entry_latitude, instance.entry_longitude,
+            accuracy=instance.entry_accuracy_m, captured_at=instance.entry_position_at,
+            device=row.get("entry_device"), mocked=bool(row.get("entry_mocked")),
+            transaction_id=row.get("transaction_id"), source="web")
     if not instance.pk:
         instance.entry_by = user
     prev1 = DailyEntry.previous_stock(farm_id, instance.feed_1_id, entry_date, instance.pk)
@@ -2866,6 +2894,7 @@ class _RowRefused(Exception):
 
     def __init__(self, number, row, farm_id, error):
         super().__init__(_refusal_text(error))
+        self.error = error
         self.number = number
         where = []
         day = str(row.get("date") or "")
@@ -3100,7 +3129,7 @@ class SingleBatchDailyEntryFormTemplateView(View):
             # page, and the whole master offered Day Old Chicks among them.
             "items": _form_feed_items(id),
             "disease_details": disease_details(),
-            "geofence_active": rule_for(request.user).active,
+            "geofence_active": rule_for(request.user, "web").active and covers("daily_entry"),
             "today": timezone.localdate().isoformat(),
             # The register's Edit action loads this same page (in a modal
             # iframe) in edit mode for one saved row. request_mode mirrors the
@@ -3126,7 +3155,7 @@ class DailyEntryFormTemplateView(View):
             # page, and the whole master offered Day Old Chicks among them.
             "items": _form_feed_items(id),
             "disease_details": disease_details(),
-            "geofence_active": rule_for(request.user).active,
+            "geofence_active": rule_for(request.user, "web").active and covers("daily_entry"),
             "today": timezone.localdate().isoformat(),
             # The register's Edit action loads this same page (in a modal
             # iframe) in edit mode for one saved row. request_mode mirrors the
@@ -3232,6 +3261,7 @@ class DailyEntryAPI(BaseAPIView):
                     except ValidationError as error:
                         raise _RowRefused(number, row, farm_id, error)
                     instance.save()
+                    write_audit(instance)
                     created.append(instance.id)
                     # A backdated row can land ahead of already-saved later rows
                     # in the chain; recompute so every row's stored stock reflects
@@ -3243,8 +3273,10 @@ class DailyEntryAPI(BaseAPIView):
                 return JsonResponse({"error": "Add at least one entry row with a Farm selected"}, status=400)
             return JsonResponse({"message": "Daily entries created", "ids": created}, status=201)
         except _RowRefused as refused:
+            log_refusal(refused.error)
             return JsonResponse({"error": refused.message, "row": refused.number}, status=400)
         except ValidationError as error:
+            log_refusal(error)
             return JsonResponse({"error": _refusal_text(error)}, status=400)
         except Exception as e:
             return self.handle_exception(e)
@@ -3280,12 +3312,14 @@ class DailyEntryAPI(BaseAPIView):
                                        default_farm_id=instance.farm_id)
                 instance.full_clean(exclude=["entry_no", "batch"])
                 instance.save()
+                write_audit(instance)
                 # Editing this row's date/Kgs/feed item invalidates the stored
                 # closing stock of every later row chained after it — recompute
                 # both the old and new feed items' full chains, not just this row.
                 recompute_chains(old_chains | feed_chains([instance]))
             return JsonResponse({"message": "Daily entry updated"})
         except ValidationError as error:
+            log_refusal(error)
             return JsonResponse({"error": _refusal_text(error)}, status=400)
         except Exception as e:
             return self.handle_exception(e)
@@ -3831,8 +3865,10 @@ def daily_entry_farm_lookup(request):
         return JsonResponse({"error": FARM_REFUSED}, status=403)
     # An unreadable date is treated as none given.
     day = date_from_query(request.GET.get("date"))
-    return JsonResponse(daily_entry_lookup_payload(
-        farm_id, day.isoformat() if day else None, batch_id))
+    payload = daily_entry_lookup_payload(
+        farm_id, day.isoformat() if day else None, batch_id)
+    payload["gps_notice"] = farm_notice(request.user, farm_id, channel="web")
+    return JsonResponse(payload)
 
 
 @login_required
@@ -3891,6 +3927,28 @@ def _medicine_entry_to_dict(row):
                         "name": a.file.name.rsplit("/", 1)[-1], "caption": a.caption}
                        for a in row.attachments.all()],
     }
+
+
+def _judge_medicine_row(request, row, number=1, rows=1):
+    """The GPS rule for one Medicine & Vaccine row. The website and the phone's
+    save both arrive here, so the source is read from the path."""
+    from .services.entry_geofence import check_transaction
+
+    user = request.user
+    phone = request.path.startswith("/api/")
+    # One transaction id per saved row: the body's own, else the phone's
+    # idempotency key (numbered when it covers several rows).
+    key = row.get("transaction_id") or request.headers.get("Idempotency-Key") or ""
+    if key and rows > 1 and not row.get("transaction_id"):
+        key = "%s-%d" % (key, number)
+    return check_transaction(
+        "medicine_entry", user, BroilerFarm.objects.get(pk=_row_id(row.get("farm"), "farm")),
+        row.get("entry_latitude"), row.get("entry_longitude"),
+        accuracy=_fix_accuracy(row.get("entry_accuracy_m")),
+        captured_at=_parse_fix_time(row.get("entry_position_at")),
+        device=row.get("entry_device"), mocked=bool(row.get("entry_mocked")),
+        transaction_id=key, source="phone" if phone else "web",
+        offline=request.headers.get("X-Sync-Origin") == "offline-queue")
 
 
 def _apply_medicine_entry_row(instance, row, entry_date, user):
@@ -4001,6 +4059,7 @@ class MedicineEntryFormTemplateView(View):
             "farms": farms_for(request.user, BroilerFarm.objects.select_related("branch").order_by("farm_name")),
             "items": Item.objects.active().order_by("item_code"),
             "today": timezone.localdate().isoformat(),
+            "geofence_active": rule_for(request.user, "web").active and covers("medicine_entry"),
         })
 
 
@@ -4053,13 +4112,24 @@ class MedicineEntryAPI(BaseAPIView):
                 return JsonResponse({"error": "Add at least one entry row"}, status=400)
             entry_date = data.get("date") or timezone.localdate().isoformat()
             created = []
-            for row in rows:
+            # Where it is being made from, for every row, before any is saved.
+            judged = {}
+            for number, row in enumerate(rows, start=1):
+                if row.get("farm"):
+                    try:
+                        judged[number] = _judge_medicine_row(request, row, number, len(rows))
+                    except GeofenceRefused as refused:
+                        log_refusal(refused)
+                        return JsonResponse({"error": "Row %d: %s" % (number, refused.messages[0]),
+                                             "row": number}, status=400)
+            for number, row in enumerate(rows, start=1):
                 if not row.get("farm"):
                     continue
                 instance = MedicineVaccineEntry(supervisor_id=supervisor_id)
                 _apply_medicine_entry_row(instance, row, timezone.datetime.fromisoformat(entry_date).date(), request.user)
                 instance.full_clean(exclude=["entry_no", "batch"])
                 instance.save()
+                write_audit(instance, judged.get(number))
                 created.append(instance.id)
                 _recompute_medicine_stock_chain(instance.farm_id, instance.item_id)
             if not created:

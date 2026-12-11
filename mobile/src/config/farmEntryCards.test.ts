@@ -34,6 +34,11 @@ describe("the Daily Entries card", () => {
     expect(from({ distance_from_farm_m: 320, away_from_farm: false })).toBe("320 m");
     expect(from({ distance_from_farm_m: 2200, away_from_farm: true })).toBe("2.2 km (Away)");
     expect(from({ distance_from_farm_m: null, away_from_farm: true })).toBe("Away (no position)");
+    expect(from({ distance_from_farm_m: 320, away_from_farm: true, gps_reason: "poor_accuracy" }))
+      .toBe("320 m (poor GPS accuracy)");
+    expect(from({ gps_reason: "farm_no_position" })).toBe("Farm position not on file");
+    expect(from({ distance_from_farm_m: 2200, away_from_farm: true, gps_reason: "outside_radius" }))
+      .toBe("2.2 km (Away)");
   });
 
   it("keeps remarks and who entered it off the card", () => {

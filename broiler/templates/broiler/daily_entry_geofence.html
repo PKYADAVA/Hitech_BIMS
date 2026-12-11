@@ -1,14 +1,38 @@
 {% extends 'base.html' %}
-{% block title %}Daily Entry Geofence{% endblock %}
+{% block title %}Farm GPS Restriction Settings{% endblock %}
 {% block nav %}
-{% include 'main_top_navbar.html' with active_tab='home' %}
+{% include 'main_top_navbar.html' with active_tab='user' %}
 {% endblock nav %}
 
 {% block content %}
+{% include '_user_management_subnavbar.html' with active_tab='daily_entry_geofence' %}
+<style>
+  .gps-state { display:flex; align-items:center; gap:.75rem; padding:.85rem 1rem; border-radius:.5rem; border:1px solid var(--bs-border-color, #dee2e6); }
+  .gps-state.on { background:rgba(25,135,84,.08); border-color:rgba(25,135,84,.35); }
+  .gps-state .form-check-input { width:2.6rem; height:1.35rem; margin:0; cursor:pointer; }
+  .gps-pill { font-size:.72rem; font-weight:600; padding:.1rem .55rem; border-radius:99px; border:1px solid currentColor; }
+  .gps-pill.on { color:#198754; } .gps-pill.off { color:#6c757d; }
+  .gps-tabs .btn { font-size:.8rem; padding:.25rem .65rem; }
+  .gps-badge { font-size:.72rem; font-weight:600; padding:.15rem .6rem; border-radius:.35rem; white-space:nowrap; }
+  .gps-badge.inherited { background:#dbeafe; color:#1e40af; }
+  .gps-badge.custom { background:#d1fae5; color:#065f46; }
+  .gps-badge.exempt { background:#fef3c7; color:#92400e; }
+  .gps-avatar { width:2rem; height:2rem; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:.72rem; font-weight:700; background:#e0e7ff; color:#3730a3; flex:none; }
+  #gfUsers td { vertical-align:middle; }
+  #gfUsers select.gf-rule.is-enabled { border-color:#198754; color:#0f5132; }
+  #gfUsers select.gf-rule.is-disabled { border-color:#dc3545; color:#842029; }
+  .gps-inherit { color:var(--bs-secondary-color, #6c757d); }
+  .gps-savebar { position:sticky; bottom:0; z-index:5; }
+  @media (max-width: 767px) { #gfUsers .gf-hide-sm { display:none; } }
+</style>
+
 <div class="page-header">
   <div class="page-header-main">
-    <div class="page-header-title"><i class="fas fa-location-crosshairs"></i> Daily Entry Geofence</div>
-    <div class="page-header-subtitle">Where a farm's Daily Entry may be made from. Applies on the phone app and the website.</div>
+    <div class="page-header-title"><i class="fas fa-location-dot"></i> Farm GPS Restriction Settings</div>
+    <div class="page-header-subtitle">Control where farm Daily Entries can be submitted from. Applies to the mobile app and the web ERP.</div>
+  </div>
+  <div class="page-header-right">
+    <a class="btn btn-outline-secondary" href="{% url 'daily_entry_geofence_audit' %}"><i class="fas fa-clock-rotate-left"></i> Audit &amp; exceptions</a>
   </div>
 </div>
 
@@ -16,72 +40,286 @@
 <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %}" role="alert">{{ message }}</div>
 {% endfor %}
 
-<form method="post" id="geofenceForm">
+<form method="post" id="geofenceForm" novalidate>
   {% csrf_token %}
   <div class="card mb-3">
-    <div class="card-header"><i class="fas fa-building"></i> Company rule</div>
+    <div class="card-header"><i class="fas fa-building"></i> A. Company-wide GPS rule</div>
     <div class="card-body">
-      <div class="form-check form-switch mb-3">
-        <input class="form-check-input" type="checkbox" role="switch" id="gfEnabled" name="enabled" {% if company.enabled %}checked{% endif %}>
-        <label class="form-check-label" for="gfEnabled"><strong>Check where Daily Entries are made</strong></label>
-        <div class="form-text">When on, a farm's Daily Entry can only be made once the farm's own position is on file (Farm Geo Positioning &amp; Photos), and from near that position.</div>
+      <div class="gps-state mb-3 {% if company.enabled %}on{% endif %}" id="gfState">
+        <div class="form-check form-switch p-0 m-0">
+          <input class="form-check-input" type="checkbox" role="switch" id="gfEnabled" name="enabled" {% if company.enabled %}checked{% endif %}>
+        </div>
+        <div>
+          <label class="fw-semibold mb-0" for="gfEnabled">Restrict Daily Entry by farm location
+            <span class="gps-pill {% if company.enabled %}on{% else %}off{% endif %} ms-1" id="gfPill">{% if company.enabled %}Enabled{% else %}Disabled{% endif %}</span></label>
+          <div class="small text-muted">Users must be within the permitted distance of their mapped farm to save Daily Entries. The farm's own position must be on file (Farm Geo Positioning &amp; Photos).</div>
+        </div>
+      </div>
+      <div class="d-flex flex-wrap gap-4 mb-3 ps-1">
+        <span class="fw-semibold">Applies on</span>
+        <div class="form-check"><input class="form-check-input" type="checkbox" id="gfWeb" name="enabled_web" {% if company.enabled_web %}checked{% endif %}><label class="form-check-label" for="gfWeb"><i class="fas fa-globe me-1"></i>Website</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" id="gfApp" name="enabled_app" {% if company.enabled_app %}checked{% endif %}><label class="form-check-label" for="gfApp"><i class="fas fa-mobile-screen me-1"></i>Phone app</label></div>
       </div>
       <div class="row g-3">
-        <div class="col-sm-4">
-          <label class="form-label" for="gfRadius">Allowed distance from the farm (metres)</label>
-          <input class="form-control" type="number" min="10" max="50000" step="1" id="gfRadius" name="radius_m" value="{{ company.radius_m }}" required>
+        <div class="col-md-3 col-sm-6">
+          <label class="form-label" for="gfRadius">Allowed distance from farm *</label>
+          <div class="input-group"><input class="form-control" type="number" min="10" max="50000" step="1" id="gfRadius" name="radius_m" value="{{ company.radius_m }}" required><span class="input-group-text">metres</span></div>
         </div>
-        <div class="col-sm-5">
-          <label class="form-label" for="gfMode">When an entry is too far</label>
+        <div class="col-md-3 col-sm-6">
+          <label class="form-label" for="gfMode">When outside the allowed distance *</label>
           <select class="form-select" id="gfMode" name="mode" data-no-search>
             {% for value, label in mode_choices %}<option value="{{ value }}" {% if company.mode == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
           </select>
-          <div class="form-text">Flagged entries are saved and show the distance in the Daily Entry list. An entry sent with no position is refused when blocking, flagged otherwise.</div>
         </div>
+        <div class="col-md-3 col-sm-6">
+          <label class="form-label" for="gfAccuracy">Minimum GPS accuracy *</label>
+          <div class="input-group"><input class="form-control" type="number" min="5" max="1000" step="1" id="gfAccuracy" name="min_accuracy_m" value="{{ company.min_accuracy_m }}" required><span class="input-group-text">metres</span></div>
+        </div>
+        <div class="col-md-3 col-sm-6">
+          <label class="form-label d-block">Require GPS location *</label>
+          <div class="form-check form-switch mt-2">
+            <input class="form-check-input" type="checkbox" role="switch" id="gfRequire" name="require_gps" {% if company.require_gps %}checked{% endif %}>
+            <label class="form-check-label" for="gfRequire" id="gfRequireText">{% if company.require_gps %}Mandatory{% else %}Optional{% endif %}</label>
+          </div>
+        </div>
+      </div>
+      <div class="form-check form-switch mt-3">
+        <input class="form-check-input" type="checkbox" role="switch" id="gfNoFarm" name="allow_without_farm_location" {% if company.allow_without_farm_location %}checked{% endif %}>
+        <label class="form-check-label" for="gfNoFarm"><strong>Allow entries for farms without a location</strong> <span class="text-muted">(company default)</span></label>
+        <div class="form-text">Off: a farm whose position is not on file cannot have entries made until it is recorded. On: such entries are accepted without a distance check and noted "farm position not on file". A user set to Enabled below can have their own choice, which overwrites this default for them.</div>
+      </div>
+      <div class="mt-3">
+        <label class="form-label mb-1">Applies to</label>
+        <div class="d-flex flex-wrap gap-3">
+          {% for code, label, on in kinds %}
+          <div class="form-check"><input class="form-check-input" type="checkbox" name="applies_to" value="{{ code }}" id="gfKind_{{ code }}" {% if on %}checked{% endif %}><label class="form-check-label" for="gfKind_{{ code }}">{{ label }}</label></div>
+          {% endfor %}
+        </div>
+        <div class="form-text">More transactions can be added here as they are wired in. A transaction the phone app cannot yet send a position for should not be switched on in Block mode.</div>
+      </div>
+      <div class="alert alert-info py-2 mt-3 mb-0 small">
+        <i class="fas fa-circle-info me-1"></i>
+        <strong>Block submission:</strong> the entry is not saved if it is outside the allowed distance. &nbsp;|&nbsp;
+        <strong>Save, but flag it:</strong> the entry is saved with a location exception. &nbsp;|&nbsp;
+        A fix less accurate than the minimum is never counted as a distance breach — the person is asked to take it again (Block) or the entry is flagged. &nbsp;|&nbsp;
+        <strong>Optional</strong> GPS accepts an entry that carries no position; it is then not checked.
+        <span class="text-muted">Company rule version {{ company.version }}.</span>
       </div>
     </div>
   </div>
 
   <div class="card mb-3">
-    <div class="card-header"><i class="fas fa-user-gear"></i> By user</div>
+    <div class="card-header d-flex flex-wrap gap-2 align-items-center justify-content-between">
+      <span><i class="fas fa-users-gear"></i> B. User-wise GPS rules</span>
+      <div class="gps-tabs btn-group" role="group" aria-label="Show">
+        <button type="button" class="btn btn-primary" data-show="all">All users <span data-count="all"></span></button>
+        <button type="button" class="btn btn-outline-primary" data-show="on">Enabled <span data-count="on"></span></button>
+        <button type="button" class="btn btn-outline-primary" data-show="off">Disabled <span data-count="off"></span></button>
+        <button type="button" class="btn btn-outline-primary" data-show="follow">Follow company <span data-count="follow"></span></button>
+      </div>
+    </div>
     <div class="card-body">
-      <p class="text-muted mb-2">Follow company uses the rule above. On and Off decide for that person alone; a distance or action left empty uses the company's.</p>
-      <input type="search" class="form-control mb-2" id="gfFilter" placeholder="Find a user" autocomplete="off" data-no-search>
+      <div class="d-flex flex-wrap gap-2 mb-2">
+        <input type="search" class="form-control flex-grow-1" style="max-width:28rem" id="gfFilter" placeholder="Search by username or employee name…" autocomplete="off" data-no-search>
+        <button type="button" class="btn btn-outline-secondary ms-auto" id="gfExport"><i class="fas fa-download"></i> Export</button>
+      </div>
       <div class="table-responsive">
         <table class="table table-sm align-middle" id="gfUsers">
-          <thead><tr><th>User</th><th style="width:11rem">Rule</th><th style="width:10rem">Distance (m)</th><th style="width:14rem">Too far</th></tr></thead>
+          <thead><tr>
+            <th style="width:2.5rem">#</th><th>User / employee</th><th style="width:10rem">Website rule</th><th style="width:10rem">Phone app rule</th>
+            <th style="width:11rem;white-space:nowrap">Allowed distance (m)</th><th style="width:15rem" class="gf-hide-sm">Outside distance action</th>
+            <th style="width:13rem" class="gf-hide-sm">Farm without location</th>
+            <th style="width:7rem">Status</th>
+          </tr></thead>
           <tbody>
           {% for row in rows %}
-            <tr data-name="{{ row.user.username|lower }} {{ row.user.get_full_name|lower }}">
-              <td>{{ row.user.username }}{% if row.user.get_full_name %} <span class="text-muted">— {{ row.user.get_full_name }}</span>{% endif %}</td>
+            <tr data-name="{{ row.user.username|lower }} {{ row.user.get_full_name|lower }}" data-user="{{ row.user.username }}" data-employee="{{ row.user.get_full_name }}">
+              <td class="text-muted gf-num"></td>
+              <td><div class="d-flex align-items-center gap-2">
+                <span class="gps-avatar">{{ row.user.username|slice:":2"|upper }}</span>
+                <span><strong>{{ row.user.username }}</strong>{% if row.user.get_full_name %}<span class="text-muted"> — {{ row.user.get_full_name }}</span>{% endif %}</span>
+              </div></td>
               <td>
-                <select class="form-select form-select-sm" name="rule_{{ row.user.pk }}" data-no-search>
-                  {% for value, label in rule_choices %}<option value="{{ value }}" {% if row.rule == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                <select class="form-select form-select-sm gf-rule" name="rule_{{ row.user.pk }}" data-no-search>
+                  {% for value, label in rule_choices %}<option value="{{ value }}" {% if row.rule == value %}selected{% endif %}>{% if value == 'on' %}Enabled{% elif value == 'off' %}Disabled{% else %}{{ label }}{% endif %}</option>{% endfor %}
                 </select>
               </td>
-              <td><input class="form-control form-control-sm" type="number" min="10" max="50000" name="radius_{{ row.user.pk }}" value="{{ row.radius }}" placeholder="Company"></td>
               <td>
-                <select class="form-select form-select-sm" name="mode_{{ row.user.pk }}" data-no-search>
+                <select class="form-select form-select-sm gf-rule gf-app-rule" name="apprule_{{ row.user.pk }}" data-no-search>
+                  {% for value, label in rule_choices %}<option value="{{ value }}" {% if row.app_rule == value %}selected{% endif %}>{% if value == 'on' %}Enabled{% elif value == 'off' %}Disabled{% else %}{{ label }}{% endif %}</option>{% endfor %}
+                </select>
+              </td>
+              <td>
+                <input class="form-control form-control-sm gf-radius" type="number" min="10" max="50000" name="radius_{{ row.user.pk }}" value="{{ row.radius }}" placeholder="Company">
+                <span class="gf-radius-text gps-inherit"></span>
+              </td>
+              <td class="gf-hide-sm">
+                <select class="form-select form-select-sm gf-mode" name="mode_{{ row.user.pk }}" data-no-search>
                   <option value="">Company</option>
                   {% for value, label in mode_choices %}<option value="{{ value }}" {% if row.mode == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
                 </select>
+                <span class="gf-mode-text gps-inherit"></span>
               </td>
+              <td class="gf-hide-sm">
+                <select class="form-select form-select-sm gf-farm" name="nofarm_{{ row.user.pk }}" data-no-search>
+                  <option value="">Company default</option>
+                  <option value="yes" {% if row.farm == 'yes' %}selected{% endif %}>Allow</option>
+                  <option value="no" {% if row.farm == 'no' %}selected{% endif %}>Do not allow</option>
+                </select>
+                <span class="gf-farm-text gps-inherit"></span>
+              </td>
+              <td><span class="gps-badge gf-status"></span></td>
             </tr>
           {% endfor %}
           </tbody>
         </table>
       </div>
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span class="text-muted small" id="gfShowing"></span>
+        <div class="d-flex align-items-center gap-2">
+          <select class="form-select form-select-sm" id="gfPageSize" style="width:auto" data-no-search>
+            <option>10</option><option selected>25</option><option>50</option><option>100</option>
+          </select>
+          <div class="btn-group btn-group-sm">
+            <button type="button" class="btn btn-outline-secondary" id="gfPrev" aria-label="Previous page"><i class="fas fa-chevron-left"></i></button>
+            <button type="button" class="btn btn-primary" id="gfPageNo" disabled>1</button>
+            <button type="button" class="btn btn-outline-secondary" id="gfNext" aria-label="Next page"><i class="fas fa-chevron-right"></i></button>
+          </div>
+        </div>
+      </div>
+      <p class="text-muted small mt-3 mb-0"><i class="fas fa-location-dot me-1"></i><strong>Note:</strong> a user's settings override the company rule. <strong>Follow company</strong> inherits the company's distance, action and accuracy. <strong>Enabled</strong> applies the user's own distance and action (empty means the company's). <strong>Disabled</strong> exempts the user from GPS restrictions. Employees cannot change their own.</p>
     </div>
-    <div class="card-footer"><button type="submit" class="btn btn-primary">Save</button></div>
+  </div>
+
+  <div class="card gps-savebar">
+    <div class="card-body py-2 d-flex flex-wrap gap-2 justify-content-end align-items-center">
+      <span class="me-auto small text-warning-emphasis d-none" id="gfDirty"><i class="fas fa-circle-exclamation me-1"></i>You have unsaved changes.</span>
+      <button type="button" class="btn btn-outline-secondary" id="gfReset"><i class="fas fa-rotate-left"></i> Reset</button>
+      <button type="submit" class="btn btn-primary" id="gfSave"><i class="fas fa-floppy-disk"></i> <span>Save settings</span></button>
+    </div>
   </div>
 </form>
 
 <script>
-document.getElementById('gfFilter').addEventListener('input', function () {
-  var q = this.value.trim().toLowerCase();
-  document.querySelectorAll('#gfUsers tbody tr').forEach(function (tr) {
-    tr.style.display = !q || tr.dataset.name.indexOf(q) !== -1 ? '' : 'none';
+(function () {
+  const form = document.getElementById('geofenceForm');
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  const wasEnabled = $('#gfEnabled').checked;
+  let dirty = false, filter = 'all', page = 1;
+
+  const companyRadius = () => $('#gfRadius').value || '—';
+  const modeLabel = v => ($('#gfMode option[value="' + v + '"]') || {}).textContent || v;
+
+  function rowState(tr) {
+    const web = $('.gf-rule:not(.gf-app-rule)', tr), app = $('.gf-app-rule', tr);
+    [web, app].forEach(sel => {
+      sel.classList.toggle('is-enabled', sel.value === 'on');
+      sel.classList.toggle('is-disabled', sel.value === 'off');
+    });
+    // One status for the person: held on either door, exempt on either, or just following.
+    const rule = (web.value === 'on' || app.value === 'on') ? 'on'
+      : (web.value === 'off' || app.value === 'off') ? 'off' : 'follow';
+    const own = web.value === 'on' || app.value === 'on';
+    const radius = $('.gf-radius', tr), mode = $('.gf-mode', tr);
+    radius.hidden = !own; mode.hidden = !own;
+    radius.disabled = !own; mode.disabled = !own;
+    const rt = $('.gf-radius-text', tr), mt = $('.gf-mode-text', tr);
+    rt.hidden = own; mt.hidden = own;
+    const farm = $('.gf-farm', tr), ft = $('.gf-farm-text', tr);
+    farm.hidden = !own; farm.disabled = !own; ft.hidden = own;
+    if (web.value === 'off' && app.value === 'off') { rt.textContent = '—'; mt.textContent = '—'; ft.textContent = '—'; }
+    else {
+      rt.textContent = companyRadius() + ' (Company)'; mt.textContent = modeLabel($('#gfMode').value) + ' (Company)';
+      ft.textContent = ($('#gfNoFarm').checked ? 'Allow' : 'Do not allow') + ' (Company)';
+    }
+    const badge = $('.gf-status', tr);
+    badge.className = 'gps-badge gf-status ' + (rule === 'on' ? 'custom' : rule === 'off' ? 'exempt' : 'inherited');
+    badge.textContent = rule === 'on' ? 'Custom' : rule === 'off' ? 'Exempted' : 'Inherited';
+    tr.dataset.rule = rule;
+  }
+
+  function render() {
+    const rows = $$('#gfUsers tbody tr');
+    rows.forEach(rowState);
+    ['all', 'on', 'off', 'follow'].forEach(k => {
+      const n = k === 'all' ? rows.length : rows.filter(r => r.dataset.rule === k).length;
+      const el = $('[data-count="' + k + '"]'); if (el) el.textContent = '(' + n + ')';
+    });
+    const q = $('#gfFilter').value.trim().toLowerCase();
+    const size = parseInt($('#gfPageSize').value, 10);
+    const match = rows.filter(r => (filter === 'all' || r.dataset.rule === filter) && (!q || r.dataset.name.indexOf(q) !== -1));
+    const pages = Math.max(1, Math.ceil(match.length / size));
+    page = Math.min(page, pages);
+    const from = (page - 1) * size;
+    rows.forEach(r => { r.hidden = true; });
+    match.slice(from, from + size).forEach((r, i) => { r.hidden = false; $('.gf-num', r).textContent = from + i + 1; });
+    $('#gfShowing').textContent = match.length
+      ? 'Showing ' + (from + 1) + '–' + Math.min(from + size, match.length) + ' of ' + match.length + ' users'
+      : 'No users match.';
+    $('#gfPageNo').textContent = page;
+    $('#gfPrev').disabled = page <= 1; $('#gfNext').disabled = page >= pages;
+    $$('.gps-tabs [data-show]').forEach(b => {
+      const on = b.dataset.show === filter;
+      b.classList.toggle('btn-primary', on); b.classList.toggle('btn-outline-primary', !on);
+    });
+    const enabled = $('#gfEnabled').checked;
+    $('#gfPill').textContent = enabled ? 'Enabled' : 'Disabled';
+    $('#gfPill').className = 'gps-pill ms-1 ' + (enabled ? 'on' : 'off');
+    $('#gfState').classList.toggle('on', enabled);
+    $('#gfRequireText').textContent = $('#gfRequire').checked ? 'Mandatory' : 'Optional';
+  }
+
+  const touch = () => { dirty = true; $('#gfDirty').classList.remove('d-none'); };
+  const quiet = e => e.target.closest('#gfFilter, #gfPageSize');
+  form.addEventListener('input', e => { if (quiet(e)) return; touch(); render(); });
+  form.addEventListener('change', e => { if (quiet(e)) return; touch(); render(); });
+  $('#gfFilter').addEventListener('input', () => { page = 1; render(); });
+  $('#gfPageSize').addEventListener('change', () => { page = 1; render(); });
+  $('#gfPrev').addEventListener('click', () => { page -= 1; render(); });
+  $('#gfNext').addEventListener('click', () => { page += 1; render(); });
+  $$('.gps-tabs [data-show]').forEach(b => b.addEventListener('click', () => { filter = b.dataset.show; page = 1; render(); }));
+
+  $('#gfExport').addEventListener('click', () => {
+    const q = s => '"' + String(s).replace(/"/g, '""') + '"';
+    const lines = [['Username', 'Employee name', 'Website rule', 'Phone app rule', 'Allowed distance (m)', 'Outside distance action', 'Farm without location', 'Status'].map(q).join(',')];
+    $$('#gfUsers tbody tr').forEach(tr => {
+      const web = $('.gf-rule:not(.gf-app-rule)', tr), app = $('.gf-app-rule', tr);
+      const rule = tr.dataset.rule, own = rule === 'on';
+      lines.push([tr.dataset.user, tr.dataset.employee, web.selectedOptions[0].textContent,
+        app.selectedOptions[0].textContent,
+        rule === 'off' ? '' : (own && $('.gf-radius', tr).value) || companyRadius() + ' (Company)',
+        rule === 'off' ? '' : (own && $('.gf-mode', tr).value ? $('.gf-mode', tr).selectedOptions[0].textContent : modeLabel($('#gfMode').value) + ' (Company)'),
+        rule === 'off' ? '' : (own && $('.gf-farm', tr).value ? $('.gf-farm', tr).selectedOptions[0].textContent : ($('#gfNoFarm').checked ? 'Allow' : 'Do not allow') + ' (Company)'),
+        $('.gf-status', tr).textContent].map(q).join(','));
+    });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/csv' }));
+    a.download = 'gps-user-rules.csv'; a.click(); URL.revokeObjectURL(a.href);
   });
-});
+
+  $('#gfReset').addEventListener('click', async () => {
+    if (dirty && !(await (window.bimsConfirm ? window.bimsConfirm('Discard your changes and reload the saved settings?', { title: 'Reset', confirmText: 'Discard', cancelText: 'Keep editing' }) : confirm('Discard your changes?')))) return;
+    dirty = false; window.location.reload();
+  });
+
+  let submitting = false;
+  form.addEventListener('submit', async e => {
+    if (submitting) return;
+    e.preventDefault();
+    if (wasEnabled && !$('#gfEnabled').checked) {
+      const ok = window.bimsConfirm
+        ? await window.bimsConfirm('Switching the company GPS restriction off lets every user who follows the company rule save Daily Entries from anywhere. Continue?', { title: 'Turn off GPS restriction', confirmText: 'Turn off', cancelText: 'Keep it on', danger: true })
+        : confirm('Turn off the company GPS restriction?');
+      if (!ok) return;
+    }
+    submitting = true; dirty = false;
+    const btn = $('#gfSave'); btn.disabled = true;
+    $('span', btn).textContent = 'Saving…';
+    form.submit();
+  });
+  window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+  render();
+})();
 </script>
 {% endblock %}

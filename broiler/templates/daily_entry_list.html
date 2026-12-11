@@ -40,7 +40,7 @@
     <div class="page-header-subtitle">Daily mortality, culls, feed and average weight records per farm/batch</div>
   </div>
   <div class="page-header-right">
-    {% if request.user.is_superuser %}<a class="btn btn-outline-secondary" href="{% url 'daily_entry_geofence' %}" title="Where Daily Entries may be made from"><i class="fas fa-location-crosshairs"></i> Geofence</a>{% endif %}
+    {% if 'daily_entry_geofence' in menu_tabs %}<a class="btn btn-outline-secondary" href="{% url 'daily_entry_geofence' %}" title="Where Daily Entries may be made from"><i class="fas fa-location-crosshairs"></i> Geofence</a>{% endif %}
     {% if page_perms.add %}<a class="btn btn-primary" href="{% url 'daily_entry_add' %}"><i class="fas fa-plus"></i> Add</a>{% endif %}
   </div>
 </div>
@@ -243,8 +243,10 @@ $(function () {
     // Daily Entry geofence is on. "Away" is an entry saved from beyond the limit.
     const m = r.distance_from_farm_m;
     const text = m === null || m === undefined ? "" : (m >= 1000 ? (m / 1000).toFixed(1) + " km" : m + " m");
-    const away = r.away_from_farm ? ' <span class="badge bg-warning text-dark" title="Made away from the farm">Away</span>' : "";
-    return (text || (r.away_from_farm ? "No position" : "-")) + away;
+    if (r.gps_reason === "farm_no_position") return (text || "Farm position not on file");
+    const why = {outside_radius: "Outside allowed distance", no_gps: "No GPS position", poor_accuracy: "GPS too inaccurate"}[r.gps_reason] || "Away from the farm";
+    const away = r.away_from_farm ? ' <span class="badge bg-warning text-dark" title="' + why + '">' + (r.gps_reason === "poor_accuracy" ? "Poor GPS" : r.gps_reason === "no_gps" ? "No GPS" : "Away") + '</span>' : "";
+    return (text || (r.away_from_farm && r.gps_reason === "no_gps" ? "No position" : "-")) + away;
   }
   function photoCell(r) {
     const photos = r.photos || [];

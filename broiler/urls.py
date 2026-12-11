@@ -66,6 +66,7 @@ urlpatterns = [
     path('broiler_disease/<int:id>/', BroilerDiseaseAPI.as_view(), name='broiler_disease_detail'),
     path('create-broiler-disease/', BroilerDiseaseAPI.as_view(), name='broiler_disease_create'),  # For creating new broiler disease    
     path('daily-entry-geofence/', geofence_views.geofence_page, name='daily_entry_geofence'),
+    path('daily-entry-geofence/audit/', geofence_views.geofence_audit, name='daily_entry_geofence_audit'),
     path('broiler_disease/<int:id>/update/', BroilerDiseaseAPI.as_view(), name='broiler_disease_update'),  # For updating a broiler disease
     path('broiler_disease/<int:id>/delete/', BroilerDiseaseAPI.as_view(), name='broiler_disease_delete'), # For deleting broiler disease
 

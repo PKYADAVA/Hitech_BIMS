@@ -180,6 +180,20 @@ const blankRow = (): GridRow => ({
 
 const num = (s?: string): number => Number(s) || 0;
 
+/**
+ * What a fix writes into a row: where, and the evidence the ERP keeps with it —
+ * how accurate the device said it was, when it took it, and whether a mock
+ * location supplied it. Carried with the entry, so one queued offline arrives
+ * with the position and time it was really made at.
+ */
+const fixValues = (p: CapturedPoint): Record<string, string> => ({
+  entry_latitude: p.latitude,
+  entry_longitude: p.longitude,
+  entry_accuracy_m: p.accuracy ?? "",
+  entry_position_at: p.takenAt ?? "",
+  entry_mocked: p.mocked ? "true" : "",
+});
+
 const hasFix = (r: GridRow): boolean => !!r.values.entry_latitude && !!r.values.entry_longitude;
 
 /** The form values a saved record starts from. Everything is held as strings,
@@ -268,7 +282,7 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
   const takeLocation = useCallback(
     async (key: string): Promise<CapturedPoint | null> => {
       patchRow(key, { locating: true, locateFailed: false });
-      const point = await captureLocation();
+      const point = await captureLocation({ high: true });
       setRows((cur) =>
         cur.map((r) =>
           r.key === key
@@ -278,7 +292,7 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
                 locateFailed: !point,
                 locatedAt: point ? new Date() : r.locatedAt,
                 values: point
-                  ? { ...r.values, entry_latitude: point.latitude, entry_longitude: point.longitude }
+                  ? { ...r.values, ...fixValues(point) }
                   : r.values,
               }
             : r
@@ -784,9 +798,7 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
     /** A fix taken during this save, which the row's own state does not carry yet. */
     fix?: CapturedPoint
   ): WriteBody => {
-    const values = fix
-      ? { ...r.values, entry_latitude: fix.latitude, entry_longitude: fix.longitude }
-      : r.values;
+    const values = fix ? { ...r.values, ...fixValues(fix) } : r.values;
     const isPhoto = (k: string) => PHOTO_FIELDS.includes(k as (typeof PHOTO_FIELDS)[number]);
     const plain: Record<string, unknown> = { date: r.date, supervisor };
     for (const [k, v] of Object.entries(values)) {
@@ -1304,7 +1316,11 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
               ) : null}
 
               <SectionHead n={3} title="Geo Positioning" icon="map-marker-outline" required />
-              <LocationPanel row={r} onRetake={() => takeLocation(r.key)} />
+              <LocationPanel
+                row={r}
+                notice={r.lookup?.gps_notice}
+                onRetake={() => takeLocation(r.key)}
+              />
 
               <SectionHead n={4} title="Disease" icon="virus-outline" />
               <DiseaseField
@@ -1772,7 +1788,16 @@ function ValidationSummary({
  * missing, and `onSave` refuses the round rather than posting a record that
  * cannot be placed.
  */
-function LocationPanel({ row, onRetake }: { row: GridRow; onRetake: () => void }) {
+function LocationPanel({
+  row,
+  notice,
+  onRetake,
+}: {
+  row: GridRow;
+  /** Server's word that this farm has no position on file, and what to do. */
+  notice?: string;
+  onRetake: () => void;
+}) {
   const styles = useStyles();
   const { colors } = useTheme();
   const has = hasFix(row);
@@ -1792,6 +1817,9 @@ function LocationPanel({ row, onRetake }: { row: GridRow; onRetake: () => void }
             <Text style={styles.geoCoords}>
               {Number(row.values.entry_latitude).toFixed(4)}° N,{" "}
               {Number(row.values.entry_longitude).toFixed(4)}° E
+              {row.values.entry_accuracy_m
+                ? `  ·  ±${Math.round(Number(row.values.entry_accuracy_m))} m`
+                : ""}
             </Text>
           ) : null}
           {row.locatedAt ? (
@@ -1817,6 +1845,7 @@ function LocationPanel({ row, onRetake }: { row: GridRow; onRetake: () => void }
           </View>
         </Pressable>
       </View>
+      {notice ? <Text style={styles.geoWarn}>{notice}</Text> : null}
       {!has ? (
         <Text style={styles.geoWarn}>
           {row.locateFailed

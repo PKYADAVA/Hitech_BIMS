@@ -134,24 +134,37 @@ export async function pickPhoto(): Promise<CapturedImage | null> {
 export interface CapturedPoint {
   latitude: string;
   longitude: string;
+  /** Metres, as the device reported the fix's accuracy. Absent from older callers. */
+  accuracy?: string;
+  /** When the device took the fix (ISO), not when the entry is saved. */
+  takenAt?: string;
+  /** Android's own flag that a mock-location app supplied the fix. */
+  mocked?: boolean;
 }
 
 /**
  * Current GPS position, as strings ready for the form's string-valued state.
  * Null when permission is refused or no fix is available.
  */
-export async function captureLocation(): Promise<CapturedPoint | null> {
+export async function captureLocation(
+  options: { high?: boolean } = {}
+): Promise<CapturedPoint | null> {
   try {
     return await withPrivilegedUI(async () => {
       const perm = await Location.requestForegroundPermissionsAsync();
       if (!perm.granted) return null;
 
+      // High is for entries the company holds to a distance from the farm: a
+      // Balanced fix is often 100 m out, which would be asked to be retaken.
       const pos = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
+        accuracy: options.high ? Location.Accuracy.High : Location.Accuracy.Balanced,
       });
       return {
         latitude: String(pos.coords.latitude),
         longitude: String(pos.coords.longitude),
+        accuracy: pos.coords.accuracy == null ? undefined : String(pos.coords.accuracy),
+        takenAt: new Date(pos.timestamp).toISOString(),
+        mocked: (pos as { mocked?: boolean }).mocked === true,
       };
     });
   } catch {

@@ -72,6 +72,7 @@
 {% endblock %}
 
 {% block js %}
+{% include 'broiler/_entry_position.html' %}
 <script>
 const itemOptions = `<option value="">select</option>{% for item in items %}<option value="{{ item.id }}" data-unit="{% if item.consumption_uom %}{{ item.consumption_uom.symbol|default:item.consumption_uom.name|escapejs }}{% endif %}">{{ item.item_code|escapejs }} - {{ item.description|escapejs }}</option>{% endfor %}`;
 // Farms assigned to each supervisor (BroilerFarm.supervisor) — picking a
@@ -293,7 +294,7 @@ get('row-table').addEventListener('click', e => {
   if (e.target.closest('.add-row-inline')) { row(); recomputeStockPreview(); }
 });
 
-get('medicine-entry-form').addEventListener('submit', function (e) {
+get('medicine-entry-form').addEventListener('submit', async function (e) {
   e.preventDefault();
   const supervisor = value('supervisor');
   if (!supervisor) { alert('Select a Supervisor.'); return; }
@@ -327,6 +328,9 @@ get('medicine-entry-form').addEventListener('submit', function (e) {
     alert('Entry date cannot be later than today.');
     return;
   }
+  const where = await entryPosition();
+  const attempt = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
+  rows.forEach((r, i) => Object.assign(r, where, { transaction_id: attempt + '-' + (i + 1) }));
   fetch("{% url 'medicine_entry_api_list' %}", {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },

@@ -624,6 +624,8 @@ MODULE_REGISTRY = [
                      ("employee_access_row", "employee_access_info",
                       "employee_access_delete")),
                     ("offline_sync_monitor", "Offline Sync Monitor"),
+                    ("daily_entry_geofence", "GPS Restriction",
+                     ("daily_entry_geofence_audit",)),
                     ("assign_groups", "Assign Groups"),
                     ("user_analytics", "User Analytics"),
                     ("user_attendance", "User Attendance"),
@@ -1508,6 +1510,7 @@ def _is_self_ruled(url_name):
 #: Forms whose name does not say what a POST to them does.
 _PAGE_OPERATIONS = {
     "assign_groups": "change", "employee_access": "change",
+    "daily_entry_geofence": "change",
     "role_data_scope": "change",
     "dashboard_access_form": "change", "mobile_access_form": "change",
     "env_default_thresholds": "change", "env_tapo_account": "change",

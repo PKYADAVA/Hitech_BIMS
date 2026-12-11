@@ -1251,6 +1251,15 @@ class DailyEntry(models.Model):
                                        help_text="GPS latitude where the entry was recorded")
     entry_longitude = models.FloatField(null=True, blank=True,
                                         help_text="GPS longitude where the entry was recorded")
+    entry_accuracy_m = models.FloatField(
+        null=True, blank=True,
+        help_text="Accuracy of the position fix, in metres, as the device reported it")
+    entry_position_at = models.DateTimeField(
+        null=True, blank=True,
+        help_text="When the device took the position fix (not when it was saved)")
+    gps_reason = models.CharField(
+        max_length=30, blank=True, default="",
+        help_text="Why the entry was flagged by the GPS rule, when it was")
     distance_from_farm_m = models.PositiveIntegerField(
         null=True, blank=True,
         help_text="How far from the farm's recorded position the entry was made, "
@@ -3583,6 +3592,10 @@ class FarmerGCPaymentAttachment(models.Model):
         return f"{self.payment.payment_no} — {self.file.name.rsplit('/', 1)[-1]}"
 
 
+def default_gps_scopes():
+    return ["daily_entry"]
+
+
 class DailyEntryGeofenceSettings(models.Model):
     """The company-wide rule for where, and from where, a Daily Entry may be made.
 
@@ -3599,10 +3612,33 @@ class DailyEntryGeofenceSettings(models.Model):
                     (MODE_FLAG, _("Save, but flag it"))]
 
     enabled = models.BooleanField(default=False)
+    #: Which doors the company rule covers once it is on. Each person can still
+    #: be set the other way for either door (DailyEntryGeofenceUserRule).
+    enabled_web = models.BooleanField(default=True)
+    enabled_app = models.BooleanField(default=True)
     radius_m = models.PositiveIntegerField(
         default=500, validators=[MinValueValidator(10), MaxValueValidator(50000)],
         help_text=_("How close to the farm an entry has to be made, in metres."))
     mode = models.CharField(max_length=10, choices=MODE_CHOICES, default=MODE_BLOCK)
+    min_accuracy_m = models.PositiveIntegerField(
+        default=50, validators=[MinValueValidator(5), MaxValueValidator(1000)],
+        help_text=_("A position fix less accurate than this (a larger number of "
+                    "metres) is not trusted: the person is asked to take it again."))
+    require_gps = models.BooleanField(
+        default=True,
+        help_text=_("When on, an entry sent with no position is refused (or flagged). "
+                    "When off, an entry with no position is accepted unchecked."))
+    allow_without_farm_location = models.BooleanField(
+        default=False,
+        help_text=_("When a farm has no position on file: off refuses its entries "
+                    "(record the farm's Geo Positioning first); on accepts them "
+                    "unchecked, noted as 'farm position not on file'."))
+    applies_to = models.JSONField(
+        default=default_gps_scopes, blank=True,
+        help_text=_("Which transactions the rule covers (codes from "
+                    "broiler.services.entry_geofence.GPS_KINDS)."))
+    version = models.PositiveIntegerField(
+        default=1, help_text=_("Goes up by one every time the company rule is changed."))
     modified_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -3631,12 +3667,20 @@ class DailyEntryGeofenceUserRule(models.Model):
 
     user = models.OneToOneField('auth.User', on_delete=models.CASCADE,
                                 related_name='daily_entry_geofence_rule')
+    #: The person's rule for the website, and (``app_rule``) for the phone app.
+    #: Distance, action and the farm-without-location choice below are shared by
+    #: the two; they apply on whichever door the rule is On.
     rule = models.CharField(max_length=10, choices=RULE_CHOICES, default=RULE_FOLLOW)
+    app_rule = models.CharField(max_length=10, choices=RULE_CHOICES, default=RULE_FOLLOW)
     radius_m = models.PositiveIntegerField(
         null=True, blank=True,
         validators=[MinValueValidator(10), MaxValueValidator(50000)])
     mode = models.CharField(max_length=10, blank=True,
                             choices=DailyEntryGeofenceSettings.MODE_CHOICES)
+    #: Blank follows the company's "allow entries for farms without a location".
+    allow_without_farm = models.CharField(
+        max_length=3, blank=True, default="",
+        choices=[("", "Company default"), ("yes", "Allow"), ("no", "Do not allow")])
     modified_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -3645,6 +3689,85 @@ class DailyEntryGeofenceUserRule(models.Model):
 
     def __str__(self):
         return f"{self.user} — {self.get_rule_display()}"
+
+
+class GpsConfigChange(models.Model):
+    """Who changed which GPS setting, when, from what to what. Never edited."""
+
+    SCOPE_COMPANY, SCOPE_USER = "company", "user"
+
+    at = models.DateTimeField(auto_now_add=True, db_index=True)
+    by = models.ForeignKey('auth.User', on_delete=models.SET_NULL, null=True, blank=True,
+                           related_name='+')
+    scope = models.CharField(max_length=10)
+    target_user = models.ForeignKey('auth.User', on_delete=models.SET_NULL, null=True,
+                                    blank=True, related_name='+')
+    field = models.CharField(max_length=30)
+    old_value = models.CharField(max_length=60, blank=True)
+    new_value = models.CharField(max_length=60, blank=True)
+    company_version = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ['-at', '-id']
+
+
+class GpsValidationRecord(models.Model):
+    """The evidence behind one GPS judgement on a Daily Entry.
+
+    Written for every entry the rule looked at, saved or refused. The position
+    is the one the device captured, never the server's; the rule is the exact
+    one that applied (``rule``), so the judgement can be understood later even
+    after the settings move on.
+    """
+
+    RESULT_ALLOWED, RESULT_FLAGGED, RESULT_REJECTED = "allowed", "flagged", "rejected"
+    RESULT_CHOICES = [(RESULT_ALLOWED, "Allowed"), (RESULT_FLAGGED, "Flagged"),
+                      (RESULT_REJECTED, "Rejected")]
+
+    #: Which kind of transaction this judged (a key of GPS_KINDS) and its id.
+    #: ``entry`` is set as well when it was a Daily Entry.
+    kind = models.CharField(max_length=20, default="daily_entry")
+    object_id = models.PositiveIntegerField(null=True, blank=True)
+    entry = models.ForeignKey(DailyEntry, on_delete=models.SET_NULL, null=True, blank=True,
+                              related_name='gps_records')
+    user = models.ForeignKey('auth.User', on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name='+')
+    farm = models.ForeignKey(BroilerFarm, on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name='+')
+    transaction_id = models.CharField(max_length=64, blank=True, default="")
+    source = models.CharField(max_length=10, default="web")           # web / phone
+    sync_status = models.CharField(max_length=20, default="online")  # online / offline_synced
+    latitude = models.FloatField(null=True, blank=True)
+    longitude = models.FloatField(null=True, blank=True)
+    farm_latitude = models.FloatField(null=True, blank=True)
+    farm_longitude = models.FloatField(null=True, blank=True)
+    distance_m = models.PositiveIntegerField(null=True, blank=True)
+    accuracy_m = models.FloatField(null=True, blank=True)
+    captured_at = models.DateTimeField(null=True, blank=True)
+    received_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    result = models.CharField(max_length=10, choices=RESULT_CHOICES)
+    reason = models.CharField(max_length=30, blank=True, default="")
+    message = models.CharField(max_length=300, blank=True, default="")
+    device = models.CharField(max_length=120, blank=True, default="")
+    anomalies = models.JSONField(default=list, blank=True)
+    rule = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ['-received_at', '-id']
+        indexes = [
+            models.Index(fields=['farm', 'received_at']),
+            models.Index(fields=['user', 'received_at']),
+            models.Index(fields=['result', 'received_at']),
+            models.Index(fields=['transaction_id']),
+        ]
+        constraints = [
+            # One saved judgement per transaction: a re-sent offline entry can
+            # never leave a second "allowed" behind. A refused attempt may be
+            # retried under the same id, so rejections are not held to it.
+            models.UniqueConstraint(
+                fields=['transaction_id'], name='gps_one_saved_record_per_transaction',
+                condition=models.Q(result__in=['allowed', 'flagged']) & ~models.Q(transaction_id='')),
+        ]
 
 
 class GCPostingSettings(models.Model):

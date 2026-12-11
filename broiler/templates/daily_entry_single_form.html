@@ -849,9 +849,10 @@ get('supervisor').addEventListener('change', function () {
 get('farm').addEventListener('change', function () {
   const farmId = this.value;
   entryRows().forEach(clearFlockData);   // the old farm's figures go with it
-  if (!farmId) { fillBatchSelect(get('batch'), []); batchStartDate = null; recomputeStockPreview(); updateFeedFeedback(); return; }
+  if (!farmId) { showGpsNotice(get('farm'), ''); fillBatchSelect(get('batch'), []); batchStartDate = null; recomputeStockPreview(); updateFeedFeedback(); return; }
   fetch(`{% url 'daily_entry_farm_lookup' %}?farm=${farmId}`).then(r => r.json()).then(data => {
     if (get('farm').value !== farmId) return;
+    showGpsNotice(get('farm'), data.gps_notice);
     fillBatchSelect(get('batch'), data.batches);
     const rows = entryRows();
     if (!get('batch').value && (data.batches || []).length > 1) {
@@ -1023,7 +1024,8 @@ get('single-batch-form').addEventListener('submit', async function (e) {
 
   // Where it is being made from — only a new entry; an edit keeps what it was saved with.
   const where = EDIT_ID ? {} : await entryPosition();
-  rows.forEach(r => Object.assign(r, where));
+  const attempt = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
+  rows.forEach((r, i) => Object.assign(r, where, EDIT_ID ? {} : { transaction_id: attempt + '-' + (i + 1) }));
 
   if (EDIT_ID) {
     if (REQUEST_MODE) {

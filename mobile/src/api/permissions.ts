@@ -429,6 +429,7 @@ export const TAB_ORDER: string[] = [
   "mobile_access",
   "employee_access",
   "offline_sync_monitor",
+  "daily_entry_geofence",
   "assign_groups",
   "user_analytics",
   "user_attendance",

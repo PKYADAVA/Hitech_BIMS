@@ -17,7 +17,6 @@ from decimal import Decimal
 from urllib.parse import quote
 
 from django.core.cache import cache
-from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
@@ -750,8 +749,9 @@ class DailyEntrySerializer(serializer_factory(DailyEntry)):
         attrs = super().validate(attrs)
         self._already_filed, self._take_phone_figures = None, False
         # How far from the farm is worked out here, never taken from the client.
-        attrs.pop("distance_from_farm_m", None)
-        attrs.pop("away_from_farm", None)
+        for derived in ("distance_from_farm_m", "away_from_farm", "gps_reason"):
+            attrs.pop(derived, None)
+        self._gps_verdict = None
         # One tidy, comma-separated string whichever way the names arrive.
         if "diseases" in attrs:
             attrs["diseases"] = clean_diseases(attrs["diseases"])
@@ -802,7 +802,7 @@ class DailyEntrySerializer(serializer_factory(DailyEntry)):
         Judged on a new entry, when the farm changes, or when a position comes
         with the edit; an edit that brings none is left as it was saved.
         """
-        from .services.entry_geofence import apply_to_entry
+        from .services.entry_geofence import GeofenceRefused, apply_to_entry, log_refusal
 
         request = self.context.get("request")
         farm = attrs.get("farm") or getattr(self.instance, "farm", None)
@@ -814,14 +814,30 @@ class DailyEntrySerializer(serializer_factory(DailyEntry)):
         if not (saved is None or sent or farm != saved.farm):
             return
         probe = DailyEntry()
+        raw = getattr(self, "initial_data", {}) or {}
+        headers = request.headers
         try:
-            apply_to_entry(probe, request.user, farm,
-                           attrs.get("entry_latitude"), attrs.get("entry_longitude"))
-        except DjangoValidationError as error:
+            apply_to_entry(
+                probe, request.user, farm,
+                attrs.get("entry_latitude"), attrs.get("entry_longitude"),
+                accuracy=attrs.get("entry_accuracy_m"),
+                captured_at=attrs.get("entry_position_at"),
+                device=raw.get("entry_device") or headers.get("X-Device-Id")
+                or headers.get("User-Agent", ""),
+                mocked=str(raw.get("entry_mocked", "")).lower() in ("1", "true"),
+                transaction_id=headers.get("Idempotency-Key"),
+                offline=headers.get("X-Sync-Origin") == "offline-queue",
+                source="phone")
+        except GeofenceRefused as error:
+            # Not inside a transaction here, so the refused attempt is kept.
+            log_refusal(error)
             raise serializers.ValidationError({"non_field_errors": error.messages})
-        if probe.distance_from_farm_m is not None or probe.away_from_farm:
+        verdict = getattr(probe, "_gps_verdict", None)
+        if verdict is not None:
+            self._gps_verdict = verdict
             attrs["distance_from_farm_m"] = probe.distance_from_farm_m
             attrs["away_from_farm"] = probe.away_from_farm
+            attrs["gps_reason"] = probe.gps_reason
 
     def _require_farm(self, farm):
         """The same farm limit the web forms apply."""
@@ -959,8 +975,15 @@ class DailyEntrySerializer(serializer_factory(DailyEntry)):
         if request is not None and not validated_data.get("entry_by"):
             validated_data["entry_by"] = request.user
         instance = super().create(self._apply_derived(validated_data))
+        self._keep_gps_evidence(instance)
         self._recompute_chains(instance)
         return instance
+
+    def _keep_gps_evidence(self, instance):
+        from .services.entry_geofence import write_audit
+
+        instance._gps_verdict = getattr(self, "_gps_verdict", None)
+        write_audit(instance)
 
     def update(self, instance, validated_data):
         # Capture the pre-edit items too: moving a row off a feed item still
@@ -968,6 +991,7 @@ class DailyEntrySerializer(serializer_factory(DailyEntry)):
         previous_items = (instance.feed_1_id, instance.feed_2_id)
         previous_farm_id = instance.farm_id
         instance = super().update(instance, self._apply_derived(validated_data))
+        self._keep_gps_evidence(instance)
         self._recompute_chains(instance)
 
         from .views import _recompute_stock_chain
@@ -1012,7 +1036,37 @@ class MedicineVaccineEntrySerializer(serializer_factory(MedicineVaccineEntry)):
         # already see, which is the opposite situation.
         if self.instance is None:
             self._raise_if_conflicting(attrs)
+            self._check_geofence(farm)
         return attrs
+
+    def _check_geofence(self, farm):
+        """Where it is being made from — only when the company has Medicine &
+        Vaccine under the GPS rule. The phone's position comes in the body but
+        is kept only on the audit record, not on the entry."""
+        from django.utils.dateparse import parse_datetime
+        from .services.entry_geofence import GeofenceRefused, check_transaction, log_refusal
+
+        request = self.context.get("request")
+        if request is None or farm is None:
+            return
+        raw = getattr(self, "initial_data", {}) or {}
+        taken = parse_datetime(str(raw.get("entry_position_at") or ""))
+        if taken is not None and timezone.is_naive(taken):
+            taken = timezone.make_aware(taken)
+        headers = request.headers
+        try:
+            self._gps_verdict = check_transaction(
+                "medicine_entry", request.user, farm,
+                raw.get("entry_latitude"), raw.get("entry_longitude"),
+                accuracy=raw.get("entry_accuracy_m"), captured_at=taken,
+                device=raw.get("entry_device") or headers.get("X-Device-Id")
+                or headers.get("User-Agent", ""),
+                mocked=str(raw.get("entry_mocked", "")).lower() in ("1", "true"),
+                transaction_id=headers.get("Idempotency-Key"),
+                offline=headers.get("X-Sync-Origin") == "offline-queue", source="phone")
+        except GeofenceRefused as error:
+            log_refusal(error)
+            raise serializers.ValidationError({"non_field_errors": error.messages})
 
     def _raise_if_conflicting(self, attrs):
         """Refuse to overwrite a day somebody else has already filed.
@@ -1067,6 +1121,8 @@ class MedicineVaccineEntrySerializer(serializer_factory(MedicineVaccineEntry)):
         if request is not None and not validated_data.get("entry_by"):
             validated_data["entry_by"] = request.user
         instance = super().create(self._apply_derived(validated_data))
+        from .services.entry_geofence import write_audit
+        write_audit(instance, getattr(self, "_gps_verdict", None))
         self._recompute(instance.farm_id, instance.item_id)
         return instance
 
@@ -1460,14 +1516,19 @@ class DailyEntryLookupView(V1ViewMixin, APIView):
         refused = _refuse_farm(request)
         if refused:
             return refused
-        return Response(daily_entry_lookup_payload(
+        from .services.entry_geofence import farm_notice
+
+        payload = daily_entry_lookup_payload(
             request.query_params.get("farm"),
             request.query_params.get("date"),
             # A farm running two flocks is asked which one; without passing the
             # answer on, age, phase and standards would come back for whichever
             # batch the server picked by default.
             request.query_params.get("batch"),
-        ))
+        )
+        payload["gps_notice"] = farm_notice(
+            request.user, request.query_params.get("farm"), channel="phone")
+        return Response(payload)
 
 
 class FarmsForCaptureView(V1ViewMixin, APIView):

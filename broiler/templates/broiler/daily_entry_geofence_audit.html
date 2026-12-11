@@ -1,0 +1,93 @@
+{% extends 'base.html' %}
+{% block title %}GPS Audit &amp; Exceptions{% endblock %}
+{% block nav %}
+{% include 'main_top_navbar.html' with active_tab='user' %}
+{% endblock nav %}
+
+{% block content %}
+{% include '_user_management_subnavbar.html' with active_tab='daily_entry_geofence' %}
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fas fa-clock-rotate-left"></i> GPS Audit &amp; Exceptions</div>
+    <div class="page-header-subtitle">What the GPS rule saw on each Daily Entry, and every change to its settings. GPS shows where the device said it was; odd readings are listed for a person to review, never treated as proof.</div>
+  </div>
+  <div class="page-header-right">
+    <a class="btn btn-outline-secondary" href="{% url 'daily_entry_geofence' %}"><i class="fas fa-gear"></i> Settings</a>
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-header"><i class="fas fa-location-crosshairs"></i> Validations</div>
+  <div class="card-body">
+    <form method="get" class="row g-2 mb-3">
+      <div class="col-sm-3"><select class="form-select" name="result" data-no-search>
+        <option value="">Any result</option>
+        {% for value, label in result_choices %}<option value="{{ value }}" {% if result == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></div>
+      <div class="col-sm-3"><select class="form-select" name="user"><option value="">Any user</option>
+        {% for u in users %}<option value="{{ u.pk }}" {% if picked_user == u.pk|stringformat:"d" %}selected{% endif %}>{{ u.username }}</option>{% endfor %}
+      </select></div>
+      <div class="col-sm-3"><select class="form-select" name="farm"><option value="">Any farm</option>
+        {% for f in farms %}<option value="{{ f.pk }}" {% if picked_farm == f.pk|stringformat:"d" %}selected{% endif %}>{{ f.farm_name }}</option>{% endfor %}
+      </select></div>
+      <div class="col-sm-2 d-flex align-items-center"><div class="form-check"><input class="form-check-input" type="checkbox" name="anomalies" value="1" id="onlyAnomalies" {% if only_anomalies %}checked{% endif %}><label class="form-check-label" for="onlyAnomalies">With anomalies</label></div></div>
+      <div class="col-sm-1"><button class="btn btn-primary w-100" type="submit">Filter</button></div>
+    </form>
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle">
+        <thead><tr><th>Received</th><th>Captured</th><th>User</th><th>Farm</th><th>Entry</th><th>Result</th><th>Reason</th><th>Distance</th><th>Accuracy</th><th>Where</th><th>Source</th><th>Anomalies</th><th>Rule</th></tr></thead>
+        <tbody>
+        {% for r in page %}
+          <tr>
+            <td class="text-nowrap">{{ r.received_at|date:"d-m-Y H:i" }}</td>
+            <td class="text-nowrap">{% if r.captured_at %}{{ r.captured_at|date:"d-m-Y H:i" }}{% else %}-{% endif %}</td>
+            <td>{{ r.user.username|default:"-" }}</td>
+            <td>{{ r.farm.farm_name|default:"-" }}</td>
+            <td>{% if r.entry %}{{ r.entry.entry_no }}{% else %}-{% endif %}</td>
+            <td><span class="badge {% if r.result == 'allowed' %}bg-success{% elif r.result == 'flagged' %}bg-warning text-dark{% else %}bg-danger{% endif %}">{{ r.get_result_display }}</span></td>
+            <td class="small">{{ r.reason|default:"-" }}{% if r.message %}<div class="text-muted">{{ r.message }}</div>{% endif %}</td>
+            <td>{% if r.distance_m is not None %}{{ r.distance_m }} m{% else %}-{% endif %}</td>
+            <td>{% if r.accuracy_m is not None %}{{ r.accuracy_m|floatformat:0 }} m{% else %}-{% endif %}</td>
+            <td class="small text-nowrap">{% if r.latitude is not None %}{{ r.latitude|floatformat:5 }}, {{ r.longitude|floatformat:5 }}{% else %}-{% endif %}</td>
+            <td class="small">{{ r.source }}{% if r.sync_status == 'offline_synced' %} (offline){% endif %}</td>
+            <td class="small">{% for a in r.anomalies %}<span class="badge bg-secondary">{{ a }}</span> {% empty %}-{% endfor %}</td>
+            <td class="small text-nowrap">{{ r.rule.radius_m }} m · {{ r.rule.mode }} · ≤{{ r.rule.min_accuracy_m }} m · v{{ r.rule.company_version }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="13" class="text-center text-muted py-4">Nothing recorded yet.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if page.paginator.num_pages > 1 %}
+    <div class="d-flex justify-content-between align-items-center">
+      <span class="small text-muted">Page {{ page.number }} of {{ page.paginator.num_pages }} ({{ page.paginator.count }} records)</span>
+      <div class="btn-group btn-group-sm">
+        {% if page.has_previous %}<a class="btn btn-outline-secondary" href="?{% for k, v in request.GET.items %}{% if k != 'page' %}{{ k }}={{ v|urlencode }}&{% endif %}{% endfor %}page={{ page.previous_page_number }}">Previous</a>{% endif %}
+        {% if page.has_next %}<a class="btn btn-outline-secondary" href="?{% for k, v in request.GET.items %}{% if k != 'page' %}{{ k }}={{ v|urlencode }}&{% endif %}{% endfor %}page={{ page.next_page_number }}">Next</a>{% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-header"><i class="fas fa-list-check"></i> Settings changes</div>
+  <div class="card-body">
+    <div class="table-responsive">
+      <table class="table table-sm align-middle">
+        <thead><tr><th>When</th><th>By</th><th>Applies to</th><th>Setting</th><th>From</th><th>To</th><th>Company rule version</th></tr></thead>
+        <tbody>
+        {% for c in changes %}
+          <tr><td class="text-nowrap">{{ c.at|date:"d-m-Y H:i" }}</td><td>{{ c.by.username|default:"-" }}</td>
+            <td>{% if c.scope == 'user' %}{{ c.target_user.username|default:"-" }}{% else %}Company{% endif %}</td>
+            <td>{{ c.field }}</td><td>{{ c.old_value|default:"-" }}</td><td>{{ c.new_value|default:"-" }}</td><td>v{{ c.company_version }}</td></tr>
+        {% empty %}
+          <tr><td colspan="7" class="text-center text-muted py-3">No changes yet.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

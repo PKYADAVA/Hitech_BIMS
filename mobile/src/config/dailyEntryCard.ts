@@ -10,6 +10,7 @@ const count = (value: unknown) => (isEmpty(value) ? "" : formatNumber(value));
  * Entry geofence on. "Away" marks one saved from beyond the allowed distance.
  */
 export function fromFarm(r: Row): string {
+  if (r.gps_reason === "farm_no_position") return "Farm position not on file";
   const metres = r.distance_from_farm_m;
   const away = r.away_from_farm === true;
   const far = isEmpty(metres)
@@ -17,8 +18,12 @@ export function fromFarm(r: Row): string {
     : Number(metres) >= 1000
       ? `${(Number(metres) / 1000).toFixed(1)} km`
       : `${Number(metres)} m`;
-  if (!far) return away ? "Away (no position)" : "";
-  return away ? `${far} (Away)` : far;
+  const why =
+    r.gps_reason === "poor_accuracy" ? "poor GPS accuracy"
+    : r.gps_reason === "no_gps" ? "no position"
+    : "Away";
+  if (!far) return away ? `Away (${why === "Away" ? "no position" : why})` : "";
+  return away ? `${far} (${why})` : far;
 }
 
 export function entryPictures(r: Row): NonNullable<CardView["pictures"]> {

@@ -1,7 +1,22 @@
 {# Where a Daily Entry is being made from, for the geofence rule. Only asks the browser when the rule applies to this person. #}
 {{ geofence_active|json_script:"geofence-active" }}
 <script>
-// Resolves to {entry_latitude, entry_longitude}, or {} when the rule is off for
+// Says, under the Farm picker, what is wrong with the farm just chosen (for now:
+// no position on file) so it is known before the figures are typed in.
+function showGpsNotice(farmSelect, text) {
+  const cell = farmSelect.closest('td, .col-md-3, .col-sm-6, .col, div');
+  let box = cell.querySelector('.gps-notice');
+  if (!text) { if (box) box.remove(); return; }
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'gps-notice small text-danger mt-1';
+    cell.appendChild(box);
+  }
+  box.innerHTML = '<i class="fas fa-location-dot me-1"></i>';
+  box.appendChild(document.createTextNode(text));
+}
+
+// Resolves to the browser's fix (latitude, longitude, accuracy, time, device), or {} when the rule is off for
 // this person, the browser has no location, or the person said no. The server
 // decides what an entry with no position means (refuse or flag).
 function entryPosition() {
@@ -10,9 +25,14 @@ function entryPosition() {
   if (!on || !navigator.geolocation) return Promise.resolve({});
   return new Promise(resolve => {
     navigator.geolocation.getCurrentPosition(
-      p => resolve({ entry_latitude: p.coords.latitude, entry_longitude: p.coords.longitude }),
+      p => resolve({
+        entry_latitude: p.coords.latitude, entry_longitude: p.coords.longitude,
+        entry_accuracy_m: p.coords.accuracy,
+        entry_position_at: new Date(p.timestamp).toISOString(),
+        entry_device: (navigator.userAgent || '').slice(0, 120),
+      }),
       () => resolve({}),
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
   });
 }
 </script>

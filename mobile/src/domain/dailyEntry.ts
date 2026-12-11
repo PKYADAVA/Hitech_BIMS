@@ -75,6 +75,10 @@ export interface DailyEntryLookup {
   mortality_to_date?: number;
   culls_to_date?: number;
   sold_to_date?: number;
+  /** Said when the company's GPS rule would refuse this farm because its own
+   *  position is not on file — what is wrong and what to do about it. Empty
+   *  otherwise; absent from an older server. */
+  gps_notice?: string;
   age_days: number;
   start_date: string | null;
   next_date: string;

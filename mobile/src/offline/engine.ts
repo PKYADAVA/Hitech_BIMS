@@ -104,6 +104,9 @@ async function buildBody(entry: OfflineEntry, ids: Resolved): Promise<{
     // than stamping it with the moment it happened to reach the server.
     "X-Offline-Created-At": entry.device_created_at,
     "X-Offline-No": entry.offline_no,
+    // Says this one waited in the queue, so the ERP judges it on the position
+    // and time it carries and records it as an offline entry.
+    "X-Sync-Origin": "offline-queue",
     "X-Device-Id": entry.device_id ?? undefined,
   };
   const payload = substitute(entry.payload, ids);

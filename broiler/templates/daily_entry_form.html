@@ -395,6 +395,7 @@ function fillRowForFarm(tr, farmId) {
 
   lookup(chosen).then(base => {
     if (moved(chosen)) return;
+    showGpsNotice(tr.querySelector('.farm'), base.gps_notice);
     if (!chosen) {
       fillBatchSelect(batchSel, base.batches);
       // More than one open flock: nothing about the day can be said until one
@@ -464,7 +465,7 @@ get('row-table').addEventListener('change', e => {
     const tr = e.target.closest('tr');
     const farmId = e.target.value;
     clearFlockData(tr);   // the old farm's figures go with it
-    if (!farmId) { fillBatchSelect(tr.querySelector('.batch'), []); tr.querySelector('.age').value = ''; tr.querySelector('.date').value = TODAY; recomputeStockPreview(); return; }
+    if (!farmId) { showGpsNotice(e.target, ''); fillBatchSelect(tr.querySelector('.batch'), []); tr.querySelector('.age').value = ''; tr.querySelector('.date').value = TODAY; recomputeStockPreview(); return; }
     fillBatchSelect(tr.querySelector('.batch'), []);   // drop the old farm's batch
     fillRowForFarm(tr, farmId);
   }
@@ -1037,7 +1038,8 @@ get('daily-entry-form').addEventListener('submit', async function (e) {
 
   // Where it is being made from — only a new entry; an edit keeps what it was saved with.
   const where = EDIT_ID ? {} : await entryPosition();
-  rows.forEach(r => Object.assign(r, where));
+  const attempt = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
+  rows.forEach((r, i) => Object.assign(r, where, EDIT_ID ? {} : { transaction_id: attempt + '-' + (i + 1) }));
 
   if (EDIT_ID) {
     if (REQUEST_MODE) {
