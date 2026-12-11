@@ -33,3 +33,13 @@ export function positionFields(point: PositionReading | null | undefined): Recor
 export function rowTransactionId(base: string, number: number): string {
   return `${base}-${number}`;
 }
+
+/** The server's "this farm has no position on file" notice, split into what is
+ *  wrong (its first sentence) and what to do about it (the rest). */
+export function splitNotice(text: string): { headline: string; steps: string } {
+  const cut = text.indexOf(". ");
+  if (cut <= 0) return { headline: text, steps: "" };
+  return { headline: text.slice(0, cut + 1), steps: text.slice(cut + 2) };
+}
+
+export const NOTICE_TITLE = "Farm location not recorded";

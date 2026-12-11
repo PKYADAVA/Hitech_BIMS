@@ -24,7 +24,8 @@ import {
   priorListFeed, PriorFeed,
   todayISO, Tone,
 } from "@/domain/dailyEntry";
-import { positionFields } from "@/domain/entryPosition";
+import { positionFields, splitNotice } from "@/domain/entryPosition";
+import { FarmNoticeModal } from "@/components/FarmNoticeModal";
 import { ModuleStackParams } from "@/navigation/types";
 import { useQuery } from "@tanstack/react-query";
 
@@ -190,6 +191,10 @@ const num = (s?: string): number => Number(s) || 0;
 const fixValues = (p: CapturedPoint): Record<string, string> => positionFields(p);
 
 const hasFix = (r: GridRow): boolean => !!r.values.entry_latitude && !!r.values.entry_longitude;
+
+/** The server's rule only wants the farm's own position on file, so this entry
+ *  needs no position from the phone. Absent (an older server) means it does. */
+const needsFix = (r: GridRow): boolean => r.lookup?.gps_distance !== false;
 
 /** The form values a saved record starts from. Everything is held as strings,
  *  so a stored number and a typed one behave identically from here on. */
@@ -589,6 +594,26 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
     if (farm?.branch != null) setBranch(String(farm.branch));
   }, [editing, branch, farmsQuery.data]);
 
+  /**
+   * A farm the company's rule would refuse because it has no position on file is
+   * announced the moment it is picked, as a pop-up that has to be dismissed, once
+   * per farm pick. The note under Geo Positioning stays, with a "What to do" link
+   * that opens the same pop-up again.
+   */
+  const alertedNotice = useRef<Record<string, string>>({});
+  const [noticeShown, setNoticeShown] = useState<{ key: string; text: string } | null>(null);
+  useEffect(() => {
+    for (const r of rows) {
+      const notice = r.lookup?.gps_notice ?? "";
+      if (!notice) {
+        delete alertedNotice.current[r.key];
+      } else if (alertedNotice.current[r.key] !== notice) {
+        alertedNotice.current[r.key] = notice;
+        setNoticeShown({ key: r.key, text: notice });
+      }
+    }
+  }, [rows]);
+
   const branchField = useMemo(
     (): FormField => ({
       ...F_BRANCH,
@@ -873,7 +898,7 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
     const fixes = new Map<string, CapturedPoint>();
     const stillMissing: GridRow[] = [];
     for (const r of filled) {
-      if (hasFix(r)) continue;
+      if (hasFix(r) || !needsFix(r)) continue;
       const point = await takeLocation(r.key);
       if (point) fixes.set(r.key, point);
       else stillMissing.push(r);
@@ -1310,11 +1335,19 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
                 <ValidationSummary issues={a.issues} notes={a.notes} label={farmLabel(r)} />
               ) : null}
 
-              <SectionHead n={3} title="Geo Positioning" icon="map-marker-outline" required />
+              <SectionHead n={3} title="Geo Positioning" icon="map-marker-outline" required={needsFix(r)} />
               <LocationPanel
                 row={r}
+                needed={needsFix(r)}
                 notice={r.lookup?.gps_notice}
                 onRetake={() => takeLocation(r.key)}
+                onWhatToDo={() =>
+                  r.lookup?.gps_notice && setNoticeShown({ key: r.key, text: r.lookup.gps_notice })
+                }
+              />
+              <FarmNoticeModal
+                notice={noticeShown?.key === r.key ? noticeShown.text : null}
+                onClose={() => setNoticeShown(null)}
               />
 
               <SectionHead n={4} title="Disease" icon="virus-outline" />
@@ -1786,16 +1819,46 @@ function ValidationSummary({
 function LocationPanel({
   row,
   notice,
+  needed,
   onRetake,
+  onWhatToDo,
 }: {
   row: GridRow;
+  /** False when the company only asks that the farm's position is on file. */
+  needed: boolean;
   /** Server's word that this farm has no position on file, and what to do. */
   notice?: string;
   onRetake: () => void;
+  onWhatToDo: () => void;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
   const has = hasFix(row);
+  if (!needed) {
+    return (
+      <>
+        <View style={styles.geo}>
+          <AppIcon name="map-marker-check-outline" size={22} color={colors.textMuted} />
+          <View style={styles.geoText}>
+            <Text style={styles.geoTitle}>Your location is not needed</Text>
+            <Text style={styles.geoTime}>
+              Only the farm's own position has to be on file for this entry.
+            </Text>
+          </View>
+        </View>
+        {notice ? (
+          <Text style={styles.geoWarn}>
+            {splitNotice(notice).headline}
+            {splitNotice(notice).steps ? (
+              <Text style={styles.geoWarnLink} onPress={onWhatToDo}>
+                {"  What to do"}
+              </Text>
+            ) : null}
+          </Text>
+        ) : null}
+      </>
+    );
+  }
   return (
     <>
       <View style={styles.geo}>
@@ -1840,7 +1903,19 @@ function LocationPanel({
           </View>
         </Pressable>
       </View>
-      {notice ? <Text style={styles.geoWarn}>{notice}</Text> : null}
+      {notice ? (
+        <Text style={styles.geoWarn}>
+          {splitNotice(notice).headline}
+          {splitNotice(notice).steps ? (
+            <Text
+              style={styles.geoWarnLink}
+              onPress={onWhatToDo}
+            >
+              {"  What to do"}
+            </Text>
+          ) : null}
+        </Text>
+      ) : null}
       {!has ? (
         <Text style={styles.geoWarn}>
           {row.locateFailed
@@ -2174,6 +2249,7 @@ const useStyles = makeStyles((colors) => ({
   },
   geoBtnText: { ...type.caption, color: colors.tint },
   geoWarn: { ...type.caption, color: colors.danger, marginTop: spacing.xs, marginBottom: spacing.md },
+  geoWarnLink: { color: colors.tint, fontWeight: "700", textDecorationLine: "underline" },
 
   hint: { ...type.label, marginTop: -spacing.md, marginBottom: spacing.md },
   // Sits under the weight box in a third-width cell, so it is a size down

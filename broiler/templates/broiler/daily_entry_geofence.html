@@ -60,7 +60,12 @@
         <div class="form-check"><input class="form-check-input" type="checkbox" id="gfWeb" name="enabled_web" {% if company.enabled_web %}checked{% endif %}><label class="form-check-label" for="gfWeb"><i class="fas fa-globe me-1"></i>Website</label></div>
         <div class="form-check"><input class="form-check-input" type="checkbox" id="gfApp" name="enabled_app" {% if company.enabled_app %}checked{% endif %}><label class="form-check-label" for="gfApp"><i class="fas fa-mobile-screen me-1"></i>Phone app</label></div>
       </div>
-      <div class="row g-3">
+      <div class="form-check form-switch mb-3 ps-5">
+        <input class="form-check-input" type="checkbox" role="switch" id="gfCheckDist" name="check_distance" {% if company.check_distance %}checked{% endif %}>
+        <label class="form-check-label" for="gfCheckDist"><strong>Check distance from farm</strong> <span class="text-muted">(company default)</span></label>
+        <div class="form-text">On: the entry has to be made within the allowed distance of the farm. Off: only the farm's own position has to be on file; where the user is when saving is not asked for, checked or flagged.</div>
+      </div>
+      <div class="row g-3" id="gfDistBox">
         <div class="col-md-3 col-sm-6">
           <label class="form-label" for="gfRadius">Allowed distance from farm *</label>
           <div class="input-group"><input class="form-control" type="number" min="10" max="50000" step="1" id="gfRadius" name="radius_m" value="{{ company.radius_m }}" required><span class="input-group-text">metres</span></div>
@@ -87,6 +92,7 @@
         <input class="form-check-input" type="checkbox" role="switch" id="gfNoFarm" name="allow_without_farm_location" {% if company.allow_without_farm_location %}checked{% endif %}>
         <label class="form-check-label" for="gfNoFarm"><strong>Allow entries for farms without a location</strong> <span class="text-muted">(company default)</span></label>
         <div class="form-text">Off: a farm whose position is not on file cannot have entries made until it is recorded. On: such entries are accepted without a distance check and noted "farm position not on file". A user set to Enabled below can have their own choice, which overwrites this default for them.</div>
+        <div class="form-text text-danger fw-semibold d-none" id="gfOffHint"><i class="fas fa-triangle-exclamation me-1"></i>The restriction at the top is switched off, so no entry is checked and this setting has no effect yet. Switch it on, or set a user's own rule to Enabled below.</div>
       </div>
       <div class="mt-3">
         <label class="form-label mb-1">Applies to</label>
@@ -129,6 +135,7 @@
             <th style="width:2.5rem">#</th><th>User / employee</th><th style="width:10rem">Website rule</th><th style="width:10rem">Phone app rule</th>
             <th style="width:11rem;white-space:nowrap">Allowed distance (m)</th><th style="width:15rem" class="gf-hide-sm">Outside distance action</th>
             <th style="width:13rem" class="gf-hide-sm">Farm without location</th>
+            <th style="width:12rem" class="gf-hide-sm">Check distance</th>
             <th style="width:7rem">Status</th>
           </tr></thead>
           <tbody>
@@ -167,6 +174,14 @@
                   <option value="no" {% if row.farm == 'no' %}selected{% endif %}>Do not allow</option>
                 </select>
                 <span class="gf-farm-text gps-inherit"></span>
+              </td>
+              <td class="gf-hide-sm">
+                <select class="form-select form-select-sm gf-dist" name="dist_{{ row.user.pk }}" data-no-search>
+                  <option value="">Company default</option>
+                  <option value="yes" {% if row.dist == 'yes' %}selected{% endif %}>Check</option>
+                  <option value="no" {% if row.dist == 'no' %}selected{% endif %}>Do not check</option>
+                </select>
+                <span class="gf-dist-text gps-inherit"></span>
               </td>
               <td><span class="gps-badge gf-status"></span></td>
             </tr>
@@ -228,10 +243,13 @@
     rt.hidden = own; mt.hidden = own;
     const farm = $('.gf-farm', tr), ft = $('.gf-farm-text', tr);
     farm.hidden = !own; farm.disabled = !own; ft.hidden = own;
-    if (web.value === 'off' && app.value === 'off') { rt.textContent = '—'; mt.textContent = '—'; ft.textContent = '—'; }
+    const dist = $('.gf-dist', tr), dt = $('.gf-dist-text', tr);
+    dist.hidden = !own; dist.disabled = !own; dt.hidden = own;
+    if (web.value === 'off' && app.value === 'off') { rt.textContent = '—'; mt.textContent = '—'; ft.textContent = '—'; dt.textContent = '—'; }
     else {
       rt.textContent = companyRadius() + ' (Company)'; mt.textContent = modeLabel($('#gfMode').value) + ' (Company)';
       ft.textContent = ($('#gfNoFarm').checked ? 'Allow' : 'Do not allow') + ' (Company)';
+      dt.textContent = ($('#gfCheckDist').checked ? 'Check' : 'Do not check') + ' (Company)';
     }
     const badge = $('.gf-status', tr);
     badge.className = 'gps-badge gf-status ' + (rule === 'on' ? 'custom' : rule === 'off' ? 'exempt' : 'inherited');
@@ -267,6 +285,8 @@
     $('#gfPill').textContent = enabled ? 'Enabled' : 'Disabled';
     $('#gfPill').className = 'gps-pill ms-1 ' + (enabled ? 'on' : 'off');
     $('#gfState').classList.toggle('on', enabled);
+    $('#gfOffHint').classList.toggle('d-none', enabled);
+    $('#gfDistBox').classList.toggle('opacity-50', !$('#gfCheckDist').checked);
     $('#gfRequireText').textContent = $('#gfRequire').checked ? 'Mandatory' : 'Optional';
   }
 
@@ -282,7 +302,7 @@
 
   $('#gfExport').addEventListener('click', () => {
     const q = s => '"' + String(s).replace(/"/g, '""') + '"';
-    const lines = [['Username', 'Employee name', 'Website rule', 'Phone app rule', 'Allowed distance (m)', 'Outside distance action', 'Farm without location', 'Status'].map(q).join(',')];
+    const lines = [['Username', 'Employee name', 'Website rule', 'Phone app rule', 'Allowed distance (m)', 'Outside distance action', 'Farm without location', 'Check distance', 'Status'].map(q).join(',')];
     $$('#gfUsers tbody tr').forEach(tr => {
       const web = $('.gf-rule:not(.gf-app-rule)', tr), app = $('.gf-app-rule', tr);
       const rule = tr.dataset.rule, own = rule === 'on';
@@ -291,6 +311,7 @@
         rule === 'off' ? '' : (own && $('.gf-radius', tr).value) || companyRadius() + ' (Company)',
         rule === 'off' ? '' : (own && $('.gf-mode', tr).value ? $('.gf-mode', tr).selectedOptions[0].textContent : modeLabel($('#gfMode').value) + ' (Company)'),
         rule === 'off' ? '' : (own && $('.gf-farm', tr).value ? $('.gf-farm', tr).selectedOptions[0].textContent : ($('#gfNoFarm').checked ? 'Allow' : 'Do not allow') + ' (Company)'),
+        rule === 'off' ? '' : (own && $('.gf-dist', tr).value ? $('.gf-dist', tr).selectedOptions[0].textContent : ($('#gfCheckDist').checked ? 'Check' : 'Do not check') + ' (Company)'),
         $('.gf-status', tr).textContent].map(q).join(','));
     });
     const a = document.createElement('a');

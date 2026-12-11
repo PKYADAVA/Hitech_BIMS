@@ -1516,7 +1516,7 @@ class DailyEntryLookupView(V1ViewMixin, APIView):
         refused = _refuse_farm(request)
         if refused:
             return refused
-        from .services.entry_geofence import farm_notice
+        from .services.entry_geofence import farm_notice, farm_position_only
 
         payload = daily_entry_lookup_payload(
             request.query_params.get("farm"),
@@ -1528,6 +1528,9 @@ class DailyEntryLookupView(V1ViewMixin, APIView):
         )
         payload["gps_notice"] = farm_notice(
             request.user, request.query_params.get("farm"), channel="phone")
+        # False: the rule only wants the farm's own position on file, so the phone
+        # neither asks for nor insists on the person's position.
+        payload["gps_distance"] = not farm_position_only(request.user, "daily_entry", "phone")
         return Response(payload)
 
 

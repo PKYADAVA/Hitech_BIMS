@@ -16,9 +16,48 @@ function showGpsNotice(farmSelect, text) {
       cell.appendChild(box);
     }
     box.innerHTML = '<i class="fas fa-location-dot me-1"></i>';
-    box.appendChild(document.createTextNode(text));
+    // The first sentence says what is wrong; "What to do" opens the pop-up again with
+    // the rest, so a long notice does not stretch the row.
+    const cut = text.indexOf('. ');
+    const head = cut > 0 ? text.slice(0, cut + 1) : text;
+    const rest = cut > 0 ? text.slice(cut + 2) : '';
+    box.appendChild(document.createTextNode(head));
+    // Said once as a pop-up too, the moment the farm is picked, so it cannot be missed.
+    if (box.dataset.alerted !== text) { box.dataset.alerted = text; gpsAlert(head, rest); }
+    if (rest) {
+      const link = document.createElement('a');
+      link.href = '#'; link.className = 'ms-1 text-danger fw-semibold'; link.textContent = 'What to do';
+      link.addEventListener('click', e => { e.preventDefault(); gpsAlert(head, rest); });
+      box.appendChild(link);
+    }
   }
   lockForGpsNotice(farmSelect, !!text);
+}
+
+// A pop-up that has to be dismissed: what is wrong, then what to do about it.
+function gpsAlert(headline, steps) {
+  if (!window.bootstrap || !window.bootstrap.Modal) { window.alert(headline + (steps ? ' ' + steps : '')); return; }
+  let el = document.getElementById('gpsAlertModal');
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'modal fade'; el.id = 'gpsAlertModal'; el.tabIndex = -1;
+    el.innerHTML = '<div class="modal-dialog modal-dialog-centered" style="max-width:400px">'
+      + '<div class="modal-content border-0 shadow"><div class="modal-body text-center p-4">'
+      + '<div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-2" style="width:52px;height:52px;background:#fef3c7">'
+      + '<i class="fas fa-location-dot fs-4" style="color:#d97706"></i></div>'
+      + '<h5 class="mb-2">Farm location not recorded</h5>'
+      + '<p class="mb-3" data-gps-head></p>'
+      + '<div class="text-start rounded p-3 mb-3" style="background:#f1f5f9" data-gps-box>'
+      + '<div class="text-muted fw-bold mb-1" style="font-size:.72rem;letter-spacing:.06em">WHAT TO DO</div>'
+      + '<div class="small" data-gps-steps></div></div>'
+      + '<button type="button" class="btn btn-primary w-100" data-bs-dismiss="modal">OK</button>'
+      + '</div></div></div>';
+    document.body.appendChild(el);
+  }
+  el.querySelector('[data-gps-head]').textContent = headline;
+  el.querySelector('[data-gps-steps]').textContent = steps;
+  el.querySelector('[data-gps-box]').style.display = steps ? '' : 'none';
+  window.bootstrap.Modal.getOrCreateInstance(el).show();
 }
 
 // A farm with no position on file cannot have its entry saved, so the entry is not

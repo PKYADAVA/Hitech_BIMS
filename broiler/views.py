@@ -40,7 +40,7 @@ from .services.open_batches import entry_farms, farm_ids_with_open_batch
 from .services.entry_diseases import clean_diseases, disease_details
 from .services.entry_geofence import (
     GeofenceRefused, apply_to_entry as apply_geofence, covers, farm_notice, log_refusal,
-    rule_for, write_audit)
+    needs_position, rule_for, write_audit)
 from inventory.models import Item, Warehouse
 from sales.models import Customer
 from hatchery_master.models import Hatchery
@@ -3129,7 +3129,7 @@ class SingleBatchDailyEntryFormTemplateView(View):
             # page, and the whole master offered Day Old Chicks among them.
             "items": _form_feed_items(id),
             "disease_details": disease_details(),
-            "geofence_active": rule_for(request.user, "web").active and covers("daily_entry"),
+            "geofence_active": needs_position(request.user, "daily_entry"),
             "today": timezone.localdate().isoformat(),
             # The register's Edit action loads this same page (in a modal
             # iframe) in edit mode for one saved row. request_mode mirrors the
@@ -3155,7 +3155,7 @@ class DailyEntryFormTemplateView(View):
             # page, and the whole master offered Day Old Chicks among them.
             "items": _form_feed_items(id),
             "disease_details": disease_details(),
-            "geofence_active": rule_for(request.user, "web").active and covers("daily_entry"),
+            "geofence_active": needs_position(request.user, "daily_entry"),
             "today": timezone.localdate().isoformat(),
             # The register's Edit action loads this same page (in a modal
             # iframe) in edit mode for one saved row. request_mode mirrors the
@@ -4059,7 +4059,7 @@ class MedicineEntryFormTemplateView(View):
             "farms": farms_for(request.user, BroilerFarm.objects.select_related("branch").order_by("farm_name")),
             "items": Item.objects.active().order_by("item_code"),
             "today": timezone.localdate().isoformat(),
-            "geofence_active": rule_for(request.user, "web").active and covers("medicine_entry"),
+            "geofence_active": needs_position(request.user, "medicine_entry"),
         })
 
 
