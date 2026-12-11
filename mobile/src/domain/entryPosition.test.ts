@@ -1,4 +1,4 @@
-import { positionFields, rowTransactionId } from "./entryPosition";
+import { positionFields, rowTransactionId, splitNotice } from "./entryPosition";
 
 describe("positionFields", () => {
   it("carries the whole reading", () => {
@@ -31,5 +31,21 @@ describe("rowTransactionId", () => {
     expect(rowTransactionId("abc", 1)).toBe("abc-1");
     expect(rowTransactionId("abc", 2)).toBe("abc-2");
     expect(rowTransactionId("abc", 1)).toBe(rowTransactionId("abc", 1));
+  });
+});
+
+describe("splitNotice", () => {
+  const full =
+    "Test Farm DE has no position on file, so its Daily Entry cannot be saved. " +
+    "Someone at the farm must record it first: Farm Geo Positioning & Photos > Add.";
+
+  it("puts the problem first and the steps after", () => {
+    const { headline, steps } = splitNotice(full);
+    expect(headline).toBe("Test Farm DE has no position on file, so its Daily Entry cannot be saved.");
+    expect(steps).toBe("Someone at the farm must record it first: Farm Geo Positioning & Photos > Add.");
+  });
+
+  it("leaves a one-sentence notice whole", () => {
+    expect(splitNotice("Nothing more to say.")).toEqual({ headline: "Nothing more to say.", steps: "" });
   });
 });

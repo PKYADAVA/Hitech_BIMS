@@ -1,12 +1,12 @@
 import { StatusBar } from "expo-status-bar";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Image,
   ImageBackground,
+  Keyboard,
   KeyboardAvoidingView,
   Linking,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -37,6 +37,17 @@ import { useAuthStore } from "@/store/authStore";
 const HERO = require("../../assets/login-hero.jpg");
 const MARK = require("../../assets/hitech-mark.png");
 
+/** True while the on-screen keyboard is showing. */
+function useKeyboardUp(): boolean {
+  const [up, setUp] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", () => setUp(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setUp(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
+  return up;
+}
+
 export function LoginScreen() {
   const { colors } = useTheme();
   const styles = useStyles();
@@ -46,6 +57,7 @@ export function LoginScreen() {
   const [password, setPassword] = useState("");
   const [reveal, setReveal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const keyboardUp = useKeyboardUp();
 
   const disabled = !username.trim() || !password;
 
@@ -77,7 +89,7 @@ export function LoginScreen() {
       <SafeAreaView style={styles.safe} edges={["bottom"]}>
         <KeyboardAvoidingView
           style={styles.flex}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          behavior="padding"
         >
           <ScrollView
             contentContainerStyle={styles.scroll}
@@ -90,7 +102,11 @@ export function LoginScreen() {
                 no height of its own — see `hero` in the styles: it takes
                 whatever the card leaves, so the page fills any screen without
                 the photo growing into a backdrop behind the card. */}
-            <ImageBackground source={HERO} style={styles.hero} resizeMode="cover">
+            <ImageBackground
+              source={HERO}
+              style={[styles.hero, keyboardUp && styles.heroSmall]}
+              resizeMode="cover"
+            >
               <View style={styles.heroVeil} />
               <SafeAreaView edges={["top"]}>
                 <View style={styles.brandRow}>
@@ -103,6 +119,8 @@ export function LoginScreen() {
                   </View>
                 </View>
               </SafeAreaView>
+              {/* With the keyboard up the fields need the room: the pitch goes. */}
+              {!keyboardUp && (
               <View style={styles.heroCopy}>
                 <Text style={styles.heroPitch}>
                   Smart Poultry Management{"\n"}
@@ -111,6 +129,7 @@ export function LoginScreen() {
                   <Text style={styles.heroPitchAccent}>All in One App</Text>
                 </Text>
               </View>
+              )}
             </ImageBackground>
 
             <View style={[styles.card, shadow(2)]}>
@@ -198,18 +217,20 @@ export function LoginScreen() {
                 )}
               </Pressable>
 
-              <View style={styles.assure}>
-                <AppIcon name="shield-check-outline" size={18} color={colors.success} />
-                <View style={styles.flex}>
-                  <Text style={styles.assureTitle}>Secure Login</Text>
-                  <Text style={styles.assureText}>
-                    Your data is protected with enterprise grade security
-                  </Text>
+              {!keyboardUp && (
+                <View style={styles.assure}>
+                  <AppIcon name="shield-check-outline" size={18} color={colors.success} />
+                  <View style={styles.flex}>
+                    <Text style={styles.assureTitle}>Secure Login</Text>
+                    <Text style={styles.assureText}>
+                      Your data is protected with enterprise grade security
+                    </Text>
+                  </View>
                 </View>
-              </View>
+              )}
             </View>
 
-            <Text style={styles.foot}>Powered by Hi Tech Farms</Text>
+            {!keyboardUp && <Text style={styles.foot}>Powered by Hi Tech Farms</Text>}
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -231,6 +252,8 @@ const useStyles = makeStyles((colors) => ({
    * photograph rather than a stripe when the keyboard squeezes everything.
    */
   hero: { flex: 1, minHeight: 200, justifyContent: "space-between" },
+  // While the keyboard is up: just the brand strip, so the card keeps the room.
+  heroSmall: { flex: 0, minHeight: 0, paddingBottom: spacing.lg },
   // Same job as the web's .hero-veil: enough scrim for white text, not so much
   // that the sunset the photo is carrying goes flat.
   heroVeil: {

@@ -207,25 +207,26 @@ def assess(user, farm, latitude, longitude, kind="daily_entry", **evidence):
         return done(False, False)
 
     name = getattr(farm, "farm_name", "") or "this farm"
+    what = _KIND_WORDS.get(kind, "entry")
     farm_lat, farm_lon = ctx["farm_latitude"], ctx["farm_longitude"]
     if farm_lat is None or farm_lon is None:
         if rule.allow_no_farm_position:
             # The company has chosen to accept these; it is noted, not checked.
             return done(True, False, reason="farm_no_position")
         return done(True, False, (
-            "The position of %s is not on file yet, so its Daily Entry cannot be "
+            "The position of %s is not on file yet, so its %s cannot be "
             "made. Record the farm's Geo Positioning first: Farm Geo Positioning "
             "& Photos > Add, stand at the farm, tap Get Position and Save. Or ask "
             "your administrator to allow entries for farms without a location."
-            % name), "farm_no_position")
+            % (name, what)), "farm_no_position")
 
     if lat is None or lon is None:
         if not rule.require_gps:
             return done(False, False)
         if rule.mode == "block":
             return done(True, False, (
-                "Your position is needed for the Daily Entry of %s. Allow location "
-                "access and try again." % name), "no_gps")
+                "Your position is needed for the %s of %s. Allow location "
+                "access and try again." % (what, name)), "no_gps")
         return done(True, True, reason="no_gps")
 
     anomalies = _anomalies(user, evidence, lat, lon, received)
@@ -244,8 +245,8 @@ def assess(user, farm, latitude, longitude, kind="daily_entry", **evidence):
         return done(True, False, distance=metres, anomalies=anomalies)
     if rule.mode == "block":
         return done(True, False, (
-            "You are %s from %s. A Daily Entry has to be made within %s of the farm."
-            % (_far(metres), name, _far(rule.radius_m))),
+            "You are %s from %s. A %s has to be made within %s of the farm."
+            % (_far(metres), name, what, _far(rule.radius_m))),
             "outside_radius", metres, anomalies)
     return done(True, True, reason="outside_radius", distance=metres, anomalies=anomalies)
 

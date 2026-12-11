@@ -555,6 +555,13 @@ class OtherTransactionTests(base.DailyEntryEndpointTestCase):
         # Daily Entry is not covered in this setup, so it saves from anywhere.
         self.assertEqual(self.add([{"date": self.day(5), "batch": self.batch.id}]).status_code, 201)
 
+    def test_a_medicine_refusal_names_the_medicine_entry_not_the_daily_entry(self):
+        turn_on()
+        self.cover("medicine_entry")
+        body = self.medicine_phone(FAR).content.decode()
+        self.assertIn("A Medicine & Vaccine entry has to be made within", body.replace("&amp;", "&").replace("\u0026", "&"))
+        self.assertNotIn("A Daily Entry has to be made", body)
+
     def test_the_phone_form_sends_its_position_as_text_and_keeps_it_with_the_row(self):
         turn_on()
         self.cover("medicine_entry")

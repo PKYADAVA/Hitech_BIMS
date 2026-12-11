@@ -87,6 +87,7 @@
         <input class="form-check-input" type="checkbox" role="switch" id="gfNoFarm" name="allow_without_farm_location" {% if company.allow_without_farm_location %}checked{% endif %}>
         <label class="form-check-label" for="gfNoFarm"><strong>Allow entries for farms without a location</strong> <span class="text-muted">(company default)</span></label>
         <div class="form-text">Off: a farm whose position is not on file cannot have entries made until it is recorded. On: such entries are accepted without a distance check and noted "farm position not on file". A user set to Enabled below can have their own choice, which overwrites this default for them.</div>
+        <div class="form-text text-danger fw-semibold d-none" id="gfOffHint"><i class="fas fa-triangle-exclamation me-1"></i>The restriction at the top is switched off, so no entry is checked and this setting has no effect yet. Switch it on, or set a user's own rule to Enabled below.</div>
       </div>
       <div class="mt-3">
         <label class="form-label mb-1">Applies to</label>
@@ -267,6 +268,7 @@
     $('#gfPill').textContent = enabled ? 'Enabled' : 'Disabled';
     $('#gfPill').className = 'gps-pill ms-1 ' + (enabled ? 'on' : 'off');
     $('#gfState').classList.toggle('on', enabled);
+    $('#gfOffHint').classList.toggle('d-none', enabled);
     $('#gfRequireText').textContent = $('#gfRequire').checked ? 'Mandatory' : 'Optional';
   }
 
