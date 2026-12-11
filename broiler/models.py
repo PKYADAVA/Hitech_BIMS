@@ -3633,6 +3633,11 @@ class DailyEntryGeofenceSettings(models.Model):
         help_text=_("When a farm has no position on file: off refuses its entries "
                     "(record the farm's Geo Positioning first); on accepts them "
                     "unchecked, noted as 'farm position not on file'."))
+    check_distance = models.BooleanField(
+        default=True,
+        help_text=_("When on, the entry has to be made within the allowed distance "
+                    "of the farm. When off, only the farm's own position has to be on "
+                    "file: the person's position is not asked for, checked or flagged."))
     applies_to = models.JSONField(
         default=default_gps_scopes, blank=True,
         help_text=_("Which transactions the rule covers (codes from "
@@ -3681,6 +3686,10 @@ class DailyEntryGeofenceUserRule(models.Model):
     allow_without_farm = models.CharField(
         max_length=3, blank=True, default="",
         choices=[("", "Company default"), ("yes", "Allow"), ("no", "Do not allow")])
+    #: Blank follows the company's "check distance from farm".
+    check_distance = models.CharField(
+        max_length=3, blank=True, default="",
+        choices=[("", "Company default"), ("yes", "Check"), ("no", "Do not check")])
     modified_at = models.DateTimeField(auto_now=True)
 
     class Meta:

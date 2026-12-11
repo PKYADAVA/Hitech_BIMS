@@ -221,7 +221,7 @@ class GeofencePageTests(base.TestCase):
         self.assertEqual(self.client.get(reverse("daily_entry_geofence")).status_code, 200)
         response = self.client.post(reverse("daily_entry_geofence"), {
             "enabled": "on", "radius_m": "250", "mode": "flag", "min_accuracy_m": "40", "enabled_web": "on", "enabled_app": "on",
-            "require_gps": "on", "rule_%d" % self.worker.pk: "on", "apprule_%d" % self.worker.pk: "on",
+            "require_gps": "on", "check_distance": "on", "rule_%d" % self.worker.pk: "on", "apprule_%d" % self.worker.pk: "on",
             "radius_%d" % self.worker.pk: "80",
             "mode_%d" % self.worker.pk: "block"})
         self.assertEqual(response.status_code, 302)
@@ -442,7 +442,7 @@ class ConfigHistoryTests(base.TestCase):
         self.client.force_login(self.boss)
 
     def save(self, **extra):
-        data = {"radius_m": "500", "min_accuracy_m": "50", "enabled_web": "on", "enabled_app": "on", "mode": "block", "require_gps": "on",
+        data = {"radius_m": "500", "min_accuracy_m": "50", "enabled_web": "on", "enabled_app": "on", "mode": "block", "require_gps": "on", "check_distance": "on",
                 "applies_to": "daily_entry"}
         data.update(extra)
         return self.client.post(reverse("daily_entry_geofence"), data)
@@ -590,7 +590,7 @@ class OtherTransactionTests(base.DailyEntryEndpointTestCase):
         self.client.force_login(boss)
         response = self.client.post(reverse("daily_entry_geofence"), {
             "enabled": "on", "radius_m": "500", "min_accuracy_m": "50", "enabled_web": "on", "enabled_app": "on", "mode": "block",
-            "require_gps": "on", "applies_to": ["daily_entry", "medicine_entry", "nonsense"]})
+            "require_gps": "on", "check_distance": "on", "applies_to": ["daily_entry", "medicine_entry", "nonsense"]})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(Company.get_solo().applies_to, ["daily_entry", "medicine_entry"])
         change = GpsConfigChange.objects.get(field="applies_to")
@@ -643,7 +643,7 @@ class WithoutFarmLocationTests(base.DailyEntryEndpointTestCase):
         self.client.force_login(boss)
         self.client.post(reverse("daily_entry_geofence"), {
             "enabled": "on", "radius_m": "500", "min_accuracy_m": "50", "enabled_web": "on", "enabled_app": "on", "mode": "block",
-            "require_gps": "on", "applies_to": "daily_entry", "allow_without_farm_location": "on"})
+            "require_gps": "on", "check_distance": "on", "applies_to": "daily_entry", "allow_without_farm_location": "on"})
         self.assertTrue(Company.get_solo().allow_without_farm_location)
         self.assertTrue(GpsConfigChange.objects.filter(field="allow_without_farm_location").exists())
 
@@ -667,7 +667,7 @@ class PageAccessTests(base.TestCase):
         self.worker.groups.add(group)
 
     def post(self, **extra):
-        data = {"radius_m": "500", "min_accuracy_m": "50", "enabled_web": "on", "enabled_app": "on", "mode": "block", "require_gps": "on",
+        data = {"radius_m": "500", "min_accuracy_m": "50", "enabled_web": "on", "enabled_app": "on", "mode": "block", "require_gps": "on", "check_distance": "on",
                 "applies_to": "daily_entry"}
         data.update(extra)
         return self.client.post(reverse("daily_entry_geofence"), data)
@@ -815,7 +815,7 @@ class PerUserFarmLocationChoiceTests(base.DailyEntryEndpointTestCase):
         boss = User.objects.create_superuser("boss", password="pw")
         self.client.force_login(boss)
         self.client.post(reverse("daily_entry_geofence"), {
-            "radius_m": "500", "min_accuracy_m": "50", "enabled_web": "on", "enabled_app": "on", "mode": "block", "require_gps": "on",
+            "radius_m": "500", "min_accuracy_m": "50", "enabled_web": "on", "enabled_app": "on", "mode": "block", "require_gps": "on", "check_distance": "on",
             "applies_to": "daily_entry", "rule_%d" % self.user.pk: "on",
             "nofarm_%d" % self.user.pk: "yes"})
         self.assertEqual(Own.objects.get(user=self.user).allow_without_farm, "yes")
@@ -823,7 +823,7 @@ class PerUserFarmLocationChoiceTests(base.DailyEntryEndpointTestCase):
             scope="user", field="allow_without_farm", new_value="yes").exists())
         # Back to following the company clears it.
         self.client.post(reverse("daily_entry_geofence"), {
-            "radius_m": "500", "min_accuracy_m": "50", "enabled_web": "on", "enabled_app": "on", "mode": "block", "require_gps": "on",
+            "radius_m": "500", "min_accuracy_m": "50", "enabled_web": "on", "enabled_app": "on", "mode": "block", "require_gps": "on", "check_distance": "on",
             "applies_to": "daily_entry", "rule_%d" % self.user.pk: "follow"})
         self.assertFalse(Own.objects.filter(user=self.user).exists())
 
@@ -896,7 +896,7 @@ class SeparateDoorsTests(base.DailyEntryEndpointTestCase):
         boss = User.objects.create_superuser("boss", password="pw")
         self.client.force_login(boss)
         base_post = {"radius_m": "500", "min_accuracy_m": "50", "mode": "block",
-                     "require_gps": "on", "applies_to": "daily_entry", "enabled": "on",
+                     "require_gps": "on", "check_distance": "on", "applies_to": "daily_entry", "enabled": "on",
                      "enabled_app": "on"}                       # website left unticked
         self.client.post(reverse("daily_entry_geofence"), {
             **base_post, "rule_%d" % self.user.pk: "follow", "apprule_%d" % self.user.pk: "off"})
@@ -920,7 +920,7 @@ class SeparateDoorsTests(base.DailyEntryEndpointTestCase):
         self.client.force_login(boss)
         self.client.post(reverse("daily_entry_geofence"), {
             "radius_m": "500", "min_accuracy_m": "50", "enabled_web": "on", "enabled_app": "on",
-            "mode": "block", "require_gps": "on", "applies_to": "daily_entry", "enabled": "on",
+            "mode": "block", "require_gps": "on", "check_distance": "on", "applies_to": "daily_entry", "enabled": "on",
             "rule_%d" % self.user.pk: "on", "apprule_%d" % self.user.pk: "off"})
         own = Own.objects.get(user=self.user)
         self.assertEqual((own.rule, own.app_rule), ("on", "off"))
@@ -928,3 +928,97 @@ class SeparateDoorsTests(base.DailyEntryEndpointTestCase):
         self.assertEqual(self.phone_far().status_code, 201)     # exempt on the phone
         page = self.client.get(reverse("daily_entry_geofence"))
         self.assertContains(page, 'name="apprule_%d"' % self.user.pk)
+
+
+# ---- "Check distance from farm" off: only the farm's own position is needed ----
+
+class FarmPositionOnlyTests(base.DailyEntryEndpointTestCase):
+    def setUp(self):
+        super().setUp()
+        self.login(*base.TABS, view=True, add=True, edit=True, delete=True)
+        self.user = User.objects.get(pk=self.client.session["_auth_user_id"])
+        type(self.farm).objects.filter(pk=self.farm.pk).update(farm_latitude=LAT, farm_longitude=LON)
+        self.farm.refresh_from_db()
+        self.phone = APIClient()
+        self.phone.force_authenticate(self.user)
+        company = Company.get_solo()
+        company.enabled, company.check_distance = True, False
+        company.save()
+
+    def web(self, ago=5, **position):
+        return self.add([dict({"date": self.day(ago), "batch": self.batch.id}, **position)])
+
+    def test_a_far_entry_is_saved_and_never_flagged(self):
+        response = self.web(entry_latitude=FAR[0], entry_longitude=FAR[1])
+        self.assertEqual(response.status_code, 201)
+        entry = DailyEntry.objects.get()
+        self.assertFalse(entry.away_from_farm)
+        self.assertEqual(entry.gps_reason, "")
+
+    def test_an_entry_with_no_position_at_all_is_saved(self):
+        self.assertEqual(self.web().status_code, 201)
+
+    def test_a_vague_fix_is_not_refused(self):
+        self.assertEqual(
+            self.web(entry_latitude=FAR[0], entry_longitude=FAR[1], entry_accuracy_m=900)
+            .status_code, 201)
+
+    def test_a_farm_with_no_position_is_still_refused(self):
+        type(self.farm).objects.filter(pk=self.farm.pk).update(farm_latitude=None, farm_longitude=None)
+        self.assertEqual(self.web(entry_latitude=NEAR[0], entry_longitude=NEAR[1]).status_code, 400)
+        self.assertFalse(DailyEntry.objects.exists())
+
+    def test_the_audit_notes_it_as_allowed_without_a_distance_verdict(self):
+        self.web(entry_latitude=FAR[0], entry_longitude=FAR[1])
+        record = GpsValidationRecord.objects.get()
+        self.assertEqual((record.result, record.reason), ("allowed", "distance_not_checked"))
+        self.assertFalse(record.rule["check_distance"])
+
+    def test_the_phone_is_told_not_to_insist_on_a_position(self):
+        phone = self.phone.get("/api/v1/broiler/daily-entry-lookup?farm=%d" % self.farm.id).json()["data"]
+        self.assertIs(phone["gps_distance"], False)
+        Company.objects.update(check_distance=True)
+        phone = self.phone.get("/api/v1/broiler/daily-entry-lookup?farm=%d" % self.farm.id).json()["data"]
+        self.assertIs(phone["gps_distance"], True)
+
+    def test_the_phone_save_is_not_refused_for_distance(self):
+        response = self.phone.post("/api/v1/broiler/daily-entries/", {
+            "supervisor": self.sup.id, "farm": self.farm.id, "batch": self.batch.id,
+            "date": self.day(4), "entry_latitude": FAR[0], "entry_longitude": FAR[1]}, format="json")
+        self.assertEqual(response.status_code, 201)
+
+    def test_the_website_stops_asking_the_browser_for_a_position(self):
+        from broiler.services.entry_geofence import needs_position
+
+        self.assertFalse(needs_position(self.user, "daily_entry", "web"))
+        Company.objects.update(check_distance=True)
+        self.assertTrue(needs_position(self.user, "daily_entry", "web"))
+
+    def test_a_person_can_be_set_the_other_way(self):
+        Own.objects.create(user=self.user, rule="on", app_rule="on", check_distance="yes")
+        self.assertEqual(
+            self.web(entry_latitude=FAR[0], entry_longitude=FAR[1]).status_code, 400)
+        Own.objects.filter(user=self.user).update(check_distance="")      # follows company: off
+        self.assertEqual(
+            self.web(ago=4, entry_latitude=FAR[0], entry_longitude=FAR[1]).status_code, 201)
+        Company.objects.update(check_distance=True)
+        Own.objects.filter(user=self.user).update(check_distance="no")    # own choice beats company
+        self.assertEqual(
+            self.web(ago=3, entry_latitude=FAR[0], entry_longitude=FAR[1]).status_code, 201)
+
+    def test_the_page_saves_the_choice_and_logs_the_change(self):
+        boss = User.objects.create_superuser("boss", password="pw")
+        self.client.force_login(boss)
+        post = {"radius_m": "500", "min_accuracy_m": "50", "mode": "block", "enabled": "on",
+                "enabled_web": "on", "enabled_app": "on", "applies_to": "daily_entry",
+                "rule_%d" % self.user.pk: "on", "apprule_%d" % self.user.pk: "on",
+                "dist_%d" % self.user.pk: "yes"}
+        self.client.post(reverse("daily_entry_geofence"), dict(post, check_distance="on"))
+        self.assertTrue(Company.get_solo().check_distance)
+        self.assertEqual(Own.objects.get(user=self.user).check_distance, "yes")
+        self.client.post(reverse("daily_entry_geofence"), post)           # switch left unticked
+        self.assertFalse(Company.get_solo().check_distance)
+        self.assertTrue(GpsConfigChange.objects.filter(
+            scope="company", field="check_distance", new_value="off").exists())
+        self.assertTrue(GpsConfigChange.objects.filter(
+            scope="user", field="check_distance", new_value="yes").exists())

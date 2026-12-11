@@ -124,7 +124,10 @@ def geofence_page(request):
             app = request.POST.get("apprule_%d" % user.pk, Own.RULE_FOLLOW)
             if app not in dict(Own.RULE_CHOICES):
                 app = Own.RULE_FOLLOW
-            picked[user.pk] = (rule, their_radius, their_mode, their_farm, app)
+            their_dist = request.POST.get("dist_%d" % user.pk, "")
+            if their_dist not in ("", "yes", "no"):
+                their_dist = ""
+            picked[user.pk] = (rule, their_radius, their_mode, their_farm, app, their_dist)
         if errors:
             for text in errors:
                 messages.error(request, text)
@@ -137,6 +140,7 @@ def geofence_page(request):
                        "radius_m": radius,
                        "mode": mode, "min_accuracy_m": accuracy,
                        "require_gps": request.POST.get("require_gps") == "on",
+                       "check_distance": request.POST.get("check_distance") == "on",
                        "allow_without_farm_location":
                            request.POST.get("allow_without_farm_location") == "on",
                        "applies_to": scopes}
@@ -155,17 +159,18 @@ def geofence_page(request):
                 for user in people:
                     if user.pk not in picked:
                         continue
-                    rule, their_radius, their_mode, their_farm, app_rule = picked[user.pk]
+                    rule, their_radius, their_mode, their_farm, app_rule, their_dist = picked[user.pk]
                     mine = own.get(user.pk)
                     before = ((mine.rule, mine.app_rule, mine.radius_m, mine.mode,
-                               mine.allow_without_farm)
-                              if mine else (Own.RULE_FOLLOW, Own.RULE_FOLLOW, None, "", ""))
-                    after = (rule, app_rule, their_radius, their_mode, their_farm)
+                               mine.allow_without_farm, mine.check_distance)
+                              if mine else (Own.RULE_FOLLOW, Own.RULE_FOLLOW, None, "", "", ""))
+                    after = (rule, app_rule, their_radius, their_mode, their_farm, their_dist)
                     if rule == Own.RULE_FOLLOW and app_rule == Own.RULE_FOLLOW:
-                        after = (Own.RULE_FOLLOW, Own.RULE_FOLLOW, None, "", "")
+                        after = (Own.RULE_FOLLOW, Own.RULE_FOLLOW, None, "", "", "")
                     if before != after:
                         for name, old, value in zip(
-                                ("rule", "app_rule", "radius_m", "mode", "allow_without_farm"),
+                                ("rule", "app_rule", "radius_m", "mode", "allow_without_farm",
+                                 "check_distance"),
                                 before, after):
                             _log(request.user, "user", name, old, value, company.version, user)
                     if after[0] == Own.RULE_FOLLOW and after[1] == Own.RULE_FOLLOW:
@@ -173,7 +178,8 @@ def geofence_page(request):
                     else:
                         Own.objects.update_or_create(user=user, defaults={
                             "rule": rule, "app_rule": app_rule, "radius_m": their_radius,
-                            "mode": their_mode, "allow_without_farm": their_farm})
+                            "mode": their_mode, "allow_without_farm": their_farm,
+                            "check_distance": their_dist})
             messages.success(request, "GPS restriction settings saved.")
             return redirect("daily_entry_geofence")
 
@@ -187,6 +193,7 @@ def geofence_page(request):
             "radius": mine.radius_m if mine and mine.radius_m else "",
             "mode": mine.mode if mine else "",
             "farm": mine.allow_without_farm if mine else "",
+            "dist": mine.check_distance if mine else "",
         })
     return render(request, "broiler/daily_entry_geofence.html", {
         "company": company, "rows": rows,

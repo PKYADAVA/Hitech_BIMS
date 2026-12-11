@@ -192,6 +192,10 @@ const fixValues = (p: CapturedPoint): Record<string, string> => positionFields(p
 
 const hasFix = (r: GridRow): boolean => !!r.values.entry_latitude && !!r.values.entry_longitude;
 
+/** The server's rule only wants the farm's own position on file, so this entry
+ *  needs no position from the phone. Absent (an older server) means it does. */
+const needsFix = (r: GridRow): boolean => r.lookup?.gps_distance !== false;
+
 /** The form values a saved record starts from. Everything is held as strings,
  *  so a stored number and a typed one behave identically from here on. */
 const str = (v: unknown): string => (v == null ? "" : String(v));
@@ -894,7 +898,7 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
     const fixes = new Map<string, CapturedPoint>();
     const stillMissing: GridRow[] = [];
     for (const r of filled) {
-      if (hasFix(r)) continue;
+      if (hasFix(r) || !needsFix(r)) continue;
       const point = await takeLocation(r.key);
       if (point) fixes.set(r.key, point);
       else stillMissing.push(r);
@@ -1331,9 +1335,10 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
                 <ValidationSummary issues={a.issues} notes={a.notes} label={farmLabel(r)} />
               ) : null}
 
-              <SectionHead n={3} title="Geo Positioning" icon="map-marker-outline" required />
+              <SectionHead n={3} title="Geo Positioning" icon="map-marker-outline" required={needsFix(r)} />
               <LocationPanel
                 row={r}
+                needed={needsFix(r)}
                 notice={r.lookup?.gps_notice}
                 onRetake={() => takeLocation(r.key)}
                 onWhatToDo={() =>
@@ -1814,10 +1819,13 @@ function ValidationSummary({
 function LocationPanel({
   row,
   notice,
+  needed,
   onRetake,
   onWhatToDo,
 }: {
   row: GridRow;
+  /** False when the company only asks that the farm's position is on file. */
+  needed: boolean;
   /** Server's word that this farm has no position on file, and what to do. */
   notice?: string;
   onRetake: () => void;
@@ -1826,6 +1834,31 @@ function LocationPanel({
   const styles = useStyles();
   const { colors } = useTheme();
   const has = hasFix(row);
+  if (!needed) {
+    return (
+      <>
+        <View style={styles.geo}>
+          <AppIcon name="map-marker-check-outline" size={22} color={colors.textMuted} />
+          <View style={styles.geoText}>
+            <Text style={styles.geoTitle}>Your location is not needed</Text>
+            <Text style={styles.geoTime}>
+              Only the farm's own position has to be on file for this entry.
+            </Text>
+          </View>
+        </View>
+        {notice ? (
+          <Text style={styles.geoWarn}>
+            {splitNotice(notice).headline}
+            {splitNotice(notice).steps ? (
+              <Text style={styles.geoWarnLink} onPress={onWhatToDo}>
+                {"  What to do"}
+              </Text>
+            ) : null}
+          </Text>
+        ) : null}
+      </>
+    );
+  }
   return (
     <>
       <View style={styles.geo}>

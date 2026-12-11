@@ -34,7 +34,7 @@ from django.utils import timezone
 #: What applies to one person right now.
 Rule = namedtuple(
     "Rule", "active radius_m mode min_accuracy_m require_gps company_version own "
-            "allow_no_farm_position")
+            "allow_no_farm_position check_distance")
 #: ``checked`` False means the rule did not look at this entry. ``away`` marks
 #: an entry to save flagged. ``refusal`` is the sentence to show when it has to
 #: be refused. ``ctx`` is what the audit record is written from.
@@ -93,7 +93,7 @@ def rule_for(user, channel="web"):
     if user is not None and getattr(user, "pk", None):
         own = DailyEntryGeofenceUserRule.objects.filter(user_id=user.pk).first()
     common = (company.min_accuracy_m, company.require_gps, company.version)
-    after = (company.allow_without_farm_location,)
+    after = (company.allow_without_farm_location, company.check_distance)
     own_rule = None
     if own is not None:
         own_rule = own.app_rule if channel == "phone" else own.rule
@@ -101,7 +101,9 @@ def rule_for(user, channel="web"):
         return Rule(company_on, company.radius_m, company.mode, *common, "company", *after)
     # A person's own choice, when they have made one, overwrites the company's.
     if own.allow_without_farm:
-        after = (own.allow_without_farm == "yes",)
+        after = (own.allow_without_farm == "yes", after[1])
+    if own.check_distance:
+        after = (after[0], own.check_distance == "yes")
     return Rule(own_rule == DailyEntryGeofenceUserRule.RULE_ON,
                 own.radius_m or company.radius_m, own.mode or company.mode,
                 *common, "user:%s" % own_rule, *after)
@@ -114,12 +116,27 @@ def covers(kind):
     return kind in (DailyEntryGeofenceSettings.get_solo().applies_to or [])
 
 
+def needs_position(user, kind, channel="web"):
+    """Whether this person's device is asked where it is for this transaction: the
+    rule is on for them, covers it, and judges where they are (rather than only
+    that the farm has a position on file)."""
+    rule = rule_for(user, channel)
+    return bool(rule.active and covers(kind) and rule.check_distance)
+
+
+def farm_position_only(user, kind, channel="web"):
+    """The rule is on for this person and asks only that the farm has a position."""
+    rule = rule_for(user, channel)
+    return bool(rule.active and covers(kind) and not rule.check_distance)
+
+
 def snapshot(rule):
     """The rule as a plain dict, kept on the audit record."""
     return {"active": rule.active, "radius_m": rule.radius_m, "mode": rule.mode,
             "min_accuracy_m": rule.min_accuracy_m, "require_gps": rule.require_gps,
             "company_version": rule.company_version, "from": rule.own,
-            "allow_without_farm_location": rule.allow_no_farm_position}
+            "allow_without_farm_location": rule.allow_no_farm_position,
+            "check_distance": rule.check_distance}
 
 
 def _number(value):
@@ -219,6 +236,15 @@ def assess(user, farm, latitude, longitude, kind="daily_entry", **evidence):
             "& Photos > Add, stand at the farm, tap Get Position and Save. Or ask "
             "your administrator to allow entries for farms without a location."
             % (name, what)), "farm_no_position")
+
+    if not rule.check_distance:
+        # Only the farm's own position was asked for, and it is on file. Where the
+        # person was is not judged; a position the device happened to send is
+        # kept as information.
+        metres = None
+        if lat is not None and lon is not None:
+            metres = int(round(distance_m(lat, lon, farm_lat, farm_lon)))
+        return done(True, False, reason="distance_not_checked", distance=metres)
 
     if lat is None or lon is None:
         if not rule.require_gps:

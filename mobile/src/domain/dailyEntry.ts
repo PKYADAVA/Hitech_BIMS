@@ -79,6 +79,10 @@ export interface DailyEntryLookup {
    *  position is not on file — what is wrong and what to do about it. Empty
    *  otherwise; absent from an older server. */
   gps_notice?: string;
+  /** False when the company's rule only asks that the farm's own position is on
+   *  file, so the phone need not read the person's position. Absent (an older
+   *  server) means it is needed. */
+  gps_distance?: boolean;
   age_days: number;
   start_date: string | null;
   next_date: string;
