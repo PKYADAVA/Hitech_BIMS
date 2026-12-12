@@ -9,6 +9,7 @@ saved, the groups answer exactly as before — which is what makes opening the
 page on an existing account safe.
 """
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group, User
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -207,6 +208,7 @@ def _write_user_phone(target, switch, module_state, screen_state):
     invalidate()
 
 
+@login_required
 def user_phone_permissions(request, user_id):
     """User > Users > Permissions > Phone app — one person's own phone matrix."""
     from .models import UserMobileAccess, UserMobileTabPermission, UserProfile
@@ -303,6 +305,7 @@ def _dashboard_start(subject):
     return widget_preferences(subject)
 
 
+@login_required
 def user_dashboard_permissions(request, user_id):
     """User > Users > Permissions > Dashboard — which cards one person's dashboard shows."""
     from .models import GroupDashboardWidget, UserDashboardWidget, UserProfile

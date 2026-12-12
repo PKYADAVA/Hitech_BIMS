@@ -187,3 +187,10 @@ class DashboardAccessTests(TestCase):
         self.client.force_login(plain)
         self.assertEqual(self.client.post(self.url(self.person), {}).status_code, 403)
         self.assertFalse(UserDashboardWidget.objects.exists())
+
+    def test_signed_out_is_sent_to_login(self):
+        self.client.logout()
+        for name in ("user_phone_permissions", "user_dashboard_permissions"):
+            response = self.client.get(reverse(name, args=[self.person.pk]))
+            self.assertEqual(response.status_code, 302, name)
+            self.assertIn("/login/", response.url)
