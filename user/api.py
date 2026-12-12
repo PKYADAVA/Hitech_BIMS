@@ -348,6 +348,126 @@ class DashboardWidgetsView(V1ViewMixin, APIView):
         return Response(dashboard_widgets(request.user, filters))
 
 
+class DashboardPanelsView(V1ViewMixin, APIView):
+    """GET /dashboard-panels — which of the dashboard's own blocks this user has, and in what order.
+
+    The same answer home.html is built from, so Dashboard Access switches and orders the phone's
+    Home exactly as it does the web page. ``widgets_order`` is where the data cards sit among them,
+    worked out by the web page's own rule.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from .services.dashboard_widgets import dashboard_panels
+
+        panels = dashboard_panels(request.user)
+        cards = [v for k, v in panels.items() if k not in ("quick_actions", "field_team")]
+        return Response({"panels": panels, "widgets_order": min(cards) if cards else 99})
+
+
+def _web_answer(response):
+    """A web page's JSON answer, handed on to the phone."""
+    import json
+
+    return Response(json.loads(response.content), status=response.status_code)
+
+
+class _FieldTeamBlock(V1ViewMixin, APIView):
+    """The dashboard's Field Team block: only for somebody whose dashboard shows it.
+
+    Each of the block's tools answers to the same right the website asks for it.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def initial(self, request, *args, **kwargs):
+        from rest_framework.exceptions import PermissionDenied
+
+        from .services.dashboard_widgets import dashboard_panels
+
+        super().initial(request, *args, **kwargs)
+        if "field_team" not in dashboard_panels(request.user):
+            raise PermissionDenied("You do not have access to this block.")
+
+    def need(self, allowed):
+        from rest_framework.exceptions import PermissionDenied
+
+        if not allowed:
+            raise PermissionDenied("You do not have access to this.")
+
+
+def _may_sync(user):
+    from .access import missing_write_right
+
+    return missing_write_right(user, "tracking_dashboard", "create") is None
+
+
+class FieldTeamView(_FieldTeamBlock):
+    """GET /field-team — the counts and where everybody is, filtered as the web block filters
+    (``q``, ``warehouse``, ``group``, ``designation``, ``status``), with the filters' choices and
+    which of the block's tools this user may use. The figures are the web map's own."""
+
+    def get(self, request):
+        from hr.models import Designation
+        from hr.models import Group as HrGroup
+        from inventory.models import Warehouse
+        from tracking.api_views import LiveDashboardAPI
+
+        from .access import user_can
+        from .services.scoping import warehouses_for
+
+        response = _web_answer(LiveDashboardAPI().get(request._request))
+        user = request.user
+        response.data["options"] = {
+            "warehouses": [{"id": w.id, "name": w.name} for w in
+                           warehouses_for(user, Warehouse.objects.all().order_by("name"))],
+            "groups": [{"id": g.id, "name": g.name} for g in HrGroup.objects.all().order_by("name")],
+            "designations": [{"id": d.id, "name": d.title}
+                             for d in Designation.objects.all().order_by("title")],
+        }
+        response.data["can"] = {
+            "routes": user_can(user, "tracking_routes", "view"),
+            "farms": user_can(user, "farm_map_planner", "view"),
+            "sync": _may_sync(user),
+        }
+        return response
+
+
+class FieldTeamRouteView(_FieldTeamBlock):
+    """GET /field-team/route?employee= — one person's route today, drawn over the map."""
+
+    def get(self, request):
+        from tracking.api_views import RouteAPI
+
+        from .access import user_can
+
+        self.need(user_can(request.user, "tracking_routes", "view"))
+        return _web_answer(RouteAPI().get(request._request))
+
+
+class FieldTeamFarmsView(_FieldTeamBlock):
+    """GET /field-team/farms?farm_status= — the farm pins of the block's Farms switch."""
+
+    def get(self, request):
+        from broiler.views_route_planner import farm_map_data
+
+        from .access import user_can
+
+        self.need(user_can(request.user, "farm_map_planner", "view"))
+        return _web_answer(farm_map_data(request._request))
+
+
+class FieldTeamSyncView(_FieldTeamBlock):
+    """POST /field-team/sync — the block's Sync Now."""
+
+    def post(self, request):
+        from tracking.api_views import SyncNowAPI
+
+        self.need(_may_sync(request.user))
+        return _web_answer(SyncNowAPI().post(request._request))
+
+
 class AppVersionView(V1ViewMixin, APIView):
     """GET /app-version — the latest published build, for the phone's own
     sideload-update check.

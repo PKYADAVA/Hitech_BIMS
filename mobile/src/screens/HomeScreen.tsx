@@ -12,12 +12,18 @@ import { Collapsible, HideOnScrollProvider, useHideOnScroll } from "@/components
 import { SyncStatusChip } from "@/components/SyncStatusChip";
 import { AppIcon, IconName } from "@/components/AppIcon";
 import { Badge, Button, Card, Screen, SectionHeader, withAlpha } from "@/components/ui";
+import { ActionRequiredCard } from "@/components/dashboard/ActionRequiredCard";
+import { AlertsCard } from "@/components/dashboard/AlertsCard";
+import { FieldTeamCard } from "@/components/dashboard/FieldTeamCard";
+import { WidgetCard } from "@/components/dashboard/WidgetCard";
 import { colors, makeStyles, radius, shadow, spacing, type, useTheme } from "@/theme";
 import { TabParams } from "@/navigation/types";
 import { AuthUser, Row } from "@/api/types";
-import { Overview, useOverview } from "@/api/stats";
+import { useOverview } from "@/api/stats";
 import { DashboardWidget, useDashboardWidgets } from "@/api/dashboardWidgets";
-import { useAlertSummary, useRecentAlerts } from "@/api/alerts";
+import { useDashboardPanels } from "@/api/dashboard";
+import { HomeSection, homeSections } from "@/domain/dashboard";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTodayTrip } from "@/api/trips";
 import { describeTodayTrip } from "@/domain/todayTrip";
 import { useAuthStore } from "@/store/authStore";
@@ -38,246 +44,55 @@ type NavTarget =
   | "PurchaseModule" | "HrModule" | "UserModule";
 
 /**
- * The ERP dashboard's Quick Action row, on the phone.
- *
- * Deliberately the same seven in the same order as `user/templates/home.html`
- * rather than a mobile-only selection: someone who works both screens should
- * not have to learn two sets of shortcuts. Each opens that resource's list,
- * which is where the web links land too.
+ * The web dashboard's Quick Actions: the same seven, names, lines and order as
+ * `user/templates/home.html`, so someone who works both screens learns one set.
  */
 interface QuickAction {
-  key: string;
   label: string;
-  icon: string;
+  sub: string;
+  icon: IconName;
   color: string;
   tab: NavTarget;
-  resourceKey?: string;
-  report?: { title: string; path: string };
+  resourceKey: string;
 }
 
 const QUICK_ACTIONS: QuickAction[] = [
-  // First, because for the people who drive all day it is the only one they
-  // open — see TodayTrip, which puts the same thing above the fold for them.
-  { key: "trip", label: "Daily Trip", icon: "🚗", color: colors.hr,
-    tab: "HrModule", resourceKey: "hr-supervisor-trips" },
-  { key: "batch", label: "Batch Creation", icon: "📦", color: colors.broiler,
+  { label: "Batch Creation", sub: "Create new batch", icon: "layers-outline", color: "#2563eb",
     tab: "Broiler", resourceKey: "broiler-batches" },
-  // Opened the report until the phone grew the transaction itself; it now
-  // lands on the register, which is where the web shortcut goes.
-  { key: "placement", label: "Chicks Placement", icon: "🐥", color: colors.hatchery,
+  { label: "Chicks Placement", sub: "Record placement", icon: "bird", color: "#7c3aed",
     tab: "Broiler", resourceKey: "broiler-chicks-placement" },
-  // Named for the tab it opens. "Feed Transfer" described what the branches
-  // mostly move, not the tab, and a shortcut that lands somewhere other than
-  // its label reads as the wrong link.
-  { key: "feed", label: "Stock Transfer", icon: "🚚", color: colors.inventory,
+  { label: "Stock Transfer", sub: "Move stock between farms", icon: "truck-fast-outline", color: "#d97706",
     tab: "InventoryModule", resourceKey: "inventory-stock-transfers" },
-  { key: "daily", label: "Daily Entry", icon: "📋", color: colors.broiler,
+  { label: "Daily Entry", sub: "Record daily data", icon: "square-edit-outline", color: "#078b75",
     tab: "Broiler", resourceKey: "broiler-daily-entries" },
-  { key: "medicine", label: "Medicine & Vaccine", icon: "💉", color: colors.danger,
+  { label: "Medicine & Vaccine", sub: "Log consumption", icon: "needle", color: "#dc465b",
     tab: "Broiler", resourceKey: "broiler-medicine-vaccine" },
-  { key: "sale", label: "Bird Sale", icon: "🐔", color: colors.sales,
+  { label: "Bird Sale", sub: "Record sales", icon: "cart-outline", color: "#0087a5",
     tab: "Broiler", resourceKey: "broiler-bird-sales" },
-  { key: "receipt", label: "Bird Receipt", icon: "🧾", color: colors.account,
+  { label: "Bird Receipt", sub: "Receive birds", icon: "receipt-text-outline", color: "#078b75",
     tab: "Broiler", resourceKey: "broiler-sale-receipts" },
 ];
 
-/** Which module governs an action, so permissions hide it with its module.
- *  Root-presented modules are named "<Module>Module"; the tab ones are not. */
-const moduleOf = (a: QuickAction): string =>
-  String(a.tab).replace(/Module$/, "").toLowerCase();
+/** Where a card's "Open" goes: the app's own list where it has one, else the web page. */
+type OpenTarget = [tab: NavTarget, screen: "List" | "ReportWebView", params: Record<string, string>];
 
-const num = (v?: number, dp = 0) =>
-  v === undefined || v === null ? "–" : v.toLocaleString(undefined, {
-    minimumFractionDigits: dp, maximumFractionDigits: dp,
-  });
+const page = (tab: NavTarget, title: string, webReportName: string): OpenTarget =>
+  [tab, "ReportWebView", { title, webReportName }];
+const list = (tab: NavTarget, resourceKey: string): OpenTarget => [tab, "List", { resourceKey }];
 
-/** Today's Overview — the day's four headline figures, as one short list. */
-function TodayOverview({ ov }: { ov?: Overview }) {
-  const styles = useStyles();
-  const b = ov?.broiler;
-  const rows: [string, string][] = [
-    ["Birds Placed Today", num(b?.birds_placed_today)],
-    ["Feed Consumption (kg)", num(b?.feed_kg_today)],
-    ["Mortality Today (%)", b?.mortality_pct_today === undefined
-      ? "–" : `${num(b.mortality_pct_today, 2)}%`],
-    // null means nothing weighed or sold yet — a dash, not a number.
-    ["FCR (Current Avg.)", b?.fcr == null ? "–" : num(b.fcr, 3)],
-  ];
-  return (
-    <Card style={styles.panel}>
-      {rows.map(([label, value]) => (
-        <View key={label} style={styles.panelRow}>
-          <Text style={styles.panelLabel}>{label}</Text>
-          <Text style={styles.panelValue}>{value}</Text>
-        </View>
-      ))}
-    </Card>
-  );
-}
-
-/** Recent Alerts and Farm Visit Today, side by side in the reference and
- *  stacked here — a phone column cannot carry two lists abreast. */
-function ListPanel({
-  rows,
-  empty,
-}: {
-  rows: { key: string; title: string; meta: string; tone?: string }[];
-  empty: string;
-}) {
-  const styles = useStyles();
-  if (!rows.length) return <Card style={styles.panel}><Text style={styles.panelEmpty}>{empty}</Text></Card>;
-  return (
-    <Card style={styles.panel}>
-      {rows.map((r) => (
-        <View key={r.key} style={styles.panelRow}>
-          <View style={styles.panelMain}>
-            <Text style={styles.panelTitle} numberOfLines={1}>{r.title}</Text>
-            {r.meta ? <Text style={styles.panelMeta}>{r.meta}</Text> : null}
-          </View>
-          {r.tone ? <Badge label={r.tone} tone={r.tone === "Done" ? "success" : "neutral"} /> : null}
-        </View>
-      ))}
-    </Card>
-  );
-}
-
-/** Widget key → glyph. Fixed set (the five ``dashboard_widgets()`` builds),
- *  so a small lookup beats parsing the web's Font Awesome class string. */
-const WIDGET_ICON: Record<string, IconName> = {
-  live_flock: "egg-outline",
-  daily_entries: "clipboard-check-outline",
-  receivables: "cash-plus",
-  payables: "cash-minus",
-  stock_alerts: "alert-outline",
+const OPEN: Record<string, OpenTarget> = {
+  live_flock: page("Broiler", "Live Flock Summary", "live_flock_summary_report"),
+  flock_ages: page("Broiler", "Live Flock Summary", "live_flock_summary_report"),
+  daily_entries: list("Broiler", "broiler-daily-entries"),
+  liftings: list("Broiler", "broiler-bird-sales"),
+  sale_overview: list("Broiler", "broiler-bird-sales"),
+  broiler_activity: page("Broiler", "Recent Activity Log", "activity_log"),
+  farm_route: page("HrModule", "Route History", "route_history"),
+  receivables: page("SalesModule", "Customer Balance", "customer_balance"),
+  payables: page("PurchaseModule", "Supplier Balance", "supplier_balance"),
+  stock_alerts: page("InventoryModule", "Negative Stock Report", "negative_stock_report"),
+  duplicates: page("UserModule", "Duplicate Check", "duplicate_analyser"),
 };
-
-/** One of the ERP dashboard's data widgets — same figures, same tab gate and
- *  Dashboard Access ordering as the web page's own widget grid. */
-function WidgetCard({ w }: { w: DashboardWidget }) {
-  const styles = useStyles();
-  const { colors } = useTheme();
-  const toneColor = (tone?: string | null) =>
-    tone === "bad" ? colors.danger : tone === "warn" ? colors.warning
-      : tone === "good" ? colors.success : colors.text;
-
-  return (
-    <Card style={styles.widgetCard}>
-      <View style={styles.widgetHead}>
-        <AppIcon name={WIDGET_ICON[w.key] ?? "view-dashboard-outline"} size={18} color={colors.tint} />
-        <Text style={styles.widgetTitle}>{w.title}</Text>
-      </View>
-      {w.error ? (
-        <Text style={styles.panelEmpty}>This figure could not be calculated just now.</Text>
-      ) : (
-        <>
-          {w.stats?.length ? (
-            <View style={styles.widgetStatsRow}>
-              {w.stats.map((s, i) => (
-                <View key={i} style={styles.widgetStatCell}>
-                  <Text style={[styles.widgetStatValue, { color: toneColor(s.tone) }]}>{s.value}</Text>
-                  <Text style={styles.widgetStatLabel} numberOfLines={1}>{s.label}</Text>
-                  {s.sub ? <Text style={styles.widgetStatSub} numberOfLines={1}>{s.sub}</Text> : null}
-                </View>
-              ))}
-            </View>
-          ) : null}
-          {w.rows?.length ? (
-            <View style={styles.widgetRows}>
-              {w.rows_title ? <Text style={styles.widgetRowsTitle}>{w.rows_title}</Text> : null}
-              {w.rows.map((r, i) => (
-                <View key={i} style={styles.widgetRow}>
-                  <Text style={styles.widgetRowLabel} numberOfLines={1}>{r.label}</Text>
-                  {r.meta ? <Text style={styles.widgetRowMeta}>{r.meta}</Text> : null}
-                  {r.value ? <Text style={styles.widgetRowValue}>{r.value}</Text> : null}
-                </View>
-              ))}
-              {w.more ? <Text style={styles.panelEmpty}>and {w.more} more</Text> : null}
-            </View>
-          ) : null}
-          {w.note ? <Text style={styles.panelEmpty}>{w.note}</Text> : null}
-          {w.ignored ? <Text style={styles.widgetIgnored}>{w.ignored}</Text> : null}
-        </>
-      )}
-    </Card>
-  );
-}
-
-/** Priority key → tone, for both the count cells and the recent rows. */
-const PRIORITY_TONE: Record<string, "bad" | "warn" | undefined> = {
-  critical: "bad", high: "bad", medium: "warn", low: undefined,
-};
-
-/**
- * Alerts & Notifications — the same widget home.html's Alert Hub card shows,
- * reading the identical scoped `summary`/`recent` the bell and the
- * notification centre read, so the count here, the badge on the bell and the
- * office dashboard can never disagree.
- */
-function AlertsWidget({ onOpen }: { onOpen: () => void }) {
-  const styles = useStyles();
-  const { colors } = useTheme();
-  const { data: summary } = useAlertSummary();
-  const { data: recent } = useRecentAlerts();
-  const toneColor = (tone?: string) =>
-    tone === "bad" ? colors.danger : tone === "warn" ? colors.warning : colors.text;
-
-  const counts: { label: string; value: number; tone?: "bad" | "warn" }[] = [
-    { label: "Critical", value: summary?.critical ?? 0, tone: PRIORITY_TONE.critical },
-    { label: "High", value: summary?.high ?? 0, tone: PRIORITY_TONE.high },
-    { label: "Medium", value: summary?.medium ?? 0, tone: PRIORITY_TONE.medium },
-    { label: "Low", value: summary?.low ?? 0, tone: PRIORITY_TONE.low },
-  ];
-  const activeTiles = (summary?.tiles ?? []).filter((t) => t.count > 0);
-  const rows = (recent ?? []).slice(0, 5);
-
-  return (
-    <Card style={styles.widgetCard}>
-      <Pressable style={styles.widgetHead} onPress={onOpen} accessibilityRole="button">
-        <AppIcon name="bell-alert-outline" size={18} color={colors.danger} />
-        <Text style={styles.widgetTitle}>Alerts &amp; Notifications</Text>
-        {summary?.unread ? (
-          <Badge label={summary.unread > 99 ? "99+" : String(summary.unread)} tone="danger" />
-        ) : null}
-      </Pressable>
-
-      <View style={styles.widgetStatsRow}>
-        {counts.map((c) => (
-          <View key={c.label} style={styles.widgetStatCell}>
-            <Text style={[styles.widgetStatValue, { color: toneColor(c.tone) }]}>{c.value}</Text>
-            <Text style={styles.widgetStatLabel}>{c.label}</Text>
-          </View>
-        ))}
-      </View>
-
-      {activeTiles.length ? (
-        <View style={styles.widgetRows}>
-          {activeTiles.map((t) => (
-            <View key={t.key} style={styles.widgetRow}>
-              <Text style={styles.widgetRowLabel} numberOfLines={1}>{t.label}</Text>
-              <Text style={styles.widgetRowValue}>{t.count}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
-
-      {rows.length ? (
-        rows.map((n) => (
-          <Pressable key={n.id} style={styles.panelRow} onPress={onOpen}>
-            <View style={styles.panelMain}>
-              <Text style={styles.panelTitle} numberOfLines={1}>{n.title}</Text>
-              {n.message ? <Text style={styles.panelMeta} numberOfLines={1}>{n.message}</Text> : null}
-            </View>
-            <Badge label={n.priority_label}
-                   tone={(["danger", "warning", "info", "success"].includes(n.tone)
-                     ? n.tone : "neutral") as any} />
-          </Pressable>
-        ))
-      ) : (
-        <Text style={styles.panelEmpty}>No open alerts — you're all caught up</Text>
-      )}
-    </Card>
-  );
-}
 
 /**
  * Today's Trip — the first thing a driver sees, before the dashboard proper.
@@ -349,12 +164,6 @@ function FilterChip({
     </Pressable>
   );
 }
-
-const PERIODS: { key: "today" | "week" | "month"; label: string }[] = [
-  { key: "today", label: "Today" },
-  { key: "week", label: "This Week" },
-  { key: "month", label: "This Month" },
-];
 
 function initialsOf(user: AuthUser | null): string {
   return (user?.full_name || user?.username || "?")
@@ -482,6 +291,7 @@ function HomeContent({ navigation }: Props) {
   const { colors: theme } = useTheme();
   const user = useAuthStore((s) => s.user);
   const canModule = usePermissionsStore((s) => s.canModule);
+  const queryClient = useQueryClient();
   const canTab = usePermissionsStore((s) => s.canTab);
   const permsLoaded = usePermissionsStore((s) => s.loaded);
   const navOrder = usePermissionsStore((s) => s.navOrder);
@@ -490,15 +300,25 @@ function HomeContent({ navigation }: Props) {
   const [branch, setBranch] = React.useState("");
   const [line, setLine] = React.useState("");
   const [supervisor, setSupervisor] = React.useState("");
-  const [period, setPeriod] = React.useState<"today" | "week" | "month">("today");
   const [date, setDate] = React.useState("");
   /** Which picker sheet is open, if any. */
   const [picking, setPicking] =
     React.useState<null | "when" | "farm" | "branch" | "line" | "supervisor">(null);
   const [showCalendar, setShowCalendar] = React.useState(false);
-  const { data: ov, refetch, isFetching } =
-    useOverview({ farm, branch, line, supervisor, date, period });
-  const { data: widgets } = useDashboardWidgets();
+  // The filter bar's choices come with the day's figures.
+  const { data: ov, refetch: refetchOptions } =
+    useOverview({ farm, branch, line, supervisor, date, period: "today" });
+  const { data: widgets, isFetching } =
+    useDashboardWidgets({ date, branch, line, supervisor, farm });
+  const { data: panels } = useDashboardPanels();
+  const sections = homeSections(panels);
+
+  const refetch = useCallback(() => {
+    refetchOptions();
+    ["dashboard-panels", "dashboard-widgets", "action-required", "field-team", "field-route",
+     "field-farms", "alerts"]
+      .forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
+  }, [refetchOptions, queryClient]);
 
   // Whoever is granted the trip tab gets the card. Whether their login maps to
   // an employee decides what it *says* — not whether it appears at all: an
@@ -521,23 +341,75 @@ function HomeContent({ navigation }: Props) {
   const branchName = nameFrom(ov?.branch_options, branch, "All Branches");
   const lineName = nameFrom(ov?.line_options, line, "All Lines");
   const supervisorName = nameFrom(ov?.supervisor_options, supervisor, "All Supervisors");
-  const periodLabel = PERIODS.find((p) => p.key === period)?.label ?? "Today";
-  // A chosen day replaces "Today" on the chip; the period still says how wide
-  // a window sits around it, so "This Week" of the 3rd is the week ending then.
   const whenLabel = date
-    ? new Date(`${date}T00:00:00`).toLocaleDateString(undefined,
-        { day: "numeric", month: "short" })
-      + (period === "today" ? "" : ` · ${periodLabel}`)
-    : periodLabel;
-  const anyFilter = !!(farm || branch || line || supervisor || date) || period !== "today";
+    ? new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" })
+    : "Today";
+  const anyFilter = !!(farm || branch || line || supervisor || date);
   const clearFilters = () => {
-    setFarm(""); setBranch(""); setLine(""); setSupervisor("");
-    setPeriod("today"); setDate("");
+    setFarm(""); setBranch(""); setLine(""); setSupervisor(""); setDate("");
   };
-  // Three choices cycle faster than they pick from a sheet.
-  // Today / This Week / This Month cycle faster than they pick from a sheet.
-  const nextPeriod = () =>
-    setPeriod(PERIODS[(PERIODS.findIndex((p) => p.key === period) + 1) % PERIODS.length].key);
+
+  const openCard = (w: DashboardWidget) => {
+    const target = OPEN[w.key];
+    // The server leaves the address blank for somebody who may not open the page.
+    if (!target || !w.url) return undefined;
+    const [tab, screen, params] = target;
+    return () => (navigation as any).navigate(tab, { screen, params });
+  };
+  const quickActions = QUICK_ACTIONS.filter((a) => !permsLoaded
+    || (RESOURCE_TABS[a.resourceKey]
+      ? canTab(RESOURCE_TABS[a.resourceKey])
+      : canModule(String(a.tab).replace(/Module$/, "").toLowerCase())));
+
+  /** Each block of the web dashboard, placed by the order Dashboard Access gives. */
+  const blocks: Record<HomeSection, () => React.ReactNode> = {
+    quick_actions: () => (
+      <View key="quick_actions">
+        <SectionHeader title="Quick Actions" subtitle="Start a transaction without hunting through the menus." />
+        <View style={styles.quickGrid}>
+          {quickActions.map((a) => (
+            <Pressable
+              key={a.resourceKey}
+              style={styles.quickCard}
+              onPress={() => (navigation as any).navigate(a.tab, {
+                screen: "List", params: { resourceKey: a.resourceKey },
+              })}
+              accessibilityRole="button"
+              accessibilityLabel={a.label}
+            >
+              <View style={[styles.quickIcon, { backgroundColor: withAlpha(a.color, 0.14) }]}>
+                <AppIcon name={a.icon} size={18} color={a.color} />
+              </View>
+              <View style={styles.panelMain}>
+                <Text style={styles.quickLabel} numberOfLines={1}>{a.label}</Text>
+                <Text style={styles.quickSub} numberOfLines={1}>{a.sub}</Text>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+    ),
+    action_required: () => (
+      <ActionRequiredCard key="action_required"
+                          onViewAll={() => (navigation as any).navigate("Notifications")} />
+    ),
+    alerts_widget: () => (
+      <AlertsCard key="alerts_widget" onOpen={() => (navigation as any).navigate("Notifications")} />
+    ),
+    widgets: () => (
+      <View key="widgets">
+        {widgets?.map((w) => <WidgetCard key={w.key} w={w} onOpen={openCard(w)} />)}
+      </View>
+    ),
+    field_team: () => (
+      <FieldTeamCard
+        key="field_team"
+        onPage={(title, webReportName) => (navigation as any).navigate("HrModule", {
+          screen: "ReportWebView", params: { title, webReportName },
+        })}
+      />
+    ),
+  };
 
   // Re-pull KPIs whenever Home regains focus (e.g. after sending an SMS on
   // another tab) — the tab isn't remounted, so a mount-only fetch goes stale.
@@ -620,60 +492,7 @@ function HomeContent({ navigation }: Props) {
         ) : null}
 
         <View style={styles.body}>
-          <SectionHeader title="Today's Overview" subtitle="The day so far" />
-          <TodayOverview ov={ov} />
-
-          <SectionHeader title="Quick Access" subtitle="The dashboard's shortcuts" />
-          <View style={styles.quickGrid}>
-            {QUICK_ACTIONS.filter((a) => !permsLoaded
-              // Daily Trip is one screen inside HR, so the module flag is too
-              // coarse: it would show the shortcut to anyone with any HR
-              // access at all, including those Mobile Access denies the tab.
-              || (a.resourceKey === TRIP_RESOURCE
-                ? canTab(TRIP_TAB)
-                : canModule(moduleOf(a)))).map((a) => (
-              <Pressable
-                key={a.key}
-                style={styles.quickCard}
-                onPress={() =>
-                  a.report
-                    ? navigation.navigate(a.tab as any, { screen: "Report", params: a.report })
-                    : navigation.navigate(a.tab as any, {
-                        screen: "List", params: { resourceKey: a.resourceKey },
-                      })
-                }
-                accessibilityRole="button"
-                accessibilityLabel={a.label}
-              >
-                <View style={[styles.quickIcon, { backgroundColor: withAlpha(a.color, 0.14) }]}>
-                  <AppIcon emoji={a.icon} size={20} color={a.color} />
-                </View>
-                <Text style={styles.quickLabel} numberOfLines={2}>{a.label}</Text>
-              </Pressable>
-            ))}
-          </View>
-
-          {widgets && widgets.length ? (
-            <>
-              <SectionHeader title="Dashboard Widgets" subtitle="Live figures from across the ERP" />
-              {widgets.map((w) => <WidgetCard key={w.key} w={w} />)}
-            </>
-          ) : null}
-
-          <SectionHeader title="Alerts & Notifications" subtitle="What needs doing before what happened" />
-          <AlertsWidget onOpen={() => (navigation as any).navigate("Notifications")} />
-
-          <SectionHeader
-            title="Farm Visit Today"
-            subtitle={`${ov?.visits?.completed ?? 0} of ${ov?.visits?.today ?? 0} done`}
-          />
-          <ListPanel
-            empty="No visits logged today."
-            rows={(ov?.visits?.rows ?? []).map((v, i) => ({
-              key: `v${i}`, title: v.farm, meta: [v.purpose, v.at].filter(Boolean).join(" · "),
-              tone: v.done ? "Done" : "Open",
-            }))}
-          />
+          {sections.map((key) => blocks[key]())}
         </View>
       </ScrollView>
 
@@ -690,34 +509,17 @@ function HomeContent({ navigation }: Props) {
               </Pressable>
             </View>
             <ScrollView>
-              {PERIODS.map((p) => (
-                <Pressable
-                  key={p.key}
-                  style={styles.sheetRow}
-                  onPress={() => { setPeriod(p.key); setPicking(null); }}
-                >
-                  <Text style={styles.sheetRowText}>{p.label}</Text>
-                  {period === p.key && !date ? (
-                    <AppIcon name="check" size={18} color={colors.tint} />
-                  ) : null}
-                </Pressable>
-              ))}
-              {/* A specific day, for "what did the 3rd look like?". Kept below
-                  the three windows because it is the rarer question. */}
+              <Pressable style={styles.sheetRow} onPress={() => { setDate(""); setPicking(null); }}>
+                <Text style={styles.sheetRowText}>Today</Text>
+                {!date ? <AppIcon name="check" size={18} color={colors.tint} /> : null}
+              </Pressable>
+              {/* A specific day, for "what did the 3rd look like?". */}
               <Pressable style={styles.sheetRow} onPress={() => setShowCalendar(true)}>
                 <Text style={styles.sheetRowText}>
                   {date ? `Change day (${whenLabel})` : "Pick a day…"}
                 </Text>
                 <AppIcon name="calendar" size={18} color={colors.tint} />
               </Pressable>
-              {date ? (
-                <Pressable
-                  style={styles.sheetRow}
-                  onPress={() => { setDate(""); setPicking(null); }}
-                >
-                  <Text style={styles.sheetRowText}>Back to today</Text>
-                </Pressable>
-              ) : null}
             </ScrollView>
             {showCalendar ? (
               <View style={styles.sheetRow}>
@@ -912,27 +714,7 @@ const useStyles = makeStyles((colors) => ({
     gap: spacing.sm,
   },
   panelMain: { flex: 1 },
-  panelLabel: { ...type.body, color: colors.textMuted },
-  panelValue: { ...type.title, color: colors.text },
-  panelTitle: { ...type.body, color: colors.text },
   panelMeta: { ...type.caption, color: colors.textMuted, marginTop: 1 },
-  panelEmpty: { ...type.body, color: colors.textFaint, paddingVertical: spacing.sm },
-
-  widgetCard: { marginBottom: spacing.sm, gap: spacing.xs },
-  widgetHead: { flexDirection: "row", alignItems: "center", gap: spacing.xs, marginBottom: spacing.xs },
-  widgetTitle: { ...type.title, color: colors.text },
-  widgetStatsRow: { flexDirection: "row", flexWrap: "wrap" },
-  widgetStatCell: { minWidth: "25%", flexGrow: 1, paddingVertical: spacing.xs },
-  widgetStatValue: { ...type.h3, color: colors.text },
-  widgetStatLabel: { ...type.caption, color: colors.textMuted },
-  widgetStatSub: { ...type.caption, color: colors.textFaint },
-  widgetRows: { marginTop: spacing.xs, gap: 2 },
-  widgetRowsTitle: { ...type.caption, color: colors.textMuted, marginBottom: 2 },
-  widgetRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
-  widgetRowLabel: { ...type.body, color: colors.text, flex: 1 },
-  widgetRowMeta: { ...type.caption, color: colors.textMuted },
-  widgetRowValue: { ...type.body, color: colors.text },
-  widgetIgnored: { ...type.caption, color: colors.textFaint, marginTop: spacing.xs },
 
   tripCard: { marginBottom: spacing.sm, gap: spacing.sm },
   tripTop: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
@@ -953,20 +735,27 @@ const useStyles = makeStyles((colors) => ({
     marginBottom: spacing.lg,
   },
   quickCard: {
-    // Four to a row on a phone, so seven actions read as two tidy lines.
-    width: "22.7%",
+    // Two to a line, each with its icon beside the two lines of words.
+    width: "48%",
+    flexGrow: 1,
+    flexDirection: "row",
     alignItems: "center",
-    paddingVertical: spacing.sm,
-    gap: spacing.xs,
+    padding: spacing.sm,
+    gap: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
   quickIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.md,
+    width: 32,
+    height: 32,
+    borderRadius: radius.sm,
     alignItems: "center",
     justifyContent: "center",
   },
-  quickLabel: { ...type.caption, color: colors.text, textAlign: "center" },
+  quickLabel: { ...type.label, color: colors.text },
+  quickSub: { fontSize: 11, color: colors.textMuted },
   tileShadow: {
     width: "48%",
     borderRadius: radius.lg,

@@ -32,7 +32,7 @@ import { API_BASE_URL } from "@/config";
  * asking for `/api/v1/api/alerthub/...` and getting a 404. The browser's own
  * origin is the same host Metro serves, so it is both absolute and same-origin.
  */
-const ALERTS_BASE =
+export const ALERTS_BASE =
   Platform.OS === "web"
     ? `${window.location.origin}/api/alerthub`
     : `${API_BASE_URL.replace(/\/api\/v1\/?$/, "")}/api/alerthub`;

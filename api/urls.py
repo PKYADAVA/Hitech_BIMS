@@ -62,7 +62,9 @@ from purchase.api_write import write_urls as purchase_write_urls
 from picklist.api import PicklistFieldConfigView
 from sales.api import CustomerBalanceView
 from sales.api import FILE_VIEWS as SALES_FILE_VIEWS
-from user.api import (AppVersionView, DashboardWidgetsView, MobileReportLinkView,
+from user.api import (AppVersionView, DashboardPanelsView, DashboardWidgetsView,
+                      FieldTeamFarmsView, FieldTeamRouteView, FieldTeamSyncView, FieldTeamView,
+                      MobileReportLinkView,
                       RoleMobileModuleView, RoleModuleView, RolesAccessView, RoleView,
                       UserCreateView, UserRolesView)
 from user.api import register as register_user
@@ -221,6 +223,11 @@ urlpatterns = [
     # The same five widgets home.html's own dashboard-widgets fetch renders,
     # for the phone's dashboard — same tab gate, same Dashboard Access config.
     path("dashboard-widgets", DashboardWidgetsView.as_view(), name="dashboard-widgets"),
+    path("dashboard-panels", DashboardPanelsView.as_view(), name="dashboard-panels"),
+    path("field-team", FieldTeamView.as_view(), name="field-team"),
+    path("field-team/route", FieldTeamRouteView.as_view(), name="field-team-route"),
+    path("field-team/farms", FieldTeamFarmsView.as_view(), name="field-team-farms"),
+    path("field-team/sync", FieldTeamSyncView.as_view(), name="field-team-sync"),
     # Sideload update check — deliberately open (see AppVersionView).
     path("app-version", AppVersionView.as_view(), name="app-version"),
     path("mobile-report-link", MobileReportLinkView.as_view(), name="mobile-report-link"),
