@@ -9,6 +9,7 @@ import { ApiError, Row } from "@/api/types";
 import { AppIcon, IconName } from "@/components/AppIcon";
 import { FormControl } from "@/components/form";
 import { KeyboardAwareScrollView } from "@/components/KeyboardAwareScrollView";
+import { WebDocumentBody } from "@/components/webDocument";
 import { Button, Card, Loading } from "@/components/ui";
 import { RESOURCES } from "@/config/catalog";
 import { AUTO_KEYS, applyDerived, forgetTyped } from "@/config/derived";
@@ -375,6 +376,7 @@ const initValues = (fields: DocField[], extra: Dict = {}): Dict => {
     if (f.type === "location" && v[`${f.name}_type`] === undefined) {
       v[`${f.name}_type`] = "warehouse";
     }
+    if (f.initial !== undefined && v[f.name] === undefined) v[f.name] = f.initial;
     // A row carrying its own date starts on today, as the web grid's rows do —
     // a document whose date lives on the header has this seeded there instead.
     if (f.type === "date" && !f.blank && v[f.name] === undefined) {
@@ -410,7 +412,9 @@ export function DocumentFormScreen({ route, navigation }: Props) {
   useLayoutEffect(() => {
     navigation.setOptions({
       title: `${editId != null ? "Edit" : "Add"} ${doc.title}`,
-      headerRight: () => (
+      // The web-look pages have only "Back to list", which the back arrow is;
+      // a second button cut their longer titles short.
+      headerRight: doc.webLook ? undefined : () => (
         <Pressable
           onPress={() => navigation.navigate("List", { resourceKey })}
           style={styles.registerBtn}
@@ -449,6 +453,28 @@ export function DocumentFormScreen({ route, navigation }: Props) {
       alive = false;
     };
   }, [editId, doc]);
+
+  // A figure that follows one box of its row, such as the amount owed on a batch.
+  // Watched rather than hung on a change handler: a picker can also be filled or
+  // cleared for the person.
+  useEffect(() => {
+    const follow = doc.follow;
+    if (!follow || loading) return;
+    const mark = `${follow.into}_for`;
+    items.forEach((it, idx) => {
+      const now = it[follow.key] ?? "";
+      if (it[mark] === now) return;
+      // A saved row keeps its figure until the new one has arrived.
+      const saved = it[mark] === undefined && it[follow.into] !== undefined;
+      setItems((prev) => prev.map((r, i) => (
+        i === idx ? { ...r, [mark]: now, ...(saved ? {} : { [follow.into]: follow.empty }) } : r)));
+      if (!now) return;
+      follow.run(now, editId)
+        .then((found) => setItems((prev) => prev.map((r) => (
+          r[follow.key] === now ? { ...r, [follow.into]: found } : r))))
+        .catch(() => { /* advisory, as on the web */ });
+    });
+  }, [doc, items, loading, editId]);
 
   /**
    * The read-only Unit and Stock boxes, for the documents that show them. Worked
@@ -696,10 +722,20 @@ export function DocumentFormScreen({ route, navigation }: Props) {
   );
 
   return (
-    <View style={styles.screen}>
-      <KeyboardAwareScrollView contentContainerStyle={styles.content} footer={footerBar}>
+    <View style={[styles.screen, doc.webLook && styles.paper]}>
+      <KeyboardAwareScrollView contentContainerStyle={[styles.content, doc.webLook && styles.webGap]} footer={footerBar}>
       {formError ? <Text style={styles.formError}>{formError}</Text> : null}
 
+      {doc.webLook ? (
+        <WebDocumentBody
+          doc={doc} header={header} items={items} dynamic={dynamic}
+          setHeaderKey={setHeaderKey} setItemKey={setItemKey}
+          addItem={addItem} removeItem={removeItem}
+          editing={editId != null}
+          savedNo={row?.payment_no as string | undefined}
+        />
+      ) : (
+      <>
       {/* Header. A document whose fields all live on the row has none, and an
           empty card above the items reads as something that failed to load. */}
       {doc.header.length ? (
@@ -803,6 +839,9 @@ export function DocumentFormScreen({ route, navigation }: Props) {
         </Pressable>
       ) : null}
 
+      </>
+      )}
+
       {/* Delete stays in the sheet rather than the footer: it destroys the
           record, and a destructive button pinned beside Submit is one it will
           eventually be hit instead of. */}
@@ -819,6 +858,8 @@ export function DocumentFormScreen({ route, navigation }: Props) {
 
 const useStyles = makeStyles((colors) => ({
   screen: { flex: 1, backgroundColor: colors.bg },
+  paper: { backgroundColor: colors.surface },
+  webGap: { gap: 6 },
   footer: {
     flexDirection: "row", gap: spacing.sm, padding: spacing.md,
     borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface,

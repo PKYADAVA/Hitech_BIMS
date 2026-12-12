@@ -552,6 +552,58 @@ class GCSettlementCreateView(_GCFormView):
             return _delegate(web.GCSettlementAPI().post, web_request)
 
 
+class GCPaymentFormView(V1ViewMixin, APIView):
+    """What the web's payment grid shows beside a row: the number the next
+    payment will be given, and what is still owed on the chosen batch."""
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "farmer_gc_payment"
+    record_model = FarmerGCPayment
+
+    def get(self, request):
+        batch = request.query_params.get("batch")
+        outstanding = "0.00"
+        if batch:
+            if not _batch_in_reach(request.user, batch):
+                raise NotFound("Batch not found.")
+            outstanding = _delegate(gc_web.farmer_gc_payment_gc_amount,
+                                    request).data["outstanding"]
+        return Response({"next_no": FarmerGCPayment._next_payment_no(),
+                         "outstanding": outstanding})
+
+
+class GCPaymentBatchesView(V1ViewMixin, APIView):
+    """The web grid's Batch list: every batch of the farm, closed ones too,
+    since a growing charge is settled as the batch closes."""
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "farmer_gc_payment"
+    record_model = FarmerGCPayment
+
+    def get(self, request):
+        farm = str(request.query_params.get("farm") or "")
+        if not (farm.isdigit() and farms_for(
+                request.user, BroilerFarm.objects.all()).filter(id=farm).exists()):
+            raise NotFound("Farm not found.")
+        return _delegate(gc_web.farmer_gc_payment_batches, request)
+
+
+class GCPaymentChoicesView(V1ViewMixin, APIView):
+    """The web grid's Mode and Code lists: modes from the Payment Mode master,
+    and which Bank/Cash accounts each one may pay from."""
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "farmer_gc_payment"
+    record_model = FarmerGCPayment
+
+    def get(self, request):
+        from account.services.bank_cash import (active_payment_modes, bank_cash_accounts,
+                                                payment_mode_map)
+        return Response({
+            "modes": active_payment_modes("payment"),
+            "mode_map": payment_mode_map("payment"),
+            "accounts": [{"id": a.id, "label": f"{a.code} - {a.description}"}
+                         for a in bank_cash_accounts()],
+        })
+
+
 def write_urls() -> list:
     """URL patterns for the broiler document write endpoints."""
     return [
@@ -571,6 +623,12 @@ def write_urls() -> list:
              name="broiler-receipts-save-new"),
         path("broiler/bird-sale-receipts/save/<int:pk>", BirdSaleReceiptWriteView.as_view(),
              name="broiler-receipts-save"),
+        path("broiler/gc-payments/form", GCPaymentFormView.as_view(),
+             name="broiler-gc-payments-form"),
+        path("broiler/gc-payments/form/batches", GCPaymentBatchesView.as_view(),
+             name="broiler-gc-payments-batches"),
+        path("broiler/gc-payments/form/choices", GCPaymentChoicesView.as_view(),
+             name="broiler-gc-payments-choices"),
         path("broiler/gc-payments/save", GCPaymentWriteView.as_view(),
              name="broiler-gc-payments-save-new"),
         path("broiler/gc-payments/save/<int:pk>", GCPaymentWriteView.as_view(),

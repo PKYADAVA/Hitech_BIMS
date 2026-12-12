@@ -1,5 +1,6 @@
 """The phone's "Add Rearing Charges": the web page's lists, figures and save,
 reached with the phone's own rights and data limits."""
+import json
 from datetime import date
 from decimal import Decimal
 
@@ -13,7 +14,7 @@ from broiler.test_gc_posting_wiring import WiringTestCase
 BASE = "/api/v1/broiler/gc-settlements/"
 
 
-class AppRearingChargesTests(WiringTestCase):
+class _AppSetup(WiringTestCase):
     def setUp(self):
         super().setUp()
         self.phone = APIClient()
@@ -35,6 +36,8 @@ class AppRearingChargesTests(WiringTestCase):
         payload.update(over)
         return payload
 
+
+class AppRearingChargesTests(_AppSetup):
     def test_lists_and_figures_answer_as_the_web_page_does(self):
         farms = self.data(self.phone.get(BASE + "form/farms"))
         self.assertIn({"id": self.farm.id, "farm_name": "Akbarpur Farm"}, farms)
@@ -97,3 +100,46 @@ class AppRearingChargesTests(WiringTestCase):
         self.phone.force_authenticate(clerk)
         self.assertEqual(self.phone.post(BASE + "save", self.body(), format="json").status_code, 403)
         self.assertFalse(GrowingChargeSettlement.objects.exists())
+
+
+class AppGCPaymentFormTests(_AppSetup):
+    """The GC Amount and Trans No the web's payment grid shows, for the phone."""
+
+    FORM = "/api/v1/broiler/gc-payments/form"
+
+    def test_outstanding_is_the_settlement_less_what_has_been_paid(self):
+        self.assertEqual(self.phone.post(BASE + "save", self.body(), format="json").status_code, 201)
+        answer = self.data(self.phone.get(self.FORM, {"batch": self.batch.id}))
+        self.assertEqual(answer["outstanding"], "890.00")
+        self.assertTrue(answer["next_no"].startswith("FGP-"), answer)
+        self.client.force_login(self.user)
+        web = self.client.get(reverse("farmer_gc_payment_gc_amount"), {"batch": self.batch.id})
+        self.assertEqual(web.json()["outstanding"], answer["outstanding"])
+
+    def test_a_closed_batch_can_still_be_chosen_for_payment(self):
+        self.phone.post(BASE + "save", self.body(), format="json")
+        self.batch.refresh_from_db()
+        self.assertTrue(self.batch.is_closed)
+        rows = self.data(self.phone.get(self.FORM + "/batches", {"farm": self.farm.id}))
+        self.assertEqual(rows, [{"id": self.batch.id, "batch_name": self.batch.batch_name}])
+
+    def test_modes_and_accounts_are_the_web_pages_own(self):
+        answer = self.data(self.phone.get(self.FORM + "/choices"))
+        self.client.force_login(self.user)
+        web = self.client.get(reverse("farmer_gc_payment_add")).context
+        self.assertEqual(answer["modes"], list(web["payment_modes"]))
+        self.assertEqual(answer["mode_map"], json.loads(web["payment_mode_map_json"]))
+        self.assertEqual([a["id"] for a in answer["accounts"]], [a.id for a in web["accounts"]])
+
+    def test_without_a_batch_it_gives_the_number_only(self):
+        answer = self.data(self.phone.get(self.FORM))
+        self.assertEqual(answer["outstanding"], "0.00")
+
+    def test_someone_without_the_right_is_turned_away(self):
+        plain = User.objects.create_user("plain2", password="x")
+        plain.groups.add(Group.objects.create(name="Nobody2"))
+        from user.models import GroupTabPermission
+        GroupTabPermission.objects.create(group=plain.groups.get(), tab_code="daily_entry_list",
+                                          can_view=True)
+        self.phone.force_authenticate(plain)
+        self.assertEqual(self.phone.get(self.FORM).status_code, 403)

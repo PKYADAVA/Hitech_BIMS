@@ -8,6 +8,10 @@
  * `<name>_id`, and `<name>_batch` — and the per-document `build()` folds the
  * header + items into the exact payload each web API expects.
  */
+import { http } from "@/api/client";
+import { accountsForMode, PaymentChoices } from "@/domain/gcPayment";
+import { queryClient } from "@/query/queryClient";
+import { Envelope } from "@/api/types";
 import { adjustmentStock, farmBatches, stockTransferItem, stockTransferStock } from "@/api/lookups";
 import type { RowInfoSpec } from "./rowInfo";
 
@@ -25,6 +29,10 @@ export interface DocField {
   required?: boolean;
   optionsPath?: string;
   optionLabelKeys?: string[];
+  /** A select whose choices are asked for when the form opens. */
+  loadOptions?: () => Promise<{ value: string; label: string }[]>;
+  /** What a new row starts with, for a select that always has a choice. */
+  initial?: string;
   /** toggle options */
   options?: { value: string; label: string }[];
   /** location: allow a Farm (+ batch) as well as a Warehouse */
@@ -119,6 +127,18 @@ export interface DocConfig {
     on: string[];
     run: (row: Dict, header: Dict) => Promise<Dict>;
   };
+  /** Laid out as the website's page: centred headings and compact boxes. See WebDocumentBody. */
+  webLook?: { headerTitle: string; nextNo?: () => Promise<string>; totals?: [string, string][] };
+  /**
+   * A read-only box that follows one field of its row, worked out by the server.
+   * Recomputed whenever `key` changes, whatever changed it.
+   */
+  follow?: {
+    key: string;
+    into: string;
+    empty: string;
+    run: (value: string, editId?: number) => Promise<string>;
+  };
   /** The read-only Unit and Stock boxes the web grid shows beside each item. See rowInfo.ts. */
   rowInfo?: RowInfoSpec;
   /** The rows may be left empty (an egg grading with no hatch items). */
@@ -133,6 +153,31 @@ export interface DocConfig {
 }
 
 /* ------------------------------- helpers -------------------------------- */
+
+/** Kept for working without signal: an earlier answer serves while a fresh one is fetched. */
+const gcPaymentChoices = async (): Promise<PaymentChoices> => {
+  const ask = {
+    queryKey: ["picker", "gc-payment-choices"],
+    queryFn: async () => (await http.get<Envelope<PaymentChoices>>(
+      "/broiler/gc-payments/form/choices")).data.data,
+    staleTime: 5 * 60 * 1000,
+  };
+  const kept = queryClient.getQueryData<PaymentChoices>(ask.queryKey);
+  if (!kept) return queryClient.fetchQuery(ask);
+  void queryClient.prefetchQuery(ask);
+  return kept;
+};
+
+const gcPaymentBatches = async (farm: string) =>
+  (await http.get<Envelope<{ id: number; batch_name: string }[]>>(
+    "/broiler/gc-payments/form/batches", { params: { farm } })).data.data;
+
+/** The next Trans No, and what is still owed on a batch (not counting the payment being edited). */
+const gcPaymentForm = async (batch?: string, exclude?: number) =>
+  (await http.get<Envelope<{ next_no: string; outstanding: string }>>(
+    "/broiler/gc-payments/form",
+    { params: { ...(batch ? { batch } : {}), ...(exclude ? { exclude: String(exclude) } : {}) } },
+  )).data.data;
 
 const has = (v: unknown) => v !== undefined && v !== null && String(v).trim() !== "";
 /** The item's unit and the stock at a place, shown but never typed. */
@@ -1260,35 +1305,53 @@ export const DOCUMENTS: Record<string, DocConfig> = {
   // payment of its own (its own number) and books it; the server runs that same save.
   "broiler-gc-payments": {
     resourceKey: "broiler-gc-payments",
-    title: "GC Payment",
+    title: "Farmer Payment",
     savePath: "/broiler/gc-payments/save",
     itemTitle: "Payments",
     header: [fDate()],
+    webLook: {
+      headerTitle: "Voucher",
+      nextNo: async () => (await gcPaymentForm()).next_no,
+      totals: [["amount", "Total Amount"], ["bank_charges", "Total Bank Charges"]],
+    },
+    follow: {
+      key: "batch", into: "gc_amount", empty: "0.00",
+      run: async (batch, editId) => (await gcPaymentForm(batch, editId)).outstanding,
+    },
     itemFields: [
       { name: "farm", label: "Farm", type: "select", optionsPath: FARM_PATH,
-        optionLabelKeys: ["farm_name", "farm_code"], required: true, placeholder: "Select Farm" },
+        optionLabelKeys: ["farm_name"], required: true, placeholder: "Select Farm" },
       { name: "batch", label: "Batch", type: "select", placeholder: "Select Batch",
         dynamicOptions: {
           on: "farm",
           emptyHint: "Select a farm first",
-          load: async (farmId) => (await farmBatches(farmId)).map((b) => ({
-            value: String(b.id),
-            label: b.is_active ? `${b.batch_name} (Active)` : b.batch_name,
+          // Every batch, as on the web: a charge is paid after its batch has closed.
+          load: async (farmId) => (await gcPaymentBatches(farmId)).map((b) => ({
+            value: String(b.id), label: b.batch_name,
           })),
         } },
       {
-        name: "pay_type", label: "Pay Type", type: "toggle",
+        name: "pay_type", label: "Pay Type", type: "select", required: true, initial: "GC Pay",
         options: [
           { value: "GC Pay", label: "GC Pay" },
           { value: "Advance Pay", label: "Advance Pay" },
           { value: "Additional Pay", label: "Additional Pay" },
         ],
       },
-      fMode(),
-      fBankCash("pay_account", "Pay Account", true),
-      fDec("amount", "Amount", true),
-      fDec("bank_charges", "Bank Charges"),
-      fText("reference_no", "Reference No."),
+      // Mode and Code as on the web: modes from the Payment Mode master, and the
+      // accounts narrowed to the ones the chosen mode may pay from.
+      { name: "mode", label: "Mode", type: "select", required: true,
+        loadOptions: async () => (await gcPaymentChoices()).modes.map((m) => ({ value: m, label: m })) },
+      { name: "pay_account", label: "Code", type: "select", required: true,
+        dynamicOptions: {
+          on: "mode",
+          emptyHint: "Select a mode first",
+          load: async (mode) => accountsForMode(await gcPaymentChoices(), mode),
+        } },
+      { name: "gc_amount", label: "GC Amount", type: "readonly", half: true },
+      { ...fDec("amount", "Amount", true), half: true },
+      { ...fDec("bank_charges", "Bank Charges"), half: true },
+      { ...fText("reference_no", "Reference No"), half: true },
       fText("remarks", "Remarks"),
       { name: "narration", label: "Narration", type: "text", placeholder: "Written from this row if blank" },
     ],
@@ -1307,6 +1370,8 @@ export const DOCUMENTS: Record<string, DocConfig> = {
           reference_no: it.reference_no || "",
           remarks: it.remarks || "",
           narration: it.narration || "",
+          // What the form showed as owed, stored with the payment as the web does.
+          gc_amount: it.gc_amount || "0",
         })),
     }),
     // Editing a payment changes its one line; extra rows would become payments of their own.
