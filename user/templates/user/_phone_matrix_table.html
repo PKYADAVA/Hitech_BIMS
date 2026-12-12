@@ -1,0 +1,145 @@
+        <div class="ma-banner">
+          <span>Mobile-Access Details</span>
+          <span class="ma-banner-actions">
+            <a data-at-expand><i class="fas fa-angles-down me-1"></i>Expand all</a>
+            <span class="ma-banner-sep">|</span>
+            <a data-at-collapse><i class="fas fa-angles-up me-1"></i>Collapse all</a>
+          </span>
+        </div>
+        <div class="table-responsive ma-wrap" style="max-height:max(360px, calc(100vh - 140px));">
+        <table class="ma-table" id="ma-table" data-access-tree data-at-follows="upload:add|edit">
+          <colgroup>
+            <col>
+            {% for action in actions %}<col style="width:72px;">{% endfor %}
+          </colgroup>
+          <thead>
+            <tr>
+              <th class="ma-first">
+                All
+                <span class="form-check form-switch d-inline-block m-0 ms-2 align-middle">
+                  <input type="checkbox" role="switch" class="form-check-input at-all"
+                         title="Every module and every screen">
+                </span>
+              </th>
+              {% for action in actions %}
+              <th class="ma-act">
+                {{ action|capfirst }}
+                <div class="form-check m-0 mt-1 d-flex justify-content-center">
+                  <input type="checkbox" class="form-check-input at-all" data-action="{{ action }}"
+                         title="Every screen's {{ action }}">
+                </div>
+              </th>
+              {% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for block in blocks %}
+            <tr class="ma-modrow ma-block {% if not block.enabled %}is-off{% endif %}"
+                data-key="{{ block.key }}" data-module="{{ block.key }}">
+              <td>
+                {% comment %}
+                  A flex row, not inline spans: the module names and screen
+                  counts differ in width, so laid out inline every position
+                  input and move button started at a different x.
+                {% endcomment %}
+                <div class="ma-modline">
+                  <span class="form-check form-switch m-0">
+                    <input type="checkbox" role="switch" class="form-check-input ma-on"
+                           name="on_{{ block.key }}" {% if block.enabled %}checked{% endif %}
+                           title="Show this module on the phone">
+                  </span>
+                  <span class="ma-icon" style="background:{{ block.colour }};"><i class="{{ block.icon }}"></i></span>
+                  <span class="ma-toggle at-toggle" data-at-folder="m-{{ block.key }}"><i class="fas fa-folder-open ma-caret"></i></span>
+                  <span class="ma-modname">{{ block.title }}</span>
+                  <span class="ma-count">{{ block.screen_count }} screens</span>
+                  <span class="ma-modgap"></span>
+                  <input type="number" min="0" class="form-control form-control-sm ma-pos at-pos"
+                         name="pos_{{ block.key }}" value="{{ block.position }}" title="Order on the home hub">
+                  <button type="button" class="ma-move at-move" data-at-dir="up" title="Move up"><i class="fas fa-chevron-up"></i></button>
+                  <button type="button" class="ma-move at-move" data-at-dir="down" title="Move down"><i class="fas fa-chevron-down"></i></button>
+                </div>
+              </td>
+              {% for action in actions %}
+              <td class="ma-act">
+                <input type="checkbox" class="form-check-input at-all"
+                       data-scope-mod="{{ block.key }}" data-action="{{ action }}"
+                       title="Every {{ block.title }} screen's {{ action }}">
+              </td>
+              {% endfor %}
+            </tr>
+
+            {% for section in block.sections %}
+            <tr class="ma-secrow child-of-m-{{ block.key }}">
+              <td>
+                <span class="ma-toggle at-toggle" data-at-folder="s-{{ section.sid }}"><i class="fas fa-folder-open ma-caret"></i></span>
+                <span class="ma-secname">{{ section.label }}</span>
+                <span class="ma-count">{{ section.screens|length }}</span>
+              </td>
+              {% for action in actions %}
+              <td class="ma-act">
+                <input type="checkbox" class="form-check-input at-all"
+                       data-scope-sec="{{ section.sid }}" data-action="{{ action }}"
+                       title="Every {{ section.label }} screen's {{ action }}">
+              </td>
+              {% endfor %}
+            </tr>
+
+            {% for screen in section.screens %}
+            <tr class="ma-screen child-of-m-{{ block.key }} child-of-s-{{ section.sid }}">
+              <td>
+                <i class="fa-regular fa-file-lines ma-leaf"></i>
+                <input type="checkbox" class="form-check-input at-all ma-rowpick" data-at-mode="any"
+                       data-scope-tab="{{ screen.tab }}" title="Every permission on this screen"
+                       aria-label="Every permission on {{ screen.title }}">
+                <span class="ma-scrname">{{ screen.title }}</span>
+                {% if screen.kind == 'report' %}<span class="ma-tag">report</span>{% endif %}
+              </td>
+              {% for action in screen.actions %}
+              <td class="ma-act">
+                {% if action.applies %}
+                <input type="checkbox" class="form-check-input at-cell"
+                       data-scope-mod="{{ block.key }}" data-scope-sec="{{ section.sid }}"
+                       data-scope-tab="{{ screen.tab }}"
+                       data-action="{{ action.name }}"
+                       name="p_{{ screen.tab }}_{{ action.name }}"
+                       {% if action.on %}checked{% endif %}>
+                {% else %}
+                <span class="ma-na" title="{% if screen.kind == 'report' %}A report can only be viewed{% else %}This screen sends no files{% endif %}">—</span>
+                {% endif %}
+              </td>
+              {% endfor %}
+            </tr>
+            {% endfor %}
+            {% endfor %}
+
+            {% if block.unbuilt %}
+            <tr class="ma-pending child-of-m-{{ block.key }}">
+              <td colspan="{{ actions|length|add:1 }}">
+                <details>
+                  <summary>
+                    {{ block.unbuilt|length }} more {{ block.title }} screen{{ block.unbuilt|pluralize }}
+                    not built in the app yet
+                    {% if block.unbuilt_granted %}
+                    <span class="ma-pending-hit">{{ block.unbuilt_granted }} granted on web</span>
+                    {% endif %}
+                  </summary>
+                  <div class="ma-pending-list">
+                    <p>
+                      These exist on the web but have no screen in the phone app, so
+                      there is nothing here to switch on or off. They will appear as
+                      rows automatically once the screen is built.
+                    </p>
+                    {% for item in block.unbuilt %}
+                    <span class="ma-pending-item {% if item.granted %}is-granted{% endif %}">
+                      {{ item.title }}{% if item.granted %} <i class="fas fa-check"></i>{% endif %}
+                    </span>
+                    {% endfor %}
+                  </div>
+                </details>
+              </td>
+            </tr>
+            {% endif %}
+            {% endfor %}
+          </tbody>
+        </table>
+        </div>

@@ -1,0 +1,33 @@
+{% load static %}
+<script src="{% static 'js/access_tree.js' %}"></script>
+<script>
+  // Shared by the group and per-person phone matrices: structural behaviour
+  // (cascades, folders, ordering) lives in access_tree.js.
+  (function () {
+    "use strict";
+    var table = document.getElementById('ma-table');
+    if (!table) return;
+
+    // A folder's tick for a column none of its screens has (Upload on a master
+    // that sends no files) would do nothing, so it shows a dash like the rows.
+    Array.prototype.forEach.call(table.querySelectorAll('input.at-all[data-action]'), function (box) {
+      var sel = 'input.at-cell[data-action="' + box.dataset.action + '"]';
+      if (box.dataset.scopeMod) sel += '[data-scope-mod="' + box.dataset.scopeMod + '"]';
+      if (box.dataset.scopeSec) sel += '[data-scope-sec="' + box.dataset.scopeSec + '"]';
+      if (table.querySelector(sel)) return;
+      var dash = document.createElement('span');
+      dash.className = 'ma-na';
+      dash.textContent = '—';
+      dash.title = 'No screen here has this';
+      box.replaceWith(dash);
+    });
+
+    // Dim a module whose hub tile is switched off. This is not a cascade: the
+    // screens underneath keep their own permissions, so that turning the tile
+    // back on restores what was configured rather than a blank row.
+    table.addEventListener('change', function (e) {
+      if (!e.target.classList.contains('ma-on')) return;
+      e.target.closest('tr').classList.toggle('is-off', !e.target.checked);
+    });
+  })();
+</script>

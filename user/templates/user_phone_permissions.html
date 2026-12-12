@@ -1,0 +1,128 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Phone app access — {{ subject.username }}{% endblock %}
+
+{% block nav %}{% include 'main_top_navbar.html' with active_tab='user' %}{% endblock %}
+
+{% block css %}
+{% include 'user/_phone_matrix_css.html' %}
+<style>
+  .up-switch { display:flex; align-items:flex-start; gap:12px; padding:14px 16px;
+               border:1px solid #e0d6f5; border-radius:12px; background:#faf7ff; margin-bottom:18px; }
+  .up-switch .form-check-input { margin-top:.15rem; }
+  .up-switch small { display:block; color:#5b4a7d; line-height:1.5; }
+  .up-off .ma-grid { opacity:.5; }
+</style>
+{% endblock %}
+
+{% block content %}
+{% include '_user_management_subnavbar.html' with active_tab='create_user' %}
+
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title">Permissions · {{ subject.username }}</div>
+    <div class="page-header-subtitle">
+      {% if group_names %}Groups: {{ group_names|join:", " }}{% else %}No groups{% endif %}
+    </div>
+  </div>
+  <div class="page-header-right">
+    <a href="{% url 'create_user' %}" class="btn btn-outline-secondary">
+      <i class="fas fa-list"></i> Users
+    </a>
+  </div>
+</div>
+
+{% include 'user/_person_access_tabs.html' with tab='phone' %}
+
+<div class="ma-card">
+  <form method="get" class="ma-pick">
+    <div>
+      <label for="ma-copy"><i class="fas fa-copy me-1"></i>Start from</label>
+      <select name="copy_from" id="ma-copy" class="form-select form-select-sm"
+              style="min-width:280px;" data-no-search>
+        <option value="">{% if has_saved %}This person's saved phone setup{% else %}What they can do on the phone today{% endif %}</option>
+        <optgroup label="Groups">
+          {% for g in all_groups %}<option value="group:{{ g.pk }}"{% if copy_kind == "group" and copy_id == g.pk %} selected{% endif %}>The phone settings of {{ g.name }}</option>{% endfor %}
+        </optgroup>
+        <optgroup label="People">
+          {% for u in other_users %}<option value="user:{{ u.pk }}"{% if copy_kind == "user" and copy_id == u.pk %} selected{% endif %}>{{ u.username }}{% if u.get_full_name %} — {{ u.get_full_name }}{% endif %}</option>{% endfor %}
+        </optgroup>
+      </select>
+    </div>
+    <button type="submit" class="btn btn-sm btn-outline-primary">Fill the matrix</button>
+    <small class="text-muted align-self-center">Fills the boxes below so you can adjust them. Nothing is saved until you press Save.</small>
+  </form>
+
+  {% if copied_from %}
+  <div class="ma-copied">
+    <b><i class="fas fa-copy me-1"></i>Showing {{ copied_from }}'s phone settings — nothing is saved yet.</b>
+    Adjust them if you need to, tick “Use this setup” below, then Save.
+    <a href="{% url 'user_phone_permissions' subject.id %}" class="ms-2">Discard</a>
+  </div>
+  {% elif copy_note %}
+  <div class="ma-alert">{{ copy_note }}</div>
+  {% endif %}
+
+  <div class="ma-note">
+    <b>This is {{ subject.username }}'s own phone setup.</b>
+    While the switch below is off, their groups' Mobile Access decides what they
+    see and do in the phone app and nothing here applies. Switch it on and only
+    what is ticked here applies to them, whatever their groups or the website say.
+    {% if from_current %}Nothing is saved yet, so the boxes start as what they can
+    do on the phone today &mdash; saving pins them to what is ticked.{% endif %}
+  </div>
+
+  <form method="post" id="user-phone-form"{% if not individual %} class="up-off"{% endif %}>
+    {% csrf_token %}
+    <div class="up-switch">
+      <input class="form-check-input" type="checkbox" role="switch"
+             name="individual_mobile" id="individual_mobile" {% if individual %}checked{% endif %}>
+      <label class="form-check-label" for="individual_mobile">
+        <strong>Use this setup instead of {{ subject.username }}'s groups</strong>
+        <small>
+          Off: the groups decide, and what is below is only kept for later.
+          On: only what is ticked below applies on their phone.
+        </small>
+      </label>
+    </div>
+
+    <div class="ma-grid">
+      {% include 'user/_phone_matrix_table.html' %}
+    </div>
+
+    <details class="ma-also">
+      <summary>Also apply this to other people</summary>
+      <div class="ma-also-body">
+        <p>Each person gets exactly what is ticked here and the same switch,
+           replacing whatever phone setup they had.</p>
+        {% for u in other_users %}
+        <label class="ma-also-item">
+          <input type="checkbox" class="form-check-input me-1" name="also" value="{{ u.pk }}">
+          {{ u.username }}
+        </label>
+        {% endfor %}
+      </div>
+    </details>
+
+    <div class="mt-3 d-flex gap-2">
+      <button type="submit" class="btn btn-primary btn-sm">
+        <i class="fas fa-floppy-disk me-1"></i>Save phone access
+      </button>
+      <a class="btn btn-outline-secondary btn-sm" href="{% url 'create_user' %}">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block js %}
+{% include 'user/_phone_matrix_js.html' %}
+<script>
+  (function () {
+    var sw = document.getElementById('individual_mobile');
+    var form = document.getElementById('user-phone-form');
+    if (!sw || !form) return;
+    sw.addEventListener('change', function () { form.classList.toggle('up-off', !sw.checked); });
+  })();
+</script>
+{% endblock %}

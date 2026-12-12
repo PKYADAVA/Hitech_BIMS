@@ -602,8 +602,32 @@ def mobile_preferences(user):
     return _cached("prefs", user, lambda: _build_mobile_preferences(user))
 
 
+def own_phone_setup(user):
+    """True when this person's own phone setup is switched on and has been saved.
+
+    Then ``UserMobileAccess`` and ``UserMobileTabPermission`` decide for them
+    instead of their groups' Mobile Access, and neither their groups nor the web
+    matrix is consulted. Off, or on with nothing saved, the groups answer."""
+    if not getattr(user, "pk", None):
+        return False
+    return _cached("own", user, lambda: _build_own_phone_setup(user))
+
+
+def _build_own_phone_setup(user):
+    from user.models import UserMobileTabPermission, UserProfile
+
+    return bool(UserProfile.objects.filter(user=user, individual_mobile=True).exists()
+                and UserMobileTabPermission.objects.filter(user=user).exists())
+
+
 def _build_mobile_preferences(user):
-    from user.models import GroupMobileAccess
+    from user.models import GroupMobileAccess, UserMobileAccess
+
+    if own_phone_setup(user):
+        own = list(UserMobileAccess.objects.filter(user=user))
+        if not own:
+            return None         # screens decide; no module switch saved
+        return {r.module_key: r.position for r in own if r.enabled}
 
     rows = list(
         GroupMobileAccess.objects.filter(group__in=user.groups.all())
@@ -743,7 +767,14 @@ def screen_perms(user):
 
 
 def _build_screen_perms(user):
-    from user.models import GroupMobileTabPermission
+    from user.models import GroupMobileTabPermission, UserMobileTabPermission
+
+    if own_phone_setup(user):
+        out = {}
+        for row in UserMobileTabPermission.objects.filter(user=user):
+            values = {"can_%s" % a: getattr(row, "can_%s" % a) for a in MOBILE_ACTIONS}
+            out[row.tab_code] = {a: _ticked(values, a) for a in MOBILE_ACTIONS}
+        return out
 
     rows = list(
         GroupMobileTabPermission.objects.filter(group__in=user.groups.all())
@@ -777,8 +808,10 @@ def decided_modules(user):
 
 
 def _build_decided_modules(user):
-    from user.models import GroupMobileAccess
+    from user.models import GroupMobileAccess, UserMobileAccess
 
+    if own_phone_setup(user):
+        return set(UserMobileAccess.objects.filter(user=user).values_list("module_key", flat=True))
     return set(GroupMobileAccess.objects.filter(group__in=user.groups.all())
                .values_list("module_key", flat=True))
 
@@ -791,8 +824,10 @@ def decided_screens(user):
 
 
 def _build_decided_screens(user):
-    from user.models import GroupMobileTabPermission
+    from user.models import GroupMobileTabPermission, UserMobileTabPermission
 
+    if own_phone_setup(user):
+        return set(UserMobileTabPermission.objects.filter(user=user).values_list("tab_code", flat=True))
     return set(GroupMobileTabPermission.objects.filter(group__in=user.groups.all())
                .values_list("tab_code", flat=True))
 
@@ -884,6 +919,8 @@ def phone_verdict(user, tab_code, action="view", caps=None):
     if not verdict:
         return False
 
+    if own_phone_setup(user):
+        return True             # their own phone setup is the whole answer
     individual, ruled = caps if caps is not None else _own_matrix_caps(user)
     if individual or tab_code in ruled:
         return bool(web_user_can(user, tab_code, mapped))

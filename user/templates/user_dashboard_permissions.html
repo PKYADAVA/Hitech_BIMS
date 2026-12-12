@@ -1,0 +1,243 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Dashboard access — {{ subject.username }}{% endblock %}
+
+{% block nav %}{% include 'main_top_navbar.html' with active_tab='user' %}{% endblock %}
+
+{% block css %}
+<style>
+  :root { --da-purple:#6f42c1; --da-purple-soft:#f3effb; }
+  .da-head { display:flex; align-items:center; gap:10px; margin:4px 0 14px; }
+  .da-head i { color:var(--da-purple); }
+  .da-head h5 { margin:0; font-weight:700; color:#3d2c66; }
+  .da-head small { color:#6b7890; }
+  .da-card { background:#fff; border:1px solid #e7edf5; border-radius:14px; padding:18px 20px; }
+  .da-pick { display:flex; flex-wrap:wrap; align-items:end; gap:10px; margin-bottom:18px; }
+  .da-pick label { font-size:.74rem; font-weight:700; color:#48566d; display:block; margin-bottom:3px; }
+  .da-note { border:1px solid #cfe2ff; background:#f3f8ff; color:#1d4f94; border-radius:10px;
+             padding:10px 13px; font-size:.82rem; line-height:1.5; margin-bottom:16px; }
+  .da-note b { display:block; }
+  /* Widths are set here rather than inherited: the shared entry-grid styles
+     stretch a number input to fill its cell, which turned "Sort position" into
+     a 700px box next to an almost empty "Show" column. */
+  .da-table { width:100%; border-collapse:collapse; table-layout:fixed; }
+  .da-table th { background:var(--da-purple-soft); color:var(--da-purple); font-size:.75rem;
+                 font-weight:700; letter-spacing:.3px; text-transform:uppercase;
+                 padding:10px 12px; text-align:left; white-space:nowrap; }
+  .da-table th:first-child { border-radius:10px 0 0 0; }
+  /* Without this the header reads "SHOW ● WIDGET" as though it were one
+     label, because the master switch sits hard against the next column. */
+  .da-table th:first-child, .da-table td:first-child { padding-right:22px; }
+  .da-table th:last-child  { border-radius:0 10px 0 0; text-align:center; }
+  .da-table td { padding:10px 12px; border-bottom:1px solid #f1eef7; vertical-align:middle; }
+  .da-table tbody tr:hover td { background:#fcfbff; }
+  .da-table tr:last-child td { border-bottom:0; }
+
+  .da-widget { display:flex; align-items:center; gap:11px; min-width:0; }
+  .da-icon { width:32px; height:32px; border-radius:9px; display:grid; place-items:center;
+             font-size:.8rem; flex:0 0 auto; }
+  .da-text { min-width:0; }
+  .da-name { font-weight:600; font-size:.86rem; color:#3d2c66; display:block; }
+  /* One line, ellipsised, full list on hover — Quick Actions names eight tabs
+     and wrapping them made its row six times taller than the others. */
+  .da-tabs { display:block; font-size:.71rem; color:#9aa6b8; margin-top:1px;
+             overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+  .da-pos { width:70px !important; text-align:center; }
+  .da-move { border:1px solid #e2e8f2; background:#fff; color:#6b7890; border-radius:7px;
+             width:28px; height:28px; line-height:1; cursor:pointer; }
+  .da-move:hover { border-color:var(--da-purple); color:var(--da-purple); background:#faf8ff; }
+  .da-move + .da-move { margin-left:4px; }
+  .da-row.is-off { background:#fcfcfd; }
+  .da-row.is-off .da-name, .da-row.is-off .da-icon, .da-row.is-off .da-tabs { opacity:.4; }
+  .gs-blue{background:#e8f0ff;color:#2563eb}.gs-green{background:#e6f7f3;color:#078b75}
+  .gs-orange{background:#fff1df;color:#d97706}.gs-purple{background:#f1ebff;color:#7c3aed}
+  .gs-red{background:#ffecee;color:#dc465b}.gs-cyan{background:#e5f7fb;color:#0087a5}
+</style>
+<style>
+  .up-switch { display:flex; align-items:flex-start; gap:12px; padding:14px 16px;
+               border:1px solid #e0d6f5; border-radius:12px; background:#faf7ff; margin-bottom:18px; }
+  .up-switch .form-check-input { margin-top:.15rem; }
+  .up-switch small { display:block; color:#5b4a7d; line-height:1.5; }
+  .up-off .da-grid { opacity:.5; }
+  .da-copied { border:1px solid #cfe8d4; background:#f2fbf5; color:#1d6b39; border-radius:10px;
+               padding:10px 13px; font-size:.82rem; line-height:1.5; margin-bottom:14px; }
+  .da-also { margin-top:14px; border:1px solid #e7edf5; border-radius:10px; padding:10px 13px; }
+  .da-also summary { font-size:.8rem; font-weight:600; color:#6f42c1; cursor:pointer; }
+  .da-also-item { display:inline-flex; align-items:center; font-size:.8rem; color:#48566d;
+                  background:#f6f8fb; border-radius:6px; padding:4px 9px; margin:8px 6px 0 0; }
+</style>
+{% endblock %}
+
+{% block content %}
+{% include '_user_management_subnavbar.html' with active_tab='create_user' %}
+
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title">Permissions · {{ subject.username }}</div>
+    <div class="page-header-subtitle">
+      {% if group_names %}Groups: {{ group_names|join:", " }}{% else %}No groups{% endif %}
+    </div>
+  </div>
+  <div class="page-header-right">
+    <a href="{% url 'create_user' %}" class="btn btn-outline-secondary">
+      <i class="fas fa-list"></i> Users
+    </a>
+  </div>
+</div>
+
+{% include 'user/_person_access_tabs.html' with tab='dashboard' %}
+
+<div class="da-card">
+  <form method="get" class="da-pick">
+    <div>
+      <label for="da-copy"><i class="fas fa-copy me-1"></i>Start from</label>
+      <select name="copy_from" id="da-copy" class="form-select form-select-sm"
+              style="min-width:280px;" data-no-search>
+        <option value="">{% if has_saved %}This person's saved dashboard{% else %}What they see on the dashboard today{% endif %}</option>
+        <optgroup label="Groups">
+          {% for g in all_groups %}<option value="group:{{ g.pk }}"{% if copy_kind == "group" and copy_id == g.pk %} selected{% endif %}>The dashboard of {{ g.name }}</option>{% endfor %}
+        </optgroup>
+        <optgroup label="People">
+          {% for u in other_users %}<option value="user:{{ u.pk }}"{% if copy_kind == "user" and copy_id == u.pk %} selected{% endif %}>{{ u.username }}{% if u.get_full_name %} — {{ u.get_full_name }}{% endif %}</option>{% endfor %}
+        </optgroup>
+      </select>
+    </div>
+    <button type="submit" class="btn btn-sm btn-outline-primary">Fill the matrix</button>
+    <small class="text-muted align-self-center">Fills the boxes below so you can adjust them. Nothing is saved until you press Save.</small>
+  </form>
+
+  {% if copied_from %}
+  <div class="da-copied">
+    <b><i class="fas fa-copy me-1"></i>Showing {{ copied_from }}'s dashboard cards — nothing is saved yet.</b>
+    Adjust them if you need to, tick “Use these cards” below, then Save.
+    <a href="{% url 'user_dashboard_permissions' subject.id %}" class="ms-2">Discard</a>
+  </div>
+  {% elif copy_note %}
+  <div class="da-note">{{ copy_note }}</div>
+  {% endif %}
+
+  <div class="da-note">
+    <b>This can only take a card away, never add one.</b>
+    Each card is already gated on the report it links to (shown under its name);
+    {{ subject.username }} will not see a card here unless they may open that report,
+    whatever is ticked. While the switch below is off, their groups decide which cards show.
+  </div>
+
+  <form method="post" id="user-dashboard-form"{% if not individual %} class="up-off"{% endif %}>
+    {% csrf_token %}
+    <div class="up-switch">
+      <input class="form-check-input" type="checkbox" role="switch"
+             name="individual_dashboard" id="individual_dashboard" {% if individual %}checked{% endif %}>
+      <label class="form-check-label" for="individual_dashboard">
+        <strong>Use these cards instead of {{ subject.username }}'s groups</strong>
+        <small>Off: the groups decide, and what is below is only kept for later.
+               On: only the cards ticked below show on their dashboard.</small>
+      </label>
+    </div>
+
+    <div class="da-grid">
+        <table class="da-table" id="da-table" data-access-tree>
+          <colgroup>
+            <col style="width:104px;">
+            <col>
+            <col style="width:120px;">
+            <col style="width:104px;">
+          </colgroup>
+          <thead>
+            <tr>
+              <th>
+                <span class="d-inline-flex align-items-center gap-2">
+                  Show
+                  <span class="form-check form-switch m-0">
+                    <input type="checkbox" role="switch" class="form-check-input at-all"
+                           title="Toggle every widget">
+                  </span>
+                </span>
+              </th>
+              <th>Widget</th>
+              <th>Sort position</th>
+              <th>Move</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for w in widgets %}
+            <tr class="da-row {% if not w.enabled %}is-off{% endif %}" data-key="{{ w.key }}">
+              <td>
+                <span class="form-check form-switch m-0">
+                  <input type="checkbox" role="switch" class="form-check-input at-cell da-on" data-action="on"
+                         name="on_{{ w.key }}" id="on_{{ w.key }}" {% if w.enabled %}checked{% endif %}>
+                </span>
+              </td>
+              <td>
+                <div class="da-widget">
+                  <span class="da-icon {{ w.colour }}"><i class="{{ w.icon }}"></i></span>
+                  <span class="da-text">
+                    <span class="da-name">{{ w.title }}</span>
+                    {% comment %}
+                      Alerts declares no tabs — it has no report to inherit
+                      from — so the label is replaced rather than left as a
+                      dangling "needs:" with nothing after it.
+                    {% endcomment %}
+                    {% if w.tabs %}
+                    <span class="da-tabs" title="{{ w.tabs }}">needs {{ w.tabs }}</span>
+                    {% else %}
+                    <span class="da-tabs">shown to everyone its own data allows</span>
+                    {% endif %}
+                  </span>
+                </div>
+              </td>
+              <td>
+                <input type="number" min="0" class="form-control form-control-sm da-pos at-pos"
+                       name="pos_{{ w.key }}" value="{{ w.position }}">
+              </td>
+              <td class="text-center">
+                <button type="button" class="da-move at-move" data-at-dir="up" title="Move up"><i class="fas fa-chevron-up"></i></button>
+                <button type="button" class="da-move at-move" data-at-dir="down" title="Move down"><i class="fas fa-chevron-down"></i></button>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+    </div>
+
+    <details class="da-also">
+      <summary>Also apply this to other people</summary>
+      {% for u in other_users %}
+      <label class="da-also-item">
+        <input type="checkbox" class="form-check-input me-1" name="also" value="{{ u.pk }}">
+        {{ u.username }}
+      </label>
+      {% endfor %}
+    </details>
+
+    <div class="mt-3 d-flex gap-2">
+      <button type="submit" class="btn btn-primary btn-sm">
+        <i class="fas fa-floppy-disk me-1"></i>Save dashboard access
+      </button>
+      <a class="btn btn-outline-secondary btn-sm" href="{% url 'create_user' %}">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block js %}
+<script src="{% static 'js/access_tree.js' %}"></script>
+<script>
+  (function () {
+    "use strict";
+    var table = document.getElementById('da-table');
+    var sw = document.getElementById('individual_dashboard');
+    var form = document.getElementById('user-dashboard-form');
+    if (sw && form) {
+      sw.addEventListener('change', function () { form.classList.toggle('up-off', !sw.checked); });
+    }
+    if (!table) return;
+    table.addEventListener('change', function (e) {
+      if (!e.target.classList.contains('da-on')) return;
+      e.target.closest('tr').classList.toggle('is-off', !e.target.checked);
+    });
+  })();
+</script>
+{% endblock %}

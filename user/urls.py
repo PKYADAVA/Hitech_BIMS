@@ -1,6 +1,6 @@
 # user/urls.py
 from django.urls import path
-from . import views
+from . import personal_access, views
 
 urlpatterns = [
     # The root URL is the signed-in landing page, not the login form:
@@ -31,6 +31,10 @@ urlpatterns = [
     # Named for the tab it serves, so user/access.py derives its rights.
     path('user/<int:user_id>/permissions/', views.user_permissions,
          name='create_user_permissions'),
+    path('user/<int:user_id>/phone-permissions/', personal_access.user_phone_permissions,
+         name='user_phone_permissions'),
+    path('user/<int:user_id>/dashboard-permissions/', personal_access.user_dashboard_permissions,
+         name='user_dashboard_permissions'),
     path('assign_permission_temp/', views.assign_groups, name='assign_groups'),
     path('manage_groups/', views.manage_groups, name='user_groups'),
     path('delete_group/', views.delete_group, name='delete_group'),

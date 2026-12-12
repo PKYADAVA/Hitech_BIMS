@@ -14,6 +14,13 @@ class UserProfile(models.Model):
     #: default, so no existing account changes until someone turns it on.
     individual_permissions = models.BooleanField(default=False)
 
+    #: The same idea for the phone app and for the dashboard: take this person's
+    #: screens (``UserMobileAccess`` / ``UserMobileTabPermission``) or dashboard
+    #: cards (``UserDashboardWidget``) from their own setup instead of their
+    #: groups'. Off by default, so nobody changes until a switch is turned on.
+    individual_mobile = models.BooleanField(default=False)
+    individual_dashboard = models.BooleanField(default=False)
+
     #: Menu entries this person does not want listed, as keys from
     #: ``user.access.menu_key``. Hides the entry only: the rights are the ones
     #: their own matrix gives. Used while ``individual_permissions`` is on.
@@ -426,6 +433,80 @@ class GroupMobileTabPermission(models.Model):
         on = [a for a in ("view", "add", "edit", "delete")
               if getattr(self, f"can_{a}")]
         return f"{self.group.name} · {self.tab_code} ({', '.join(on) or 'none'})"
+
+
+class UserMobileAccess(models.Model):
+    """One person's own module switch and order for the phone app.
+
+    The per-person counterpart of :class:`GroupMobileAccess`. Used only while
+    ``UserProfile.individual_mobile`` is on and rows exist; then it replaces the
+    groups' modules rather than adding to them.
+    """
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="mobile_modules")
+    module_key = models.CharField(max_length=50)
+    enabled = models.BooleanField(default=True)
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        verbose_name = "User mobile module access"
+        verbose_name_plural = "User mobile module access"
+        unique_together = ("user", "module_key")
+        ordering = ["position", "module_key"]
+
+    def __str__(self):
+        return f"{self.user} · {self.module_key} ({'on' if self.enabled else 'off'}, #{self.position})"
+
+
+class UserMobileTabPermission(models.Model):
+    """One person's own actions for one screen of the phone app.
+
+    The per-person counterpart of :class:`GroupMobileTabPermission`, with the
+    same four actions plus Upload where the screen sends files. While
+    ``UserProfile.individual_mobile`` is on and rows exist, this alone decides
+    what the person may do on the phone, whatever their groups or the web matrix say.
+    """
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="mobile_tab_permissions")
+    tab_code = models.CharField(max_length=100)
+    can_view = models.BooleanField(default=False)
+    can_add = models.BooleanField(default=False)
+    can_edit = models.BooleanField(default=False)
+    can_delete = models.BooleanField(default=False)
+    can_upload = models.BooleanField(null=True, blank=True, default=None)
+
+    class Meta:
+        verbose_name = "User mobile screen permission"
+        verbose_name_plural = "User mobile screen permissions"
+        unique_together = ("user", "tab_code")
+        ordering = ["tab_code"]
+
+    def __str__(self):
+        on = [a for a in ("view", "add", "edit", "delete") if getattr(self, f"can_{a}")]
+        return f"{self.user} · {self.tab_code} ({', '.join(on) or 'none'})"
+
+
+class UserDashboardWidget(models.Model):
+    """Which dashboard cards one person sees, and in what order.
+
+    The per-person counterpart of :class:`GroupDashboardWidget`. Used only while
+    ``UserProfile.individual_dashboard`` is on and rows exist; it can still only
+    hide a card the tab matrix allows, never reveal one it withholds.
+    """
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="dashboard_widgets")
+    widget_key = models.CharField(max_length=50)
+    enabled = models.BooleanField(default=True)
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        verbose_name = "User dashboard widget access"
+        verbose_name_plural = "User dashboard widget access"
+        unique_together = ("user", "widget_key")
+        ordering = ["position", "widget_key"]
+
+    def __str__(self):
+        return f"{self.user} · {self.widget_key} ({'on' if self.enabled else 'off'}, #{self.position})"
 
 
 class GroupDashboardWidget(models.Model):

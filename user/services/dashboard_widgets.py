@@ -1703,6 +1703,9 @@ def saved_keys(group=None, user=None):
     if group is not None:
         rows = rows.filter(group=group)
     elif user is not None and getattr(user, "is_authenticated", False):
+        own = own_widget_rows(user)
+        if own:
+            return {r.widget_key for r in own}
         rows = rows.filter(group__in=user.groups.all())
     else:
         return set()
@@ -1754,6 +1757,20 @@ def _group_any_action_q():
     return q
 
 
+def own_widget_rows(user):
+    """This person's own dashboard rows, when their own setup is switched on.
+
+    ``[]`` while the switch is off, or on with nothing saved — then the groups
+    answer, exactly as before."""
+    from user.models import UserDashboardWidget, UserProfile
+
+    if not getattr(user, "pk", None):
+        return []
+    if not UserProfile.objects.filter(user=user, individual_dashboard=True).exists():
+        return []
+    return list(UserDashboardWidget.objects.filter(user=user))
+
+
 def widget_preferences(user):
     """``{widget_key: position}`` for the widgets this user's groups enable.
 
@@ -1776,6 +1793,10 @@ def widget_preferences(user):
 
     if not user or not user.is_authenticated:
         return None
+    own = own_widget_rows(user)
+    if own:
+        # The person's own cards replace their groups', not add to them.
+        return {r.widget_key: r.position for r in own if r.enabled}
     rows = list(GroupDashboardWidget.objects.filter(group__in=user.groups.all()))
     if not rows:
         return None

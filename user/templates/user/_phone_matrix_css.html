@@ -1,0 +1,99 @@
+<style>
+  :root { --ma-purple:#6f42c1; --ma-purple-soft:#f3effb; }
+  .ma-head { display:flex; align-items:center; gap:10px; margin:4px 0 14px; }
+  .ma-head i { color:var(--ma-purple); }
+  .ma-head h5 { margin:0; font-weight:700; color:#3d2c66; }
+  .ma-head small { color:#6b7890; }
+  /* Full width, like the Web tab beside it: capped, the panel stopped at
+     three-fifths of a wide screen with nothing to its right. */
+  .ma-card { background:#fff; border:1px solid #e7edf5; border-radius:14px;
+             padding:18px 20px; }
+  .ma-pick { display:flex; flex-wrap:wrap; align-items:end; gap:10px; margin-bottom:18px; }
+  .ma-pick label { font-size:.74rem; font-weight:700; color:#48566d; display:block; margin-bottom:3px; }
+  .ma-note { border:1px solid #cfe2ff; background:#f3f8ff; color:#1d4f94; border-radius:10px;
+             padding:10px 13px; font-size:.82rem; line-height:1.5; margin-bottom:14px; }
+  .ma-note b { display:block; }
+  .ma-alert { border:1px solid #ffd9a8; background:#fff8ee; color:#8a5300; border-radius:10px;
+              padding:10px 13px; font-size:.82rem; line-height:1.5; margin-bottom:14px; }
+  .ma-alert b { display:block; }
+  .ma-copied { border:1px solid #cfe8d4; background:#f2fbf5; color:#1d6b39; border-radius:10px;
+               padding:10px 13px; font-size:.82rem; line-height:1.5; margin-bottom:14px; }
+  .ma-copied b { display:block; }
+  .ma-also { margin-top:14px; border:1px solid #e7edf5; border-radius:10px; padding:10px 13px; }
+  .ma-also summary { font-size:.8rem; font-weight:600; color:#6f42c1; cursor:pointer; list-style:none; }
+  .ma-also summary::-webkit-details-marker { display:none; }
+  .ma-also summary::before { content:"▸ "; }
+  .ma-also[open] summary::before { content:"▾ "; }
+  .ma-also-body { padding-top:8px; }
+  .ma-also-body p { font-size:.75rem; color:#8494ab; margin:0 0 8px; max-width:66ch; }
+  .ma-also-item { display:inline-flex; align-items:center; font-size:.8rem; color:#48566d;
+                  background:#f6f8fb; border-radius:6px; padding:4px 9px; margin:0 6px 6px 0; }
+
+  /* Capped rather than full width. The screen names are short, so on a wide
+     monitor a 100%-width table left a hand-span of empty space between a name
+     and its ticks — the two things you have to read together. */
+  .ma-table { width:100%; border-collapse:collapse; table-layout:fixed; }
+  .ma-table thead th { position:sticky; top:0; z-index:2; background:var(--ma-purple-soft);
+                       color:var(--ma-purple); font-size:.78rem; padding:5px 10px; text-align:center; }
+  .ma-table thead th.ma-first { text-align:left; }
+  .ma-table td { padding:3px 10px; border-bottom:1px solid #f1eef7; vertical-align:middle; }
+  .ma-act { width:72px; text-align:center; }
+  /* A rule between the names and the tick block, so the eye tracks along a row
+     instead of drifting across open space. */
+  .ma-table th:nth-child(2), .ma-table td:nth-child(2) { border-left:1px solid #efe9fa; }
+  .ma-table tbody tr:hover td { background:#fcfbff; }
+
+  .ma-modrow td { background:#faf8ff; border-top:1px solid #e6dcfa; }
+  .ma-modname { font-weight:700; font-size:.87rem; color:#3d2c66; }
+  .ma-icon { width:26px; height:26px; border-radius:8px; display:inline-grid; place-items:center;
+             font-size:.7rem; margin-right:8px; vertical-align:middle; color:#fff; }
+  .ma-pos { width:64px; flex:0 0 64px; text-align:center; }
+  /* The gap absorbs the difference in name width, so the input and the move
+     buttons land in the same column on every row. */
+  .ma-modline { display:flex; align-items:center; gap:7px; }
+  .ma-modgap { flex:1 1 auto; }
+  .ma-modline .ma-icon, .ma-modline .ma-toggle { margin-right:0; }
+  .ma-modname { white-space:nowrap; }
+  .ma-modline .ma-count { margin-left:0; }
+  .ma-move { border:1px solid #e2e8f2; background:#fff; color:#6b7890; border-radius:6px;
+             width:24px; height:24px; line-height:1; cursor:pointer; }
+  .ma-move:hover { border-color:var(--ma-purple); color:var(--ma-purple); }
+
+  /* Names and ticks are read together, so the table stops at a width where they stay close
+     instead of stretching a screen-wide gap between them. */
+  .ma-wrap, .ma-banner { max-width:1000px; }
+  .ma-screen:hover td { background:#f8f4ff; }
+  .ma-banner { display:flex; align-items:center; justify-content:space-between;
+               background:var(--ma-purple); color:#fff; font-weight:700; font-size:.9rem;
+               padding:10px 14px; border-radius:10px 10px 0 0; }
+  .ma-banner-actions { font-weight:500; font-size:.82rem; }
+  .ma-banner a { color:#fff; cursor:pointer; text-decoration:none; opacity:.92; }
+  .ma-banner a:hover { opacity:1; text-decoration:underline; }
+  .ma-banner-sep { opacity:.5; margin:0 8px; }
+  .ma-leaf { color:#b6a4dd; font-size:.76rem; margin-right:7px; }
+  .ma-toggle { cursor:pointer; margin-right:7px; color:#a08ad0; }
+  .ma-toggle .ma-caret { font-size:.8rem; }
+  .ma-secrow td { background:#fdfcff; }
+  .ma-secrow td:first-child { padding-left:30px; }
+  .ma-secname { font-weight:600; font-size:.8rem; color:#6b5b93; }
+  .ma-screen td:first-child { padding-left:62px; }
+  .ma-scrname { font-size:.83rem; color:#48566d; }
+  .ma-rowpick { margin:0 7px 0 0; vertical-align:middle; }
+  .ma-block.is-off { opacity:.45; }
+  .ma-count { font-size:.72rem; color:#8494ab; font-weight:600; margin-left:8px; }
+  .ma-na { color:#d3dae5; }
+  .ma-pending td { background:#fcfcfe; padding-left:30px; }
+  .ma-pending summary { font-size:.76rem; color:#8494ab; cursor:pointer; list-style:none; }
+  .ma-pending summary::-webkit-details-marker { display:none; }
+  .ma-pending summary::before { content:"▸ "; }
+  .ma-pending details[open] summary::before { content:"▾ "; }
+  .ma-pending-hit { background:#fff3cd; color:#8a5300; border-radius:4px;
+                    padding:1px 6px; margin-left:6px; font-weight:600; }
+  .ma-pending-list { padding:8px 0 4px; }
+  .ma-pending-list p { font-size:.75rem; color:#8494ab; margin:0 0 7px; max-width:62ch; }
+  .ma-pending-item { display:inline-block; font-size:.73rem; color:#8494ab;
+                     background:#f2f5f9; border-radius:5px; padding:2px 7px; margin:0 5px 5px 0; }
+  .ma-pending-item.is-granted { background:#fff3cd; color:#8a5300; }
+  .ma-tag { font-size:.62rem; font-weight:700; text-transform:uppercase; letter-spacing:.4px;
+            color:#8a6fc4; background:#f3effb; border-radius:4px; padding:1px 5px; margin-left:6px; }
+</style>

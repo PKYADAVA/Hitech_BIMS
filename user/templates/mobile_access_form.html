@@ -8,105 +8,7 @@
 {% endblock %}
 
 {% block css %}
-<style>
-  :root { --ma-purple:#6f42c1; --ma-purple-soft:#f3effb; }
-  .ma-head { display:flex; align-items:center; gap:10px; margin:4px 0 14px; }
-  .ma-head i { color:var(--ma-purple); }
-  .ma-head h5 { margin:0; font-weight:700; color:#3d2c66; }
-  .ma-head small { color:#6b7890; }
-  /* Full width, like the Web tab beside it: capped, the panel stopped at
-     three-fifths of a wide screen with nothing to its right. */
-  .ma-card { background:#fff; border:1px solid #e7edf5; border-radius:14px;
-             padding:18px 20px; }
-  .ma-pick { display:flex; flex-wrap:wrap; align-items:end; gap:10px; margin-bottom:18px; }
-  .ma-pick label { font-size:.74rem; font-weight:700; color:#48566d; display:block; margin-bottom:3px; }
-  .ma-note { border:1px solid #cfe2ff; background:#f3f8ff; color:#1d4f94; border-radius:10px;
-             padding:10px 13px; font-size:.82rem; line-height:1.5; margin-bottom:14px; }
-  .ma-note b { display:block; }
-  .ma-alert { border:1px solid #ffd9a8; background:#fff8ee; color:#8a5300; border-radius:10px;
-              padding:10px 13px; font-size:.82rem; line-height:1.5; margin-bottom:14px; }
-  .ma-alert b { display:block; }
-  .ma-copied { border:1px solid #cfe8d4; background:#f2fbf5; color:#1d6b39; border-radius:10px;
-               padding:10px 13px; font-size:.82rem; line-height:1.5; margin-bottom:14px; }
-  .ma-copied b { display:block; }
-  .ma-also { margin-top:14px; border:1px solid #e7edf5; border-radius:10px; padding:10px 13px; }
-  .ma-also summary { font-size:.8rem; font-weight:600; color:#6f42c1; cursor:pointer; list-style:none; }
-  .ma-also summary::-webkit-details-marker { display:none; }
-  .ma-also summary::before { content:"▸ "; }
-  .ma-also[open] summary::before { content:"▾ "; }
-  .ma-also-body { padding-top:8px; }
-  .ma-also-body p { font-size:.75rem; color:#8494ab; margin:0 0 8px; max-width:66ch; }
-  .ma-also-item { display:inline-flex; align-items:center; font-size:.8rem; color:#48566d;
-                  background:#f6f8fb; border-radius:6px; padding:4px 9px; margin:0 6px 6px 0; }
-
-  /* Capped rather than full width. The screen names are short, so on a wide
-     monitor a 100%-width table left a hand-span of empty space between a name
-     and its ticks — the two things you have to read together. */
-  .ma-table { width:100%; border-collapse:collapse; table-layout:fixed; }
-  .ma-table thead th { position:sticky; top:0; z-index:2; background:var(--ma-purple-soft);
-                       color:var(--ma-purple); font-size:.78rem; padding:5px 10px; text-align:center; }
-  .ma-table thead th.ma-first { text-align:left; }
-  .ma-table td { padding:3px 10px; border-bottom:1px solid #f1eef7; vertical-align:middle; }
-  .ma-act { width:72px; text-align:center; }
-  /* A rule between the names and the tick block, so the eye tracks along a row
-     instead of drifting across open space. */
-  .ma-table th:nth-child(2), .ma-table td:nth-child(2) { border-left:1px solid #efe9fa; }
-  .ma-table tbody tr:hover td { background:#fcfbff; }
-
-  .ma-modrow td { background:#faf8ff; border-top:1px solid #e6dcfa; }
-  .ma-modname { font-weight:700; font-size:.87rem; color:#3d2c66; }
-  .ma-icon { width:26px; height:26px; border-radius:8px; display:inline-grid; place-items:center;
-             font-size:.7rem; margin-right:8px; vertical-align:middle; color:#fff; }
-  .ma-pos { width:64px; flex:0 0 64px; text-align:center; }
-  /* The gap absorbs the difference in name width, so the input and the move
-     buttons land in the same column on every row. */
-  .ma-modline { display:flex; align-items:center; gap:7px; }
-  .ma-modgap { flex:1 1 auto; }
-  .ma-modline .ma-icon, .ma-modline .ma-toggle { margin-right:0; }
-  .ma-modname { white-space:nowrap; }
-  .ma-modline .ma-count { margin-left:0; }
-  .ma-move { border:1px solid #e2e8f2; background:#fff; color:#6b7890; border-radius:6px;
-             width:24px; height:24px; line-height:1; cursor:pointer; }
-  .ma-move:hover { border-color:var(--ma-purple); color:var(--ma-purple); }
-
-  /* Names and ticks are read together, so the table stops at a width where they stay close
-     instead of stretching a screen-wide gap between them. */
-  .ma-wrap, .ma-banner { max-width:1000px; }
-  .ma-screen:hover td { background:#f8f4ff; }
-  .ma-banner { display:flex; align-items:center; justify-content:space-between;
-               background:var(--ma-purple); color:#fff; font-weight:700; font-size:.9rem;
-               padding:10px 14px; border-radius:10px 10px 0 0; }
-  .ma-banner-actions { font-weight:500; font-size:.82rem; }
-  .ma-banner a { color:#fff; cursor:pointer; text-decoration:none; opacity:.92; }
-  .ma-banner a:hover { opacity:1; text-decoration:underline; }
-  .ma-banner-sep { opacity:.5; margin:0 8px; }
-  .ma-leaf { color:#b6a4dd; font-size:.76rem; margin-right:7px; }
-  .ma-toggle { cursor:pointer; margin-right:7px; color:#a08ad0; }
-  .ma-toggle .ma-caret { font-size:.8rem; }
-  .ma-secrow td { background:#fdfcff; }
-  .ma-secrow td:first-child { padding-left:30px; }
-  .ma-secname { font-weight:600; font-size:.8rem; color:#6b5b93; }
-  .ma-screen td:first-child { padding-left:62px; }
-  .ma-scrname { font-size:.83rem; color:#48566d; }
-  .ma-rowpick { margin:0 7px 0 0; vertical-align:middle; }
-  .ma-block.is-off { opacity:.45; }
-  .ma-count { font-size:.72rem; color:#8494ab; font-weight:600; margin-left:8px; }
-  .ma-na { color:#d3dae5; }
-  .ma-pending td { background:#fcfcfe; padding-left:30px; }
-  .ma-pending summary { font-size:.76rem; color:#8494ab; cursor:pointer; list-style:none; }
-  .ma-pending summary::-webkit-details-marker { display:none; }
-  .ma-pending summary::before { content:"▸ "; }
-  .ma-pending details[open] summary::before { content:"▾ "; }
-  .ma-pending-hit { background:#fff3cd; color:#8a5300; border-radius:4px;
-                    padding:1px 6px; margin-left:6px; font-weight:600; }
-  .ma-pending-list { padding:8px 0 4px; }
-  .ma-pending-list p { font-size:.75rem; color:#8494ab; margin:0 0 7px; max-width:62ch; }
-  .ma-pending-item { display:inline-block; font-size:.73rem; color:#8494ab;
-                     background:#f2f5f9; border-radius:5px; padding:2px 7px; margin:0 5px 5px 0; }
-  .ma-pending-item.is-granted { background:#fff3cd; color:#8a5300; }
-  .ma-tag { font-size:.62rem; font-weight:700; text-transform:uppercase; letter-spacing:.4px;
-            color:#8a6fc4; background:#f3effb; border-radius:4px; padding:1px 5px; margin-left:6px; }
-</style>
+{% include 'user/_phone_matrix_css.html' %}
 {% endblock %}
 
 {% block content %}
@@ -140,7 +42,7 @@
       <div>
         <label for="ma-copy">Start from</label>
         <select name="copy_from" id="ma-copy" class="form-select form-select-sm"
-                style="min-width:240px;" onchange="this.form.submit()">
+                style="min-width:240px;">
           <option value="">This group's own phone settings</option>
           <option value="web" {% if from_web %}selected{% endif %}>Its Web Access ticks</option>
           {% for g in other_groups %}
@@ -148,6 +50,7 @@
           {% endfor %}
         </select>
       </div>
+      <button type="submit" class="btn btn-sm btn-outline-primary">Fill the matrix</button>
       {% endif %}
     </form>
 
@@ -198,151 +101,7 @@
           Same banner the Web-Access matrix uses, so the two trees read as one
           control in two places rather than two different components.
         {% endcomment %}
-        <div class="ma-banner">
-          <span>Mobile-Access Details</span>
-          <span class="ma-banner-actions">
-            <a data-at-expand><i class="fas fa-angles-down me-1"></i>Expand all</a>
-            <span class="ma-banner-sep">|</span>
-            <a data-at-collapse><i class="fas fa-angles-up me-1"></i>Collapse all</a>
-          </span>
-        </div>
-        <div class="table-responsive ma-wrap" style="max-height:max(360px, calc(100vh - 140px));">
-        <table class="ma-table" id="ma-table" data-access-tree data-at-follows="upload:add|edit">
-          <colgroup>
-            <col>
-            {% for action in actions %}<col style="width:72px;">{% endfor %}
-          </colgroup>
-          <thead>
-            <tr>
-              <th class="ma-first">
-                All
-                <span class="form-check form-switch d-inline-block m-0 ms-2 align-middle">
-                  <input type="checkbox" role="switch" class="form-check-input at-all"
-                         title="Every module and every screen">
-                </span>
-              </th>
-              {% for action in actions %}
-              <th class="ma-act">
-                {{ action|capfirst }}
-                <div class="form-check m-0 mt-1 d-flex justify-content-center">
-                  <input type="checkbox" class="form-check-input at-all" data-action="{{ action }}"
-                         title="Every screen's {{ action }}">
-                </div>
-              </th>
-              {% endfor %}
-            </tr>
-          </thead>
-          <tbody>
-            {% for block in blocks %}
-            <tr class="ma-modrow ma-block {% if not block.enabled %}is-off{% endif %}"
-                data-key="{{ block.key }}" data-module="{{ block.key }}">
-              <td>
-                {% comment %}
-                  A flex row, not inline spans: the module names and screen
-                  counts differ in width, so laid out inline every position
-                  input and move button started at a different x.
-                {% endcomment %}
-                <div class="ma-modline">
-                  <span class="form-check form-switch m-0">
-                    <input type="checkbox" role="switch" class="form-check-input ma-on"
-                           name="on_{{ block.key }}" {% if block.enabled %}checked{% endif %}
-                           title="Show this module on the phone">
-                  </span>
-                  <span class="ma-icon" style="background:{{ block.colour }};"><i class="{{ block.icon }}"></i></span>
-                  <span class="ma-toggle at-toggle" data-at-folder="m-{{ block.key }}"><i class="fas fa-folder-open ma-caret"></i></span>
-                  <span class="ma-modname">{{ block.title }}</span>
-                  <span class="ma-count">{{ block.screen_count }} screens</span>
-                  <span class="ma-modgap"></span>
-                  <input type="number" min="0" class="form-control form-control-sm ma-pos at-pos"
-                         name="pos_{{ block.key }}" value="{{ block.position }}" title="Order on the home hub">
-                  <button type="button" class="ma-move at-move" data-at-dir="up" title="Move up"><i class="fas fa-chevron-up"></i></button>
-                  <button type="button" class="ma-move at-move" data-at-dir="down" title="Move down"><i class="fas fa-chevron-down"></i></button>
-                </div>
-              </td>
-              {% for action in actions %}
-              <td class="ma-act">
-                <input type="checkbox" class="form-check-input at-all"
-                       data-scope-mod="{{ block.key }}" data-action="{{ action }}"
-                       title="Every {{ block.title }} screen's {{ action }}">
-              </td>
-              {% endfor %}
-            </tr>
-
-            {% for section in block.sections %}
-            <tr class="ma-secrow child-of-m-{{ block.key }}">
-              <td>
-                <span class="ma-toggle at-toggle" data-at-folder="s-{{ section.sid }}"><i class="fas fa-folder-open ma-caret"></i></span>
-                <span class="ma-secname">{{ section.label }}</span>
-                <span class="ma-count">{{ section.screens|length }}</span>
-              </td>
-              {% for action in actions %}
-              <td class="ma-act">
-                <input type="checkbox" class="form-check-input at-all"
-                       data-scope-sec="{{ section.sid }}" data-action="{{ action }}"
-                       title="Every {{ section.label }} screen's {{ action }}">
-              </td>
-              {% endfor %}
-            </tr>
-
-            {% for screen in section.screens %}
-            <tr class="ma-screen child-of-m-{{ block.key }} child-of-s-{{ section.sid }}">
-              <td>
-                <i class="fa-regular fa-file-lines ma-leaf"></i>
-                <input type="checkbox" class="form-check-input at-all ma-rowpick" data-at-mode="any"
-                       data-scope-tab="{{ screen.tab }}" title="Every permission on this screen"
-                       aria-label="Every permission on {{ screen.title }}">
-                <span class="ma-scrname">{{ screen.title }}</span>
-                {% if screen.kind == 'report' %}<span class="ma-tag">report</span>{% endif %}
-              </td>
-              {% for action in screen.actions %}
-              <td class="ma-act">
-                {% if action.applies %}
-                <input type="checkbox" class="form-check-input at-cell"
-                       data-scope-mod="{{ block.key }}" data-scope-sec="{{ section.sid }}"
-                       data-scope-tab="{{ screen.tab }}"
-                       data-action="{{ action.name }}"
-                       name="p_{{ screen.tab }}_{{ action.name }}"
-                       {% if action.on %}checked{% endif %}>
-                {% else %}
-                <span class="ma-na" title="{% if screen.kind == 'report' %}A report can only be viewed{% else %}This screen sends no files{% endif %}">—</span>
-                {% endif %}
-              </td>
-              {% endfor %}
-            </tr>
-            {% endfor %}
-            {% endfor %}
-
-            {% if block.unbuilt %}
-            <tr class="ma-pending child-of-m-{{ block.key }}">
-              <td colspan="{{ actions|length|add:1 }}">
-                <details>
-                  <summary>
-                    {{ block.unbuilt|length }} more {{ block.title }} screen{{ block.unbuilt|pluralize }}
-                    not built in the app yet
-                    {% if block.unbuilt_granted %}
-                    <span class="ma-pending-hit">{{ block.unbuilt_granted }} granted on web</span>
-                    {% endif %}
-                  </summary>
-                  <div class="ma-pending-list">
-                    <p>
-                      These exist on the web but have no screen in the phone app, so
-                      there is nothing here to switch on or off. They will appear as
-                      rows automatically once the screen is built.
-                    </p>
-                    {% for item in block.unbuilt %}
-                    <span class="ma-pending-item {% if item.granted %}is-granted{% endif %}">
-                      {{ item.title }}{% if item.granted %} <i class="fas fa-check"></i>{% endif %}
-                    </span>
-                    {% endfor %}
-                  </div>
-                </details>
-              </td>
-            </tr>
-            {% endif %}
-            {% endfor %}
-          </tbody>
-        </table>
-        </div>
+        {% include 'user/_phone_matrix_table.html' %}
 
         {% if other_groups %}
         <details class="ma-also">
@@ -384,38 +143,12 @@
 {% endblock %}
 
 {% block js %}
-<script src="{% static 'js/access_tree.js' %}"></script>
+{% include 'user/_phone_matrix_js.html' %}
 <script>
-  // Everything structural — cascades, folders, ordering — lives in
-  // access_tree.js and is shared with the Web Access and Dashboard Access
-  // editors. Only what is genuinely specific to this page stays here.
   (function () {
     "use strict";
     var table = document.getElementById('ma-table');
     if (!table) return;
-
-    // A folder's tick for a column none of its screens has (Upload on a master
-    // that sends no files) would do nothing, so it shows a dash like the rows.
-    Array.prototype.forEach.call(table.querySelectorAll('input.at-all[data-action]'), function (box) {
-      var sel = 'input.at-cell[data-action="' + box.dataset.action + '"]';
-      if (box.dataset.scopeMod) sel += '[data-scope-mod="' + box.dataset.scopeMod + '"]';
-      if (box.dataset.scopeSec) sel += '[data-scope-sec="' + box.dataset.scopeSec + '"]';
-      if (table.querySelector(sel)) return;
-      var dash = document.createElement('span');
-      dash.className = 'ma-na';
-      dash.textContent = '—';
-      dash.title = 'No screen here has this';
-      box.replaceWith(dash);
-    });
-
-    // Dim a module whose hub tile is switched off. This is not a cascade: the
-    // screens underneath keep their own permissions, so that turning the tile
-    // back on restores what was configured rather than a blank row.
-    table.addEventListener('change', function (e) {
-      if (!e.target.classList.contains('ma-on')) return;
-      e.target.closest('tr').classList.toggle('is-off', !e.target.checked);
-    });
-
     // Preview the switches as they stand, not as they were last saved --
     // otherwise the button shows the database while you are mid-edit.
     var previewBtn = document.getElementById('ma-preview-btn');

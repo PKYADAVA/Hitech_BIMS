@@ -1,0 +1,20 @@
+{% comment %}
+The tab bar over one person's three access pages. Each is its own page with its
+own switch and its own Save, so saving one never changes another.
+Takes: subject (a User) and tab ('web', 'phone' or 'dashboard').
+{% endcomment %}
+<style>
+  .pa-tabs { display:flex; flex-wrap:wrap; gap:4px; align-items:flex-end; margin:0 0 14px;
+             border-bottom:2px solid #e7e0f3; }
+  .pa-tabs a { padding:8px 16px; font-size:.86rem; font-weight:600; color:#55477a;
+               text-decoration:none; border-radius:8px 8px 0 0; }
+  .pa-tabs a:hover { background:#f4eefc; }
+  .pa-tabs a.on { background:#6f42c1; color:#fff; }
+  .pa-who { margin-left:auto; padding:8px 4px; font-size:.82rem; color:#6b7890; }
+</style>
+<nav class="pa-tabs" aria-label="Access for {{ subject.username }}">
+  <a class="{% if tab == 'web' %}on{% endif %}" href="{% url 'create_user_permissions' subject.id %}"><i class="fas fa-desktop me-1"></i>Web</a>
+  <a class="{% if tab == 'phone' %}on{% endif %}" href="{% url 'user_phone_permissions' subject.id %}"><i class="fas fa-mobile-screen-button me-1"></i>Mobile</a>
+  <a class="{% if tab == 'dashboard' %}on{% endif %}" href="{% url 'user_dashboard_permissions' subject.id %}"><i class="fas fa-gauge me-1"></i>Dashboard</a>
+  <span class="pa-who">Person: <b>{{ subject.username }}</b></span>
+</nav>

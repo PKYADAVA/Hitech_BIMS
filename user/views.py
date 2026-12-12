@@ -389,24 +389,10 @@ def mobile_access_form(request):
 
         # The form's answer, independent of which group it is written to, so
         # applying it to several is the same operation run more than once
-        # rather than a second code path that can drift from the first.
-        module_state = {
-            key: {"enabled": request.POST.get(f"on_{key}") == "on",
-                  "position": int((request.POST.get(f"pos_{key}") or "").strip() or 0)}
-            for key, *_rest in modules
-        }
-        screen_state = {}
-        for _key, _title, screens in sections:
-            for screen in screens:
-                # Only the actions the row actually offers; a report's Add/
-                # Edit/Delete are never posted, and must not be read as "off".
-                screen_state[screen["tab"]] = {
-                    a: (a in screen["actions"]
-                        and request.POST.get(f"p_{screen['tab']}_{a}") == "on")
-                    for a in MOBILE_ACTIONS
-                }
-                if "upload" not in screen["actions"]:
-                    screen_state[screen["tab"]]["upload"] = None
+        # rather than a second code path that can drift from the first. The
+        # per-person phone page reads the form through the same function.
+        from .personal_access import parse_phone_form
+        module_state, screen_state = parse_phone_form(request.POST, modules, sections)
 
         also = Group.objects.filter(id__in=request.POST.getlist("also")).exclude(
             id=group.id)
@@ -1547,22 +1533,32 @@ def user_permissions(request, user_id):
 
     if request.method == "POST":
         individual = request.POST.get("individual_permissions") == "on"
-        with transaction.atomic():
-            profile.individual_permissions = individual
-            profile.menu_hidden = clean_menu_keys(request.POST.getlist("menu_hide"))
-            profile.save(update_fields=["individual_permissions", "menu_hidden"])
+        hidden_keys = clean_menu_keys(request.POST.getlist("menu_hide"))
+        # What the form says, read once, so saving it for several people is the
+        # same write run more than once rather than a second code path.
+        posted = []
+        for code in ALL_TAB_CODES:
+            values = {f"can_{a}": (request.POST.get(f"perm_{code}_{a}") == "on"
+                                   if action_applies(code, a) else None)
+                      for a in ACTIONS if a not in HIDDEN_COLUMNS}
+            if any(values.values()):
+                posted.append((code, values))
 
-            # Rewritten wholesale rather than merged: the form posts the whole
-            # grid, so a cleared tick has to become a missing row.
-            UserTabPermission.objects.filter(user=subject).delete()
-            rows = []
-            for code in ALL_TAB_CODES:
-                values = {f"can_{a}": (request.POST.get(f"perm_{code}_{a}") == "on"
-                                       if action_applies(code, a) else None)
-                          for a in ACTIONS if a not in HIDDEN_COLUMNS}
-                if any(values.values()):
-                    rows.append(UserTabPermission(user=subject, tab_code=code, **values))
-            UserTabPermission.objects.bulk_create(rows)
+        # "Also apply to": the same matrix and switch for other people. Each one
+        # is held to the same rules as editing them on their own page.
+        also, skipped = [], []
+        for other in User.objects.filter(
+                id__in=[i for i in request.POST.getlist("also") if str(i).isdigit()]
+        ).exclude(pk=subject.pk):
+            if _superuser_refusal(request, target=other) or (
+                    other.pk == request.user.pk and not _is_administrator(request.user)):
+                skipped.append(other.username)
+            else:
+                also.append(other)
+
+        with transaction.atomic():
+            for target in [subject, *also]:
+                _write_user_matrix(target, individual, hidden_keys, posted)
 
         messages.success(
             request,
@@ -1570,11 +1566,48 @@ def user_permissions(request, user_id):
             % (subject.username,
                "their own matrix now applies" if individual
                else "their groups still apply, this matrix is switched off"))
+        if also:
+            messages.success(
+                request, "The same matrix was applied to %s."
+                % ", ".join(u.username for u in also))
+        if skipped:
+            messages.warning(
+                request, "Not changed (not allowed for you): %s." % ", ".join(skipped))
         return redirect(reverse('create_user_permissions', args=[subject.id]))
 
     own_rows = list(UserTabPermission.objects.filter(user=subject))
     saved = {tp.tab_code: {a: row_grants(tp, a, own_rows) for a in ACTIONS}
              for tp in own_rows}
+    hidden_now = set(profile.menu_hidden or ())
+
+    # "Start from" fills the grid without saving anything, so it can be reviewed
+    # and adjusted first: another person's own matrix, or a group's.
+    copied_from, copy_note = None, ""
+    spec = (request.GET.get("copy_from") or "").strip()
+    kind, _sep, ident = spec.partition(":")
+    if ident.isdigit() and kind in ("user", "group"):
+        if kind == "user":
+            source = User.objects.filter(pk=ident).exclude(pk=subject.pk).first()
+            src_rows = list(UserTabPermission.objects.filter(user=source)) if source else []
+            src_hidden = (getattr(getattr(source, "userprofile", None), "menu_hidden", None)
+                          or []) if source else []
+            label = source.username if source else ""
+        else:
+            source = Group.objects.filter(pk=ident).first()
+            src_rows = list(source.tab_permissions.all()) if source else []
+            src_hidden = (getattr(getattr(source, "access_profile", None), "menu_hidden", None)
+                          or []) if source else []
+            label = ("group " + source.name) if source else ""
+        if source is None:
+            copy_note = "That person or group was not found."
+        elif not src_rows:
+            copy_note = ("%s has no matrix of their own saved, so there is nothing to copy."
+                         % label)
+        else:
+            saved = {tp.tab_code: {a: row_grants(tp, a, src_rows) for a in ACTIONS}
+                     for tp in src_rows}
+            hidden_now = set(src_hidden)
+            copied_from = label
     # What the groups grant today, so the page can say what turning the switch
     # on would change rather than leaving it to be discovered afterwards.
     #
@@ -1598,13 +1631,34 @@ def user_permissions(request, user_id):
     return render(request, "user_permissions.html", {
         "subject": subject,
         "individual": profile.individual_permissions,
-        "matrix": _permission_matrix(saved, set(profile.menu_hidden or ())),
+        "matrix": _permission_matrix(saved, hidden_now),
+        "copied_from": copied_from,
+        "copy_note": copy_note,
+        "other_users": User.objects.filter(is_active=True).exclude(pk=subject.pk)
+                           .order_by("username"),
+        "all_groups": Group.objects.order_by("name"),
         "actions": matrix_columns(),
         "unenforced_actions": UNENFORCED_ACTIONS,
         "group_names": list(subject.groups.values_list("name", flat=True)),
         "group_tab_count": len(group_tabs),
         "own_tab_count": len(saved),
     })
+
+
+def _write_user_matrix(target, individual, hidden_keys, posted):
+    """Write one posted matrix (and its switch) to one person.
+
+    Rewritten wholesale rather than merged: the form posts the whole grid, so a
+    cleared tick has to become a missing row."""
+    from .models import UserProfile, UserTabPermission
+
+    profile, _ = UserProfile.objects.get_or_create(user=target)
+    profile.individual_permissions = individual
+    profile.menu_hidden = list(hidden_keys)
+    profile.save(update_fields=["individual_permissions", "menu_hidden"])
+    UserTabPermission.objects.filter(user=target).delete()
+    UserTabPermission.objects.bulk_create(
+        [UserTabPermission(user=target, tab_code=code, **values) for code, values in posted])
 
 
 def build_web_access_context(selected_id):
