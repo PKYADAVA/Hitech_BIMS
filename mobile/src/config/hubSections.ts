@@ -45,7 +45,8 @@ const LAST = Number.MAX_SAFE_INTEGER;
 /** Where a tab sits in the ERP's menu; anything the menu does not list goes after. */
 export const menuPlace = (tab: string | undefined) => (tab ? MENU_PLACE.get(tab) ?? LAST : LAST);
 
-const tileTab = (tile: HubTile) =>
+/** The ERP tab behind a tile. */
+export const tileTab = (tile: HubTile) =>
   RESOURCE_TABS[tile.key] ?? REPORT_TABS[tile.key]
   ?? (tile.key.startsWith("web-") ? tile.key.slice(4) : undefined);
 

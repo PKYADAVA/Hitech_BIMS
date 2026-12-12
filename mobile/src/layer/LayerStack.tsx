@@ -4,6 +4,8 @@ import { Text, View } from "react-native";
 
 import { AlertBell } from "@/components/AlertBell";
 import { AppIcon } from "@/components/AppIcon";
+import { GlobalSearchButton, GlobalSearchPill } from "@/components/GlobalSearch";
+import { HeaderEnd, searchBack } from "@/components/headerBack";
 import { SyncStatusChip } from "@/components/SyncStatusChip";
 import { useSideNav } from "@/store/sideNavStore";
 import { useTheme } from "@/theme";
@@ -39,14 +41,21 @@ export function LayerStack() {
   return (
     <View style={{ flex: 1 }}>
       <Stack.Navigator
-        screenOptions={{
+        screenOptions={({ route, navigation }) => ({
+          ...searchBack(route, navigation, colors.onDark),
           headerStyle: { backgroundColor: colors.layer },
           headerTintColor: colors.onDark,
           headerTitleStyle: { fontWeight: "800" },
           headerShadowVisible: false,
           contentStyle: { backgroundColor: colors.bg },
-          headerRight: () => <SyncStatusChip tint={colors.onDark} />,
-        }}
+          headerRight: () => (
+            <HeaderEnd navigation={navigation}>
+              <SyncStatusChip tint={colors.onDark} compact />
+              {["List", "Report", "Page"].includes(route.name)
+                ? <GlobalSearchButton navigation={navigation} tint={colors.onDark} /> : null}
+            </HeaderEnd>
+          ),
+        })}
       >
         <Stack.Screen
           name="Hub"
@@ -65,6 +74,7 @@ export function LayerStack() {
             ),
             headerRight: () => (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                <GlobalSearchPill title={manifest.data?.title ?? "Layer"} />
                 <SyncStatusChip tint={colors.onDark} />
                 <AlertBell />
               </View>

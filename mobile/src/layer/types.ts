@@ -221,6 +221,8 @@ export interface LayerManifest {
   primary?: { key: string; label: string } | null;
   /** The one list the bottom bar reaches directly. */
   shortcut?: LayerShortcut | null;
+  /** Keys of the documents entered every day that this user may add, in order. */
+  everyday?: string[];
   version: string;
   /** The module's dashboard page, when this user may open it. */
   dashboard?: { title: string; path: string } | null;

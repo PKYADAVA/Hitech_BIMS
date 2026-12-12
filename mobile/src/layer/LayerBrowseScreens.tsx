@@ -3,6 +3,7 @@ import { InfiniteData, useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import React, { useLayoutEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, ScrollView, Text, useWindowDimensions, View } from "react-native";
 
+import { ModuleStrip } from "@/components/ModuleStrip";
 import { AppIcon } from "@/components/AppIcon";
 import { DateField } from "@/components/DateField";
 import { Badge, Button, Card, EmptyOrError, ListItem, Loading, SearchBar, SectionHeader } from "@/components/ui";
@@ -79,6 +80,9 @@ export function LayerHubScreen({ route, navigation }: NativeStackScreenProps<Lay
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <View style={{ backgroundColor: colors.layer }}>
+        <ModuleStrip current="layer" />
+      </View>
       <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.md }}>
         {q.data?.tagline ? <Text style={styles.tagline}>{only ? "Reports" : q.data.tagline}</Text> : null}
         {!only && summary.data?.length ? (

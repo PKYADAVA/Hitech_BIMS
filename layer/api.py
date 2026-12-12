@@ -96,6 +96,8 @@ TAGLINE = "Egg production and flock management"
 #: What the module's bottom bar and header offer first: the thing done most often in the shed.
 PRIMARY_DOC = ("daily_record", "New Entry")
 SHORTCUT_DOC = ("daily_record", "Daily Record")
+#: Entered every day: all the bottom bar's New button offers.
+EVERYDAY_DOCS = ("daily_record", "egg_collection")
 
 
 # ==========================================================================
@@ -545,6 +547,7 @@ def build_manifest(user):
                     "icon": docs[SHORTCUT_DOC[0]]["app_icon"]}
     body = {"module": "layer", "title": MODULE["label"], "tagline": TAGLINE, "icon": "egg-outline",
             "primary": primary, "shortcut": shortcut, "sections": sections,
+            "everyday": [key for key in EVERYDAY_DOCS if key in docs and docs[key]["actions"]["add"]],
             "field_types": list(FIELD_TYPES), "page_size": PAGE_SIZE,
             "dashboard": ({"title": "Dashboard", "path": "layer/pages/dashboard"}
                           if _perms(user, "layer_dashboard")["view"] else None),

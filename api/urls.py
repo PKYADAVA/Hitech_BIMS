@@ -97,6 +97,7 @@ from .auth import (
     RefreshView,
 )
 from .health import HealthView, ReadyView
+from .search import GlobalSearchView
 from .reports import (
     BatchSummaryReportView,
     ChickSaleReportView,
@@ -211,6 +212,7 @@ auth_patterns = [
 urlpatterns = [
     path("health", HealthView.as_view(), name="health"),
     path("ready", ReadyView.as_view(), name="ready"),
+    path("search", GlobalSearchView.as_view(), name="search"),
     # OpenAPI schema + interactive docs (source of the generated mobile client).
     path("schema", SpectacularAPIView.as_view(), name="schema"),
     path("docs", SpectacularSwaggerView.as_view(url_name="api:schema"), name="docs"),

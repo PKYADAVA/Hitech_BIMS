@@ -2,8 +2,14 @@ import { useNavigation } from "@react-navigation/native";
 import React from "react";
 import { Pressable, Text, View } from "react-native";
 
+import { AppIcon } from "@/components/AppIcon";
 import { useSyncSummary } from "@/offline/useSync";
 import { makeStyles, radius, spacing, type } from "@/theme";
+
+/** Online with nothing waiting, warned about or going out. */
+export function syncIsQuiet(s: ReturnType<typeof useSyncSummary>) {
+  return s.online && !s.syncing && !s.pending && !s.failed && !s.conflicts && !s.warned;
+}
 
 /**
  * The state of the connection and the queue, in the header.
@@ -15,13 +21,17 @@ import { makeStyles, radius, spacing, type } from "@/theme";
  *
  * Online with nothing waiting is the ordinary state, so it says the least
  * there: a quiet green dot rather than a badge competing with the screen title.
+ *
+ * `compact` is for a title bar short of room: nothing while there is nothing to report, and otherwise
+ * the dot (a crossed cloud when offline) with the number waiting.
  */
-export function SyncStatusChip({ tint = "#fff" }: { tint?: string }) {
+export function SyncStatusChip({ tint = "#fff", compact }: { tint?: string; compact?: boolean }) {
   const styles = useStyles();
   const navigation = useNavigation<any>();
   const s = useSyncSummary();
 
   const waiting = s.pending + s.failed + s.conflicts;
+  if (compact && syncIsQuiet(s)) return null;
   const state = !s.online ? "offline"
     : s.syncing ? "syncing"
     : s.conflicts ? "conflict"
@@ -58,8 +68,10 @@ export function SyncStatusChip({ tint = "#fff" }: { tint?: string }) {
       accessibilityRole="button"
       accessibilityLabel={`${label}. Open Sync Center`}
     >
-      <View style={[styles.dot, dot]} />
-      <Text style={[styles.text, { color: tint }]} numberOfLines={1}>{label}</Text>
+      {compact && state === "offline" ? <AppIcon name="cloud-off-outline" size={18} color={tint} />
+        : <View style={[styles.dot, dot]} />}
+      {compact && !waiting ? null
+        : <Text style={[styles.text, { color: tint }]} numberOfLines={1}>{compact ? waiting : label}</Text>}
     </Pressable>
   );
 }

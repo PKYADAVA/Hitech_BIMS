@@ -2,7 +2,7 @@ import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { DarkTheme, DefaultTheme, NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import React from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, useWindowDimensions, View } from "react-native";
 
 import { AlertBell } from "@/components/AlertBell";
 import { AppIcon } from "@/components/AppIcon";
@@ -62,8 +62,14 @@ import { FarmRouteScreen } from "@/screens/FarmRouteScreen";
 import { NotificationsScreen } from "@/screens/NotificationsScreen";
 import { ReportScreen } from "@/screens/ReportScreen";
 import { ReportWebViewScreen } from "@/screens/ReportWebViewScreen";
-import { SyncStatusChip } from "@/components/SyncStatusChip";
+import { SyncStatusChip, syncIsQuiet } from "@/components/SyncStatusChip";
+import { useSyncSummary } from "@/offline/useSync";
+import { HomeTabBar } from "@/components/HomeTabBar";
+import { SUB_MENU_SCREENS } from "@/navigation/subMenu";
 import { LayerStack } from "@/layer/LayerStack";
+import { GlobalSearchButton, GlobalSearchPill } from "@/components/GlobalSearch";
+import { HeaderEnd, searchBack } from "@/components/headerBack";
+import { SearchScreen } from "@/screens/SearchScreen";
 import { SyncCenterScreen } from "@/screens/SyncCenterScreen";
 import { ResourceListScreen } from "@/screens/ResourceListScreen";
 import { SmsSendScreen } from "@/screens/SmsSendScreen";
@@ -118,13 +124,26 @@ function headerTitleWithIconName(icon: string, title: string) {
   );
 }
 
-function headerTitleWithIcon(icon: string, title: string) {
-  return () => (
+/**
+ * A list's title, kept clear of the status, search and close buttons beside it: a long name is set
+ * a little smaller, then cut short.
+ */
+function ListTitle({ icon, title }: { icon: string; title: string }) {
+  const { width } = useWindowDimensions();
+  const badge = !syncIsQuiet(useSyncSummary());
+  return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
       <AppIcon emoji={icon} size={19} color={colors.onDark} />
-      <Text style={{ color: colors.onDark, fontSize: 17, fontWeight: "800" }}>{title}</Text>
+      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
+            style={{ color: colors.onDark, fontSize: 17, fontWeight: "800", maxWidth: width - 184 - (badge ? 48 : 0) }}>
+        {title}
+      </Text>
     </View>
   );
+}
+
+function headerTitleWithIcon(icon: string, title: string) {
+  return () => <ListTitle icon={icon} title={title} />;
 }
 
 // The screens a hub tile opens carry their section's other tabs under the header.
@@ -137,6 +156,7 @@ const TabbedVoucherListScreen = withSectionTabs(VoucherListScreen);
 const TabbedTransferChargeListScreen = withSectionTabs(TransferChargeListScreen);
 const TabbedSmsTransactionScreen = withSectionTabs(SmsTransactionScreen);
 const TabbedManageAccessScreen = withSectionTabs(ManageAccessScreen);
+
 
 /**
  * One native stack per module (Hub → List → Detail), branded in the module
@@ -151,7 +171,8 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
     <View style={{ flex: 1 }}>
     <ModuleKeyContext.Provider value={moduleKey}>
     <ModuleStack.Navigator
-      screenOptions={{
+      screenOptions={({ route, navigation }) => ({
+        ...searchBack(route, navigation, colors.onDark),
         headerStyle: { backgroundColor: mod.color },
         headerTintColor: colors.onDark,
         headerTitleStyle: { fontWeight: "800" },
@@ -160,8 +181,15 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
         // Sits on every screen so the state of the queue is never more than a
         // glance away — the moment it matters is mid-round, not on the way to
         // a settings page.
-        headerRight: () => <SyncStatusChip tint={colors.onDark} />,
-      }}
+        headerRight: ({ tintColor }) => (
+          <HeaderEnd navigation={navigation} tint={tintColor}>
+            {/* Quiet when all is well, so the title keeps the room. */}
+            <SyncStatusChip tint={colors.onDark} compact />
+            {SUB_MENU_SCREENS.includes(route.name)
+              ? <GlobalSearchButton navigation={navigation} tint={colors.onDark} /> : null}
+          </HeaderEnd>
+        ),
+      })}
     >
       <ModuleStack.Screen
         name="Hub"
@@ -179,7 +207,8 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
           // thumb's reach, rather than an icon in the far top-left corner.
           headerBackVisible: false,
           headerRight: () => (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <GlobalSearchPill title={mod.title} />
               <SyncStatusChip tint={colors.onDark} />
               <AlertBell />
             </View>
@@ -283,6 +312,9 @@ function AppTabs() {
   const show = (m: string) => !permsLoaded || canModule(m);
   return (
     <Tab.Navigator
+      // Home has its own bar. The other tabs are modules, which draw theirs under their own stack.
+      tabBar={({ state, navigation }) =>
+        state.routes[state.index].name === "Home" ? <HomeTabBar navigation={navigation} /> : null}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.tint,
@@ -308,37 +340,8 @@ function AppTabs() {
       {show("inventory") && (
         <Tab.Screen name="Inventory" component={InventoryStack} options={{ tabBarIcon: tabIcon("📦"), tabBarStyle: { display: "none" } }} />
       )}
-      {/* Not a screen: pressing it opens the side navigation. Profile used to
-          sit here and did the same job as the avatar in the Home header, so
-          the tab is spent on the one thing that had no home of its own — the
-          module list, which until now needed a hamburger in the header to
-          reach. Profile moved to the Root stack, where the avatar opens it. */}
-      <Tab.Screen
-        name="Menu"
-        component={MenuTabPlaceholder}
-        // "menu", not "☰": the emoji is not in the map and would have rendered
-        // as the neutral fallback ring — see the iconFor tests.
-        options={{ tabBarIcon: tabIcon("menu") }}
-        listeners={{
-          tabPress: (e) => {
-            e.preventDefault();
-            useSideNav.getState().openNav();
-          },
-        }}
-      />
     </Tab.Navigator>
   );
-}
-
-/**
- * Never rendered — `tabPress` is prevented above, so the navigator never
- * switches to this route. It exists because a Tab.Screen must name a
- * component, and it paints the app background rather than returning null so
- * that a deep link aimed here shows a page rather than a white flash.
- */
-function MenuTabPlaceholder() {
-  const { colors } = useTheme();
-  return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
 }
 
 export function RootNavigator() {
@@ -360,7 +363,12 @@ export function RootNavigator() {
         {status === "signedIn" ? (
           <>
             <Root.Screen name="App" component={AppTabs} />
+            <Root.Screen name="Search" component={SearchScreen} />
             {/* Modules reached from Home tiles (not bottom tabs) — presented as cards. */}
+            {/* Broiler and Hatchery are bottom tabs too; these present them over the search, so
+                Back returns to its results. */}
+            <Root.Screen name="BroilerModule" component={BroilerStack} />
+            <Root.Screen name="HatcheryModule" component={HatcheryStack} />
             <Root.Screen name="AccountModule" component={AccountStack} />
             <Root.Screen name="InventoryModule" component={InventoryStack} />
             {/* SMS lost its bottom tab to Inventory, so it needs a route of
@@ -384,26 +392,28 @@ export function RootNavigator() {
             <Root.Screen
               name="FarmRoute"
               component={FarmRouteScreen}
-              options={{
+              options={({ navigation }) => ({
+                headerRight: () => <HeaderEnd navigation={navigation} />,
                 headerShown: true,
                 title: "Map & Route",
                 headerStyle: { backgroundColor: colors.tint },
                 headerTintColor: colors.onDark,
                 headerTitleStyle: { fontWeight: "800" },
                 headerShadowVisible: false,
-              }}
+              })}
             />
             <Root.Screen
               name="Notifications"
               component={NotificationsScreen}
-              options={{
+              options={({ navigation }) => ({
+                headerRight: () => <HeaderEnd navigation={navigation} />,
                 headerShown: true,
                 title: "Alerts & Notifications",
                 headerStyle: { backgroundColor: colors.tint },
                 headerTintColor: colors.onDark,
                 headerTitleStyle: { fontWeight: "800" },
                 headerShadowVisible: false,
-              }}
+              })}
             />
             {/* Reached from the avatar in the Home header. A Root screen, not
                 a tab: it was a tab doing the same job as that avatar, and one
@@ -411,26 +421,28 @@ export function RootNavigator() {
             <Root.Screen
               name="Profile"
               component={ProfileScreen}
-              options={{
+              options={({ navigation }) => ({
+                headerRight: () => <HeaderEnd navigation={navigation} />,
                 headerShown: true,
                 title: "Profile",
                 headerStyle: { backgroundColor: colors.tint },
                 headerTintColor: colors.onDark,
                 headerTitleStyle: { fontWeight: "800" },
                 headerShadowVisible: false,
-              }}
+              })}
             />
             <Root.Screen
               name="SyncCenter"
               component={SyncCenterScreen}
-              options={{
+              options={({ navigation }) => ({
+                headerRight: () => <HeaderEnd navigation={navigation} />,
                 headerShown: true,
                 title: "Sync Center",
                 headerStyle: { backgroundColor: colors.tint },
                 headerTintColor: colors.onDark,
                 headerTitleStyle: { fontWeight: "800" },
                 headerShadowVisible: false,
-              }}
+              })}
             />
           </>
         ) : (

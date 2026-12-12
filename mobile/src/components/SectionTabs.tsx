@@ -51,7 +51,7 @@ function SectionTabs({ moduleKey, route, navigation }: ScreenProps & { moduleKey
                 { x: Math.max(0, e.nativeEvent.layout.x - spacing.xl), animated: false }) : undefined}
             >
               <View style={[styles.icon, { backgroundColor: withAlpha(tint, 0.14) }]}>
-                <AppIcon emoji={tile.icon} size={19} color={tint} />
+                <AppIcon emoji={tile.icon} size={15} color={tint} />
               </View>
               <Text style={[styles.label, on && { color: tint, fontWeight: "800" }]} numberOfLines={3}>
                 {tile.title}
@@ -86,14 +86,14 @@ export function withSectionTabs<P extends object>(Screen: React.ComponentType<P>
 
 const useStyles = makeStyles((colors) => ({
   strip: { paddingHorizontal: spacing.md, paddingBottom: spacing.sm, gap: spacing.sm },
-  // A quarter of a narrow phone and a bit, so the next tile peeks in and says "scroll".
+  // Narrow enough that the fifth tile is cut off on a small phone, which says "scroll".
   tab: {
-    width: 78, minHeight: 62, alignItems: "center", justifyContent: "center", gap: 2,
-    paddingHorizontal: spacing.xs, paddingVertical: spacing.xs,
-    borderRadius: 12, borderWidth: 2, borderColor: "transparent",
+    width: 70, minHeight: 50, alignItems: "center", justifyContent: "center", gap: 1,
+    paddingHorizontal: 2, paddingVertical: 3,
+    borderRadius: 10, borderWidth: 2, borderColor: "transparent",
     backgroundColor: colors.surface, opacity: 0.86,
   },
   tabOn: { opacity: 1, borderColor: colors.text },
-  icon: { width: 30, height: 30, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  label: { ...type.caption, fontSize: 11, lineHeight: 13, textAlign: "center", color: colors.text },
+  icon: { width: 24, height: 24, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  label: { ...type.caption, fontSize: 10, lineHeight: 12, textAlign: "center", color: colors.text },
 }));

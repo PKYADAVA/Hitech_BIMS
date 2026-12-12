@@ -99,8 +99,7 @@ export function BatchFormScreen({ navigation, route }: Props) {
 
   // The mockup gives this screen its own chrome rather than the module's
   // orange bar: a white header, the title in the page's own text colour, and a
-  // close cross instead of a back arrow — it is a form you finish or abandon,
-  // not a place you navigated to.
+  // close cross — it is a form you finish or abandon, not a place you navigated to.
   useLayoutEffect(() => {
     navigation.setOptions({
       title: batchId ? "Edit Batch" : "Add New Batch",
@@ -108,13 +107,6 @@ export function BatchFormScreen({ navigation, route }: Props) {
       headerTitleStyle: { color: colors.text, fontWeight: "800" },
       headerTintColor: colors.text,
       headerShadowVisible: true,
-      headerBackVisible: false,
-      headerLeft: () => (
-        <Pressable onPress={() => navigation.goBack()} hitSlop={12}
-                   accessibilityRole="button" accessibilityLabel="Close">
-          <AppIcon name="close" size={24} color={colors.text} />
-        </Pressable>
-      ),
     });
   }, [navigation, batchId, colors]);
 

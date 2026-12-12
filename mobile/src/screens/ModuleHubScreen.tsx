@@ -2,6 +2,7 @@ import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import React, { useState } from "react";
 import { Pressable, RefreshControl, ScrollView, Text, useWindowDimensions, View } from "react-native";
 
+import { ModuleStrip } from "@/components/ModuleStrip";
 import { AppIcon } from "@/components/AppIcon";
 import { COLS_BESIDE_RAIL, COLS_FULL, RAIL_W, pickSection, railLabelSize, railLayout } from "@/components/sectionRail";
 import { Card, IconCircle } from "@/components/ui";
@@ -105,6 +106,10 @@ export function ModuleHubScreen({ navigation, route, moduleKey }: Props) {
 
   return (
     <View style={styles.screen}>
+      {/* Carries on the header above it, in the module's colour. */}
+      <View style={{ backgroundColor: mod.color }}>
+        <ModuleStrip current={moduleKey} />
+      </View>
       <View style={styles.top}>
         {/* Header already shows the module name — only its tagline adds context. */}
         {reportsOnly ? null : (

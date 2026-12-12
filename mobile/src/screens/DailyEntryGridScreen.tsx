@@ -10,6 +10,7 @@ import { ApiError } from "@/api/types";
 import {
   CapturedPoint, capturePhoto, CapturePermissionError, captureLocation, isLocalCapture,
 } from "@/capture";
+import { HeaderEnd } from "@/components/headerBack";
 import { AppIcon, IconName } from "@/components/AppIcon";
 import { DiseaseField } from "@/components/DiseaseField";
 import { FormControl } from "@/components/form";
@@ -257,12 +258,14 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
       title: editing ? "Edit Day Record" : "Add Day Record",
       // Back to the register of saved entries — the screen this was opened from.
       headerRight: () => (
-        <Pressable hitSlop={12} onPress={() => navigation.goBack()}>
-          <View style={styles.headerBtn}>
-            <AppIcon name="format-list-bulleted" size={16} color={colors.onDark} />
-            <Text style={styles.headerBtnText}>Register</Text>
-          </View>
-        </Pressable>
+        <HeaderEnd navigation={navigation}>
+          <Pressable hitSlop={12} onPress={() => navigation.goBack()}>
+            <View style={styles.headerBtn}>
+              <AppIcon name="format-list-bulleted" size={16} color={colors.onDark} />
+              <Text style={styles.headerBtnText}>Register</Text>
+            </View>
+          </Pressable>
+        </HeaderEnd>
       ),
     });
   }, [navigation, styles, colors, editing]);

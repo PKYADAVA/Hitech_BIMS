@@ -5,7 +5,10 @@ import { Modal, Platform, Pressable, RefreshControl, ScrollView, Text, View } fr
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AlertBell } from "@/components/AlertBell";
+import { GlobalSearchBar } from "@/components/GlobalSearch";
+import { ModuleStrip } from "@/components/ModuleStrip";
 import { DatePicker } from "@/components/DatePicker";
+import { Collapsible, HideOnScrollProvider, useHideOnScroll } from "@/components/HideOnScroll";
 import { SyncStatusChip } from "@/components/SyncStatusChip";
 import { AppIcon, IconName } from "@/components/AppIcon";
 import { Badge, Button, Card, Screen, SectionHeader, withAlpha } from "@/components/ui";
@@ -375,26 +378,18 @@ function greetingFor(date = new Date()): string {
   return "Good evening";
 }
 
-function HomeHeader({
+function HomeTopBar({
   user,
   onProfile,
-  filters,
 }: {
   user: AuthUser | null;
   onProfile: () => void;
-  filters?: React.ReactNode;
 }) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
-  const today = new Date().toLocaleDateString(undefined, {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  });
-  const firstName = (user?.full_name || user?.username || "there").split(" ")[0];
 
   return (
-    <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
+    <View style={[styles.topBar, { paddingTop: insets.top + spacing.md }]}>
       {/* Brand row */}
       <View style={styles.brandRow}>
         {/* No hamburger. The Menu tab in the bar below opens the same side
@@ -432,6 +427,29 @@ function HomeHeader({
         </View>
       </View>
 
+      {/* The modules make way while the page is being read and come back on the way up; the
+          search stays where it is. */}
+      <Collapsible>
+        <ModuleStrip />
+      </Collapsible>
+
+      {/* The website's global search, reached from the same place: the top of the page. */}
+      <GlobalSearchBar />
+    </View>
+  );
+}
+
+function HomeGreeting({ user, filters }: { user: AuthUser | null; filters?: React.ReactNode }) {
+  const styles = useStyles();
+  const today = new Date().toLocaleDateString(undefined, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+  const firstName = (user?.full_name || user?.username || "there").split(" ")[0];
+
+  return (
+    <View style={styles.header}>
       {/* Greeting */}
       <Text style={styles.date}>{today}</Text>
       <Text style={styles.hello} numberOfLines={1}>
@@ -450,8 +468,17 @@ function HomeHeader({
   );
 }
 
-export function HomeScreen({ navigation }: Props) {
+export function HomeScreen(props: Props) {
+  return (
+    <HideOnScrollProvider>
+      <HomeContent {...props} />
+    </HideOnScrollProvider>
+  );
+}
+
+function HomeContent({ navigation }: Props) {
   const styles = useStyles();
+  const { scrollProps } = useHideOnScroll();
   const { colors: theme } = useTheme();
   const user = useAuthStore((s) => s.user);
   const canModule = usePermissionsStore((s) => s.canModule);
@@ -528,19 +555,22 @@ export function HomeScreen({ navigation }: Props) {
 
   return (
     <Screen edges={["left", "right"]}>
+      {/* Profile is a Root screen now, not a sibling tab, so the name bubbles up to the parent
+          navigator — the same cast the module tiles below use for the same reason. */}
+      <HomeTopBar
+        user={user}
+        onProfile={() => navigation.navigate("Profile" as any)}
+      />
       <ScrollView
+        {...scrollProps}
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={isFetching} onRefresh={refetch} tintColor={theme.primary} />
         }
       >
-        {/* Profile is a Root screen now, not a sibling tab, so the name bubbles
-            up to the parent navigator — the same cast the module tiles below
-            use for the same reason. */}
-        <HomeHeader
+        <HomeGreeting
           user={user}
-          onProfile={() => navigation.navigate("Profile" as any)}
           filters={
             /* One row, in the ERP filter bar's order, scrolled rather than
                wrapped. Five dropdowns and two buttons do not fit across a
@@ -765,6 +795,8 @@ const useStyles = makeStyles((colors) => ({
   scroll: { paddingBottom: spacing.xxl },
 
   headerActions: { flexDirection: "row", alignItems: "center", gap: spacing.lg },
+  // Stays put above the page. The padding is on what it holds, so the module row can reach the edges.
+  topBar: { backgroundColor: colors.primary },
   header: {
     backgroundColor: colors.primary,
     paddingHorizontal: spacing.lg,
@@ -777,6 +809,7 @@ const useStyles = makeStyles((colors) => ({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    marginHorizontal: spacing.lg,
     marginBottom: spacing.lg,
   },
   brand: { flexDirection: "row", alignItems: "center", gap: spacing.sm },

@@ -10,6 +10,7 @@ import {
   capturePhoto, CapturePermissionError, isLocalCapture, pickPhoto, requireLocation,
   LocationUnavailableError, openLocationSettings,
 } from "@/capture";
+import { HeaderEnd } from "@/components/headerBack";
 import { AppIcon, IconName } from "@/components/AppIcon";
 import { FormControl } from "@/components/form";
 import { KeyboardAwareScrollView } from "@/components/KeyboardAwareScrollView";
@@ -217,15 +218,17 @@ export function BirdSaleFormScreen({ route, navigation }: Props) {
       // The web form puts a Register link in its page header; the same way back
       // to the list belongs here, or the only exit is the back arrow.
       headerRight: () => (
-        <Pressable
-          onPress={() => navigation.navigate("List", { resourceKey: RESOURCE_KEY })}
-          style={styles.registerBtn}
-          accessibilityRole="button"
-          accessibilityLabel="Bird Sale register"
-        >
-          <AppIcon name="format-list-bulleted" size={16} color={colors.onDark} />
-          <Text style={styles.registerText}>Register</Text>
-        </Pressable>
+        <HeaderEnd navigation={navigation}>
+          <Pressable
+            onPress={() => navigation.navigate("List", { resourceKey: RESOURCE_KEY })}
+            style={styles.registerBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Bird Sale register"
+          >
+            <AppIcon name="format-list-bulleted" size={16} color={colors.onDark} />
+            <Text style={styles.registerText}>Register</Text>
+          </Pressable>
+        </HeaderEnd>
       ),
     });
   }, [navigation, editing, styles, colors.broiler]);

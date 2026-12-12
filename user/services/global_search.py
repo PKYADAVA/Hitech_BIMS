@@ -171,8 +171,11 @@ def search_pages(user, query, viewable=None):
     return hits
 
 
-def search_records(user, query, viewable=None):
-    """Master records matching the query, from modules the user may view."""
+def search_records(user, query, viewable=None, narrow=None):
+    """Master records matching the query, from modules the user may view.
+
+    ``narrow`` cuts each model's queryset down further; the phone passes its data scope.
+    """
     terms = _terms(query)
     if not terms:
         return []
@@ -199,11 +202,15 @@ def search_records(user, query, viewable=None):
             filters &= word
 
         icon, colour = NAV_ICONS.get(_TAB_NAV.get(source.tab, ""), DEFAULT_ICON)
-        for obj in model.objects.filter(filters)[:PER_SOURCE_LIMIT]:
+        found = model.objects.filter(filters)
+        if narrow is not None:
+            found = narrow(found)
+        for obj in found[:PER_SOURCE_LIMIT]:
             title = _first(obj, source.title) or str(obj)
             bits = [b for b in (_first(obj, [a]) for a in source.subtitle) if b]
             hits.append({
                 "kind": source.kind,
+                "id": obj.pk,
                 "title": title,
                 "subtitle": " · ".join([source.kind] + bits),
                 "url": f"{url}?{FIND_PARAM}={quote(title)}",

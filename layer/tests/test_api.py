@@ -100,6 +100,7 @@ class ManifestTests(ApiBase):
         self.assertTrue(m["tagline"])
         self.assertEqual(m["primary"], {"key": "daily_record", "label": "New Entry"})
         self.assertEqual(m["shortcut"]["key"], "daily_record")
+        self.assertEqual(m["everyday"], ["daily_record", "egg_collection"])
         for key, item in self.items().items():
             with self.subTest(item=key):
                 self.assertTrue(item["app_icon"])
@@ -111,6 +112,7 @@ class ManifestTests(ApiBase):
         self.client.force_login(user)
         self.assertIsNone(self.manifest()["primary"])
         self.assertEqual(self.manifest()["shortcut"]["key"], "daily_record")
+        self.assertEqual(self.manifest()["everyday"], [])
 
     def test_every_section_has_an_icon_for_the_side_list(self):
         for section in self.manifest()["sections"]:

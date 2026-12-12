@@ -4,6 +4,7 @@ import { Pressable, Text, TextInput, View } from "react-native";
 
 import { http } from "@/api/client";
 import { Envelope } from "@/api/types";
+import { HeaderEnd } from "@/components/headerBack";
 import { AppIcon } from "@/components/AppIcon";
 import {
   AddressSheet, Box, customerOptions, DateBox, DocumentFooter, itemOptions, LedgerBalance,
@@ -71,14 +72,16 @@ export function DeliveryChallanFormScreen({ navigation, route }: Props) {
     navigation.setOptions({
       title: editing ? "Edit Delivery Challan" : "New Delivery Challan",
       headerRight: () => (
-        <Pressable
-          onPress={() => navigation.navigate("List", { resourceKey: RESOURCE_KEY })}
-          style={styles.register} accessibilityRole="button"
-          accessibilityLabel="Delivery Challan register"
-        >
-          <AppIcon name="file-document-outline" size={18} color={colors.onDark} />
-          <Text style={styles.registerText}>Register</Text>
-        </Pressable>
+        <HeaderEnd navigation={navigation}>
+          <Pressable
+            onPress={() => navigation.navigate("List", { resourceKey: RESOURCE_KEY })}
+            style={styles.register} accessibilityRole="button"
+            accessibilityLabel="Delivery Challan register"
+          >
+            <AppIcon name="file-document-outline" size={18} color={colors.onDark} />
+            <Text style={styles.registerText}>Register</Text>
+          </Pressable>
+        </HeaderEnd>
       ),
     });
   }, [navigation, editing, styles, colors]);

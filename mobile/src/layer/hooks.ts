@@ -8,8 +8,9 @@ import { LayerItem, LayerManifest } from "./types";
  * forms open with no signal from the last description the phone received, and refreshed whenever
  * there is one - which is how a change on the server reaches the phone without a new build.
  */
-export function useLayerManifest() {
+export function useLayerManifest(enabled = true) {
   return useQuery<LayerManifest>({
+    enabled,
     queryKey: ["layer", "manifest"],
     queryFn: fetchManifest,
     // Always ask the server when the menu is opened with a signal, so a change made there shows at once

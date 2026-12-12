@@ -8,6 +8,7 @@ import { MEDIA_BASE_URL } from "@/config";
 import { reviewChangeRequest } from "@/api/changeRequests";
 import { retryMessage } from "@/api/sms";
 import { Row } from "@/api/types";
+import { HeaderEnd } from "@/components/headerBack";
 import { PictureViewer } from "@/components/PictureViewer";
 import { RecordCard } from "@/components/RecordCard";
 import { AppIcon } from "@/components/AppIcon";
@@ -142,16 +143,18 @@ export function RecordDetailScreen({ route, navigation }: Props) {
   useLayoutEffect(() => {
     navigation.setOptions({
       title: config.singular,
-      headerRight: canEdit
-        ? () => (
+      headerRight: () => (
+        <HeaderEnd navigation={navigation}>
+          {canEdit ? (
             <Pressable
               hitSlop={12}
               onPress={() => openRecordForm(navigation, config.key, "edit", row)}
             >
               <Text style={{ color: colors.onDark, ...type.title }}>Edit</Text>
             </Pressable>
-          )
-        : undefined,
+          ) : null}
+        </HeaderEnd>
+      ),
     });
   }, [navigation, config.singular, config.key, row, canEdit]);
 

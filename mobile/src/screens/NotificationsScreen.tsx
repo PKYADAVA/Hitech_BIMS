@@ -6,6 +6,7 @@ import { FlatList, Linking, Pressable, RefreshControl, Text, View } from "react-
 import {
   AlertNotification, dismissAlert, listAlerts, markAlertRead, markAllAlertsRead,
 } from "@/api/alerts";
+import { HeaderEnd } from "@/components/headerBack";
 import { AppIcon, IconName } from "@/components/AppIcon";
 import { UNREAD_ALERTS_KEY } from "@/components/AlertBell";
 import { EmptyOrError, Loading } from "@/components/ui";
@@ -98,16 +99,18 @@ export function NotificationsScreen({ navigation }: Props) {
     navigation.setOptions({
       title: "Alerts & Notifications",
       headerRight: () => (
-        <Pressable
-          hitSlop={12}
-          onPress={() => readAll.mutate()}
-          disabled={readAll.isPending}
-          accessibilityRole="button"
-        >
-          <Text style={styles.markAll}>
-            {readAll.isPending ? "Marking…" : "Mark all read"}
-          </Text>
-        </Pressable>
+        <HeaderEnd navigation={navigation}>
+          <Pressable
+            hitSlop={12}
+            onPress={() => readAll.mutate()}
+            disabled={readAll.isPending}
+            accessibilityRole="button"
+          >
+            <Text style={styles.markAll}>
+              {readAll.isPending ? "Marking…" : "Mark all read"}
+            </Text>
+          </Pressable>
+        </HeaderEnd>
       ),
     });
   }, [navigation, styles, readAll]);

@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { loadDocument } from "@/api/documents";
 import { farmBatchLabel, farmBatches } from "@/api/lookups";
 import { ApiError, Row } from "@/api/types";
+import { HeaderEnd } from "@/components/headerBack";
 import { AppIcon, IconName } from "@/components/AppIcon";
 import { FormControl } from "@/components/form";
 import { KeyboardAwareScrollView } from "@/components/KeyboardAwareScrollView";
@@ -414,16 +415,20 @@ export function DocumentFormScreen({ route, navigation }: Props) {
       title: `${editId != null ? "Edit" : "Add"} ${doc.title}`,
       // The web-look pages have only "Back to list", which the back arrow is;
       // a second button cut their longer titles short.
-      headerRight: doc.webLook ? undefined : () => (
-        <Pressable
-          onPress={() => navigation.navigate("List", { resourceKey })}
-          style={styles.registerBtn}
-          accessibilityRole="button"
-          accessibilityLabel={`${doc.title} register`}
-        >
-          <AppIcon name="format-list-bulleted" size={16} color={colors.onDark} />
-          <Text style={styles.registerText}>Register</Text>
-        </Pressable>
+      headerRight: () => (
+        <HeaderEnd navigation={navigation}>
+          {doc.webLook ? null : (
+            <Pressable
+              onPress={() => navigation.navigate("List", { resourceKey })}
+              style={styles.registerBtn}
+              accessibilityRole="button"
+              accessibilityLabel={`${doc.title} register`}
+            >
+              <AppIcon name="format-list-bulleted" size={16} color={colors.onDark} />
+              <Text style={styles.registerText}>Register</Text>
+            </Pressable>
+          )}
+        </HeaderEnd>
       ),
     });
   }, [navigation, doc.title, editId, resourceKey, styles, colors.onDark]);
