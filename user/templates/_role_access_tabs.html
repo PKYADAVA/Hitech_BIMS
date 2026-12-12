@@ -26,7 +26,7 @@ Takes: role (a Group or None), role_tab ('web', 'mobile', 'dashboard',
   {% endif %}
   {% if 'mobile_access' in allowed_tabs %}
   <a data-role-tab="mobile" class="{% if role_tab == 'mobile' %}on{% endif %}"
-     href="{% if role %}{% url 'mobile_access_form' %}?group={{ role.id }}{% else %}{% url 'mobile_access' %}{% endif %}"><i class="fas fa-mobile-screen me-1"></i>Mobile</a>
+     href="{% if role %}{% url 'mobile_access_form' %}?group={{ role.id }}{% else %}{% url 'mobile_access' %}{% endif %}"><i class="fas fa-mobile-screen-button me-1"></i>Mobile</a>
   {% endif %}
   {% if 'dashboard_access' in allowed_tabs %}
   <a data-role-tab="dashboard" class="{% if role_tab == 'dashboard' %}on{% endif %}"
