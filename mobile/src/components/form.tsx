@@ -97,7 +97,8 @@ export function FormControl({
               as the number zero. A zero is only the honest empty value for the
               numeric ones; everything else says what will fill it. */}
           <Text style={value ? styles.readonlyText : styles.placeholder}>
-            {value || field.placeholder || (numericType(field) ? "0" : "—")}
+            {(field.type === "date" ? formatDate(value) : value)
+              || field.placeholder || (numericType(field) ? "0" : "—")}
           </Text>
         </View>
       </FieldShell>

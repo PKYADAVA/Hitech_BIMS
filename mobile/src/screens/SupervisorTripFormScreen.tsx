@@ -19,7 +19,7 @@ import { notify } from "@/ui/confirm";
 import { queryClient } from "@/query/queryClient";
 import { usePermissionsStore } from "@/store/permissionsStore";
 import { makeStyles, radius, spacing, type, useTheme } from "@/theme";
-import { localDay } from "@/utils/format";
+import { formatDate, localDay } from "@/utils/format";
 
 type Props = NativeStackScreenProps<ModuleStackParams, "SupervisorTripForm">;
 
@@ -65,7 +65,7 @@ const PERSON_PICK: FormField = {
  * creation and read-only from then on.
  */
 const DATE: FormField = {
-  name: "date", label: "Date", type: "text", readOnly: true,
+  name: "date", label: "Date", type: "date", readOnly: true,
 };
 const VEHICLE: FormField = {
   name: "vehicle_type", label: "Vehicle Type", type: "select", required: true,
@@ -87,7 +87,7 @@ const VEHICLE: FormField = {
  * corrected or sold.
  */
 const vehicleField = (options: Option[], typeChosen: boolean): FormField => ({
-  name: "vehicle", label: "Registration", type: "select", required: true, options,
+  name: "vehicle", label: "Vehicle No.", type: "select", required: true, options,
   placeholder: !typeChosen
     ? "Pick a vehicle type first"
     : options.length ? undefined : "None registered of that type",
@@ -100,12 +100,13 @@ const vehicleField = (options: Option[], typeChosen: boolean): FormField => ({
  * has to be typed.
  */
 const REGISTRATION_TEXT = (readOnly: boolean): FormField => ({
-  name: "registration", label: "Registration", type: "text", readOnly,
+  name: "registration", label: "Vehicle No.", type: "text", readOnly,
   placeholder: readOnly ? "From the vehicle" : "No vehicle registered — type it",
   required: !readOnly,
 });
 const START_ODO: FormField = { name: "start_odometer", label: "Start Odometer (km)", type: "number" };
 const END_ODO: FormField = { name: "end_odometer", label: "End Odometer (km)", type: "number" };
+const END_ODO_WAITING: FormField = { ...END_ODO, readOnly: true, placeholder: "After start" };
 const REMARKS: FormField = { name: "remarks", label: "Trip Remarks", type: "textarea" };
 
 const farmField = (options: Option[]): FormField => ({
@@ -535,22 +536,24 @@ export function SupervisorTripFormScreen({ navigation, route }: Props) {
     field: string; label: string; hint: string; stampAs?: "start" | "end";
   }) => {
     const uri = photos[field];
+    // The closing shot waits for a trip to close.
+    const waiting = stampAs === "end" && !started;
     return (
-      <View style={styles.cell}>
+      <View style={[styles.cell, waiting && styles.waiting]}>
         <View style={styles.labelRow}>
           <Text style={styles.fieldLabel}>{label}</Text>
           <View style={[styles.pill, uri && { backgroundColor: colors.successLight }]}>
             <Text style={[styles.pillText, { color: uri ? colors.success : colors.textMuted }]}>
-              {uri ? "Uploaded" : "Required"}
+              {uri ? "Uploaded" : waiting ? "After start" : "Required"}
             </Text>
           </View>
         </View>
         <Pressable style={styles.dropZone} onPress={takePhoto(field, stampAs)}
-                   disabled={locked || (stampAs === "start" && startLocked)}>
+                   disabled={waiting || locked || (stampAs === "start" && startLocked)}>
           {uri ? <Image source={{ uri }} style={styles.shot} /> : (
             <>
-              <AppIcon name="camera-outline" size={22} color={colors.tint} />
-              <Text style={[styles.dropTitle, { color: colors.tint }]}>{label}</Text>
+              <AppIcon name="camera-outline" size={22} color={waiting ? colors.textMuted : colors.tint} />
+              <Text style={[styles.dropTitle, { color: waiting ? colors.textMuted : colors.tint }]}>{label}</Text>
               <Text style={styles.dropHint}>{hint}</Text>
             </>
           )}
@@ -567,6 +570,10 @@ export function SupervisorTripFormScreen({ navigation, route }: Props) {
   );
 
   const open = status !== "Completed";
+  // A trip exists once its start has been saved, to the ERP or on this phone. Before that there is
+  // none to be in progress, or to end.
+  const started = !!existing || !!tripId;
+  const running = started && open;
 
   /**
    * A settled trip is read-only.
@@ -614,23 +621,23 @@ export function SupervisorTripFormScreen({ navigation, route }: Props) {
         ) : null}
 
         <View style={[styles.statusCard,
-                      { backgroundColor: open ? colors.successLight : colors.surfaceAlt }]}>
+                      { backgroundColor: running ? colors.successLight : colors.surfaceAlt }]}>
           <View style={{ flex: 1 }}>
             <View style={styles.statusRow}>
-              <View style={[styles.dot, { backgroundColor: open ? colors.success : colors.textMuted }]} />
-              <Text style={[styles.statusText, { color: open ? colors.success : colors.textMuted }]}>
-                {open ? "TRIP IN PROGRESS" : "TRIP COMPLETED"}
+              <View style={[styles.dot, { backgroundColor: running ? colors.success : colors.textMuted }]} />
+              <Text style={[styles.statusText, { color: running ? colors.success : colors.textMuted }]}>
+                {!started ? "TRIP NOT STARTED" : open ? "TRIP IN PROGRESS" : "TRIP COMPLETED"}
               </Text>
             </View>
             <Text style={styles.statusLine}>
-              {tripNo || "Not started"}   •   {values.date}
+              {tripNo || "New trip"}   •   {formatDate(values.date)}
             </Text>
             {personName ? (
               <Text style={styles.statusSub}>Supervisor: {personName}</Text>
             ) : null}
           </View>
           <View style={[styles.statusIcon, { backgroundColor: colors.surface }]}>
-            <AppIcon name="car" size={22} color={open ? colors.success : colors.textMuted} />
+            <AppIcon name="car" size={22} color={running ? colors.success : colors.textMuted} />
           </View>
         </View>
 
@@ -698,7 +705,8 @@ export function SupervisorTripFormScreen({ navigation, route }: Props) {
                            onChange={onChange("start_odometer")} />
             </View>
             <View style={styles.cell}>
-              <FormControl field={ro(END_ODO)} value={values.end_odometer} values={values}
+              <FormControl field={started ? ro(END_ODO) : END_ODO_WAITING}
+                           value={values.end_odometer} values={values}
                            onChange={onChange("end_odometer")} />
             </View>
           </View>
@@ -792,10 +800,12 @@ export function SupervisorTripFormScreen({ navigation, route }: Props) {
           </View>
         ) : (
         <>
+        {/* Faded, and takes no tap, until there is a running trip to end. */}
         <Pressable style={[styles.endButton,
                            { borderColor: open ? colors.danger : colors.border },
-                           !open && { opacity: 0.55 }]}
-                   onPress={endTrip} disabled={saving || !open}>
+                           !running && { opacity: open ? 0.45 : 0.55 }]}
+                   onPress={endTrip} disabled={saving || !running}
+                   accessibilityState={{ disabled: saving || !running }}>
           <AppIcon name={open ? "close-circle-outline" : "flag-checkered"} size={18}
                    color={open ? colors.danger : colors.textFaint} />
           <Text style={[styles.endText,
@@ -848,6 +858,7 @@ const useStyles = makeStyles((colors) => ({
   sectionTitle: { ...type.label, letterSpacing: 0.6 },
   row: { flexDirection: "row", gap: spacing.sm, alignItems: "flex-start" },
   cell: { flex: 1, minWidth: 0 },
+  waiting: { opacity: 0.5 },
   labelRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   fieldLabel: { ...type.label, color: colors.text },
   pill: { borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: 2,
