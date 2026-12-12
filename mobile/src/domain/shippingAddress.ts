@@ -20,3 +20,22 @@ export function parseComposedAddress(current: string, states: string[]) {
   if (parts.length > 1) city = parts.pop()!;
   return { street: parts.join(", "), city, state, pincode };
 }
+
+/** One of a party's delivery addresses, as the web's shipping modal keeps it. */
+export interface ShippingAddress {
+  /** A number once saved; a local mark while its customer is still being added. */
+  id: number | string;
+  label: string;
+  address: string;
+  contact_person: string;
+  mobile: string;
+  is_default: boolean;
+}
+
+/** The delivery address the page shows: the default one, else the first. */
+export const shownAddress = (list: ShippingAddress[]): ShippingAddress | undefined =>
+  list.find((a) => a.is_default) ?? list[0];
+
+/** The list with one address made the only default. */
+export const withDefault = (list: ShippingAddress[], id: ShippingAddress["id"]) =>
+  list.map((a) => ({ ...a, is_default: String(a.id) === String(id) }));

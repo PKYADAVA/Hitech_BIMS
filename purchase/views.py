@@ -93,18 +93,29 @@ def _apply_posted_supplier_fields(instance, request):
 
 
 def _create_posted_shipping_addresses(instance, request):
+    _create_shipping_addresses(instance, request.POST.get("shipping_addresses_json"))
+
+
+def _create_shipping_addresses(instance, raw):
+    """The addresses that come with a new supplier, from the web page or the phone. With none, the
+    billing address is the delivery address."""
     try:
-        addresses = json.loads(request.POST.get("shipping_addresses_json") or "[]")
+        addresses = json.loads(raw or "[]")
     except json.JSONDecodeError:
         addresses = []
+    addresses = ([a for a in addresses if isinstance(a, dict)]
+                 if isinstance(addresses, list) else [])
     if not addresses and instance.address:
         addresses = [{"label": instance.address[:100], "address": instance.address, "is_default": True}]
     default_assigned = False
+    # (supplier, label) is unique, so a repeated label is skipped rather than failing the save.
+    seen_labels = set()
     for entry in addresses:
         label = (entry.get("label") or "").strip()
         address_text = (entry.get("address") or "").strip()
-        if not label or not address_text:
+        if not label or not address_text or label.casefold() in seen_labels:
             continue
+        seen_labels.add(label.casefold())
         is_default = bool(entry.get("is_default")) and not default_assigned
         default_assigned = default_assigned or is_default
         SupplierShippingAddress.objects.create(
@@ -1864,9 +1875,7 @@ def supplier_ledger_report(request):
 
     if supplier:
         # opening balance — payable (to pay) counts as credit (Cr)
-        opening = _sl_num(supplier.opening_balance)
-        if str(supplier.to_pay_to_receive or "").lower().startswith("receive"):
-            opening = -opening
+        opening = _sl_num(supplier.signed_opening_balance)
 
         gps = list(GeneralPurchase.objects.filter(supplier=supplier)
                    .prefetch_related("items__item", "items__farm_warehouse").order_by("date", "id"))
@@ -2164,9 +2173,7 @@ def _supplier_balance_row(sup, fd, td, ref_date):
     notes), the between-days movement, the closing split into Credit (payable)
     / Debit (advance), and days since the last payment."""
     q2 = Decimal("0.01")
-    signed = _sl_num(sup.opening_balance)
-    if str(sup.to_pay_to_receive or "").lower().startswith("receive"):
-        signed = -signed
+    signed = _sl_num(sup.signed_opening_balance)
 
     from hatchery.models import EggPurchase
     gps = list(GeneralPurchase.objects.filter(supplier=sup).prefetch_related("items"))

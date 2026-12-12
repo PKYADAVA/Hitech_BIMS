@@ -21,9 +21,9 @@ import {
   hatchEntryCard, traySettingCard,
 } from "./hatcheryCards";
 import {
-  chicksPurchaseCard, generalPurchaseCard, supplierNoteCard, supplierPaymentCard,
+  chicksPurchaseCard, generalPurchaseCard, supplierCard, supplierNoteCard, supplierPaymentCard,
 } from "./purchaseCards";
-import { customerNoteCard, salesInvoiceCard, salesReceiptCard } from "./salesCards";
+import { customerCard, customerNoteCard, salesInvoiceCard, salesReceiptCard } from "./salesCards";
 import { dailyEntryCard } from "./dailyEntryCard";
 import { medicineCard } from "./medicineCard";
 import { farmCaptureCard } from "./farmCaptureCard";
@@ -1635,13 +1635,7 @@ const salesResources: ResourceConfig[] = [
     accent: SA,
     emptyMessage: "No customers found.",
     searchKeys: ["name", "code", "mobile", "gstin", "place"],
-    card: (r) => ({
-      title: pick(r, ["name", "code"], `Customer #${r.id}`),
-      subtitle: joinParts([pick(r, ["mobile", "phone"]), pick(r, ["place"])]),
-      trailing: !isBlank(r.credit_limit)
-        ? { value: formatMoney(r.credit_limit), caption: "credit" }
-        : undefined,
-    }),
+    card: customerCard,
     children: [{ resourceKey: "sales-shipping-addresses", fkParam: "customer" }],
   },
   // A customer's delivery addresses — listed inside the customer's detail, added there.
@@ -1802,13 +1796,7 @@ const purchaseResources: ResourceConfig[] = [
     accent: P,
     emptyMessage: "No suppliers found.",
     searchKeys: ["name", "code", "mobile", "gstin", "place"],
-    card: (r) => ({
-      title: pick(r, ["name", "code"], `Supplier #${r.id}`),
-      subtitle: joinParts([pick(r, ["mobile"]), pick(r, ["place"])]),
-      trailing: !isBlank(r.credit_limit)
-        ? { value: formatMoney(r.credit_limit), caption: "credit" }
-        : undefined,
-    }),
+    card: supplierCard,
     children: [{ resourceKey: "purchase-shipping-addresses", fkParam: "supplier" }],
   },
   // A supplier's dispatch addresses — listed inside the supplier's detail, added there.

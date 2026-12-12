@@ -16,7 +16,8 @@ import { ModuleStackParams } from "@/navigation/types";
 import { queryClient } from "@/query/queryClient";
 import { usePermissionsStore } from "@/store/permissionsStore";
 import { colors, makeStyles, spacing, type } from "@/theme";
-import { isEmpty } from "@/utils/format";
+import { isEmpty, localDay } from "@/utils/format";
+import { BillingAddressBox, ShippingAddresses } from "@/components/AddressControls";
 import { submitEditProposal } from "@/net/proposeEdit";
 import { writeThrough, WriteBody } from "@/net/writeThrough";
 import { confirm, notify } from "@/ui/confirm";
@@ -56,7 +57,9 @@ export function FormScreen({ route, navigation }: Props) {
     const v: Record<string, string> = {};
     for (const f of schema.fields) {
       // A new record starts from the field's declared default; an edit shows what is saved.
-      const raw = row ? row[f.name] : f.defaultValue;
+      // "today" is resolved as the form opens, so an app left running overnight is not a day behind.
+      const start = f.type === "date" && f.defaultValue === "today" ? localDay() : f.defaultValue;
+      const raw = row ? row[f.name] : start;
       v[f.name] =
         f.type === "boolean"
           ? raw === true || raw === "true"
@@ -287,7 +290,14 @@ export function FormScreen({ route, navigation }: Props) {
         {formError ? <Text style={styles.formError}>{formError}</Text> : null}
 
         {groupFields(fields.filter((f) => !f.hidden)).map((chunk, i) => {
-          const control = (f: FormField) => (
+          const control = (f: FormField) => f.type === "address" ? (
+            <BillingAddressBox key={f.name} field={f} value={shown(f.name)} error={errors[f.name]}
+                               onChange={set(f.name)} />
+          ) : f.type === "addresses" ? (
+            <ShippingAddresses key={f.name} field={f} value={shown(f.name)} billing={shown("address")}
+                               states={f.options ?? []} onChange={set(f.name)}
+                               ownerId={row ? Number(row.id) : undefined} />
+          ) : (
             <View key={f.name} style={chunk.length > 1 ? styles.groupCell : undefined}>
               <FormControl
                 field={f}

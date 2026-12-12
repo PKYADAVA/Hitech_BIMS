@@ -65,3 +65,16 @@ export const supplierNoteCard = (r: Row) =>
     ["Account", text(r.account_name)],
     ["Sector", text(r.sector_name)],
   ]);
+
+/** The web Supplier list's columns. */
+export const supplierCard = (r: Row): CardView => ({
+  title: text(r.name) || text(r.code) || `Supplier #${r.id}`,
+  subtitle: text(r.code) || undefined,
+  fields: ([
+    ["SMS/WhatsApp No", text(r.mobile)],
+    ["Party Type", text(r.contact_type)],
+    ["Party Category", text(r.party_category)],
+    ["Credit Limit", isEmpty(r.credit_limit) ? "" : formatMoney(r.credit_limit)],
+    ["State of Supply", text(r.state)],
+  ] as [string, string][]).filter(([, value]) => value !== "").map(([label, value]) => ({ label, value })),
+});

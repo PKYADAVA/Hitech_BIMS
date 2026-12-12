@@ -8857,9 +8857,7 @@ def lifting_report(request):
     cust_events = {}  # cust_id -> (opening_signed, [(date, delta), ...])
     if cust_ids:
         for cust in _Customer.objects.filter(id__in=cust_ids):
-            opening = _num(cust.opening_balance)
-            if str(cust.to_pay_to_receive or "").lower().startswith("pay"):
-                opening = -opening
+            opening = _num(cust.signed_opening_balance)
             events = []
             for bs in BirdSale.objects.filter(sale_type="customer", customer=cust):
                 events.append((bs.date, _num(bs.amount)))

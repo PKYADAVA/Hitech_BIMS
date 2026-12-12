@@ -117,10 +117,18 @@ def create_customer(request):
 
 
 def _create_posted_shipping_addresses(instance, request):
+    _create_shipping_addresses(instance, request.POST.get("shipping_addresses_json"))
+
+
+def _create_shipping_addresses(instance, raw):
+    """The addresses that come with a new customer, from the web page or the phone. With none, the
+    billing address is the delivery address."""
     try:
-        addresses = json.loads(request.POST.get("shipping_addresses_json") or "[]")
+        addresses = json.loads(raw or "[]")
     except json.JSONDecodeError:
         addresses = []
+    addresses = ([a for a in addresses if isinstance(a, dict)]
+                 if isinstance(addresses, list) else [])
     if not addresses and instance.address:
         addresses = [{"label": instance.address[:100], "address": instance.address, "is_default": True}]
     default_assigned = False
@@ -812,9 +820,7 @@ def customer_ledger_report(request):
 
     if customer:
         # Opening balance — a receivable (customer owes us) is Dr.
-        opening = _si_num(customer.opening_balance)
-        if str(customer.to_pay_to_receive or "").lower().startswith("pay"):
-            opening = -opening  # we owe the customer (advance) → Cr
+        opening = _si_num(customer.signed_opening_balance)
 
         credit_period = int(customer.credit_period or 0)
 
@@ -1285,9 +1291,7 @@ def _customer_balance_row(cust, fd, td, ref_date):
     from sales.models import SalesReceipt
 
     q2 = Decimal("0.01")
-    signed = _si_num(cust.opening_balance)
-    if str(cust.to_pay_to_receive or "").lower().startswith("pay"):
-        signed = -signed  # we owe the customer (advance) → Cr
+    signed = _si_num(cust.signed_opening_balance)
 
     bird_sales = list(BirdSale.objects.filter(sale_type="customer", customer=cust))
     invoices = list(SalesInvoice.objects.filter(customer=cust, is_active=True))
@@ -1418,11 +1422,7 @@ def _customer_closing_balances(customers):
 
     q2 = Decimal("0.01")
     ids = [c.id for c in customers]
-    closing = {
-        c.id: (-_si_num(c.opening_balance) if str(c.to_pay_to_receive or "").lower().startswith("pay")
-               else _si_num(c.opening_balance))
-        for c in customers
-    }
+    closing = {c.id: _si_num(c.signed_opening_balance) for c in customers}
 
     def add(qs, field, customer_field="customer_id", sign=1):
         rows = qs.filter(**{f"{customer_field}__in": ids}).values(customer_field) \
@@ -1482,10 +1482,7 @@ def customer_balance_timelines(customer_ids):
         if c is None:
             opening[cid] = Decimal("0")
             continue
-        signed = _si_num(c.opening_balance)
-        if str(c.to_pay_to_receive or "").lower().startswith("pay"):
-            signed = -signed
-        opening[cid] = signed
+        opening[cid] = _si_num(c.signed_opening_balance)
 
     def add(qs, field, sign, date_field="date"):
         for cid, d, v in qs.filter(customer_id__in=ids).values_list(
@@ -2340,9 +2337,7 @@ def _customer_current_balance(customer_id, exclude_sales_receipt_id=None,
     cust = Customer.objects.filter(id=customer_id).first() if customer_id else None
     if not cust:
         return Decimal("0")
-    bal = _si_num(cust.opening_balance)
-    if str(cust.to_pay_to_receive or "").lower().startswith("pay"):
-        bal = -bal
+    bal = _si_num(cust.signed_opening_balance)
     def _sum(qs, field):
         return _si_num(qs.aggregate(t=Sum(field))["t"])
     bal += _sum(BirdSale.objects.filter(sale_type="customer", customer=cust), "amount")

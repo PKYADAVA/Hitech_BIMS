@@ -65,7 +65,7 @@ export function ModuleStrip({ current }: { current?: string }) {
           >
             {/* White, because half the module colours are too dark to read on the navy header. */}
             <View style={styles.icon}>
-              <AppIcon name={m.icon as IconName} size={22} color={m.color} />
+              <AppIcon name={m.icon as IconName} size={26} color={m.color} />
             </View>
             <Text style={[styles.label, on && styles.labelOn]} numberOfLines={1}>{SHORT[m.key] ?? m.title}</Text>
           </Pressable>
@@ -83,7 +83,7 @@ const useStyles = makeStyles((colors) => ({
   item: { alignItems: "center", gap: 2, paddingVertical: 3, borderRadius: radius.md },
   itemOn: { backgroundColor: "rgba(255,255,255,0.24)" },
   icon: {
-    width: 38, height: 38, borderRadius: radius.md,
+    width: 44, height: 44, borderRadius: radius.md,
     alignItems: "center", justifyContent: "center", backgroundColor: "#fff",
   },
   label: { ...type.caption, color: colors.onDark, textAlign: "center", fontSize: 10, lineHeight: 13 },

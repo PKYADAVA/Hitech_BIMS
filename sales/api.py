@@ -106,6 +106,49 @@ class CustomerBalanceView(V1ViewMixin, APIView):
         })
 
 
+def _customer_serializer():
+    """The web Customer page's rules for the phone: the code is given by the server, a new customer
+    is saved with its delivery address, and each row carries what the customer owes."""
+
+    class CustomerSerializer(serializer_factory(Customer, read_only=["code"])):
+        shipping_addresses_json = serializers.CharField(
+            write_only=True, required=False, allow_blank=True)
+
+        @transaction.atomic
+        def create(self, validated_data):
+            from . import views
+
+            addresses = validated_data.pop("shipping_addresses_json", "")
+            record = super().create(validated_data)
+            views._create_shipping_addresses(record, addresses)
+            return record
+
+        @transaction.atomic
+        def update(self, instance, validated_data):
+            from . import views
+
+            validated_data.pop("shipping_addresses_json", None)
+            billing_before = instance.address
+            record = super().update(instance, validated_data)
+            views._sync_default_shipping_address(record, billing_before)
+            return record
+
+        def to_representation(self, obj):
+            from . import views
+
+            data = super().to_representation(obj)
+            # Worked out for the whole page at once, as the web list does.
+            balances = self.context.setdefault("balances", {})
+            if obj.pk not in balances:
+                page = self.parent.instance if self.parent is not None else [obj]
+                balances.update(views._customer_closing_balances(list(page)))
+            data["ledger_debit"] = str(balances[obj.pk]["debit"])
+            data["ledger_credit"] = str(balances[obj.pk]["credit"])
+            return data
+
+    return CustomerSerializer
+
+
 def _as_listed(model, row_name):
     """The model's serializer plus the web register's own row for it, built by
     the web's function so the two cannot drift."""
@@ -177,6 +220,7 @@ def register(router) -> None:
     register_model(router, "sales/customer-groups", CustomerGroup,
                    search_fields=["code", "description"], ordering=["code"])
     register_model(router, "sales/customers", Customer,
+                   serializer=_customer_serializer(),
                    search_fields=["code", "name", "mobile", "gstin", "place"],
                    ordering=["name"])
     register_model(router, "sales/prices", SalesPriceMaster,

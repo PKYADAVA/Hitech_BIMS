@@ -106,6 +106,13 @@ class Supplier(models.Model):
                 serials.append(int(match.group(1)))
         return f"{prefix}{max(serials, default=0) + 1:04d}"
 
+    @property
+    def signed_opening_balance(self):
+        """The opening balance as the supplier's ledger counts it: we owe them is positive,
+        "To Receive" (they owe us) is negative."""
+        amount = self.opening_balance or 0
+        return -amount if "receiv" in (self.to_pay_to_receive or "").lower() else amount
+
     def save(self, *args, **kwargs):
         if self._state.adding and not self.code:
             # Minted, so it can be taken between reading the highest and

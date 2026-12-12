@@ -36,6 +36,10 @@ export type FieldType =
   | "select"
   /** Several choices; the value is their ids joined by commas. */
   | "multiselect"
+  /** An address typed in a pop-up, kept as the one line the web composes. */
+  | "address"
+  /** A party's delivery addresses (see components/AddressControls). */
+  | "addresses"
   /** Camera / gallery capture; the value is a local file URI or a stored URL. */
   | "photo"
   /** One-tap GPS stamp; writes the pair of lat/long fields named in `geoFields`. */
@@ -116,6 +120,9 @@ export interface FormField {
    * it has to fit within end up screens apart.
    */
   group?: string;
+  /** For "addresses": where a saved record's own are kept, and what names the record there. */
+  listPath?: string;
+  ownerParam?: string;
 }
 
 export interface FormSchema {
@@ -320,6 +327,10 @@ const addressSeed = (row: Record<string, unknown>) => {
   const p = parseComposedAddress(String(row.address ?? ""), HATCHERY_STATES);
   return { address_street: p.street, address_city: p.city, address_state: p.state, address_pincode: p.pincode };
 };
+
+/** Puts a field on the same line as the others given the same name. */
+const beside = (group: string, f: FormField): FormField => ({ ...f, group });
+const STATE_OPTIONS = HATCHERY_STATES.map((x) => ({ value: x, label: x }));
 
 // Reusable picker sources.
 const SUPERVISOR = (r = false) => sel("supervisor", "Supervisor", "/broiler/supervisors/", ["name"], r);
@@ -1011,40 +1022,42 @@ export const FORMS: Record<string, FormSchema> = {
       ACCOUNT("advance_account", "Advance Account"),
     ],
   },
-  // The web Customer page's fields, labels and order. Phone is left off as the web leaves it
-  // off: it only mirrors the mobile number.
+  // The web Add Customer page's fields, labels, order and starting values, the short ones two to a
+  // line. Phone is left off as the web leaves it off: it only mirrors the mobile number.
   "sales-customers": {
     fields: [
-      text("code", "Code"),
-      text("name", "Name", true),
-      text("mobile", "SMS/WhatsApp No", true),
-      text("mobile_2", "Mobile No 2"),
+      beside("name", { ...ro(text("code", "Code")), placeholder: "Given on save" }),
+      beside("name", text("name", "Name", true)),
+      beside("mobile", text("mobile", "SMS/WhatsApp No", true)),
+      beside("mobile", text("mobile_2", "Mobile No 2")),
       text("email", "Email"),
-      text("pan_tin", "PAN"),
-      text("aadhar", "Aadhar"),
-      bind(text("contact_type", "Party Type", true), "sales.Customer.contact_type"),
-      bind(text("party_category", "Party Category", true), "sales.Customer.party_category"),
-      sel("customer_group", "Customer Group", "/sales/customer-groups/", ["code", "description"]),
-      text("gstin", "GSTIN"),
-      bind(text("state", "State of Supply"), "sales.Customer.state"),
-      text("place", "Place"),
-      area("address", "Billing Address", true),
-      dec("opening_balance", "Opening Balance"),
-      pick("to_pay_to_receive", "To Pay / To Receive", [["To Pay", "To Pay"], ["To Receive", "To Receive"]]),
-      date("as_on_date", "As on Date"),
-      text("note", "Remarks"),
-      num("credit_period", "Credit Period"),
-      dec("credit_limit", "Credit Limit"),
-      text("country", "Country"),
-      text("currency", "Currency"),
-      text("account_no", "Account No"),
-      text("ifsc_code", "IFSC Code"),
+      beside("ids", text("pan_tin", "PAN")),
+      beside("ids", text("aadhar", "Aadhar")),
+      beside("party", bind(text("contact_type", "Party Type", true), "sales.Customer.contact_type")),
+      beside("party", bind(text("party_category", "Party Category", true), "sales.Customer.party_category")),
+      beside("group", sel("customer_group", "Customer Group", "/sales/customer-groups/", ["code", "description"])),
+      beside("group", text("gstin", "GSTIN")),
+      beside("place", bind(text("state", "State of Supply"), "sales.Customer.state")),
+      beside("place", text("place", "Place")),
+      { name: "address", label: "Billing Address", type: "address", required: true, options: STATE_OPTIONS },
+      { name: "shipping_addresses_json", label: "Shipping Address", type: "addresses", options: STATE_OPTIONS,
+        listPath: "/sales/shipping-addresses/", ownerParam: "customer" },
+      beside("opening", dec("opening_balance", "Opening Balance")),
+      beside("opening", pick("to_pay_to_receive", "To Pay / To Receive", [["To Pay", "To Pay"], ["To Receive", "To Receive"]])),
+      beside("ason", { ...date("as_on_date", "As on Date"), defaultValue: "today" }),
+      beside("ason", text("note", "Remarks")),
+      beside("credit", num("credit_period", "Credit Period")),
+      beside("credit", { ...dec("credit_limit", "Credit Limit"), defaultValue: "0" }),
+      beside("country", { ...text("country", "Country"), defaultValue: "India" }),
+      beside("country", { ...text("currency", "Currency"), defaultValue: "INR" }),
+      beside("bank", text("account_no", "Account No")),
+      beside("bank", text("ifsc_code", "IFSC Code")),
       area("bank_details", "Bank Details"),
       area("terms", "Terms"),
-      date("agreement_start_date", "Agreement Start Date"),
-      num("agreement_months", "Agreement Months"),
-      photo("agreement_copy", "Agreement Copy"),
-      photo("other_documents", "Other Documents"),
+      beside("agreement", { ...date("agreement_start_date", "Agreement Start Date"), defaultValue: "today" }),
+      beside("agreement", num("agreement_months", "Agreement Months")),
+      beside("files", photo("agreement_copy", "Agreement Copy")),
+      beside("files", photo("other_documents", "Other Documents")),
     ],
   },
   "sales-prices": {
@@ -1065,38 +1078,41 @@ export const FORMS: Record<string, FormSchema> = {
       ACCOUNT("prepayment_account", "Prepayment Account"),
     ],
   },
+  // The web Add Supplier page's fields, labels, order and starting values, the short ones two to a line.
   "purchase-suppliers": {
     fields: [
-      text("code", "Code"),
-      text("name", "Name", true),
-      text("mobile", "Mobile"),
+      beside("name", { ...ro(text("code", "Code")), placeholder: "Given on save" }),
+      beside("name", text("name", "Name", true)),
+      beside("mobile", text("mobile", "SMS/WhatsApp No", true)),
+      beside("mobile", text("mobile_2", "Mobile No 2")),
       text("email", "Email"),
-      text("mobile_2", "Mobile No 2"),
-      text("aadhar", "Aadhar"),
-      bind(text("contact_type", "Party Type", true), "purchase.Supplier.contact_type"),
-      bind(text("party_category", "Party Category", true), "purchase.Supplier.party_category"),
-      bind(text("supplier_group", "Supplier Group"), "purchase.Supplier.supplier_group"),
-      text("gstin", "GSTIN"),
-      text("pan", "PAN"),
-      text("place", "Place"),
-      bind(text("state", "State of Supply"), "purchase.Supplier.state"),
-      area("address", "Address"),
-      dec("credit_limit", "Credit Limit"),
-      num("credit_term", "Credit Period (days)"),
-      dec("opening_balance", "Opening Balance"),
-      pick("to_pay_to_receive", "To Pay / To Receive", [["To Pay", "To Pay"], ["To Receive", "To Receive"]]),
-      date("as_on_date", "As on Date"),
-      text("country", "Country"),
-      text("currency", "Currency"),
-      text("account_no", "Account No"),
-      text("ifsc_code", "IFSC Code"),
+      beside("ids", text("pan", "PAN")),
+      beside("ids", text("aadhar", "Aadhar")),
+      beside("party", bind(text("contact_type", "Party Type", true), "purchase.Supplier.contact_type")),
+      beside("party", bind(text("party_category", "Party Category", true), "purchase.Supplier.party_category")),
+      beside("group", bind(text("supplier_group", "Supplier Group"), "purchase.Supplier.supplier_group")),
+      beside("group", text("gstin", "GSTIN")),
+      beside("place", bind(text("state", "State of Supply"), "purchase.Supplier.state")),
+      beside("place", text("place", "Place")),
+      { name: "address", label: "Billing Address", type: "address", required: true, options: STATE_OPTIONS },
+      { name: "shipping_addresses_json", label: "Shipping Address", type: "addresses", options: STATE_OPTIONS,
+        listPath: "/purchase/shipping-addresses/", ownerParam: "supplier" },
+      beside("opening", dec("opening_balance", "Opening Balance")),
+      beside("opening", pick("to_pay_to_receive", "To Pay / To Receive", [["To Pay", "To Pay"], ["To Receive", "To Receive"]])),
+      beside("ason", { ...date("as_on_date", "As on Date"), defaultValue: "today" }),
+      beside("ason", text("note", "Remarks")),
+      beside("credit", num("credit_term", "Credit Period")),
+      beside("credit", { ...dec("credit_limit", "Credit Limit"), defaultValue: "0" }),
+      beside("country", { ...text("country", "Country"), defaultValue: "India" }),
+      beside("country", { ...text("currency", "Currency"), defaultValue: "INR" }),
+      beside("bank", text("account_no", "Account No")),
+      beside("bank", text("ifsc_code", "IFSC Code")),
       area("bank_details", "Bank Details"),
       area("terms", "Terms"),
-      date("agreement_start_date", "Agreement Start Date"),
-      num("agreement_months", "Agreement Months"),
-      photo("agreement_copy", "Agreement Copy"),
-      photo("other_documents", "Other Documents"),
-      text("note", "Note"),
+      beside("agreement", { ...date("agreement_start_date", "Agreement Start Date"), defaultValue: "today" }),
+      beside("agreement", num("agreement_months", "Agreement Months")),
+      beside("files", photo("agreement_copy", "Agreement Copy")),
+      beside("files", photo("other_documents", "Other Documents")),
     ],
   },
   "purchase-tax-masters": {

@@ -10,6 +10,7 @@ Registered under ``/api/v1/purchase/…`` by :func:`register` (called from
 """
 from __future__ import annotations
 
+from django.db import transaction
 from django.db.models import Q
 from rest_framework import serializers
 
@@ -133,11 +134,42 @@ FILE_VIEWS = {
 }
 
 
+def _supplier_serializer():
+    """The web Supplier page's rules for the phone: the code is given by the server and a new
+    supplier is saved with its delivery address."""
+
+    class SupplierSerializer(serializer_factory(Supplier, read_only=["code"])):
+        shipping_addresses_json = serializers.CharField(
+            write_only=True, required=False, allow_blank=True)
+
+        @transaction.atomic
+        def create(self, validated_data):
+            from . import views
+
+            addresses = validated_data.pop("shipping_addresses_json", "")
+            record = super().create(validated_data)
+            views._create_shipping_addresses(record, addresses)
+            return record
+
+        @transaction.atomic
+        def update(self, instance, validated_data):
+            from . import views
+
+            validated_data.pop("shipping_addresses_json", None)
+            billing_before = instance.address
+            record = super().update(instance, validated_data)
+            views._sync_default_shipping_address(record, billing_before)
+            return record
+
+    return SupplierSerializer
+
+
 def register(router) -> None:
     # --- Master data (full CRUD; list also serves as picker data) -------
     register_model(router, "purchase/vendor-groups", VendorGroup,
                    search_fields=["code", "description"], ordering=["code"])
     register_model(router, "purchase/suppliers", Supplier,
+                   serializer=_supplier_serializer(),
                    search_fields=["code", "name", "mobile", "gstin", "place"],
                    ordering=["name"])
     register_model(router, "purchase/credit-terms", CreditTerm,

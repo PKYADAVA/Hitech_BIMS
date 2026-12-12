@@ -1,4 +1,4 @@
-import { composeAddress, parseComposedAddress } from "./shippingAddress";
+import { composeAddress, parseComposedAddress, shownAddress, withDefault } from "./shippingAddress";
 
 const STATES = ["Uttar Pradesh", "Bihar"];
 
@@ -26,5 +26,22 @@ describe("shipping address boxes", () => {
     expect(parseComposedAddress("Near the old mill", STATES)).toEqual(
       { street: "Near the old mill", city: "", state: "", pincode: "" });
     expect(parseComposedAddress("", STATES).street).toBe("");
+  });
+});
+
+describe("the delivery address shown", () => {
+  const list = [
+    { id: 1, label: "a", address: "a", contact_person: "", mobile: "", is_default: false },
+    { id: "local-2", label: "b", address: "b", contact_person: "", mobile: "", is_default: true },
+  ];
+
+  it("is the default, else the first, else nothing", () => {
+    expect(shownAddress(list)?.address).toBe("b");
+    expect(shownAddress([list[0]])?.address).toBe("a");
+    expect(shownAddress([])).toBeUndefined();
+  });
+
+  it("can be moved, leaving only one default", () => {
+    expect(withDefault(list, 1).map((a) => a.is_default)).toEqual([true, false]);
   });
 });

@@ -157,6 +157,13 @@ class Customer(models.Model):
                 serials.append(int(match.group(1)))
         return f"{prefix}{max(serials, default=0) + 1:04d}"
 
+    @property
+    def signed_opening_balance(self):
+        """The opening balance as the customer's ledger counts it: owed to us is positive,
+        "To Pay" (we owe the customer) is negative."""
+        amount = self.opening_balance or 0
+        return -amount if "pay" in (self.to_pay_to_receive or "").lower() else amount
+
     def save(self, *args, **kwargs):
         if self._state.adding and not self.code:
             # Minted, so it can be taken between reading the highest and
