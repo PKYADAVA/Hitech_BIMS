@@ -23,6 +23,7 @@ from Hitech_BIMS.entry_dates import reject_future_date, date_from_query
 from django.db import transaction
 from django.core.cache import cache
 from django.conf import settings
+from alerts.entry_source import entry_sources
 from .models import (
     BirdSale, BirdSalePhoto, BirdSaleReceipt, BirdSaleReceiptAttachment, Branch, Breed, BreedStandard, BroilerBatch, BroilerDisease, BroilerFarm, BroilerFarmImage,
     BroilerFarmShed, BroilerLine, DailyEntry, DailyEntryPhoto, DailyEntryAttachment, Farmer, FarmerGroup,
@@ -2625,8 +2626,16 @@ def _daily_entry_photos(row):
     return out
 
 
-def _daily_entry_to_dict(row):
+def _daily_entry_dicts(rows):
+    """The registers' rows, each saying whether it came from the web or the app."""
+    rows = list(rows)
+    sources = entry_sources(DailyEntry, [r.id for r in rows])
+    return [_daily_entry_to_dict(r, sources.get(r.id, "")) for r in rows]
+
+
+def _daily_entry_to_dict(row, entered_from=""):
     return {
+        "entered_from": entered_from,
         "id": row.id, "date": row.date.isoformat(), "entry_no": row.entry_no,
         "branch_name": row.farm.branch.branch_name, "farm": row.farm_id,
         "farm_name": row.farm.farm_name,
@@ -3183,7 +3192,7 @@ class DailyEntryAPI(BaseAPIView):
                 # tell a deleted entry from a broken server.
                 if row is None:
                     return JsonResponse({"error": "Daily entry not found."}, status=404)
-                return JsonResponse(_daily_entry_to_dict(row))
+                return JsonResponse(_daily_entry_dicts([row])[0])
 
             qs = _scope_rows(request.user, DailyEntry.objects.select_related(
                 "farm__branch", "batch", "feed_1", "feed_2", "entry_by")
@@ -3222,7 +3231,7 @@ class DailyEntryAPI(BaseAPIView):
                             farm_id__in=dated.filter(batch__isnull=True).values("farm_id")))
             else:
                 qs = dated
-            return JsonResponse([_daily_entry_to_dict(r) for r in qs.order_by("-date", "-id")], safe=False)
+            return JsonResponse(_daily_entry_dicts(qs.order_by("-date", "-id")), safe=False)
         except Exception as e:
             return self.handle_exception(e)
 

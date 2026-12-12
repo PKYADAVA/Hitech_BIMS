@@ -10,8 +10,14 @@ const DAILY_ENTRY_EXPORT_COLUMNS = [
   ['Feed 1', r => r.feed_1_name], ['Feed 1 Kgs', r => r.feed_1_qty],
   ['Feed 2', r => r.feed_2_name], ['Feed 2 Kgs', r => r.feed_2_qty],
   ['Avg Wt (g)', r => r.avg_weight_gms], ['Remarks', r => r.remarks],
-  ['Entry By', r => r.entry_by], ['Entry Time', r => r.entry_time],
+  ['Entry By', r => r.entry_by], ['Entered From', r => r.entered_from], ['Entry Time', r => r.entry_time],
 ];
+
+/** The "Entered From" cell: the same icons the access pages use. */
+function enteredFromCell(r) {
+  const icon = { Web: 'fa-desktop text-primary', Mobile: 'fa-mobile-screen-button text-success' }[r.entered_from];
+  return icon ? `<i class="fas ${icon} me-1" aria-hidden="true"></i>${r.entered_from}` : '-';
+}
 
 function dailyEntryCsvCell(value) {
   let text = String(value ?? '');

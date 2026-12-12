@@ -370,6 +370,7 @@ $(function () {
         <td>${escapeHtml(r.disease_remarks) || "-"}</td>
         <td class="text-nowrap">${fromFarmCell(r)}</td>
         <td>${escapeHtml(r.entry_by) || "-"}</td>
+        <td class="text-nowrap">${enteredFromCell(r)}</td>
         <td class="text-center text-nowrap">${photoCell(r)}</td>
         <td class="text-center text-nowrap">${attachCell(r)}
           {% if page_perms.add %}<button type="button" class="btn btn-outline-success btn-sm bsr-upload-attach ms-1" data-id="${r.id}" title="Add attachment"><i class="fas fa-upload"></i></button>{% endif %}
@@ -388,7 +389,7 @@ $(function () {
             <tr>
               <th class="ds-mid">Date</th><th>Trnum</th><th>Age</th><th>Mortality</th><th>Culls</th>
               <th>Feed 1</th><th class="ds-num">Qty 1</th><th>Feed 2</th><th class="ds-num">Qty 2</th>
-              <th>Avg Wt. (Gms)</th><th>Disease</th><th>Disease Remarks</th><th>From Farm</th><th>Entry By</th><th class="text-center">Photos</th>
+              <th>Avg Wt. (Gms)</th><th>Disease</th><th>Disease Remarks</th><th>From Farm</th><th>Entry By</th><th>Entered From</th><th class="text-center">Photos</th>
               <th class="text-center">Attachments</th><th class="ds-mid text-center">Action</th>
             </tr>
           </thead>
