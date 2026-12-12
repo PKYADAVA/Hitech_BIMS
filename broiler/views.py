@@ -11667,6 +11667,20 @@ def gc_settlement_autofill_api(request):
     return JsonResponse(out)
 
 
+def _gc_apply_shortage_rate(data, fields):
+    """Birds Shortage Recovery is the rate on the form times the birds short.
+
+    The form shows that amount but posts only the rate, so without this a
+    changed rate was saved beside the scheme's old amount.
+    """
+    rate = data.get("birds_shortage_rate")
+    if rate in (None, ""):
+        return
+    fields["birds_shortage_amount"] = (
+        Decimal(str(rate)) * Decimal(str(fields.get("shortage") or 0))
+    ).quantize(Decimal("0.01"))
+
+
 @method_decorator(login_required, name="dispatch")
 class GCSettlementAPI(View):
     """List / retrieve / create / delete Farmer GC settlements."""
@@ -11731,6 +11745,10 @@ class GCSettlementAPI(View):
         if batch.is_closed or GrowingChargeSettlement.objects.filter(batch=batch).exists():
             return JsonResponse({"error": "This batch is already settled/closed."}, status=400)
 
+        # The form sends an empty string when no scheme is picked, which the
+        # id lookup below cannot take.
+        if data.get("scheme") == "":
+            return JsonResponse({"error": "Select a Scheme Name."}, status=400)
         scheme = GrowingChargeScheme.objects.filter(id=data.get("scheme")).first()
         gc_date = timezone.datetime.fromisoformat(data["gc_date"]).date() if data.get("gc_date") \
             else timezone.localdate()
@@ -11773,6 +11791,7 @@ class GCSettlementAPI(View):
         for f in GC_SETTLEMENT_INPUT_FIELDS:
             if f in data and data[f] not in (None, ""):
                 fields[f] = Decimal(str(data[f]))
+        _gc_apply_shortage_rate(data, fields)
         sold_birds = fields.get("sold_birds") or Decimal("0")
         sold_weight = fields.get("sold_weight") or Decimal("0")
         fields.update(_gc_settlement_totals(fields, sold_birds, sold_weight))
@@ -11850,11 +11869,17 @@ class GCSettlementAPI(View):
             for f in GC_SETTLEMENT_INPUT_FIELDS:
                 if f in data and data[f] not in (None, ""):
                     fields[f] = Decimal(str(data[f]))
+            _gc_apply_shortage_rate(data, fields)
         else:
             fields = {f.name: getattr(s, f.name) for f in GrowingChargeSettlement._meta.fields}
             for f in GC_SETTLEMENT_INPUT_FIELDS:
                 if f in data and data[f] not in (None, ""):
                     fields[f] = Decimal(str(data[f]))
+            # Only for a rate that was actually changed: editing something else
+            # must not restate the recovery on a settled document.
+            rate = data.get("birds_shortage_rate")
+            if rate not in (None, "") and Decimal(str(rate)) != (s.birds_shortage_rate or 0):
+                _gc_apply_shortage_rate(data, fields)
 
         sold_birds = fields.get("sold_birds") if refresh_derived else s.sold_birds
         sold_weight = fields.get("sold_weight") if refresh_derived else s.sold_weight

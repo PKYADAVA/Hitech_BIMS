@@ -89,6 +89,8 @@ export interface ResourceConfig {
    * no Add / Edit / Delete is offered whatever the user's permissions say.
    */
   readOnly?: boolean;
+  /** The server takes no delete here, so none is offered. */
+  noDelete?: boolean;
   title: string; // plural, e.g. "Daily Entries"
   singular: string;
   /**
@@ -406,8 +408,12 @@ const broilerResources: ResourceConfig[] = [
     module: "broiler",
     printTab: "gc_settlement",
     path: "/broiler/gc-settlements/",
-    title: "GC Settlements",
-    singular: "Growing Charge Settlement",
+    // Named as the website names it.
+    title: "Farmer Rearing Charges",
+    singular: "Rearing Charges",
+    createLabel: "Add Rearing Charges",
+    // Correcting and deleting a saved one stay on the website.
+    noDelete: true,
     icon: "file-document-outline",
     accent: B,
     emptyMessage: "No settlements yet.",

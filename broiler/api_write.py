@@ -17,6 +17,11 @@ Mounted under ``/api/v1/broiler/medicine-entries/save[/<id>]``.
 """
 from __future__ import annotations
 
+import json
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from types import SimpleNamespace
+
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.urls import path
@@ -29,11 +34,13 @@ from rest_framework.views import APIView
 from api.permissions import DocumentPermission
 from api.viewsets import V1ViewMixin
 from inventory.api_write import _delegate, _make_write_view, _s
+from user.services.scoping import farms_for
 
 from . import views as web
 from . import views_gc_payment as gc_web
-from .models import (BirdSaleReceipt, BroilerBatch, DailyEntry, FarmerFarmSetupRequest,
-                     FarmerGCPayment, FarmLocationCapture, MedicineVaccineEntry)
+from .models import (BirdSaleReceipt, BroilerBatch, BroilerFarm, DailyEntry, FarmerFarmSetupRequest,
+                     FarmerGCPayment, FarmLocationCapture, GrowingChargeSettlement,
+                     MedicineVaccineEntry)
 from .api_print import GCSettlementPrintView
 from .services import gc_posting
 
@@ -469,11 +476,97 @@ class GCPaymentWriteView(V1ViewMixin, APIView):
         return Response({"deleted": True})
 
 
+# --- Farmer Rearing Charges (growing-charge settlement) ----------------------
+#
+# The phone's "Add Rearing Charges". Every answer comes from the web page's own views: the batch and
+# scheme lists, the worked-out figures, and the save — which checks the stock balances, closes the
+# batch and posts the charge exactly as the website does. Add only: correcting, unlocking and deleting
+# a settlement stay on the website.
+
+class _GCFormView(V1ViewMixin, APIView):
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "gc_settlement"
+    record_model = GrowingChargeSettlement
+
+
+def _batch_in_reach(user, batch_id):
+    """The batch, when it is on a farm this user may work with."""
+    if not str(batch_id or "").isdigit():
+        return False
+    return web._scope_rows(user, BroilerBatch.objects.all(), farm_field="broiler_farm").filter(
+        id=batch_id).exists()
+
+
+class GCSettlementFarmsView(_GCFormView):
+    def get(self, request):
+        farms = farms_for(request.user, BroilerFarm.objects.order_by("farm_name"))
+        return Response([{"id": f.id, "farm_name": f.farm_name} for f in farms])
+
+
+class GCSettlementBatchesView(_GCFormView):
+    def get(self, request):
+        farm = request.query_params.get("farm")
+        if not (str(farm or "").isdigit() and web._farm_in_scope(request.user, farm)):
+            return Response([])
+        return _delegate(web.gc_settlement_batches, request)
+
+
+class GCSettlementSchemesView(_GCFormView):
+    def get(self, request):
+        if not _batch_in_reach(request.user, request.query_params.get("batch")):
+            raise NotFound("Batch not found.")
+        return _delegate(web.gc_settlement_schemes, request)
+
+
+class GCSettlementFiguresView(_GCFormView):
+    def get(self, request):
+        if not _batch_in_reach(request.user, request.query_params.get("batch")):
+            raise NotFound("Batch not found.")
+        return _delegate(web.gc_settlement_autofill_api, request)
+
+
+class GCSettlementCreateView(_GCFormView):
+    def post(self, request):
+        data = request.data.dict() if hasattr(request.data, "dict") else dict(request.data)
+        # Both marked required on the web form; the web's own save fails on an empty one.
+        for name, label in (("batch", "Batch"), ("scheme", "Scheme Name")):
+            if not str(data.get(name) or "").isdigit():
+                raise ValidationError(f"Select a {label}.")
+        for name in web.GC_SETTLEMENT_INPUT_FIELDS:
+            value = data.get(name)
+            if value not in (None, ""):
+                try:
+                    if not Decimal(str(value)).is_finite():
+                        raise InvalidOperation
+                except InvalidOperation:
+                    raise ValidationError(f"{name.replace('_', ' ').capitalize()} must be a number.")
+        if data.get("gc_date"):
+            try:
+                date.fromisoformat(str(data["gc_date"]))
+            except ValueError:
+                raise ValidationError("GC Date is not a date.")
+
+        # What the web's ``post`` reads: a JSON body and who is asking.
+        web_request = SimpleNamespace(body=json.dumps(data).encode(), user=request.user)
+        with transaction.atomic():
+            return _delegate(web.GCSettlementAPI().post, web_request)
+
+
 def write_urls() -> list:
     """URL patterns for the broiler document write endpoints."""
     return [
         path("broiler/gc-settlements/print/<int:pk>", GCSettlementPrintView.as_view(),
              name="broiler-gc-settlements-print"),
+        path("broiler/gc-settlements/form/farms", GCSettlementFarmsView.as_view(),
+             name="broiler-gc-settlements-farms"),
+        path("broiler/gc-settlements/form/batches", GCSettlementBatchesView.as_view(),
+             name="broiler-gc-settlements-batches"),
+        path("broiler/gc-settlements/form/schemes", GCSettlementSchemesView.as_view(),
+             name="broiler-gc-settlements-schemes"),
+        path("broiler/gc-settlements/form/figures", GCSettlementFiguresView.as_view(),
+             name="broiler-gc-settlements-figures"),
+        path("broiler/gc-settlements/save", GCSettlementCreateView.as_view(),
+             name="broiler-gc-settlements-save"),
         path("broiler/bird-sale-receipts/save", BirdSaleReceiptWriteView.as_view(),
              name="broiler-receipts-save-new"),
         path("broiler/bird-sale-receipts/save/<int:pk>", BirdSaleReceiptWriteView.as_view(),

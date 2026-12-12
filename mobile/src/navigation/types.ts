@@ -85,6 +85,7 @@ export type ModuleStackParams = {
   TransferChargeForm: { id?: number } | undefined;
   /** Batch Creation. `row` corrects a saved batch; the farm is fixed then. */
   BatchForm: { row?: Row } | undefined;
+  RearingChargesForm: { row?: Row } | undefined;
   FarmCaptureForm: { row?: Row; propose?: boolean } | undefined;
   /** Fill only what a capture is still missing — the register's "+". */
   FarmCaptureFill: { row: Row };

@@ -15,6 +15,7 @@ import { ModuleTabBar } from "@/components/ModuleTabBar";
 import { MODULE_ICON } from "@/config/modulePrimary";
 import { openRecordForm } from "@/navigation/openForm";
 import { BatchFormScreen } from "@/screens/BatchFormScreen";
+import { RearingChargesFormScreen } from "@/screens/RearingChargesFormScreen";
 import { BirdSaleFormScreen } from "@/screens/BirdSaleFormScreen";
 import { BirdSalePhotosScreen } from "@/screens/BirdSalePhotosScreen";
 import { SendWhatsappScreen } from "@/screens/SendWhatsappScreen";
@@ -202,6 +203,7 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
       <ModuleStack.Screen name="Detail" component={RecordDetailScreen} options={{ title: "" }} />
       <ModuleStack.Screen name="Form" component={FormScreen} />
       <ModuleStack.Screen name="BatchForm" component={BatchFormScreen} />
+      <ModuleStack.Screen name="RearingChargesForm" component={RearingChargesFormScreen} />
       <ModuleStack.Screen name="BirdSaleForm" component={BirdSaleFormScreen} />
       <ModuleStack.Screen name="BirdSalePhotos" component={BirdSalePhotosScreen} />
       <ModuleStack.Screen name="SendWhatsapp" component={SendWhatsappScreen} />

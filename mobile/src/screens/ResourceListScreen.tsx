@@ -130,7 +130,8 @@ export function ResourceListScreen({ route, navigation }: Props) {
   const can = usePermissionsStore((s) => s.canResource);
   const canAdd = !config.readOnly && can(config.key, config.module, "add");
   const canEdit = !config.readOnly && can(config.key, config.module, "edit");
-  const canDelete = !config.readOnly && can(config.key, config.module, "delete");
+  const canDelete = !config.readOnly && !config.noDelete
+    && can(config.key, config.module, "delete");
   const canUpload = usePermissionsStore((s) => s.canUpload)(config.key);
   // The server lists the documents this user may send.
   const maySendWhatsapp = usePermissionsStore(

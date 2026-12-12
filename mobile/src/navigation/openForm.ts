@@ -22,12 +22,14 @@ const CUSTOM_FORM_SCREEN: Record<string, "BirdSaleForm" | "BirdSaleReceiptForm">
  */
 const ROW_FORM_SCREEN: Record<string,
   "DailyEntryGrid" | "MedicineEntryForm" | "FarmCaptureForm"
-  | "SupervisorTripForm" | "BatchForm" | "FarmerFarmSetupRequestForm" | "EggPurchaseForm"
+  | "SupervisorTripForm" | "BatchForm" | "RearingChargesForm" | "FarmerFarmSetupRequestForm" | "EggPurchaseForm"
   | "GeneralPurchaseForm" | "HatchSettingForm" | "DeliveryChallanForm" | "ChickSaleForm" | "SalesInvoiceForm" | "SalesReceiptForm" | "ChickReceiptForm"
   | "CustomerDebitNoteForm" | "CustomerCreditNoteForm" | "DebitNoteForm" | "CreditNoteForm" | "SupplierPaymentForm" | "EmployeePaymentForm" | "EmployeeAdvanceForm"> = {
   // The shed picker has to know which units are free, and the batch number is
   // minted server-side — neither fits the generic form.
   "broiler-batches": "BatchForm",
+  // The web's Add Rearing Charges: figures worked out for a batch, which saving closes.
+  "broiler-gc-settlements": "RearingChargesForm",
   "broiler-daily-entries": "DailyEntryGrid",
   // One supervisor, farm, batch and date over several consumption lines.
   "broiler-medicine-vaccine": "MedicineEntryForm",
@@ -79,7 +81,7 @@ const ROW_FORM_SCREEN: Record<string,
  * consumption lines — which is the right shape for recording a round of doses
  * and the wrong shape for fixing the quantity on one saved line.
  */
-const CREATE_ONLY = new Set(["broiler-medicine-vaccine"]);
+const CREATE_ONLY = new Set(["broiler-medicine-vaccine", "broiler-gc-settlements"]);
 
 /**
  * Whether an existing record can be corrected.
