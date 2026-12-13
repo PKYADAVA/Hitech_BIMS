@@ -43,6 +43,7 @@ from .services.entry_geofence import (
     GeofenceRefused, apply_to_entry as apply_geofence, covers, farm_notice, log_refusal,
     needs_position, rule_for, write_audit)
 from inventory.models import Item, Warehouse
+from inventory.services.valuation import reuse_ledger_reads
 from sales.models import Customer
 from hatchery_master.models import Hatchery
 from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
@@ -7086,7 +7087,9 @@ def live_flock_summary_report(request):
         batches = batches.filter(breed_id=breed_id)
 
     today = timezone.localdate()
-    rows = [_live_flock_row(b, today) for b in batches]
+    # Every flock's transfers are priced from the same few warehouses: read once.
+    with reuse_ledger_reads():
+        rows = [_live_flock_row(b, today) for b in batches]
     # Oldest flock first, as on the Production Cost report: the birds nearest
     # to going out lead the page and the ones just placed sit at the bottom.
     # Branch and batch only settle a tie now, and a flock whose placement was

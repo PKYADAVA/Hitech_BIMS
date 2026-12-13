@@ -1,7 +1,7 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useQuery } from "@tanstack/react-query";
 import * as ScreenOrientation from "expo-screen-orientation";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
@@ -32,8 +32,9 @@ type Props = NativeStackScreenProps<ModuleStackParams, "ReportWebView">;
  *
  * The app is portrait-locked everywhere else, but these reports are wide
  * tables built for a desktop, not a phone held upright — so this one screen
- * switches to landscape (either way up) for the extra width, and switches
- * the rest of the app straight back the moment it's left.
+ * opens in landscape (either way up) for the extra width, has a button to
+ * turn it upright and back, and switches the rest of the app straight back
+ * to portrait the moment it's left.
  */
 export function ReportWebViewScreen({ route, navigation }: Props) {
   const { webReportName } = route.params;
@@ -41,16 +42,28 @@ export function ReportWebViewScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
   const [webViewError, setWebViewError] = useState(false);
 
+  const [upright, setUpright] = useState(false);
+  const openingTurn = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
   useEffect(() => {
     // Turned only once this screen has slid in. A screen still showing when the phone turns
     // (alerts, search) keeps the sideways size after the report is closed.
-    const turn = setTimeout(
+    openingTurn.current = setTimeout(
       () => void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE), 600);
     return () => {
-      clearTimeout(turn);
+      clearTimeout(openingTurn.current);
       ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP);
     };
   }, []);
+
+  // A lock rather than "follow the phone": auto-rotate is often off on Android.
+  const turnPage = () => {
+    clearTimeout(openingTurn.current);
+    setUpright(!upright);
+    void ScreenOrientation.lockAsync(upright
+      ? ScreenOrientation.OrientationLock.LANDSCAPE
+      : ScreenOrientation.OrientationLock.PORTRAIT_UP);
+  };
 
   const q = useQuery({
     queryKey: ["report-web-link", webReportName],
@@ -59,16 +72,27 @@ export function ReportWebViewScreen({ route, navigation }: Props) {
     retry: false,
   });
 
-  const closeButton = (
-    <Pressable
-      style={[styles.close, { top: insets.top + spacing.sm, left: insets.left + spacing.sm }]}
-      onPress={() => navigation.goBack()}
-      hitSlop={10}
-      accessibilityRole="button"
-      accessibilityLabel="Close report"
-    >
-      <AppIcon name="close" size={22} color="#fff" />
-    </Pressable>
+  const floatingButtons = (
+    <View style={[styles.buttons, { top: insets.top + spacing.sm, left: insets.left + spacing.sm }]}>
+      <Pressable
+        style={styles.round}
+        onPress={() => navigation.goBack()}
+        hitSlop={5}
+        accessibilityRole="button"
+        accessibilityLabel="Close report"
+      >
+        <AppIcon name="close" size={22} color="#fff" />
+      </Pressable>
+      <Pressable
+        style={styles.round}
+        onPress={turnPage}
+        hitSlop={5}
+        accessibilityRole="button"
+        accessibilityLabel={upright ? "Turn report sideways" : "Turn report upright"}
+      >
+        <AppIcon name="screen-rotation" size={20} color="#fff" />
+      </Pressable>
+    </View>
   );
 
   let body: React.ReactNode;
@@ -113,7 +137,7 @@ export function ReportWebViewScreen({ route, navigation }: Props) {
   return (
     <View style={styles.screen}>
       {body}
-      {closeButton}
+      {floatingButtons}
     </View>
   );
 }
@@ -121,8 +145,8 @@ export function ReportWebViewScreen({ route, navigation }: Props) {
 const useStyles = makeStyles((colors) => ({
   screen: { flex: 1, backgroundColor: colors.bg },
   web: { flex: 1 },
-  close: {
-    position: "absolute",
+  buttons: { position: "absolute", flexDirection: "row", gap: spacing.md },
+  round: {
     width: 36, height: 36, borderRadius: 18,
     backgroundColor: "rgba(0,0,0,0.55)",
     alignItems: "center", justifyContent: "center",

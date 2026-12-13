@@ -24,9 +24,28 @@ item is valued at the state *before* this issue; ``prior_consumed`` lets a
 multi-line submission draw down FIFO/LIFO layers cumulatively within itself.
 """
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from decimal import Decimal
 
 Z = Decimal("0")
+
+#: The movements already read inside :func:`reuse_ledger_reads`, else None.
+_reads = ContextVar("valuation_ledger_reads", default=None)
+
+
+@contextmanager
+def reuse_ledger_reads():
+    """Read each item's movements at a warehouse once for everything priced
+    inside this block, instead of once per row priced.
+
+    For read-only reports: a movement saved inside the block is not seen.
+    """
+    token = _reads.set({})
+    try:
+        yield
+    finally:
+        _reads.reset(token)
 
 
 def _q(v):
@@ -41,6 +60,16 @@ def warehouse_inflow_layers(item_id, warehouse_id, as_of_date=None):
     """Cost-bearing inflows of ``item`` at ``warehouse`` as (date, seq, qty,
     unit_cost) tuples, oldest first. ``seq`` breaks ties on the same date so
     ordering is deterministic across runs."""
+    reads = _reads.get()
+    if reads is None:
+        return _read_inflow_layers(item_id, warehouse_id, as_of_date)
+    key = ("in", item_id, warehouse_id)
+    if key not in reads:
+        reads[key] = _read_inflow_layers(item_id, warehouse_id, None)
+    return [m for m in reads[key] if not as_of_date or m[0] <= as_of_date]
+
+
+def _read_inflow_layers(item_id, warehouse_id, as_of_date):
     from purchase.models import ChicksPurchaseItem, GeneralPurchaseItem
     from inventory.models import (StockReceiveItem, StockTransfer,
                                   InventoryAdjustmentItem, MedicineTransferItem)
@@ -135,6 +164,25 @@ def warehouse_outflow_events(item_id, warehouse_id, as_of_date=None, exclude_iss
     ``MedicineTransferItem`` line, which this function tracks under its own
     id (tag "e"), a separate id space from ``StockTransfer``'s (tag "c").
     """
+    reads = _reads.get()
+    # An issue is excluded by its header, which the tuples do not carry.
+    if reads is None or exclude_issue_id:
+        return _read_outflow_events(item_id, warehouse_id, as_of_date, exclude_issue_id,
+                                    exclude_transfer_id, exclude_medicine_transfer_item_id)
+    key = ("out", item_id, warehouse_id)
+    if key not in reads:
+        reads[key] = _read_outflow_events(item_id, warehouse_id, None)
+    left_out = set()
+    if exclude_transfer_id:
+        left_out.add(("c", exclude_transfer_id))
+    if exclude_medicine_transfer_item_id:
+        left_out.add(("e", exclude_medicine_transfer_item_id))
+    return [m for m in reads[key]
+            if (not as_of_date or m[0] <= as_of_date) and m[1] not in left_out]
+
+
+def _read_outflow_events(item_id, warehouse_id, as_of_date, exclude_issue_id=None,
+                         exclude_transfer_id=None, exclude_medicine_transfer_item_id=None):
     from inventory.models import (StockTransfer, StockIssueItem,
                                   InventoryAdjustmentItem, MedicineTransferItem)
     from hatchery.models import ChickSaleItem
