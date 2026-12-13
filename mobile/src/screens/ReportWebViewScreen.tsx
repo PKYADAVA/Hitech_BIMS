@@ -72,27 +72,29 @@ export function ReportWebViewScreen({ route, navigation }: Props) {
     retry: false,
   });
 
+  // Close on the left, turn on the right: side by side they covered the report's Filters.
+  const top = insets.top + spacing.sm;
   const floatingButtons = (
-    <View style={[styles.buttons, { top: insets.top + spacing.sm, left: insets.left + spacing.sm }]}>
+    <>
       <Pressable
-        style={styles.round}
+        style={[styles.round, { top, left: insets.left + spacing.sm }]}
         onPress={() => navigation.goBack()}
-        hitSlop={5}
+        hitSlop={10}
         accessibilityRole="button"
         accessibilityLabel="Close report"
       >
         <AppIcon name="close" size={22} color="#fff" />
       </Pressable>
       <Pressable
-        style={styles.round}
+        style={[styles.round, { top, right: insets.right + spacing.sm }]}
         onPress={turnPage}
-        hitSlop={5}
+        hitSlop={10}
         accessibilityRole="button"
         accessibilityLabel={upright ? "Turn report sideways" : "Turn report upright"}
       >
         <AppIcon name="screen-rotation" size={20} color="#fff" />
       </Pressable>
-    </View>
+    </>
   );
 
   let body: React.ReactNode;
@@ -136,6 +138,8 @@ export function ReportWebViewScreen({ route, navigation }: Props) {
 
   return (
     <View style={styles.screen}>
+      {/* Upright, the phone's white status icons would sit on top of the report's title. */}
+      {upright && <View style={[styles.statusStrip, { height: insets.top }]} />}
       {body}
       {floatingButtons}
     </View>
@@ -145,8 +149,9 @@ export function ReportWebViewScreen({ route, navigation }: Props) {
 const useStyles = makeStyles((colors) => ({
   screen: { flex: 1, backgroundColor: colors.bg },
   web: { flex: 1 },
-  buttons: { position: "absolute", flexDirection: "row", gap: spacing.md },
+  statusStrip: { backgroundColor: colors.primary },
   round: {
+    position: "absolute",
     width: 36, height: 36, borderRadius: 18,
     backgroundColor: "rgba(0,0,0,0.55)",
     alignItems: "center", justifyContent: "center",
