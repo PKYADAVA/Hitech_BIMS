@@ -25,10 +25,11 @@ export async function changePassword(currentPassword: string, newPassword: strin
  * then clear local tokens. Server errors are ignored: local logout must always
  * succeed so the user is never trapped in a broken session.
  */
-export async function logout(): Promise<void> {
+export async function logout(pushToken?: string | null): Promise<void> {
   const refresh = tokenStore.getRefresh();
   try {
-    if (refresh) await http.post("/auth/logout", { refresh });
+    // The token tells the server to stop pushing this person's alerts to this phone.
+    if (refresh) await http.post("/auth/logout", { refresh, push_token: pushToken ?? "" });
   } catch {
     // ignore — logout is best-effort on the server, guaranteed locally
   } finally {

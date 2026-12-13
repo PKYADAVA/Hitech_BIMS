@@ -2,11 +2,12 @@ import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { DarkTheme, DefaultTheme, NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import React from "react";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 
 import { AlertBell } from "@/components/AlertBell";
 import { AppIcon } from "@/components/AppIcon";
 import { SideNav } from "@/components/SideNav";
+import { PushTapHandler } from "@/navigation/PushTapHandler";
 import { useSideNav } from "@/store/sideNavStore";
 import { Loading } from "@/components/ui";
 import { MODULES, ModuleKey, RESOURCES } from "@/config/catalog";
@@ -58,6 +59,7 @@ import { ModuleHubScreen } from "@/screens/ModuleHubScreen";
 import { ProfileScreen } from "@/screens/ProfileScreen";
 import { RecordDetailScreen } from "@/screens/RecordDetailScreen";
 import { ManageAccessScreen } from "@/screens/ManageAccessScreen";
+import { FarmPlannerScreen } from "@/screens/FarmPlannerScreen";
 import { FarmRouteScreen } from "@/screens/FarmRouteScreen";
 import { NotificationsScreen } from "@/screens/NotificationsScreen";
 import { ReportScreen } from "@/screens/ReportScreen";
@@ -153,6 +155,7 @@ const TabbedMyAttendanceScreen = withSectionTabs(MyAttendanceScreen);
 const TabbedMarkAttendanceScreen = withSectionTabs(MarkAttendanceScreen);
 const TabbedPettyExpenseListScreen = withSectionTabs(PettyExpenseListScreen);
 const TabbedVoucherListScreen = withSectionTabs(VoucherListScreen);
+const TabbedFarmPlannerScreen = withSectionTabs(FarmPlannerScreen);
 const TabbedTransferChargeListScreen = withSectionTabs(TransferChargeListScreen);
 const TabbedSmsTransactionScreen = withSectionTabs(SmsTransactionScreen);
 const TabbedManageAccessScreen = withSectionTabs(ManageAccessScreen);
@@ -247,6 +250,8 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
         options={{ title: "Mark Attendance" }} />
       <ModuleStack.Screen name="PettyExpenseList" component={TabbedPettyExpenseListScreen}
         options={{ title: "Petty Expenses" }} />
+      <ModuleStack.Screen name="FarmPlanner" component={TabbedFarmPlannerScreen}
+        options={{ title: "Map & Route Planner" }} />
       <ModuleStack.Screen name="VoucherList" component={TabbedVoucherListScreen}
         options={{ title: "Journal Vouchers" }} />
       <ModuleStack.Screen name="VoucherDetail" component={VoucherDetailScreen}
@@ -452,6 +457,7 @@ export function RootNavigator() {
       {/* Rendered inside the container so it can navigate, and outside the
           navigator so it floats over whatever screen is showing. */}
       {status === "signedIn" ? <SideNav /> : null}
+      {status === "signedIn" && Platform.OS !== "web" ? <PushTapHandler /> : null}
     </NavigationContainer>
   );
 }

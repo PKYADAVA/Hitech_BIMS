@@ -276,8 +276,9 @@
   var today = new Date();
   var thirtyAgo = new Date(today);
   thirtyAgo.setDate(thirtyAgo.getDate() - 30);
-  el("va-to").value = today.toISOString().slice(0, 10);
-  el("va-from").value = thirtyAgo.toISOString().slice(0, 10);
+  // localDay(), not toISOString(): the UTC day is yesterday until 5:30 am in India.
+  el("va-to").value = localDay(today);
+  el("va-from").value = localDay(thirtyAgo);
 
   el("va-apply").addEventListener("click", loadData);
   loadData();

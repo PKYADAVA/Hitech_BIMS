@@ -324,7 +324,7 @@ $(function () {
     const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = "petty-cash-statement-" + new Date().toISOString().slice(0, 10) + ".csv";
+    a.download = "petty-cash-statement-" + localDay() + ".csv";
     a.click();
     URL.revokeObjectURL(url);
   });

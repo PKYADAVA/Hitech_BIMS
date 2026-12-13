@@ -227,7 +227,8 @@ MODULE_REGISTRY = [
                      ("farm_map_data", "farm_map_batch",
                       "farm_route_calculate", "farm_route_save")),
                     ("route_history", "Route History",
-                     ("route_detail", "route_start_trip",
+                     ("my_route_today",
+                      "route_detail", "route_start_trip",
                       "route_check_in", "route_check_out",
                       "route_duplicate", "route_recalculate")),
                     ("route_reports", "Route & Visit Reports"),
@@ -1665,6 +1666,8 @@ for _module in MODULE_REGISTRY:
             TAB_TRAIL.setdefault(_tab[0], (_module["label"], _section["label"], _tab[1]))
             for _extra in (_tab[2] if len(_tab) > 2 else ()):
                 TAB_TRAIL.setdefault(_extra, (_module["label"], _section["label"], _tab[1]))
+# A page that answers to another tab's tick but is a page of its own, named as itself.
+TAB_TRAIL["my_route_today"] = TAB_TRAIL["route_history"][:2] + ("My Route Today",)
 
 
 def breadcrumb_for(url_name, viewable=None):

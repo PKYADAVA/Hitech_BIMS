@@ -262,8 +262,8 @@ def farm_map_batch(request, farm_id):
                     if batch.start_date else None),
             "bird_type": (batch.breed.bird_category.name
                           if batch.breed_id and batch.breed.bird_category_id else ""),
-            "breed": batch.breed.breed_name if batch.breed_id else "",
-            "shed": batch.shed.shed_name if batch.shed_id else "",
+            "breed": batch.breed.description if batch.breed_id else "",
+            "shed": (batch.shed.shed_name or batch.shed.shed_code) if batch.shed_id else "",
             "opening_birds": placed,
             # What is still standing: placed, less lost, less lifted. The
             # costing engine calls it excess_birds.
@@ -446,6 +446,72 @@ def route_history(request):
         "from_date": from_date,
         "to_date": to_date,
     })
+
+
+@login_required
+def my_route_today(request):
+    """Broiler > Utilities > My Route Today — a day's rounds, and who has reached which farm.
+
+    The website's side of the app screen of the same name. It only shows: checking in is done on
+    the phone, at the farm. A supervisor's own login opens on their own round; anyone else, and
+    a supervisor who picks All, sees every round in the same reach as Route History.
+    """
+    allowed = set(branches_for(request.user, Branch.objects.all()).values_list("id", flat=True))
+    routes = (FarmRoute.objects.select_related("branch", "supervisor", "trip")
+              .prefetch_related("stops__farm", "trip__visits")
+              .filter(Q(branch__isnull=True) | Q(branch_id__in=allowed), is_template=False)
+              .exclude(status=FarmRoute.STATUS_CANCELLED))
+    routes = records_in_reach(request.user, routes)
+
+    day = date_from_query(request.GET.get("date")) or timezone.localdate()
+    if "supervisor" in request.GET:
+        supervisor_id = _int(request.GET.get("supervisor"))
+    else:
+        supervisor_id = (Supervisor.objects.filter(employee__user=request.user)
+                         .values_list("id", flat=True).first())
+    routes = routes.filter(date=day)
+    if supervisor_id:
+        routes = routes.filter(supervisor_id=supervisor_id)
+
+    rounds = [_day_round(route) for route in routes.order_by("supervisor__name", "id")]
+    return render(request, "farm_my_route.html", {
+        "active_tab": "my_route_today",
+        "rounds": rounds,
+        "day": day.isoformat(),
+        "is_today": day == timezone.localdate(),
+        "supervisors": supervisors_for(request.user, Supervisor.objects.order_by("name")),
+        "supervisor_id": supervisor_id or "",
+        "farm_total": sum(r["farm_total"] for r in rounds),
+        "reached_total": sum(r["reached"] for r in rounds),
+        "map_rounds": [{"route_no": r["route"].route_no, "stops": r["map_stops"]} for r in rounds],
+    })
+
+
+def _day_round(route):
+    """One round with each call's state, read from the trip's visit rows as the check-in writes them."""
+    visits = {}
+    if route.trip_id:
+        for visit in sorted(route.trip.visits.all(), key=lambda v: v.id):
+            visits.setdefault(visit.farm_id, visit)
+    stops, map_stops, reached = [], [], 0
+    for stop in route.stops.all():
+        visit = visits.get(stop.farm_id) if stop.farm_id else None
+        arrived = (visit.checked_in_at if visit else None) or stop.visited_at
+        left = visit.checked_out_at if visit else None
+        state = "visited" if left else "here" if arrived else "pending"
+        is_farm = stop.kind == FarmRouteStop.KIND_FARM
+        label = stop.label or (stop.farm.farm_name if stop.farm_id else "")
+        if is_farm and arrived:
+            reached += 1
+        stops.append({"stop": stop, "label": label, "is_farm": is_farm, "state": state,
+                      "arrived": arrived, "left": left,
+                      "minutes": visit.duration_minutes if left else None})
+        if stop.latitude is not None and stop.longitude is not None:
+            map_stops.append({"lat": float(stop.latitude), "lng": float(stop.longitude),
+                              "seq": stop.sequence, "label": label, "farm": is_farm,
+                              "reached": bool(arrived)})
+    return {"route": route, "stops": stops, "map_stops": map_stops, "reached": reached,
+            "farm_total": sum(1 for s in stops if s["is_farm"])}
 
 
 @login_required

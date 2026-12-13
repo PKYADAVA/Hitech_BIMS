@@ -1034,7 +1034,7 @@ $(function () {
     el("px-cash-box").innerHTML = boxes.map(
       b => '<option value="' + b.id + '">' + escapeHtml(b.label) + '</option>').join("");
     fillCashFrom();
-    el("px-cash-date").value = new Date().toISOString().slice(0, 10);
+    el("px-cash-date").value = localDay();
     el("px-cash-ref").value = "";
     el("px-cash-remark").value = "";
     showTopUp();

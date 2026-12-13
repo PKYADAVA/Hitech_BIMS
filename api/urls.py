@@ -45,6 +45,7 @@ from broiler.api import (
 )
 from broiler.api import register as register_broiler
 from broiler.api_write import write_urls as broiler_write_urls
+from broiler.api_planner import planner_urls as broiler_planner_urls
 from broiler.api_route import route_urls as broiler_route_urls
 from hatchery.api import ChangeRequestCreateView, ChangeRequestReviewView, TraySettingLookupView
 from alerthub.mobile_api import register as register_alert_rules
@@ -396,6 +397,7 @@ urlpatterns = [
     # The supervisor's own round: today's route and the check-in and
     # check-out at each farm on it.
     *broiler_route_urls(),
+    *broiler_planner_urls(),
     *hatchery_write_urls(),
     *hr_write_urls(),
     # Layer: server-described screens (see layer/api.py) - the phone app draws what it is told.

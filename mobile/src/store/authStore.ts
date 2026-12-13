@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { logout as apiLogout, fetchMe } from "@/api/auth";
 import { requestLogin, setSessionExpiredHandler } from "@/api/client";
 import { tokenStore } from "@/api/tokenStore";
-import { registerForPush } from "@/push";
+import { registerForPush, savedPushToken } from "@/push";
 import { ApiError, AuthUser } from "@/api/types";
 import { setQueueUser } from "@/offline/queue";
 import { clearCachedData } from "@/query/cache";
@@ -68,7 +68,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
-    await apiLogout();
+    await apiLogout(await savedPushToken());
     // The read cache is on disk and outlives the session. Left there, the next
     // person to sign in on this handset opens a register and sees the last
     // one's farms — data their own scope may never have allowed them. Clearing

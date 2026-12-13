@@ -168,19 +168,24 @@ def _single(manager):
     return rows[0] if len(rows) == 1 else None
 
 
-def send_due(now=None, limit: int = 200) -> list[OutgoingNotification]:
+def send_due(now=None, limit: int = 200, not_before=None) -> list[OutgoingNotification]:
     """Dispatch every scheduled message whose hour has come.
 
     Called by the ``send_scheduled_notifications`` management command. Rows are
     claimed by flipping them to ``SENDING`` in a single UPDATE before any work
     starts, so two overlapping runs of the command cannot both send the same
     message — the second finds nothing left to claim.
+
+    ``not_before`` leaves anything due earlier than that where it is, so a timer
+    that was off for a long while does not suddenly send old news.
     """
     now = now or timezone.now()
+    due = OutgoingNotification.objects.filter(
+        status=OutgoingNotification.SCHEDULED, send_at__lte=now)
+    if not_before is not None:
+        due = due.filter(send_at__gte=not_before)
     due_ids = list(
-        OutgoingNotification.objects
-        .filter(status=OutgoingNotification.SCHEDULED, send_at__lte=now)
-        .order_by("send_at")
+        due.order_by("send_at")
         .values_list("id", flat=True)[:limit]
     )
     if not due_ids:

@@ -137,9 +137,9 @@ already entitled to, and the form re-checks the posted ids on save.
                  better than a message that silently never goes out. {% endcomment %}
               <div class="ah-note info mt-2">
                 <i class="fa-solid fa-circle-info mt-1"></i>
-                <span>Scheduled messages are sent by the
-                  <code>send_scheduled_notifications</code> task. If that task is
-                  not running on the server, this will wait rather than send.</span>
+                <span>A scheduled message goes out at the server's next alert check
+                  after its time, which can be hours later. Use Send Now if it cannot
+                  wait. One more than two days overdue is not sent by itself.</span>
               </div>
             </div>
           </div>
@@ -430,5 +430,5 @@ already entitled to, and the form re-checks the posted ids on save.
   </div>
 </div>
 
-<script src="{% static 'js/alerthub-send.js' %}?v=20260809" defer></script>
+<script src="{% static 'js/alerthub-send.js' %}?v=20261213" defer></script>
 {% endblock %}

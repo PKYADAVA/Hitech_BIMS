@@ -2,6 +2,7 @@
  * The Field Team map, as a small web page: the people, the farm pins and one person's route, drawn
  * as the web dashboard draws them. Every name is escaped before it reaches the page.
  */
+import { TEARDROP_JS } from "./mapPin";
 
 export interface MapPerson {
   latitude: number;
@@ -59,6 +60,7 @@ export function fieldMapHtml(people: MapPerson[], farms: MapFarm[], route: MapRo
     return '<div><a href="https://www.google.com/maps/search/?api=1&query=' + lat + ',' + lng +
       '">Open in Google Maps</a></div>';
   }
+  ${TEARDROP_JS}
   function label(cls, html, at) {
     return L.divIcon({ className: '', html: '<span class="' + cls + '">' + html + '</span>',
                        iconSize: [0, 0], iconAnchor: at });
@@ -88,10 +90,10 @@ export function fieldMapHtml(people: MapPerson[], farms: MapFarm[], route: MapRo
 
   farms.forEach(function (f) {
     var active = String(f.status || '').toLowerCase() === 'active';
-    dot(f.latitude, f.longitude, active ? '#fd7e14' : '#94a3b8', 6).addTo(map)
+    L.marker([f.latitude, f.longitude], { icon: teardrop(active ? '#fd7e14' : '#94a3b8', '', 18) }).addTo(map)
       .bindPopup('<b>' + esc(f.name) + '</b><br>' + esc(f.branch || '') +
                  (f.supervisor ? ' · ' + esc(f.supervisor) : '') + gmaps(f.latitude, f.longitude));
-    if (f.farmer) L.marker([f.latitude, f.longitude], { icon: label('f', esc(f.farmer), [-8, 8]),
+    if (f.farmer) L.marker([f.latitude, f.longitude], { icon: label('f', esc(f.farmer), [-12, 8]),
                                                        interactive: false }).addTo(map);
   });
 
@@ -113,10 +115,9 @@ export function fieldMapHtml(people: MapPerson[], farms: MapFarm[], route: MapRo
         return '<b>' + esc(m.p.name) + '</b><br>' + esc(m.p.designation || '') +
                (m.p.warehouse ? ' · ' + esc(m.p.warehouse) : '');
       }).join('<hr>') + gmaps(first.latitude, first.longitude);
-      dot(first.latitude, first.longitude, first.status === 'offline' ? '#2563eb' : '#16a34a', 7)
-        .addTo(pins).bindPopup(popup);
+      L.marker([first.latitude, first.longitude]).addTo(pins).bindPopup(popup);
       var text = esc(first.name) + (g.length > 1 ? ' +' + (g.length - 1) : '');
-      L.marker([first.latitude, first.longitude], { icon: label('e', text, [-10, 9]), interactive: false })
+      L.marker([first.latitude, first.longitude], { icon: label('e', text, [-16, 29]), interactive: false })
         .addTo(pins);
     });
   }
@@ -135,7 +136,7 @@ export function fieldMapHtml(people: MapPerson[], farms: MapFarm[], route: MapRo
     bounds = people.map(function (p) { return [p.latitude, p.longitude]; });
   }
   if (view && !route) map.setView([view.lat, view.lng], view.zoom);
-  else if (bounds.length) map.fitBounds(L.latLngBounds(bounds), { padding: [28, 28], maxZoom: route ? 15 : 13 });
+  else if (bounds.length) map.fitBounds(L.latLngBounds(bounds), { padding: [44, 44], maxZoom: route ? 15 : 13 });
   if (!route) {
     map.on('zoomend', drawPeople);
     drawPeople();

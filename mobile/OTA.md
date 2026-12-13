@@ -19,8 +19,9 @@ a new build.
 The app already asks the server at launch whether a newer *APK* exists (`UpdateGate`). That stays, for native
 releases. Over-the-air updates are separate: they replace the JavaScript inside the APK that is installed.
 A phone downloads a published update in the background (at launch, and when the app comes back to the front
-after 30 minutes or more), then shows "Update ready - Restart now / Later" (`OtaGate`). It is only applied by a
-restart, so it never lands in the middle of a form.
+after 30 minutes or more), then shows "Update ready - Restart now" (`OtaGate`). The restart is mandatory: there
+is no "Later" and Back does not close it. Anything typed on a form and not saved is lost, so publish at a quiet
+time of day.
 
 ## One-time setup (done once, on a machine that builds the app)
 

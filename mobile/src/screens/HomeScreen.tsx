@@ -435,6 +435,9 @@ function HomeContent({ navigation }: Props) {
       />
       <ScrollView
         {...scrollProps}
+        // With the Field Team search open, the first tap on Clear or a name must reach it
+        // rather than only closing the keyboard.
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
         refreshControl={

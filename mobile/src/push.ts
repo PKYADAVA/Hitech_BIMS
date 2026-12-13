@@ -5,6 +5,11 @@ import { Platform } from "react-native";
 
 import { http } from "@/api/client";
 import { Envelope } from "@/api/types";
+import { storage } from "@/storage";
+
+/** What this phone registered as, so that signing out can take it back. */
+const TOKEN_KEY = "bims_push_token";
+export const savedPushToken = () => storage.get(TOKEN_KEY);
 
 // How notifications appear while the app is foregrounded.
 Notifications.setNotificationHandler({
@@ -26,9 +31,12 @@ export async function registerForPush(): Promise<string | null> {
     if (!Device.isDevice) return null;
 
     if (Platform.OS === "android") {
-      await Notifications.setNotificationChannelAsync("default", {
-        name: "Default",
-        importance: Notifications.AndroidImportance.DEFAULT,
+      // Only a high-importance channel drops down over the screen. The id is
+      // the one the server names (notification/push.py). Android fixes a
+      // channel's importance when it is created, so a change needs a new id.
+      await Notifications.setNotificationChannelAsync("alerts", {
+        name: "Alerts",
+        importance: Notifications.AndroidImportance.HIGH,
       });
     }
 
@@ -46,6 +54,7 @@ export async function registerForPush(): Promise<string | null> {
     );
     const token = tokenResp.data;
     await http.post("/devices/register", { token, platform: Platform.OS });
+    await storage.set(TOKEN_KEY, token);
     return token;
   } catch {
     return null;

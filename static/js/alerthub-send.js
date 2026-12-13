@@ -499,7 +499,8 @@
   });
 
   $("sn-select-all").addEventListener("click", function () {
-    visibleEmployees().forEach(function (e) { state.chosen.add(e.id); });
+    // "All" is the team: a copy to yourself is picked on purpose, by your own chip.
+    visibleEmployees().forEach(function (e) { if (!e.you) state.chosen.add(e.id); });
     renderEmployees();
     fetchRecipients();
   });

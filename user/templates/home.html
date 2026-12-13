@@ -2108,7 +2108,12 @@
     document.getElementById("home-trk-q").value = "";
     ["home-trk-warehouse","home-trk-group","home-trk-designation","home-trk-status"]
       .forEach(id => { document.getElementById(id).value = ""; });
-    reloadWithNewFilters();
+    // Back to how the block opens: Farms off, and everyone live again if a route was being viewed.
+    const farms = document.getElementById("home-trk-show-farms");
+    farms.checked = false;
+    document.getElementById("home-trk-farm-status").value = "active";
+    farms.dispatchEvent(new Event("change"));
+    if (routeMode) backToLive(); else reloadWithNewFilters();
   });
   document.getElementById("home-trk-show-farms").addEventListener("change", function () {
     document.getElementById("home-trk-farm-status").disabled = !this.checked;

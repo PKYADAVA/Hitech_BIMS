@@ -13,8 +13,8 @@ const RECHECK_MS = 30 * 60 * 1000;
  *
  * A published update (see OTA.md) is downloaded in the background - at launch by the update library,
  * and again whenever the app comes back to the front after a while - and is only ever applied by a
- * restart. This asks for that restart, so it never lands in the middle of a half-filled form: "Later"
- * leaves the current screen alone until the next launch.
+ * restart. The restart is mandatory: the box cannot be put off or closed, so every phone moves to the
+ * new version as soon as it has it.
  *
  * It does nothing in development, in Expo Go, or in a build made without updates: ``Updates.isEnabled``
  * is false there. It never touches the sideload prompt (UpdateGate), which is for a new APK; this is
@@ -22,7 +22,7 @@ const RECHECK_MS = 30 * 60 * 1000;
  */
 export function OtaGate() {
   const { isUpdatePending } = Updates.useUpdates();
-  const [later, setLater] = useState(false);
+  const [failed, setFailed] = useState(false);
   const lastCheck = useRef(0);
   const styles = useStyles();
   const { colors } = useTheme();
@@ -43,24 +43,24 @@ export function OtaGate() {
     return () => sub.remove();
   }, []);
 
-  if (!Updates.isEnabled || !isUpdatePending || later) return null;
+  if (!Updates.isEnabled || !isUpdatePending) return null;
 
   return (
-    <Modal visible transparent animationType="fade" statusBarTranslucent>
+    // The Back button asks to close the box; nothing answers, so it stays.
+    <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={() => {}}>
       <View style={styles.overlay}>
         <View style={styles.card}>
           <AppIcon name="cloud-download-outline" size={36} color={colors.tint} />
           <Text style={styles.title}>Update ready</Text>
           <Text style={styles.body}>
-            An improvement to Hitech BIMS has been downloaded. Restart to start using it. Anything not yet
-            saved on a form will be lost, so finish what you are entering first if you are mid-way.
+            {failed
+              ? "The restart did not start. Close the app completely and open it again."
+              : "An improvement to Hitech BIMS has been downloaded. Restart to continue. Anything typed on a "
+                + "form and not yet saved will need entering again."}
           </Text>
-          <Pressable style={[styles.button, { backgroundColor: colors.tint }]} onPress={() => Updates.reloadAsync()}
+          <Pressable style={[styles.button, { backgroundColor: colors.tint }]} onPress={() => Updates.reloadAsync().catch(() => setFailed(true))}
             accessibilityRole="button">
             <Text style={styles.buttonText}>Restart now</Text>
-          </Pressable>
-          <Pressable style={styles.later} onPress={() => setLater(true)} accessibilityRole="button">
-            <Text style={[styles.laterText, { color: colors.textMuted }]}>Later</Text>
           </Pressable>
         </View>
       </View>
@@ -76,6 +76,4 @@ const useStyles = makeStyles(() => ({
   body: { ...type.body, color: "#475569", textAlign: "center" },
   button: { alignSelf: "stretch", paddingVertical: spacing.md, borderRadius: radius.md, alignItems: "center" },
   buttonText: { color: "#fff", fontWeight: "700" },
-  later: { paddingVertical: spacing.sm },
-  laterText: { fontWeight: "600" },
 }));

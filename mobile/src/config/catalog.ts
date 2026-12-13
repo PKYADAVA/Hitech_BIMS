@@ -2368,16 +2368,15 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
       },
     ],
     reports: [
-      // The Farm Map & Route Planner, opened in the in-app browser. It is not
-      // a report, but this is the list a supervisor opens things from, and the
+      // Not reports, but this is the list a supervisor opens things from, and the
       // planner is the first thing they want on the road.
-      // Two doors, on purpose. "My Route Today" is the native screen a
-      // supervisor drives from — it checks in with the phone's own GPS. The
-      // planner is the web page, for laying a round out or changing one.
+      // Two doors, on purpose. "My Route Today" is the screen a supervisor
+      // drives from — it checks in with the phone's own GPS. The planner is for
+      // laying a round out or changing one.
       { key: "farm-my-route", title: "My Route Today", icon: "map-marker-path",
         nativeScreen: "FarmRoute", section: "Utilities" },
       { key: "farm-map-planner", title: "Map & Route Planner", icon: "map-search-outline",
-        webReportName: "farm_map_planner", section: "Utilities" },
+        nativeScreen: "FarmPlanner", section: "Utilities" },
       { key: "farm-route-history", title: "Route History", icon: "history",
         webReportName: "route_history", section: "Utilities" },
       { key: "farm-route-reports", title: "Route & Visit Reports", icon: "clipboard-list-outline",

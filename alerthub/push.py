@@ -18,6 +18,10 @@ Three things this module is careful about:
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
+
+from django.db import transaction
+from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
@@ -65,14 +69,21 @@ def send_alert_push(notification, recipients) -> int:
     """Push one alert to its recipients' devices. Returns tokens sent to.
 
     Returns 0 — rather than raising — when there is nobody to reach, no device
-    registered, or the send fails outright.
+    registered, or the send fails outright. What happened is kept on the alert
+    (``metadata["push"]``) so whoever sent it can see who it reached.
     """
+    from notification.models import DeviceToken
     from notification.push import send_push
 
     try:
         tokens = device_tokens_for(recipients)
+        devices = dict(
+            (token, (pk, user_id)) for pk, token, user_id in
+            DeviceToken.objects.filter(token__in=tokens).values_list("pk", "token", "user_id")
+        )
         if not tokens:
             logger.debug("alerthub: no devices for notification %s", notification.pk)
+            _save_report(notification.pk, _report(devices, {}))
             return 0
 
         body = (notification.message or "")[:_BODY_LIMIT]
@@ -88,11 +99,13 @@ def send_alert_push(notification, recipients) -> int:
                 "module": notification.module,
                 "priority": notification.priority,
             },
-        )
-        sent = (result or {}).get("sent", 0)
+        ) or {}
+        sent = result.get("sent", 0)
         logger.info(
             "alerthub: pushed notification %s to %s device(s)", notification.pk, sent
         )
+        _save_report(notification.pk, _report(devices, result))
+        forget_devices(result.get("dead"))
         return sent
     except Exception:
         # Same rule as the engine: alerting must never break the work that
@@ -102,3 +115,114 @@ def send_alert_push(notification, recipients) -> int:
             getattr(notification, "pk", None),
         )
         return 0
+
+
+#: A person with two phones counts as reached if either of them was.
+_RANK = {"failed": 0, "sent": 1, "delivered": 2}
+
+
+def _mark(users: dict, user_id, state: str) -> None:
+    key = str(user_id)
+    if key not in users or _RANK[state] > _RANK[users[key]]:
+        users[key] = state
+
+
+def _report(devices: dict, result: dict) -> dict:
+    """The record of one push. ``devices`` is {token: (device pk, user id)}."""
+    users, pending = {}, {}
+    for ticket, token in (result.get("ids") or {}).items():
+        if token in devices:
+            pending[ticket] = list(devices[token])
+            _mark(users, devices[token][1], "sent")
+    for token in list(result.get("refused") or []) + list(result.get("dead") or []):
+        if token in devices:
+            _mark(users, devices[token][1], "failed")
+    report = {
+        "at": timezone.now().isoformat(),
+        "phones": len(devices),
+        "accepted": result.get("sent", 0),
+        "delivered": 0,
+        "users": users,
+        "errors": [result["error"]] if result.get("error") else [],
+    }
+    if pending:
+        report["pending"] = pending
+    return report
+
+
+def _save_report(notification_id, report: dict) -> None:
+    from .models import Notification
+
+    with transaction.atomic():
+        row = Notification.objects.select_for_update().filter(pk=notification_id).first()
+        if row is None:
+            return
+        # update(), not save(): this is bookkeeping about a send, not a change to the alert.
+        Notification.objects.filter(pk=notification_id).update(
+            metadata={**(row.metadata or {}), "push": report})
+
+
+def forget_devices(tokens) -> None:
+    """Drop registrations Expo says are gone. The app registers again on its next start."""
+    from notification.models import DeviceToken
+
+    if tokens:
+        gone, _ = DeviceToken.objects.filter(token__in=list(tokens)).delete()
+        logger.info("alerthub: removed %s dead device registration(s)", gone)
+
+
+def check_receipts(notification_ids=None, limit: int = 200) -> int:
+    """Ask Expo what became of pushes it accepted. Returns how many it answered for.
+
+    Acceptance only means Expo took the message; the receipt says whether Google
+    did, and is where most dead phones and missing-key faults show up.
+    """
+    from notification.models import DeviceToken
+    from notification.push import DEAD_DEVICE, get_receipts
+
+    from .models import Notification
+
+    rows = Notification.objects.filter(metadata__push__has_key="pending")
+    if notification_ids is not None:
+        rows = rows.filter(pk__in=list(notification_ids))
+    else:
+        # Expo keeps a receipt for about a day.
+        rows = rows.filter(created_at__gte=timezone.now() - timedelta(hours=48))
+
+    answered = 0
+    for pk, metadata in list(rows.order_by("-created_at").values_list("pk", "metadata")[:limit]):
+        receipts = get_receipts(metadata["push"]["pending"])
+        if not receipts:
+            continue
+        dead = []
+        with transaction.atomic():
+            row = Notification.objects.select_for_update().get(pk=pk)
+            report = (row.metadata or {}).get("push") or {}
+            pending = report.get("pending") or {}
+            errors = set(report.get("errors") or [])
+            for ticket, error in receipts.items():
+                if ticket not in pending:
+                    continue
+                device_pk, user_id = pending.pop(ticket)
+                answered += 1
+                users = report.setdefault("users", {})
+                if not error:
+                    _mark(users, user_id, "delivered")
+                elif (users.get(str(user_id)) != "delivered"
+                      and all(waiting != user_id for _pk, waiting in pending.values())):
+                    # A later "no" replaces "sent", unless another of their phones may yet get it.
+                    users[str(user_id)] = "failed"
+                if not error:
+                    report["delivered"] = report.get("delivered", 0) + 1
+                    continue
+                errors.add(error)
+                logger.warning("alerthub: push for notification %s was not delivered: %s", pk, error)
+                if error == DEAD_DEVICE:
+                    dead.append(device_pk)
+            report["errors"] = sorted(errors)
+            if not pending:
+                report.pop("pending", None)
+            Notification.objects.filter(pk=pk).update(metadata={**row.metadata, "push": report})
+        if dead:
+            DeviceToken.objects.filter(pk__in=dead).delete()
+    return answered

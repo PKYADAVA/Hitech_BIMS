@@ -231,9 +231,8 @@ $(function () {
     const to = new Date();
     const from = new Date();
     from.setDate(from.getDate() - 6); // last 7 days inclusive of today
-    const iso = d => d.toISOString().slice(0, 10);
-    $("#from-date").val(iso(from));
-    $("#to-date").val(iso(to));
+    $("#from-date").val(localDay(from));
+    $("#to-date").val(localDay(to));
   }
 
   $("#filter-submit").on("click", loadRows);

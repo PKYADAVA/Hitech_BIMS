@@ -10,6 +10,9 @@ import { HeaderEnd } from "@/components/headerBack";
 import { AppIcon, IconName } from "@/components/AppIcon";
 import { UNREAD_ALERTS_KEY } from "@/components/AlertBell";
 import { EmptyOrError, Loading } from "@/components/ui";
+import { alertPage } from "@/domain/alertTarget";
+import { openAlert } from "@/navigation/openAlert";
+import { usePages } from "@/navigation/usePages";
 import { queryClient } from "@/query/queryClient";
 import { makeStyles, radius, shadow, spacing, type, useTheme } from "@/theme";
 import { formatDateTime } from "@/utils/format";
@@ -64,6 +67,7 @@ export function NotificationsScreen({ navigation }: Props) {
   });
 
   const items: AlertNotification[] = query.data?.pages.flatMap((p) => p.items) ?? [];
+  const pages = usePages();
 
   /** Both mutations refresh the badge from the server's own count. */
   const refreshBadge = (unread: number) =>
@@ -178,8 +182,10 @@ export function NotificationsScreen({ navigation }: Props) {
           <AlertRow
             alert={item}
             onClear={() => clearOne.mutate(item.id)}
+            opens={!!alertPage(item, pages)}
             onPress={() => {
               if (!item.is_read) readOne.mutate(item.id);
+              void openAlert(navigation, item, pages);
             }}
           />
         )}
@@ -192,8 +198,11 @@ function AlertRow({
   alert,
   onPress,
   onClear,
+  opens,
 }: {
   alert: AlertNotification;
+  /** Whether tapping leads to a screen, which the card then says. */
+  opens: boolean;
   onPress: () => void;
   onClear: () => void;
 }) {
@@ -250,16 +259,19 @@ function AlertRow({
             read alert with no way to clear it just accumulates. The record
             itself is never deleted. */}
         {(
-          <Pressable
-            onPress={onClear}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Clear this alert"
-            style={styles.clearBtn}
-          >
-            <AppIcon name="close" size={13} color={colors.textMuted} />
-            <Text style={styles.clearText}>Clear</Text>
-          </Pressable>
+          <View style={styles.footRow}>
+            <Pressable
+              onPress={onClear}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Clear this alert"
+              style={styles.clearBtn}
+            >
+              <AppIcon name="close" size={13} color={colors.textMuted} />
+              <Text style={styles.clearText}>Clear</Text>
+            </Pressable>
+            {opens ? <Text style={styles.openText}>Tap to open ›</Text> : null}
+          </View>
         )}
       </View>
     </Pressable>
@@ -345,4 +357,6 @@ const useStyles = makeStyles((colors) => ({
     borderColor: colors.border,
   },
   clearText: { ...type.caption, fontSize: 11, color: colors.textMuted },
+  footRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  openText: { ...type.caption, fontSize: 11, color: colors.tint },
 }));

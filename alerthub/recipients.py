@@ -238,6 +238,19 @@ def employee_options(**filters):
     return rows
 
 
+def with_sender(rows, sender):
+    """``rows`` with the sender offered too, first, if the employee list does not hold them.
+
+    The list is of employees with a login, so an office or owner login with no employee record had
+    no way to send a notification to itself, which is how anyone checks that their phone gets one.
+    """
+    if any(row["id"] == sender.pk for row in rows):
+        return rows
+    name = sender.get_full_name().strip() or sender.username
+    return [{"id": sender.pk, "name": "%s (you)" % name, "code": "", "role": "", "department": "",
+             "initials": initials(name), "you": True}] + rows
+
+
 def group_options():
     """Groups offered as whole-team recipients, with their live member counts."""
     return [

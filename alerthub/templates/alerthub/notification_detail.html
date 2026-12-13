@@ -108,13 +108,13 @@ only ever produce a wrong number.
       </div>
     </div>
 
-    {% if n.metadata %}
+    {% if n.detail_metadata %}
       <hr class="my-3">
       <div class="ah-field-l mb-2">Additional detail</div>
       <div class="ah-scroll">
         <table class="ah-table ds-grid">
           <tbody>
-            {% for key, value in n.metadata.items %}
+            {% for key, value in n.detail_metadata.items %}
               <tr>
                 <td class="ah-nowrap text-muted" style="width:12rem">{{ key|title }}</td>
                 <td>{{ value }}</td>

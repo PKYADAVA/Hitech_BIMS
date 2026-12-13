@@ -5,7 +5,7 @@
  * and they are found with no signal. Records are asked of the server.
  */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -13,57 +13,13 @@ import { http } from "@/api/client";
 import { getResource } from "@/api/resources";
 import { Envelope } from "@/api/types";
 import { AppIcon } from "@/components/AppIcon";
-import { MODULES, ModuleKey, RESOURCES } from "@/config/catalog";
-import { buildSections, tileTab } from "@/config/hubSections";
+import { RESOURCES } from "@/config/catalog";
 import {
-  matchPages, MIN_QUERY, MODULE_ROUTE, RECORD_RESOURCE, ROOT_SCREENS, SearchPage, SearchRecord,
+  matchPages, MIN_QUERY, MODULE_ROUTE, RECORD_RESOURCE, ROOT_SCREENS, SearchRecord,
 } from "@/domain/globalSearch";
-import { fetchManifest } from "@/layer/api";
-import { usePermissionsStore } from "@/store/permissionsStore";
+import { usePages } from "@/navigation/usePages";
 import { makeStyles, radius, spacing, type, useTheme } from "@/theme";
 import { notify } from "@/ui/confirm";
-
-/** Every screen this user may open, from each module they have. */
-function usePages(): SearchPage[] {
-  const canModule = usePermissionsStore((s) => s.canModule);
-  const canTab = usePermissionsStore((s) => s.canTab);
-  const loaded = usePermissionsStore((s) => s.loaded);
-  const webScreens = usePermissionsStore((s) => s.webScreens);
-  // Layer's menu is the server's, not the app's.
-  const layer = useQuery({
-    queryKey: ["layer", "manifest"], queryFn: fetchManifest,
-    enabled: !loaded || canModule("layer"),
-  });
-
-  return useMemo(() => {
-    const pages: SearchPage[] = [];
-    for (const key of Object.keys(MODULES) as ModuleKey[]) {
-      if (loaded && !canModule(key)) continue;
-      for (const section of buildSections(key, canTab, webScreens)) {
-        for (const tile of section.tiles) {
-          pages.push({
-            key: `${key}:${tile.key}`, title: tile.title, moduleTitle: MODULES[key].title,
-            section: section.label, tab: tileTab(tile), icon: tile.icon,
-            route: MODULE_ROUTE[key], target: tile.target,
-          });
-        }
-      }
-    }
-    for (const section of layer.data?.sections ?? []) {
-      for (const item of section.items) {
-        pages.push({
-          key: `layer:${item.kind}:${item.key}`, title: item.title,
-          moduleTitle: layer.data!.title, section: section.label, tab: item.tab,
-          icon: item.app_icon ?? item.icon, route: MODULE_ROUTE.layer,
-          target: item.kind === "report"
-            ? { screen: "Report", params: { tab: item.tab, title: item.title } }
-            : { screen: "List", params: { kind: item.kind, key: item.key } },
-        });
-      }
-    }
-    return pages;
-  }, [canModule, canTab, loaded, webScreens, layer.data]);
-}
 
 export function SearchScreen({ navigation }: { navigation: any }) {
   const styles = useStyles();

@@ -4,7 +4,7 @@
  */
 import { useQueryClient } from "@tanstack/react-query";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Linking, Pressable, Text, TextInput, View } from "react-native";
+import { Keyboard, Linking, Pressable, Text, TextInput, View } from "react-native";
 import { WebView } from "react-native-webview";
 
 import {
@@ -38,6 +38,8 @@ export function FieldTeamCard({ onPage }: { onPage: (title: string, webReportNam
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState("");
   const view = useRef<MapView | null>(null);
+  // Counts the Clear presses, so the map is drawn afresh even when nothing else changed.
+  const [cleared, setCleared] = useState(0);
 
   const { data, isError } = useFieldTeam(filters);
   const route = useFieldRoute(picked?.id ?? null);
@@ -45,7 +47,11 @@ export function FieldTeamCard({ onPage }: { onPage: (title: string, webReportNam
 
   // The search is asked once the typing pauses, as the web box does.
   useEffect(() => {
-    const later = setTimeout(() => setFilters((f) => (f.q === typed.trim() ? f : { ...f, q: typed.trim() })), 400);
+    const later = setTimeout(() => setFilters((f) => {
+      if (f.q === typed.trim()) return f;
+      view.current = null; // a different set of people: fit the map to them, as the web does
+      return { ...f, q: typed.trim() };
+    }), 400);
     return () => clearTimeout(later);
   }, [typed]);
 
@@ -86,8 +92,21 @@ export function FieldTeamCard({ onPage }: { onPage: (title: string, webReportNam
   }, [picked, route.data]);
   const html = useMemo(
     () => fieldMapHtml(data?.employees ?? [], showFarms ? farms.data ?? [] : [], drawn, view.current),
-    [data, showFarms, farms.data, drawn],
+    [data, showFarms, farms.data, drawn, cleared],
   );
+
+  /** Back to how the block opens: no search or filters, everyone live on a refitted map. */
+  const clear = () => {
+    Keyboard.dismiss();
+    view.current = null;
+    setTyped("");
+    setFilters(NO_FILTERS);
+    setPicked(null);
+    setShowFarms(false);
+    setFarmStatus("active");
+    setMessage("");
+    setCleared((n) => n + 1);
+  };
 
   const tool = (label: string, icon: IconName, press: () => void, busy = false) => (
     <Pressable onPress={press} disabled={busy} accessibilityRole="button"
@@ -160,10 +179,7 @@ export function FieldTeamCard({ onPage }: { onPage: (title: string, webReportNam
           </Pressable>
         )) : null}
         <View style={styles.flex} />
-        <Pressable onPress={() => { setFilters(NO_FILTERS); setTyped(""); }} hitSlop={8}
-                   accessibilityRole="button">
-          <Text style={styles.link}>Clear</Text>
-        </Pressable>
+        {tool("Clear", "filter-remove-outline", clear)}
       </View>
 
       <View style={styles.tiles}>
@@ -178,6 +194,7 @@ export function FieldTeamCard({ onPage }: { onPage: (title: string, webReportNam
       {data ? (
         <View style={styles.map}>
           <WebView
+            key={cleared}
             originWhitelist={["*"]}
             source={{ html }}
             nestedScrollEnabled
@@ -234,7 +251,11 @@ export function FieldTeamCard({ onPage }: { onPage: (title: string, webReportNam
           title={options[picking].title}
           options={[{ value: "", label: "All" }, ...options[picking].list]}
           value={filters[picking]}
-          onPick={(value) => { setFilters((f) => ({ ...f, [picking]: value })); setPicking(null); }}
+          onPick={(value) => {
+            view.current = null;
+            setFilters((f) => ({ ...f, [picking]: value }));
+            setPicking(null);
+          }}
           onClose={() => setPicking(null)}
         />
       ) : null}
@@ -247,7 +268,6 @@ const useStyles = makeStyles((colors) => ({
   head: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   flex: { flex: 1 },
   title: { ...type.title, color: colors.text },
-  link: { ...type.label, color: colors.tint },
   tools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs },
   tool: {
     flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderColor: colors.tint,

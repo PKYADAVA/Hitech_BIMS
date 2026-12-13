@@ -102,6 +102,13 @@ class WebScreenAccessTests(TestCase):
         tabs = {s["tab"] for s in self.screens(self.admin)}
         self.assertEqual(tabs, set(WEB_SCREEN_TABS))
 
+    def test_an_administrator_keeps_the_pages_a_group_of_theirs_has_unticked(self):
+        """The app shows an administrator its own screens whatever their group says; the pages go with them."""
+        self.admin.groups.add(self.group)
+        GroupMobileTabPermission.objects.create(group=self.group, tab_code="visit_analytics", can_view=False,
+                                                can_add=False, can_edit=False, can_delete=False)
+        self.assertIn("visit_analytics", {s["tab"] for s in self.screens(self.admin)})
+
     def test_a_row_carries_what_the_hub_needs(self):
         row = next(s for s in self.screens(self.admin) if s["tab"] == "tracking_reports")
         self.assertEqual(row["url_name"], "tracking_reports")

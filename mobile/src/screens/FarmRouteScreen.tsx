@@ -1,11 +1,9 @@
 /**
  * Map & Route — the supervisor's own round, on the phone.
  *
- * Deliberately not the planner. Planning happens at a desk, where there is a
- * filter bar and a keyboard; this is the driving half: where to go next, how
- * far it is, and the two buttons pressed at each farm. The web planner is what
- * lays a round out, and it reaches the phone through the in-app browser when
- * somebody actually wants to re-plan on the road.
+ * Deliberately not the planner (FarmPlannerScreen lays a round out). This is the
+ * driving half: where to go next, how far it is, and the two buttons pressed at
+ * each farm.
  *
  * The map is the smaller half of the screen and the list is the larger, which
  * is the opposite of a consumer navigation app and the right way round here: a
@@ -32,6 +30,7 @@ import { WebView } from "react-native-webview";
 import { durationLabel, FarmRoute, RouteStop, useMyRoute, useRouteActions } from "@/api/farmRoute";
 import { AppIcon } from "@/components/AppIcon";
 import { Card, Screen } from "@/components/ui";
+import { TEARDROP_JS } from "@/domain/mapPin";
 import { makeStyles, radius, spacing, type } from "@/theme";
 
 /** The pins that have somewhere to be drawn. */
@@ -104,28 +103,24 @@ function mapHtml(stops: RouteStop[]): string {
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
   html,body,#m{height:100%;margin:0}
-  .p{border-radius:50%;border:2px solid #fff;color:#fff;font:600 11px sans-serif;
-     display:flex;align-items:center;justify-content:center;
-     box-shadow:0 0 0 1px rgba(0,0,0,.25)}
   .l{background:#fff;border:1px solid #cbd5e1;border-radius:4px;padding:0 4px;
      font:600 11px sans-serif;white-space:nowrap}
 </style></head><body><div id="m"></div><script>
   var pts = ${data};
+  ${TEARDROP_JS}
   var map = L.map('m', { zoomControl: false, attributionControl: false });
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
   var line = pts.map(function (p) { return [p.lat, p.lng]; });
   if (line.length > 1) L.polyline(line, { color: '#2563eb', weight: 4 }).addTo(map);
   pts.forEach(function (p) {
     var colour = !p.farm ? '#16a34a' : p.done ? '#16a34a' : '#2563eb';
-    L.marker([p.lat, p.lng], { icon: L.divIcon({ className: '',
-      html: '<div class="p" style="background:' + colour + ';width:20px;height:20px">' + p.seq + '</div>',
-      iconSize: [20, 20], iconAnchor: [10, 10] }) }).addTo(map);
+    L.marker([p.lat, p.lng], { icon: teardrop(colour, p.seq, 24) }).addTo(map);
     L.marker([p.lat, p.lng], { icon: L.divIcon({ className: '',
       html: '<span class="l">' + p.label + '</span>', iconSize: [0, 0],
-      iconAnchor: [-12, 7] }), interactive: false }).addTo(map);
+      iconAnchor: [-12, 24] }), interactive: false }).addTo(map);
   });
   if (line.length === 1) map.setView(line[0], 13);
-  else if (line.length) map.fitBounds(L.latLngBounds(line), { padding: [24, 24] });
+  else if (line.length) map.fitBounds(L.latLngBounds(line), { padding: [40, 40] });
 </script></body></html>`;
 }
 
@@ -214,7 +209,7 @@ export function FarmRouteScreen() {
           <Text style={styles.emptyTitle}>No round planned</Text>
           <Text style={styles.emptyBody}>
             {data?.message ??
-              "Nothing has been planned for you today. A route is laid out in Map & Route Planner on the web and appears here once it is saved."}
+              "Nothing has been planned for you today. A route is laid out in Map & Route Planner and appears here once it is saved."}
           </Text>
           <Pressable style={styles.secondary} onPress={() => void refetch()}>
             <Text style={styles.secondaryText}>

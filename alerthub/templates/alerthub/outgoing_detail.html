@@ -144,6 +144,23 @@ that could disagree.
       Live read state, straight from each recipient's own notification row.
     </p>
 
+    {% if push %}
+      <div class="ah-note {% if push.errors %}warn{% else %}info{% endif %} mb-2">
+        <i class="fa-solid fa-mobile-screen-button mt-1"></i>
+        <div>
+          {% if push.phones %}
+            Phone push: {{ push.accepted }} of {{ push.phones }} phone{{ push.phones|pluralize }} accepted,
+            {{ push.delivered }} confirmed delivered ({{ push_reached }} of
+            {{ outgoing.recipient_count }} recipient{{ outgoing.recipient_count|pluralize }}).
+            {% if push.pending %}Some are still waiting for an answer; reload in a few minutes.{% endif %}
+            {% if push.errors %}<div>Problem reported: {{ push.errors|join:"; " }}</div>{% endif %}
+          {% else %}
+            Phone push: none of the recipients has the app signed in on a phone.
+          {% endif %}
+        </div>
+      </div>
+    {% endif %}
+
     {% if deliveries %}
       <div class="table-responsive">
         <table class="table ah-table align-middle mb-0">
@@ -151,6 +168,7 @@ that could disagree.
             <tr>
               <th>Recipient</th>
               <th>Delivery</th>
+              {% if push %}<th>Phone</th>{% endif %}
               <th>Read</th>
               <th class="text-end">Read at</th>
             </tr>
@@ -170,6 +188,19 @@ that could disagree.
                     <span class="ah-chip ms-1">{{ row.delivered_channels|join:" · " }}</span>
                   {% endif %}
                 </td>
+                {% if push %}
+                  <td class="ah-nowrap">
+                    {% if row.phone_state == "delivered" %}
+                      <i class="fa-solid fa-circle-check sn-dot-ok"></i> Delivered to phone
+                    {% elif row.phone_state == "sent" %}
+                      <i class="fa-regular fa-clock sn-dot-wait"></i> Sent, not confirmed
+                    {% elif row.phone_state == "failed" %}
+                      <i class="fa-solid fa-circle-xmark text-danger"></i> Not delivered
+                    {% else %}
+                      <span class="text-muted">No phone push</span>
+                    {% endif %}
+                  </td>
+                {% endif %}
                 <td>
                   {% if row.is_read %}
                     <i class="fa-solid fa-circle-check sn-dot-ok"></i> Read

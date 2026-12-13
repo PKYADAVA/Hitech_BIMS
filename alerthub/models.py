@@ -393,6 +393,12 @@ class Notification(models.Model):
         verbose_name = "Notification"
         verbose_name_plural = "Notifications"
 
+    @property
+    def detail_metadata(self) -> dict:
+        """``metadata`` as a reader may see it. "push" is the sender's delivery
+        record (alerthub/push.py) and names other people."""
+        return {k: v for k, v in (self.metadata or {}).items() if k != "push"}
+
     def __str__(self) -> str:
         return f"[{self.priority}] {self.title}"
 

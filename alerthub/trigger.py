@@ -29,9 +29,13 @@ from __future__ import annotations
 
 import hmac
 import logging
+import threading
+from datetime import timedelta
 
 from django.conf import settings
+from django.db import connection
 from django.http import Http404, JsonResponse
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
@@ -40,6 +44,13 @@ logger = logging.getLogger(__name__)
 #: Header the scheduler sends the token in. Not the Authorization header:
 #: this is not a user, and nothing about the request should look like a login.
 TOKEN_HEADER = "HTTP_X_ALERT_SCAN_TOKEN"
+
+#: How late a scheduled message may still go out by itself. Wide, because the
+#: timer that calls this has been seen to run only once or twice a day.
+SCHEDULE_GRACE = timedelta(hours=48)
+
+#: Held while a background run is going, so calls cannot pile up on each other.
+_running = threading.Lock()
 
 
 def _authorised(request) -> bool:
@@ -55,6 +66,10 @@ def _authorised(request) -> bool:
 def run_scan(request):
     """POST /tasks/alert-scan/ — evaluate the active rules once.
 
+    ``?background=1`` answers 202 at once and does the work afterwards, for a
+    timer that will not wait: cron-job.org hangs up after 30 seconds, and a run
+    here has been taking 40 to 55. What it did is then only in the server log.
+
     Returns the same counts the management command prints, so a scheduler's
     log says what happened without anyone opening the app. Runs the scan in
     the request rather than handing it off: there is no worker to hand it to,
@@ -62,13 +77,51 @@ def run_scan(request):
     overlapping the next one costs duplicated work rather than duplicated
     alerts.
     """
-    from .services import scan
-
     if not _authorised(request):
         raise Http404
 
+    if request.GET.get("background") != "1":
+        return JsonResponse(_run())
+
+    started = _running.acquire(blocking=False)
+    if started:
+        threading.Thread(target=_run_in_background, name="alert-scan").start()
+    return JsonResponse({"ok": True, "started": started}, status=202)
+
+
+def _run_in_background() -> None:
+    try:
+        _run()
+    except Exception:
+        logger.exception("background alert scan failed")
+    finally:
+        connection.close()          # a thread's own connection is never closed for it
+        _running.release()
+
+
+def _run() -> dict:
+    """One tick of the clock: due messages, the rules, push receipts, Layer's summary."""
+    from .dispatch import send_due as send_due_messages
+    from .push import check_receipts
+    from .services import scan
+
+    # "Schedule for Later" rides on this clock too. Isolated, like the summary below.
+    scheduled = None
+    try:
+        now = timezone.now()
+        scheduled = len(send_due_messages(now=now, not_before=now - SCHEDULE_GRACE))
+    except Exception:
+        logger.exception("scheduled notifications via trigger failed")
+
     result = scan()
     logger.info("alert scan via trigger: %s", result.summary())
+
+    # What became of earlier pushes, and which phones no longer exist.
+    receipts = None
+    try:
+        receipts = check_receipts()
+    except Exception:
+        logger.exception("push receipts via trigger failed")
 
     # Layer's daily WhatsApp summary rides on the same clock: it sends once a day, when it is due.
     # Isolated, so a problem there can never cost the scan its answer.
@@ -78,13 +131,15 @@ def run_scan(request):
         layer_summary = send_due()
     except Exception:
         logger.exception("layer daily summary via trigger failed")
-    return JsonResponse({
+    return {
         "ok": True,
         "layer_summary": layer_summary,
+        "scheduled_sent": scheduled,
+        "push_receipts": receipts,
         "summary": result.summary(),
         "rules_run": result.rules_run,
         "alerts": result.raised,
         "failed": sorted(set(result.failed)),
         "skipped_unsupported": sorted(set(result.skipped_unsupported)),
         "skipped_no_detector": sorted(set(result.skipped_no_detector)),
-    })
+    }

@@ -367,10 +367,14 @@ class DashboardPanelsView(V1ViewMixin, APIView):
 
 
 def _web_answer(response):
-    """A web page's JSON answer, handed on to the phone."""
+    """A web page's JSON answer, handed on to the phone. A refusal keeps its own sentence, in the
+    shape the app reads."""
     import json
 
-    return Response(json.loads(response.content), status=response.status_code)
+    data, status = json.loads(response.content), response.status_code
+    if status >= 400 and isinstance(data, dict) and data.get("error"):
+        data = {"code": "error", "message": str(data["error"]), "fields": {}}
+    return Response(data, status=status)
 
 
 class _FieldTeamBlock(V1ViewMixin, APIView):

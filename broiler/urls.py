@@ -185,6 +185,8 @@ urlpatterns = [
     path('farm-map-planner/save/', route_planner.farm_route_save,
          name='farm_route_save'),
     # Saved rounds, and the journeys they were driven as.
+    path('farm-routes/today/', route_planner.my_route_today,
+         name='my_route_today'),
     path('farm-routes/', route_planner.route_history, name='route_history'),
     path('farm-route-reports/', route_planner.route_reports, name='route_reports'),
     path('farm-routes/<int:route_id>/', route_planner.route_detail,

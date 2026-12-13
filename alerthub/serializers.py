@@ -7,12 +7,30 @@ has to join two payloads or hold a lookup table that can drift from the server's
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlsplit
 
+from django.urls import Resolver404, resolve
 from rest_framework import serializers
+
+from user.access import URLNAME_TO_TAB, derive_tab
 
 from .constants import (MODULE_ICON, PRIORITY_COLOR, PRIORITY_TONE,
                         SEVERITY_LABEL, STATUS_COLOR, AlertStatus)
 from .models import AlertAction, Notification, NotificationPreference
+
+
+def page_tab(url: str) -> str:
+    """The permission tab of the web page an alert links to; "" when it links nowhere."""
+    if not url:
+        return ""
+    try:
+        name = resolve(urlsplit(url).path).url_name
+    except Resolver404:
+        return ""
+    if not name:
+        return ""
+    derived = derive_tab(name)
+    return URLNAME_TO_TAB.get(name) or (derived[0] if derived else name)
 
 
 class NotificationSerializer(serializers.ModelSerializer):
@@ -36,6 +54,10 @@ class NotificationSerializer(serializers.ModelSerializer):
         source="warehouse.name", read_only=True, default=""
     )
     detail_url = serializers.SerializerMethodField()
+    # The permission tab of the page ``action_url`` opens, so the phone can open
+    # its own screen for it instead of knowing the website's addresses.
+    tab = serializers.SerializerMethodField()
+    metadata = serializers.SerializerMethodField()
     category_label = serializers.CharField(
         source="get_category_display", read_only=True, default=""
     )
@@ -51,11 +73,18 @@ class NotificationSerializer(serializers.ModelSerializer):
             "priority_label", "category", "category_label",
             "tone", "color", "icon", "title", "message",
             "place", "branch_name", "farm_name", "warehouse_name",
-            "object_display", "voucher_no", "action_url", "detail_url",
+            "object_display", "object_label", "object_id", "voucher_no",
+            "action_url", "tab", "detail_url",
             "attachment_url", "attachment_name",
             "measured_value", "threshold_value", "metadata",
             "is_read", "read_at", "created_at",
         ]
+
+    def get_tab(self, obj) -> str:
+        return page_tab(obj.action_url)
+
+    def get_metadata(self, obj) -> dict:
+        return obj.detail_metadata
 
     def get_attachment_url(self, obj) -> str:
         if not obj.attachment:

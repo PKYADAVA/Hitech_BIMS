@@ -33,10 +33,11 @@ export type ModuleStackParams = {
   ReportWebView: { title: string; webReportName: string };
   /**
    * The supervisor's own round for today: the visit order, and the check-in
-   * and check-out at each farm. Planning stays on the web — this is the
-   * driving half. See FarmRouteScreen.
+   * and check-out at each farm. This is the driving half; see FarmRouteScreen.
    */
   FarmRoute: undefined;
+  /** The Farm Map & Route Planner: laying a round out. */
+  FarmPlanner: undefined;
   ManageAccess: undefined;
   /** Bespoke Bird Sale form (sale-type toggle, farm-derived batch/farmer). */
   BirdSaleForm: { mode: "create" | "edit"; row?: Row; propose?: boolean };

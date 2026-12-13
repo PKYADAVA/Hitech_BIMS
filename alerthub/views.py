@@ -22,6 +22,7 @@ from django.utils import timezone
 from .catalog import CATALOG, BY_KEY
 from .constants import Module, Priority, TYPE_DEFAULTS
 from .dispatch import dispatch
+from .push import check_receipts
 from .forms import (
     ATTACHMENT_LABELS, ATTACHMENT_MAX_BYTES,
     AlertRuleForm, ManualNotificationForm, PreferenceForm,
@@ -31,7 +32,7 @@ from .models import (
     OutgoingNotification,
 )
 from .recipients import (
-    delivery_preview, employee_options, farms_for_branches, group_options,
+    delivery_preview, employee_options, farms_for_branches, group_options, with_sender,
     warehouses_for_branches,
 )
 from .scoping import can_see
@@ -469,6 +470,7 @@ def send_notification_recipients(request):
         departments=ids("departments"),
         designations=ids("designations"),
     )
+    employees = with_sender(employees, request.user)
 
     # Only who was actually picked. Defaulting to "everyone the filter offers"
     # was tempting and wrong: the form refuses a send with no recipients, so a
@@ -519,10 +521,24 @@ def outgoing_detail(request, pk):
             .order_by("-is_read", "user__first_name", "user__username")
         )
 
+    push = None
+    if outgoing.notification_id:
+        # Ask now rather than wait for the timer: this page is where someone looks.
+        check_receipts([outgoing.notification_id])
+        outgoing.notification.refresh_from_db(fields=["metadata"])
+        push = (outgoing.notification.metadata or {}).get("push")
+    if push:
+        deliveries = list(deliveries)
+        states = push.get("users") or {}
+        for row in deliveries:
+            row.phone_state = states.get(str(row.user_id), "none")
+
     return render(request, "alerthub/outgoing_detail.html", {
         "active_tab": "send_notification",
         "outgoing": outgoing,
         "deliveries": deliveries,
+        "push": push,
+        "push_reached": sum(1 for s in (push or {}).get("users", {}).values() if s == "delivered"),
     })
 
 

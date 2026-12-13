@@ -319,7 +319,7 @@ class ManualNotificationForm(forms.ModelForm):
 
         reachable = set(
             employee_queryset(self.user).values_list("user_id", flat=True)
-        )
+        ) | {self.user.pk}  # one may always send to oneself
         outside = [u for u in people if u.pk not in reachable]
         if outside:
             names = ", ".join(u.get_full_name() or u.username for u in outside[:3])

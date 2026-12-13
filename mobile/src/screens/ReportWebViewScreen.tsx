@@ -42,8 +42,12 @@ export function ReportWebViewScreen({ route, navigation }: Props) {
   const [webViewError, setWebViewError] = useState(false);
 
   useEffect(() => {
-    ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE);
+    // Turned only once this screen has slid in. A screen still showing when the phone turns
+    // (alerts, search) keeps the sideways size after the report is closed.
+    const turn = setTimeout(
+      () => void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE), 600);
     return () => {
+      clearTimeout(turn);
       ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP);
     };
   }, []);

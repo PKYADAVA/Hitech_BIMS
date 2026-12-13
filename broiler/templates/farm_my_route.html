@@ -1,0 +1,165 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}My Route Today{% endblock %}
+
+{% block css %}
+<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
+<style>
+  .mr-map { height: 380px; border-radius: .5rem; }
+  .mr-pin { line-height: 0; filter: drop-shadow(0 1px 3px rgba(0,0,0,.35));
+            background: none !important; border: none !important; }
+</style>
+{% endblock %}
+
+{% block content %}
+{% include '_subnav.html' with module='broiler_farm_route_planner' active_tab='my_route_today' %}
+
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fas fa-route"></i> My Route Today</div>
+    <div class="page-header-subtitle">The rounds planned for the day, and who has checked in where. Check-in is done on the phone, at the farm.</div>
+  </div>
+  <div class="page-header-right">
+    <a class="btn btn-outline-secondary" href="{% url 'route_history' %}">
+      <i class="fas fa-clock-rotate-left"></i> Route History
+    </a>
+  </div>
+</div>
+
+<form class="card mb-3" method="get">
+  <div class="card-body py-3">
+    <div class="row g-2 align-items-end">
+      <div class="col-md-2">
+        <label class="form-label" for="mr-date">Date</label>
+        <input type="date" class="form-control" id="mr-date" name="date" value="{{ day }}">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="mr-supervisor">Supervisor</label>
+        <select class="form-select" id="mr-supervisor" name="supervisor">
+          <option value="">All</option>
+          {% for s in supervisors %}<option value="{{ s.id }}" {% if supervisor_id == s.id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <button class="btn btn-primary w-100"><i class="fas fa-search"></i> Show</button>
+      </div>
+      {% if rounds %}
+      <div class="col-md-5 text-md-end small text-muted">
+        {{ rounds|length }} route{{ rounds|length|pluralize }} &middot; {{ reached_total }} of {{ farm_total }} farms reached
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</form>
+
+{% if rounds %}
+<div class="card mb-3">
+  <div class="card-body p-2"><div id="mr-map" class="mr-map"></div></div>
+</div>
+
+{% for round in rounds %}
+<div class="card mb-3">
+  <div class="card-header d-flex flex-wrap gap-2 align-items-center">
+    <span class="fw-semibold">{{ round.route.route_no }}</span>
+    <span>{{ round.route.supervisor.name|default:'No supervisor' }}</span>
+    <span class="text-muted">{{ round.route.branch.branch_name|default:'' }}</span>
+    <span class="badge bg-{% if round.route.status == 'completed' %}success{% elif round.route.status == 'started' %}primary{% else %}dark{% endif %}">{{ round.route.get_status_display }}</span>
+    <span class="ms-auto small text-muted">
+      {% if round.route.trip_id %}Trip {{ round.route.trip.trip_no }}{% else %}Trip not started{% endif %}
+      &middot; {{ round.reached }} of {{ round.farm_total }} farms reached
+      &middot; {{ round.route.planned_distance_km }} km{% if round.route.distance_basis == 'straight' %} (estimate){% endif %}
+      &middot; {{ round.route.duration_label }}
+    </span>
+  </div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover table-bordered mb-0 ds-grid">
+        <thead>
+          <tr>
+            <th class="ds-num text-end">#</th><th>Stop</th>
+            <th class="ds-num text-end">Distance</th><th class="ds-num text-end">Total</th>
+            <th class="ds-mid">Checked In</th><th class="ds-mid">Checked Out</th>
+            <th class="ds-num text-end">Minutes</th><th class="ds-mid">State</th>
+            <th class="ds-mid text-center">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in round.stops %}
+          <tr>
+            <td class="ds-num text-end">{{ row.stop.sequence }}</td>
+            <td class="{% if row.is_farm %}fw-semibold{% else %}text-muted{% endif %}">{{ row.label }}</td>
+            <td class="ds-num text-end">{{ row.stop.leg_distance_km }} km</td>
+            <td class="ds-num text-end">{{ row.stop.cumulative_distance_km }} km</td>
+            <td class="ds-mid">{{ row.arrived|date:'H:i'|default:'—' }}</td>
+            <td class="ds-mid">{{ row.left|date:'H:i'|default:'—' }}</td>
+            <td class="ds-num text-end">{{ row.minutes|default_if_none:'—' }}</td>
+            <td class="ds-mid">
+              {% if not row.is_farm %}—
+              {% elif row.state == 'visited' %}<span class="badge bg-success">Visited</span>
+              {% elif row.state == 'here' %}<span class="badge bg-primary">Checked in</span>
+              {% else %}<span class="badge bg-secondary">Pending</span>{% endif %}
+            </td>
+            <td class="ds-mid text-center">
+              {% if row.is_farm and row.stop.latitude is not None and row.stop.longitude is not None %}
+              <a class="btn btn-outline-secondary btn-sm" target="_blank" rel="noopener" title="Directions in Google Maps"
+                 href="https://www.google.com/maps/dir/?api=1&amp;destination={{ row.stop.latitude|stringformat:'f' }},{{ row.stop.longitude|stringformat:'f' }}">
+                <i class="fas fa-location-arrow"></i></a>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endfor %}
+{% else %}
+<div class="card">
+  <div class="card-body text-center text-muted py-5">
+    No round is planned for {% if is_today %}today{% else %}this day{% endif %}.
+    A route is laid out in Map &amp; Route Planner and appears here once it is saved.
+  </div>
+</div>
+{% endif %}
+{{ map_rounds|json_script:"mr-data" }}
+{% endblock %}
+
+{% block js %}
+<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
+<script>
+(function () {
+  var box = document.getElementById("mr-map");
+  if (!box) return;
+  var rounds = JSON.parse(document.getElementById("mr-data").textContent);
+  var map = L.map(box);
+  L.tileLayer(BIMS_MAP.url, { maxZoom: BIMS_MAP.maxZoom, attribution: BIMS_MAP.attribution }).addTo(map);
+  var lineColours = ["#2563eb", "#9333ea", "#ea580c", "#0d9488", "#db2777", "#ca8a04"];
+  // The teardrop of the Map & Route Planner, with the stop number in it.
+  function pin(colour, number) {
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="31" viewBox="0 0 28 36">' +
+      '<path d="M14 0C6.27 0 0 6.27 0 14c0 10.5 14 22 14 22s14-11.5 14-22C28 6.27 21.73 0 14 0z" fill="' + colour + '"/>' +
+      '<circle cx="14" cy="14" r="8" fill="#fff"/><text x="14" y="18" text-anchor="middle" fill="#111827" ' +
+      'font-size="10" font-weight="700" font-family="sans-serif">' + Number(number) + '</text></svg>';
+    return L.divIcon({ className: "mr-pin", html: svg, iconSize: [24, 31], iconAnchor: [12, 31] });
+  }
+  var all = [];
+  rounds.forEach(function (round, index) {
+    var colour = lineColours[index % lineColours.length];
+    var points = round.stops.map(function (s) { return [s.lat, s.lng]; });
+    if (points.length > 1) L.polyline(points, { color: colour, weight: 3 }).addTo(map);
+    round.stops.forEach(function (s) {
+      all.push([s.lat, s.lng]);
+      var fill = s.farm && s.reached ? "#16a34a" : s.farm ? colour : "#475569";
+      var tip = document.createElement("span");
+      tip.textContent = round.route_no + " · " + s.label;
+      L.marker([s.lat, s.lng], { icon: pin(fill, s.seq) }).bindTooltip(tip).addTo(map);
+    });
+  });
+  // Farms a few hundred metres apart would otherwise zoom past the last level the tiles exist at.
+  if (all.length > 1) map.fitBounds(all, { padding: [30, 30], maxZoom: 16 });
+  else if (all.length === 1) map.setView(all[0], 13);
+  else map.setView([22.5, 79], 5);
+})();
+</script>
+{% endblock %}

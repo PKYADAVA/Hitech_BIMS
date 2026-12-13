@@ -388,6 +388,9 @@ layouts open it from the account menu.
                   <i class="fas fa-route"></i>Farm Route Planner
                 </a>
                 <ul class="dropdown-menu">
+                  {% if 'route_history' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'my_route_today' %}" target="_blank" rel="noopener">
+                    <i class="fas fa-route"></i>My Route Today
+                  </a></li>{% endif %}
                   {% if 'farm_map_planner' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'farm_map_planner' %}" target="_blank" rel="noopener">
                     <i class="fas fa-map-location-dot"></i>Map &amp; Route Planner
                   </a></li>{% endif %}

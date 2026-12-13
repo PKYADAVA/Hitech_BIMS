@@ -26,6 +26,8 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
+from notification.models import DeviceToken
+
 from .envelope import EnvelopeJSONRenderer
 from .exceptions import api_exception_handler
 
@@ -147,6 +149,10 @@ class LogoutView(APIView):
                 {"code": "validation_error", "message": "A 'refresh' token is required.", "fields": {}},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        # A signed-out phone must stop receiving this person's alerts.
+        push_token = str(request.data.get("push_token") or "").strip()
+        if push_token:
+            DeviceToken.objects.filter(user=request.user, token=push_token).delete()
         try:
             RefreshToken(token).blacklist()
         except Exception:
@@ -381,10 +387,12 @@ class PermissionsView(APIView):
         # The web pages the phone opens in its browser, for the module hubs to list. Sent by the server
         # so a page added to the list needs no app rebuild; each is here only if its tab is viewable,
         # its Mobile Access row (if the group has one) allows it, and the module showing it is on.
+        # An administrator is not narrowed by Mobile Access, even as a member of a group set up there:
+        # the app shows them every screen of its own, so the pages must not be the one thing missing.
         web_screens = [
             row for row in web_screen_rows()
-            if row["tab"] in tabs and row["tab"] not in gated and row["tab"] not in hidden
-            and (unrestricted or tab_is_mobile_allowed(u, row["tab"]))
+            if row["tab"] in tabs and row["tab"] not in gated
+            and (unrestricted or (row["tab"] not in hidden and tab_is_mobile_allowed(u, row["tab"])))
         ]
 
         return Response({

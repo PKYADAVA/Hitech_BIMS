@@ -62,6 +62,11 @@ export interface AlertNotification {
   farm_name: string;
   warehouse_name: string;
   object_display: string;
+  /** Django "app.Model" and id of the record the alert is about, when there is one. */
+  object_label?: string;
+  object_id?: string;
+  /** Permission tab of the web page the alert links to; absent from an older server. */
+  tab?: string;
   voucher_no: string;
   measured_value: string | null;
   threshold_value: string | null;
@@ -106,6 +111,12 @@ export async function listAlerts(
     next: resp.data.next,
     total: resp.data.count ?? 0,
   };
+}
+
+/** One alert, for the push that was tapped. */
+export async function fetchAlert(id: number): Promise<AlertNotification> {
+  const resp = await http.get<AlertNotification>(`${ALERTS_BASE}/notifications/${id}/`);
+  return resp.data;
 }
 
 /** The badge. Cheap by design — the web bell polls the same endpoint. */
