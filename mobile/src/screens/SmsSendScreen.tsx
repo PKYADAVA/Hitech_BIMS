@@ -11,6 +11,9 @@ import { makeStyles, spacing, type } from "@/theme";
 
 type Props = NativeStackScreenProps<ModuleStackParams, "SmsSend">;
 
+/** "invoice_no" reads as "Invoice No", as the web's send box labels it. */
+const labelFor = (name: string) => name.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+
 export function SmsSendScreen({ route, navigation }: Props) {
   const styles = useStyles();
   const template = route.params.row;
@@ -35,6 +38,11 @@ export function SmsSendScreen({ route, navigation }: Props) {
   const onSend = async () => {
     if (!phone.trim()) {
       Alert.alert("Phone required", "Enter a mobile number to send to.");
+      return;
+    }
+    const blank = placeholders.filter((p) => !vars[p]?.trim());
+    if (blank.length) {
+      Alert.alert("Fill these first", blank.map(labelFor).join(", "));
       return;
     }
     setSending(true);
@@ -70,7 +78,7 @@ export function SmsSendScreen({ route, navigation }: Props) {
         </Card>
 
         <Field
-          label="Mobile number"
+          label="Phone Number *"
           value={phone}
           onChangeText={setPhone}
           placeholder="9876543210"
@@ -84,7 +92,7 @@ export function SmsSendScreen({ route, navigation }: Props) {
         {placeholders.map((p) => (
           <Field
             key={p}
-            label={p}
+            label={`${labelFor(p)} *`}
             value={vars[p] ?? ""}
             onChangeText={(v) => setVars((prev) => ({ ...prev, [p]: v }))}
             placeholder={`Value for {${p}}`}

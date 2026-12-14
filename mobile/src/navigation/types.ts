@@ -25,9 +25,22 @@ export type ModuleStackParams = {
     onDoneGoBack?: boolean;
   };
   SmsSend: { row: Row };
-  /** Browse SMS-eligible documents (every registered source), pick a
-   *  template, multi-select, and send — the phone's SMS Transaction page. */
+  /** The web's Transaction Messaging page: documents, a template, SMS or WhatsApp. */
   SmsTransaction: undefined;
+  /** The web's SMS History and SMS Settings pages. */
+  SmsHistory: undefined;
+  SmsSettings: undefined;
+  /** Add an SMS template, or edit the one in `row`. */
+  SmsTemplateForm: { row?: Row } | undefined;
+  /** The web's WhatsApp History, Settings and Conversations pages. */
+  WhatsappHistory: undefined;
+  WhatsappSettings: undefined;
+  WhatsappConversations: undefined;
+  /** One number's messages. */
+  WhatsappThread: { phone: string; name: string; partyType: string };
+  /** Add a WhatsApp template, or edit the one in `row`; and send the one in `row`. */
+  WhatsappTemplateForm: { row?: Row } | undefined;
+  WhatsappTemplateSend: { row: Row };
   Report: { title: string; path: string };
   /** The same report's full web page, opened in-app — see ReportWebViewScreen. */
   ReportWebView: { title: string; webReportName: string };

@@ -57,7 +57,7 @@ export interface CardView {
 }
 
 export interface PlaceFilter {
-  param: "branch" | "farm" | "warehouse" | "status" | "category";
+  param: "branch" | "farm" | "warehouse" | "status" | "category" | "module";
   label: string;
   all: string;
 }
@@ -185,6 +185,11 @@ export interface HubTool {
   title: string;
   icon: string;
   screen: "ManageAccess" | "SmsTransaction";
+  /** The section it sits in, and the web tab that opens it; without them, Tools. */
+  section?: string;
+  tab?: string;
+  /** Other web tabs any one of which opens it too. */
+  orTabs?: string[];
 }
 
 export interface ModuleConfig {
@@ -1111,29 +1116,45 @@ function smsStatusBadge(r: Row): CardView["badge"] {
   return { label: String(r.status), tone };
 }
 
+/** The names a template fills, as one line. */
+const nameList = (names: unknown) =>
+  Array.isArray(names) && names.length ? names.join(", ") : "none";
+
 const smsResources: ResourceConfig[] = [
   {
     key: "sms-templates",
     module: "sms",
     path: "/sms/templates/",
-    title: "Templates",
+    title: "SMS Templates",
     singular: "SMS Template",
     icon: "message-text",
     accent: S,
     emptyMessage: "No SMS templates found.",
     searchKeys: ["key", "name", "module", "transaction"],
+    // The web list's Module filter.
+    filterOptionsPath: "/sms/template-options",
+    placeFilters: [{ param: "module", label: "Module", all: "All modules" }],
     card: (r) => ({
       title: pick(r, ["name", "key"], `Template #${r.id}`),
-      subtitle: joinParts([pick(r, ["module"]), pick(r, ["transaction"]), pick(r, ["sms_type"])]),
+      subtitle: pick(r, ["key"]),
       badge: activeBadge(r),
+      // The web list's columns.
+      fields: [
+        { label: "Module", value: pick(r, ["module_label", "module"]) },
+        { label: "Transaction", value: pick(r, ["transaction_label"]) || "All / Generic" },
+        { label: "Placeholders", value: nameList(r.placeholders) },
+        { label: "DLT ID", value: pick(r, ["dlt_template_id"]) || "-" },
+        { label: "Updated", value: formatDateTime(r.updated_at) },
+      ],
     }),
   },
   {
     key: "sms-messages",
     module: "sms",
     path: "/sms/messages/",
-    title: "History",
+    title: "SMS History",
     singular: "SMS Message",
+    nativeScreen: "SmsHistory",
     icon: "history",
     accent: S,
     emptyMessage: "No SMS sent yet.",
@@ -1147,7 +1168,6 @@ const smsResources: ResourceConfig[] = [
   {
     key: "whatsapp-templates",
     module: "sms",
-    readOnly: true,
     path: "/whatsapp/templates/",
     title: "WhatsApp Templates",
     singular: "WhatsApp Template",
@@ -1155,10 +1175,21 @@ const smsResources: ResourceConfig[] = [
     accent: S,
     emptyMessage: "No WhatsApp templates found.",
     searchKeys: ["key", "name", "module", "transaction", "template_name"],
+    // The web list's Module filter.
+    filterOptionsPath: "/whatsapp/template-options",
+    placeFilters: [{ param: "module", label: "Module", all: "All modules" }],
     card: (r) => ({
       title: pick(r, ["name", "key"], `Template #${r.id}`),
-      subtitle: joinParts([pick(r, ["module"]), pick(r, ["transaction"]), pick(r, ["template_name"])]),
+      subtitle: pick(r, ["key"]),
       badge: activeBadge(r),
+      // The web list's columns.
+      fields: [
+        { label: "Module", value: pick(r, ["module_label", "module"]) },
+        { label: "Transaction", value: pick(r, ["transaction_label"]) || "All / Generic" },
+        { label: "Meta Template", value: `${pick(r, ["template_name"])} (${pick(r, ["language"])})` },
+        { label: "Parameters", value: nameList(r.parameter_map) },
+        { label: "Updated", value: formatDateTime(r.updated_at) },
+      ],
     }),
   },
   {
@@ -1168,6 +1199,7 @@ const smsResources: ResourceConfig[] = [
     path: "/whatsapp/messages/",
     title: "WhatsApp History",
     singular: "WhatsApp Message",
+    nativeScreen: "WhatsappHistory",
     icon: "history",
     accent: S,
     emptyMessage: "No WhatsApp messages sent yet.",
@@ -1182,8 +1214,9 @@ const smsResources: ResourceConfig[] = [
     key: "sms-settings",
     module: "sms",
     path: "/sms/settings/",
-    title: "Settings",
+    title: "SMS Settings",
     singular: "SMS Settings",
+    nativeScreen: "SmsSettings",
     icon: "cog",
     accent: S,
     emptyMessage: "SMS settings not configured.",
@@ -2465,8 +2498,8 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
   },
   sms: {
     key: "sms",
-    title: "SMS",
-    tagline: "Templates, history & settings",
+    title: "Messaging",
+    tagline: "SMS & WhatsApp",
     icon: "💬",
     color: colors.sms,
     colorLight: colors.smsLight,
@@ -2488,7 +2521,8 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
       },
     ],
     tools: [
-      { key: "sms-transaction", title: "SMS Transaction", icon: "📤", screen: "SmsTransaction" },
+      { key: "sms-transaction", title: "Transaction Messaging", icon: "📤", screen: "SmsTransaction",
+        section: "Transactions", tab: "sms_transaction", orTabs: ["whatsapp_transaction"] },
     ],
   },
   account: {

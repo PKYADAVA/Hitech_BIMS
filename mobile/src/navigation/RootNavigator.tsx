@@ -74,9 +74,18 @@ import { HeaderEnd, searchBack } from "@/components/headerBack";
 import { SearchScreen } from "@/screens/SearchScreen";
 import { SyncCenterScreen } from "@/screens/SyncCenterScreen";
 import { ResourceListScreen } from "@/screens/ResourceListScreen";
+import { SmsHistoryScreen } from "@/screens/SmsHistoryScreen";
 import { SmsSendScreen } from "@/screens/SmsSendScreen";
+import { SmsSettingsScreen } from "@/screens/SmsSettingsScreen";
+import { SmsTemplateFormScreen } from "@/screens/SmsTemplateFormScreen";
 import { SmsTransactionScreen } from "@/screens/SmsTransactionScreen";
 import { SupervisorTripFormScreen } from "@/screens/SupervisorTripFormScreen";
+import { WhatsappConversationsScreen } from "@/screens/WhatsappConversationsScreen";
+import { WhatsappHistoryScreen } from "@/screens/WhatsappHistoryScreen";
+import { WhatsappSettingsScreen } from "@/screens/WhatsappSettingsScreen";
+import { WhatsappTemplateFormScreen } from "@/screens/WhatsappTemplateFormScreen";
+import { WhatsappTemplateSendScreen } from "@/screens/WhatsappTemplateSendScreen";
+import { WhatsappThreadScreen } from "@/screens/WhatsappThreadScreen";
 import { useAuthStore } from "@/store/authStore";
 import { usePermissionsStore } from "@/store/permissionsStore";
 import { colors, shadow, useTheme } from "@/theme";
@@ -158,6 +167,11 @@ const TabbedVoucherListScreen = withSectionTabs(VoucherListScreen);
 const TabbedFarmPlannerScreen = withSectionTabs(FarmPlannerScreen);
 const TabbedTransferChargeListScreen = withSectionTabs(TransferChargeListScreen);
 const TabbedSmsTransactionScreen = withSectionTabs(SmsTransactionScreen);
+const TabbedSmsHistoryScreen = withSectionTabs(SmsHistoryScreen);
+const TabbedSmsSettingsScreen = withSectionTabs(SmsSettingsScreen);
+const TabbedWhatsappHistoryScreen = withSectionTabs(WhatsappHistoryScreen);
+const TabbedWhatsappSettingsScreen = withSectionTabs(WhatsappSettingsScreen);
+const TabbedWhatsappConversationsScreen = withSectionTabs(WhatsappConversationsScreen);
 const TabbedManageAccessScreen = withSectionTabs(ManageAccessScreen);
 
 
@@ -287,6 +301,15 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
       <ModuleStack.Screen name="DocumentForm" component={DocumentFormScreen} />
       <ModuleStack.Screen name="SmsSend" component={SmsSendScreen} />
       <ModuleStack.Screen name="SmsTransaction" component={TabbedSmsTransactionScreen} />
+      <ModuleStack.Screen name="SmsHistory" component={TabbedSmsHistoryScreen} />
+      <ModuleStack.Screen name="SmsSettings" component={TabbedSmsSettingsScreen} />
+      <ModuleStack.Screen name="SmsTemplateForm" component={SmsTemplateFormScreen} />
+      <ModuleStack.Screen name="WhatsappHistory" component={TabbedWhatsappHistoryScreen} />
+      <ModuleStack.Screen name="WhatsappSettings" component={TabbedWhatsappSettingsScreen} />
+      <ModuleStack.Screen name="WhatsappConversations" component={TabbedWhatsappConversationsScreen} />
+      <ModuleStack.Screen name="WhatsappThread" component={WhatsappThreadScreen} />
+      <ModuleStack.Screen name="WhatsappTemplateForm" component={WhatsappTemplateFormScreen} />
+      <ModuleStack.Screen name="WhatsappTemplateSend" component={WhatsappTemplateSendScreen} />
       <ModuleStack.Screen name="Report" component={TabbedReportScreen} />
       <ModuleStack.Screen name="ReportWebView" component={ReportWebViewScreen}
         options={{ headerShown: false }} />

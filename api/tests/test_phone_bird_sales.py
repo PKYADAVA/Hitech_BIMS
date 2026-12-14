@@ -15,6 +15,11 @@ from user.models import GroupTabPermission
 @override_settings(WHATSAPP_ENABLED=True, WHATSAPP_MOCK=True, SMS_MOCK=True)
 class PhoneWhatsappTests(TestCase):
     def setUp(self):
+        # The sender is shared and kept until the saved settings change, so one
+        # built by an earlier test would ignore the settings asked for above.
+        fresh = mock.patch("notification.services.whatsapp_service._default_service", None)
+        fresh.start()
+        self.addCleanup(fresh.stop)
         # The same farm, customer and sale the register's own button tests build.
         _sources.SourceRowTests.setUp(self)
         self.farmer_sale = BirdSale.objects.create(

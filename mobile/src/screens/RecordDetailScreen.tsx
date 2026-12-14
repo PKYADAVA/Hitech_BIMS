@@ -6,7 +6,8 @@ import {
 
 import { MEDIA_BASE_URL } from "@/config";
 import { reviewChangeRequest } from "@/api/changeRequests";
-import { retryMessage } from "@/api/sms";
+import { retryMessage, setTemplateActive } from "@/api/sms";
+import { setWhatsappTemplateActive } from "@/api/whatsapp";
 import { Row } from "@/api/types";
 import { HeaderEnd } from "@/components/headerBack";
 import { PictureViewer } from "@/components/PictureViewer";
@@ -136,8 +137,11 @@ export function RecordDetailScreen({ route, navigation }: Props) {
   const config = RESOURCES[route.params.resourceKey];
   const row: Row = route.params.row;
   const view = config.card(row);
+  const canSendSms = usePermissionsStore((s) => s.canTabAction)("sms_transaction", "add");
+  const canSendWhatsapp = usePermissionsStore((s) => s.canTabAction)("whatsapp_transaction", "add");
+  const isTemplate = config.key === "sms-templates" || config.key === "whatsapp-templates";
   const canEdit =
-    isRecordEditable(config.key) &&
+    (isRecordEditable(config.key) || isTemplate) &&
     usePermissionsStore((s) => s.canResource)(config.key, config.module, "edit");
 
   useLayoutEffect(() => {
@@ -161,6 +165,8 @@ export function RecordDetailScreen({ route, navigation }: Props) {
   // FKs come back as raw ids plus a `<fk>_label` companion (str of the related
   // row). Show the label as the value and hide the standalone `_label` field.
   const valueFor = (k: string, v: unknown): string => {
+    // A list of names, such as a template's parameters, reads as a list.
+    if (Array.isArray(v) && v.length && v.every((x) => typeof x === "string")) return v.join(", ");
     const lbl = row[`${k}_label`];
     return isEmpty(lbl) ? formatValue(k, v) : String(lbl);
   };
@@ -180,6 +186,19 @@ export function RecordDetailScreen({ route, navigation }: Props) {
       Alert.alert("Failed", (e as Error)?.message ?? "Retry failed.");
     } finally {
       setRetrying(false);
+    }
+  };
+
+  // The web list's pause / play button.
+  const onToggleTemplate = async () => {
+    const sms = config.key === "sms-templates";
+    try {
+      await (sms ? setTemplateActive : setWhatsappTemplateActive)(row.id, !row.is_active);
+      queryClient.invalidateQueries({ queryKey: ["list", config.path] });
+      queryClient.invalidateQueries({ queryKey: [sms ? "sms-txn-options" : "wa-txn-options"] });
+      navigation.goBack();
+    } catch (e) {
+      Alert.alert("Failed", (e as Error)?.message ?? "Could not update the template.");
     }
   };
 
@@ -301,8 +320,14 @@ export function RecordDetailScreen({ route, navigation }: Props) {
         </View>
       </View>
 
-      {config.key === "sms-templates" ? (
+      {config.key === "sms-templates" && canSendSms && row.is_active ? (
         <Button title="Send SMS" onPress={() => navigation.navigate("SmsSend", { row })} />
+      ) : null}
+      {config.key === "whatsapp-templates" && canSendWhatsapp && row.is_active ? (
+        <Button title="Send WhatsApp" onPress={() => navigation.navigate("WhatsappTemplateSend", { row })} />
+      ) : null}
+      {isTemplate && canEdit ? (
+        <Button title={row.is_active ? "Deactivate" : "Activate"} variant="ghost" onPress={onToggleTemplate} />
       ) : null}
       {canRetry ? <Button title="Retry send" loading={retrying} onPress={onRetry} /> : null}
       {canReview ? (

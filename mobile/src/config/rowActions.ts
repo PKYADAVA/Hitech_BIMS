@@ -17,7 +17,7 @@ import { RecordAction } from "@/components/RecordCard";
 export type RowActionNavigate = (
   screen: "SupervisorTripForm" | "FarmCaptureFill" | "BirdSalePhotos" | "HatchSettingForm"
     | "SendWhatsapp" | "RecordFiles" | "DocumentPrint" | "ChickSaleForm" | "GeneralPurchaseForm"
-    | "TransactionHistory",
+    | "TransactionHistory" | "SmsSend" | "WhatsappTemplateSend",
   params: {
     row?: Row; ending?: boolean; completing?: boolean; module?: string;
     path?: string; listPath?: string; title?: string; hint?: string;
@@ -35,6 +35,8 @@ export interface RowActionPerms {
   upload?: boolean;
   /** The document type, when the record may be sent on WhatsApp. */
   whatsapp?: string;
+  /** Sending from a message template. */
+  send?: boolean;
   /** Print and Share, on the lists that have a printed document. */
   print?: boolean;
   /** Raising a chick sale, for the challan's Convert. */
@@ -237,6 +239,8 @@ const ACTION_ORDER: Record<string, string[] | undefined> = {
   "sales-customer-debit-notes": UPLOAD_FIRST,
   "sales-customer-credit-notes": UPLOAD_FIRST,
   "inventory-stock-transfers": ["view", "history", "upload", "whatsapp", "edit", "delete"],
+  "sms-templates": ["view", "send", "edit", "toggle", "delete"],
+  "whatsapp-templates": ["view", "send", "edit", "toggle", "delete"],
   "inventory-medicine-transfers": UPLOAD_FIRST,
   "inventory-adjustments": UPLOAD_FIRST,
   "inventory-stock-issues": UPLOAD_FIRST,
@@ -298,8 +302,25 @@ export function extraRowActions(
   row: Row,
   navigate: RowActionNavigate,
   perms: RowActionPerms,
-  handlers?: { clearLocation?: (row: Row) => void; relieve?: (row: Row) => void },
+  handlers?: {
+    clearLocation?: (row: Row) => void; relieve?: (row: Row) => void; toggleActive?: (row: Row) => void;
+  },
 ): RecordAction[] {
+  if (resourceKey === "sms-templates" || resourceKey === "whatsapp-templates") {
+    // The web list's Send and Pause. A paused template is not sent, so Send greys out.
+    const out: RecordAction[] = perms.send ? [{
+      key: "send", label: "Send", icon: "send-outline", disabled: !row.is_active,
+      onPress: () => navigate(resourceKey === "sms-templates" ? "SmsSend" : "WhatsappTemplateSend", { row }),
+    }] : [];
+    if (perms.edit && handlers?.toggleActive) {
+      out.push({
+        key: "toggle", label: row.is_active ? "Pause" : "Activate",
+        icon: row.is_active ? "pause" : "play",
+        onPress: () => handlers.toggleActive!(row),
+      });
+    }
+    return out;
+  }
   if (resourceKey === "hr-employees") {
     // The web list's Relieve: gone once the employee has left.
     return perms.relieve && handlers?.relieve && !row.relieve ? [{

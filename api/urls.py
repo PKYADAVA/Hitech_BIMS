@@ -79,13 +79,30 @@ from notification.api import (
     SmsPartiesView,
     SmsSettingsSerializer,
     SmsTemplateSendView,
-    SmsTransactionDocumentsView,
+    SmsTemplateSerializer,
+    WhatsappTemplateSerializer,
     SmsTransactionPreviewView,
     SmsTransactionSendView,
 )
 from notification.api_phone import (BirdReceiptWhatsappView, BirdSaleWhatsappView,
                                     ChickReceiptWhatsappView, ChickSaleWhatsappView,
                                     DeliveryChallanWhatsappView)
+from notification.api_phone_sms import (SmsHistoryView, SmsSettingsPhoneView,
+                                        SmsSettingsTestView, SmsTemplateOptionsView,
+                                        SmsTransactionDocumentsView, SmsTransactionOptionsView)
+from notification.api_phone_whatsapp import (WhatsappContactCheckView, WhatsappContactsView,
+                                             WhatsappMediaLinkView, WhatsappReplyView,
+                                             WhatsappSettingsPhoneView,
+                                             WhatsappSettingsTestView,
+                                             WhatsappSyncContactView, WhatsappThreadView,
+                                             WhatsappHistoryRefreshAllView,
+                                             WhatsappHistoryRefreshView,
+                                             WhatsappHistoryRetryView, WhatsappHistoryView,
+                                             WhatsappTemplateOptionsView,
+                                             WhatsappTemplateSendView,
+                                             WhatsappTransactionDocumentsView,
+                                             WhatsappTransactionOptionsView,
+                                             WhatsappTransactionSendView)
 from notification.models import (SmsMessage, SmsSettings, SmsTemplate, WhatsappMessage,
                                  WhatsappTemplate)
 from purchase.models import Supplier
@@ -179,7 +196,7 @@ def register_shared(router: DefaultRouter) -> None:
 def register_sms(router: DefaultRouter) -> None:
     """SMS management (notification app): templates, message history, settings."""
     # Templates are fully manageable (create/edit/delete/toggle active).
-    register_model(router, "sms/templates", SmsTemplate,
+    register_model(router, "sms/templates", SmsTemplate, serializer=SmsTemplateSerializer,
                    search_fields=["key", "name", "module", "transaction"],
                    ordering=["module", "name"])
     # History is a read-only log (writes happen via send/retry actions).
@@ -188,10 +205,11 @@ def register_sms(router: DefaultRouter) -> None:
     # Gateway settings — editable; api_key is write-only (never returned on read).
     register_model(router, "sms/settings", SmsSettings, serializer=SmsSettingsSerializer)
 
-    # WhatsApp: read-only on the phone. A template's wording is owned by Meta and its send
-    # mapping is managed on the web page; the history is a log. The gateway's raw reply and
-    # the request context are left out of the log -- the phone only needs who, what, status.
-    register_model(router, "whatsapp/templates", WhatsappTemplate, read_only=True,
+    # WhatsApp: templates are added and edited as on the web page (the wording itself is
+    # owned by Meta); the history is a log. The gateway's raw reply and the request context
+    # are left out of this list -- the History screen asks the web view for them.
+    register_model(router, "whatsapp/templates", WhatsappTemplate,
+                   serializer=WhatsappTemplateSerializer,
                    search_fields=["key", "name", "module", "transaction", "template_name"],
                    ordering=["module", "name"])
     register_model(router, "whatsapp/messages", WhatsappMessage, read_only=True,
@@ -373,6 +391,46 @@ urlpatterns = [
     path("sms/transaction/preview", SmsTransactionPreviewView.as_view(),
          name="sms-transaction-preview"),
     path("sms/transaction/send", SmsTransactionSendView.as_view(), name="sms-transaction-send"),
+    path("sms/transaction/options", SmsTransactionOptionsView.as_view(),
+         name="sms-transaction-options"),
+    path("sms/history", SmsHistoryView.as_view(), name="sms-history"),
+    path("sms/settings-page", SmsSettingsPhoneView.as_view(), name="sms-settings-page"),
+    path("sms/settings-page/test", SmsSettingsTestView.as_view(), name="sms-settings-test"),
+    path("sms/template-options", SmsTemplateOptionsView.as_view(), name="sms-template-options"),
+    # WhatsApp: Transaction Messaging, History and the template form.
+    path("whatsapp/transaction/options", WhatsappTransactionOptionsView.as_view(),
+         name="whatsapp-transaction-options"),
+    path("whatsapp/transaction/documents", WhatsappTransactionDocumentsView.as_view(),
+         name="whatsapp-transaction-documents"),
+    path("whatsapp/transaction/send", WhatsappTransactionSendView.as_view(),
+         name="whatsapp-transaction-send"),
+    path("whatsapp/contact-check", WhatsappContactCheckView.as_view(),
+         name="whatsapp-contact-check"),
+    path("whatsapp/history", WhatsappHistoryView.as_view(), name="whatsapp-history"),
+    path("whatsapp/history/refresh-status", WhatsappHistoryRefreshAllView.as_view(),
+         name="whatsapp-history-refresh-all"),
+    path("whatsapp/history/<int:pk>/refresh-status", WhatsappHistoryRefreshView.as_view(),
+         name="whatsapp-history-refresh"),
+    path("whatsapp/history/<int:pk>/retry", WhatsappHistoryRetryView.as_view(),
+         name="whatsapp-history-retry"),
+    path("whatsapp/template-options", WhatsappTemplateOptionsView.as_view(),
+         name="whatsapp-template-options"),
+    path("whatsapp/templates/<int:pk>/send", WhatsappTemplateSendView.as_view(),
+         name="whatsapp-template-send"),
+    path("whatsapp/settings-page", WhatsappSettingsPhoneView.as_view(),
+         name="whatsapp-settings-page"),
+    path("whatsapp/settings-page/test", WhatsappSettingsTestView.as_view(),
+         name="whatsapp-settings-test"),
+    path("whatsapp/conversations/contacts", WhatsappContactsView.as_view(),
+         name="whatsapp-contacts"),
+    path("whatsapp/conversations/thread", WhatsappThreadView.as_view(),
+         name="whatsapp-thread"),
+    path("whatsapp/conversations/media", WhatsappMediaLinkView.as_view(),
+         name="whatsapp-media"),
+    path("whatsapp/conversations/reply", WhatsappReplyView.as_view(),
+         name="whatsapp-reply"),
+    path("whatsapp/conversations/sync-contact", WhatsappSyncContactView.as_view(),
+         name="whatsapp-sync-contact"),
     # Push notifications: device registration + a user-triggered test.
     path("devices/register", DeviceRegisterView.as_view(), name="device-register"),
     path("devices/test", DeviceTestView.as_view(), name="device-test"),

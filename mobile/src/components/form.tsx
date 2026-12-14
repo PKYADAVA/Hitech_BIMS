@@ -201,12 +201,15 @@ export function FormControl({
 }
 
 /** A filter's trigger: a small label over its value, short enough to sit two across. */
-function FilterBox({ label, text, onPress }: { label: string; text: string; onPress: () => void }) {
+function FilterBox({ label, text, onPress, disabled }: {
+  label: string; text: string; onPress: () => void; disabled?: boolean;
+}) {
   const { colors } = useTheme();
   const styles = useStyles();
   return (
     <Pressable
-      style={styles.filterBox}
+      style={[styles.filterBox, disabled && styles.inputDisabled]}
+      disabled={disabled}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${label}: ${text}`}
@@ -335,7 +338,8 @@ function SelectControl({
           form should show what it is going to ask for, and the placeholder
           says what has to happen first. */}
       {field.filter ? (
-        <FilterBox label={field.label} text={selectedLabel || field.placeholder || "All"} onPress={() => setOpen(true)} />
+        <FilterBox label={field.label} text={selectedLabel || field.placeholder || "All"} disabled={field.disabled}
+          onPress={() => setOpen(true)} />
       ) : (
         <Pressable
           style={[styles.input, field.disabled && styles.inputDisabled]}
