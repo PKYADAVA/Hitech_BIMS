@@ -112,6 +112,8 @@ INSTALLED_APPS = [
     "alerthub",
     # Whole-ERP database backups, and the pause on entries that goes with one.
     "databackup",
+    # Signed-in devices, sessions, sign-in rules and the device policy.
+    "security",
     "rest_framework",
     "rest_framework_simplejwt.token_blacklist",
     "drf_spectacular",
@@ -135,6 +137,8 @@ MIDDLEWARE = [
     # request.user is populated. See alerts/middleware.py.
     "alerts.middleware.AlertContextMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # Each signed-in browser is a session an administrator can end (security app).
+    "security.middleware.SecuritySessionMiddleware",
     # Holds the pause on entries while a backup runs (databackup/pause.py). Inside
     # the session middleware, so signing-in state is still saved; ahead of the
     # rest, so that a refused save reaches nothing else.
@@ -723,7 +727,8 @@ X_FRAME_OPTIONS = "DENY"
 # these globals do not change the alerts API's response shape.
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        # JWT, checked against the session the token came from (security app).
+        "security.auth.DeviceJWTAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [

@@ -52,6 +52,11 @@ export type ModuleStackParams = {
   /** The Farm Map & Route Planner: laying a round out. */
   FarmPlanner: undefined;
   ManageAccess: undefined;
+  /** The web's Security & Access tabs, and one device opened from the first. */
+  SecurityDevices: undefined;
+  SecurityDevice: { id: number };
+  SecurityRules: undefined;
+  SecurityPolicy: undefined;
   /** Bespoke Bird Sale form (sale-type toggle, farm-derived batch/farmer). */
   BirdSaleForm: { mode: "create" | "edit"; row?: Row; propose?: boolean };
   /** Add photo evidence to a lifting that is already filed — adds only. */

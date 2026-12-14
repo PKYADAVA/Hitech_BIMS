@@ -1,0 +1,67 @@
+<div class="card sec-card">
+  <div class="card-body">
+    <div class="d-flex flex-wrap gap-2 sec-toolbar mb-3">
+      <input type="search" class="form-control" id="search" placeholder="Search user or employee" aria-label="Search">
+      <select class="form-select" id="only" aria-label="Show">
+        <option value="">All users</option><option value="ruled">With a rule</option><option value="locked">Locked to a phone</option>
+      </select>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-hover sec-table sec-actions">
+        <thead><tr><th>User</th><th>Employee</th><th>Lock to One Phone</th><th>Locked Device</th><th>App Only</th>
+          <th>Web Only</th><th>Maximum Devices</th><th>Approval Required</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody id="ruleRows"></tbody>
+      </table>
+    </div>
+    <div class="d-flex align-items-center gap-2" id="pager"></div>
+  </div>
+</div>
+
+<div class="modal fade" id="ruleModal" tabindex="-1" aria-labelledby="ruleTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <form class="modal-content" id="ruleForm" novalidate>
+      <div class="modal-header">
+        <h6 class="modal-title" id="ruleTitle">Sign-in rule</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-danger py-2 d-none" id="ruleError"></div>
+        <div class="form-check form-switch mb-2">
+          <input class="form-check-input" type="checkbox" id="is_enabled">
+          <label class="form-check-label" for="is_enabled">Rule is enabled</label>
+        </div>
+        <div class="form-check form-switch">
+          <input class="form-check-input" type="checkbox" id="lock_to_one_phone">
+          <label class="form-check-label" for="lock_to_one_phone">Lock to one phone</label>
+        </div>
+        <div class="ms-4 mb-2" id="lockBox">
+          <label class="form-label small mb-1" for="locked_device_id">Locked phone</label>
+          <select class="form-select form-select-sm" id="locked_device_id"></select>
+          <button type="button" class="btn btn-sm btn-outline-secondary mt-1 d-none" id="release">Release this phone</button>
+        </div>
+        <div class="form-check form-switch">
+          <input class="form-check-input" type="checkbox" id="app_only">
+          <label class="form-check-label" for="app_only">App only (no website)</label>
+        </div>
+        <div class="form-check form-switch mb-2">
+          <input class="form-check-input" type="checkbox" id="web_only">
+          <label class="form-check-label" for="web_only">Web only (no app)</label>
+        </div>
+        <div class="mb-2">
+          <label class="form-label mb-1" for="max_devices">Maximum phones</label>
+          <input type="number" class="form-control" id="max_devices" min="0" max="50">
+          <div class="form-text" id="maxHelp"></div>
+        </div>
+        <div class="form-check form-switch">
+          <input class="form-check-input" type="checkbox" id="require_approval">
+          <label class="form-check-label" for="require_approval">New devices need approval</label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-danger me-auto" id="reset">Reset</button>
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </div>
+</div>

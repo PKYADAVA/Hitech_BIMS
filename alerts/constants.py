@@ -110,6 +110,7 @@ DEFAULT_IGNORE_FIELDS: frozenset[str] = frozenset(
 # admin log, content types, or the alert tables themselves (infinite loop).
 DEFAULT_IGNORE_APP_LABELS: frozenset[str] = frozenset(
     {
+        "security",
         "admin",
         "auth",  # Permission/Group rows are noisy; User is registered explicitly.
         "contenttypes",

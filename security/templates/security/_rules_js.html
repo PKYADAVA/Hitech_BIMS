@@ -1,0 +1,106 @@
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const {esc, badge} = Sec;
+  const td = (label, html) => `<td data-label="${label}">${html}</td>`;
+  const yes = (on) => on ? '<i class="fas fa-check text-primary" title="Yes"></i>' : '—';
+  const rows = new Map();
+  let editing = null;
+
+  function row(r) {
+    rows.set(r.user_id, r);
+    const locked = !r.lock_to_one_phone ? '—'
+      : (r.locked_device ? esc(r.locked_device) : '<span class="text-muted">Next sign-in</span>');
+    const status = !r.has_rule ? badge('No rule', 'unknown')
+      : (r.is_enabled ? badge('Enabled', 'active') : badge('Disabled', 'revoked'));
+    const toggle = r.has_rule ? `<button type="button" class="btn btn-sm btn-outline-secondary ms-1" data-toggle-rule="${r.user_id}">
+      ${r.is_enabled ? 'Disable' : 'Enable'}</button>` : '';
+    return `<tr>${td('User', esc(r.username))}${td('Employee', esc(r.employee) || '—')}
+      ${td('Lock to One Phone', yes(r.lock_to_one_phone))}${td('Locked Device', locked)}
+      ${td('App Only', yes(r.app_only))}${td('Web Only', yes(r.web_only))}
+      ${td('Maximum Devices', r.max_devices === null ? (r.default_max_devices ? r.default_max_devices + ' (default)' : 'No limit') : (r.max_devices || 'No limit'))}
+      ${td('Approval Required', yes(r.require_approval))}${td('Status', status)}
+      ${td('Action', `<button type="button" class="btn btn-sm btn-outline-primary" data-edit="${r.user_id}">${r.has_rule ? 'Edit' : 'Add'}</button>${toggle}`)}</tr>`;
+  }
+
+  const table = Sec.table({body: $('ruleRows'), pager: $('pager'), path: () => 'signin-rules', row,
+    params: () => ({search: $('search').value, only: $('only').value}), empty: 'No user matches.'});
+  const modal = () => bootstrap.Modal.getOrCreateInstance($('ruleModal'));
+  const CHECKS = ['is_enabled', 'lock_to_one_phone', 'app_only', 'web_only', 'require_approval'];
+
+  function open(r) {
+    editing = r;
+    $('ruleTitle').textContent = 'Sign-in rule: ' + r.username;
+    $('ruleError').classList.add('d-none');
+    CHECKS.forEach((name) => $(name).checked = r[name]);
+    $('max_devices').value = r.max_devices === null ? '' : r.max_devices;
+    $('maxHelp').textContent = 'Leave empty to follow the policy (' + (r.default_max_devices || 'no limit') + '). 0 means no limit.';
+    const phones = r.phones.map((p) => `<option value="${p.id}" ${p.id === r.locked_device_id ? 'selected' : ''}>${esc(p.name)}</option>`);
+    $('locked_device_id').innerHTML = `<option value="">${r.locked_device_id ? 'Keep as it is' : 'The next phone to sign in'}</option>` + phones.join('');
+    $('release').classList.toggle('d-none', !r.locked_device_id);
+    $('app_only').disabled = r.protected || r.user_id === Sec.context.me;
+    lockBox();
+    modal().show();
+  }
+  const lockBox = () => $('lockBox').classList.toggle('d-none', !$('lock_to_one_phone').checked);
+  $('lock_to_one_phone').onchange = lockBox;
+  // A problem that was pointed out goes away as soon as the form is touched again.
+  $('ruleForm').addEventListener('input', () => $('ruleError').classList.add('d-none'));
+
+  async function save(values, done) {
+    try {
+      await Sec.call('signin-rules/' + editing.user_id, 'PUT', values);
+      modal().hide();
+      Sec.toast(done);
+      table.load(); Sec.loadKpis();
+    } catch (error) {
+      $('ruleError').textContent = error.message;
+      $('ruleError').classList.remove('d-none');
+    }
+  }
+
+  const values = () => {
+    const out = {};
+    CHECKS.forEach((name) => out[name] = $(name).checked);
+    out.max_devices = $('max_devices').value === '' ? null : Number($('max_devices').value);
+    if ($('locked_device_id').value) out.locked_device_id = Number($('locked_device_id').value);
+    return out;
+  };
+
+  $('ruleForm').onsubmit = (event) => {
+    event.preventDefault();
+    if ($('app_only').checked && $('web_only').checked) {
+      $('ruleError').textContent = 'Choose App only or Web only, not both: together they shut the user out.';
+      $('ruleError').classList.remove('d-none');
+      return;
+    }
+    save(values(), 'Rule saved for ' + editing.username + '.');
+  };
+  $('release').onclick = async () => {
+    modal().hide();
+    if (await Sec.confirm('Release phone', `${editing.username}'s phones are signed out, and the next one to sign in takes the lock.`)) {
+      save({release: true}, 'Phone released.');
+    }
+  };
+  $('reset').onclick = async () => {
+    modal().hide();
+    if (!await Sec.confirm('Reset rule', `Remove every limit set for ${editing.username}?`)) return;
+    try { await Sec.call('signin-rules/' + editing.user_id, 'DELETE'); Sec.toast('Rule removed.'); table.load(); Sec.loadKpis(); }
+    catch (error) { Sec.toast(error.message, true); }
+  };
+
+  $('ruleRows').addEventListener('click', async (event) => {
+    const edit = event.target.closest('[data-edit]');
+    if (edit) return open(rows.get(Number(edit.dataset.edit)));
+    const toggle = event.target.closest('[data-toggle-rule]');
+    if (!toggle) return;
+    const r = rows.get(Number(toggle.dataset.toggleRule));
+    if (!await Sec.confirm(r.is_enabled ? 'Disable rule' : 'Enable rule', `${r.is_enabled ? 'Stop applying' : 'Apply'} the rule for ${r.username}?`)) return;
+    try { await Sec.call('signin-rules/' + r.user_id, 'PUT', {is_enabled: !r.is_enabled}); Sec.toast('Saved.'); table.load(); Sec.loadKpis(); }
+    catch (error) { Sec.toast(error.message, true); }
+  });
+  $('search').oninput = Sec.debounce(() => table.first());
+  $('only').onchange = () => table.first();
+  table.first();
+})();
+</script>

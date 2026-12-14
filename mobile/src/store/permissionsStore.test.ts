@@ -195,3 +195,51 @@ describe("reset", () => {
     expect(store().tabActions).toEqual({});
   });
 });
+
+describe("starting up with no signal", () => {
+  it("uses what the server last said instead of opening everything", async () => {
+    fetchPermissions.mockResolvedValueOnce(payload({ nav_groups: ["only_this"] }));
+    await store().load();
+    usePermissionsStore.setState({ loaded: false, navGroups: new Set() }); // a fresh process
+    fetchPermissions.mockRejectedValueOnce(new Error("Network Error"));
+    await store().load();
+    expect(store().unrestricted).toBe(false);
+    expect([...store().navGroups]).toEqual(["only_this"]);
+  });
+
+  it("forgets it at sign-out", async () => {
+    fetchPermissions.mockResolvedValueOnce(payload({ nav_groups: ["only_this"] }));
+    await store().load();
+    store().reset();
+    fetchPermissions.mockRejectedValueOnce(new Error("Network Error"));
+    await store().load();
+    expect(store().unrestricted).toBe(true);
+  });
+});
+
+describe("the device and session screens", () => {
+  it("are not offered before the server has answered", () => {
+    expect(store().canTab("signed_in_devices")).toBe(false);
+    expect(store().canTab("broiler_farm")).toBe(true);
+  });
+
+  it("stay hidden when the server could not be asked", async () => {
+    fetchPermissions.mockRejectedValue(new Error("Network Error"));
+    await store().load();
+    expect(store().canTab("sign_in_rules")).toBe(false);
+    expect(store().canTab("device_policy")).toBe(false);
+  });
+
+  it("open for whoever the server names", async () => {
+    fetchPermissions.mockResolvedValue(payload({ tabs: ["signed_in_devices"] }));
+    await store().load();
+    expect(store().canTab("signed_in_devices")).toBe(true);
+    expect(store().canTab("device_policy")).toBe(false);
+  });
+
+  it("open for an owner", async () => {
+    fetchPermissions.mockResolvedValue(payload({ unrestricted: true }));
+    await store().load();
+    expect(store().canTab("device_policy")).toBe(true);
+  });
+});

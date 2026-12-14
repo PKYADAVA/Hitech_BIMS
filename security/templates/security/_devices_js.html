@@ -1,0 +1,189 @@
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const {esc, badge, can} = Sec;
+  const td = (label, html) => `<td data-label="${label}">${html}</td>`;
+  const views = {
+    sessions: can('sessions.view'), devices: can('devices.view') || can('devices.approve'),
+    history: can('audit.view'), audit: can('audit.view'),
+  };
+  let view = null;
+
+  const EVENTS = {login: 'Signed in', failed: 'Failed sign-in', refused: 'Refused', logout: 'Signed out',
+                  forced_logout: 'Signed out by someone', expired: 'Expired', registered: 'New device'};
+
+  // What can be done to the device behind a row, given its status and the viewer's permissions.
+  function deviceActions(id, status, trusted, own) {
+    const items = [];
+    const item = (action, label, tone) => items.push(
+      `<li><button type="button" class="dropdown-item ${tone || ''}" data-act="${action}" data-device="${id}">${label}</button></li>`);
+    if (!id) return items;
+    item('details', 'View Details');
+    if (can('audit.view')) item('history', 'View Login History');
+    if (status === 'pending') {
+      if (can('devices.approve')) { item('approve', 'Approve Device'); item('reject', 'Reject Device', 'text-danger'); }
+    } else if (status !== 'approved' && can('devices.approve')) {
+      item('approve', status === 'blocked' ? 'Unblock Device' : 'Approve Device');
+    }
+    if (status === 'approved' && can('devices.trust')) item(trusted ? 'untrust' : 'trust', trusted ? 'Remove Trust' : 'Mark as Trusted');
+    if (!own && status !== 'blocked' && can('devices.block')) item('block', 'Block Device', 'text-danger');
+    if (!own && status !== 'revoked' && can('devices.revoke')) item('revoke', 'Revoke Device', 'text-danger');
+    return items;
+  }
+
+  const menu = (items) => items.length ? `<div class="dropdown">
+      <button type="button" class="btn btn-sm btn-outline-primary dropdown-toggle" data-bs-toggle="dropdown"
+              data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false">Actions</button>
+      <ul class="dropdown-menu dropdown-menu-end">${items.join('')}</ul></div>` : '';
+
+  function sessionRow(r) {
+    const items = deviceActions(r.device_id, r.device_status, r.is_trusted, r.current);
+    if (r.status === 'active' && can('sessions.logout') && !r.current) {
+      items.unshift(`<li><button type="button" class="dropdown-item text-danger" data-act="signout" data-session="${r.id}">Sign Out</button></li>`);
+    }
+    const check = r.status === 'active' && !r.current && can('sessions.logout')
+      ? `<input type="checkbox" class="form-check-input sel" value="${r.id}" aria-label="Select ${esc(r.username)}">` : '';
+    return `<tr>${td('Select', check)}
+      ${td('User', esc(r.username) + (r.current ? ' <span class="badge bg-info text-dark">This one</span>' : ''))}
+      ${td('Employee', esc(r.employee) || '—')}${td('Device Name', esc(r.device_name) || '—')}
+      ${td('Device Model', esc(r.device_model) || '—')}${td('Operating System', esc(r.os) || '—')}
+      ${td('Browser/App', esc(r.client))}${td('App Version', esc(r.app_version) || '—')}
+      ${td('Signed-in On', esc(r.login_at))}${td('Last Used', esc(r.last_activity_at))}
+      ${td('IP Address', esc(r.ip_address) || '—')}${td('Location', esc(r.location) || '—')}
+      ${td('Trust', badge(r.trust))}${td('Session', badge(r.status_label, r.status))}
+      ${td('Actions', menu(items))}</tr>`;
+  }
+
+  function deviceRow(r) {
+    return `<tr>${td('User', esc(r.username))}${td('Employee', esc(r.employee) || '—')}
+      ${td('Device Name', esc(r.device_name) || '—')}${td('Device Model', esc(r.device_model) || '—')}
+      ${td('Type', r.platform === 'web' ? 'Browser' : 'Phone')}${td('App Version', esc(r.app_version) || '—')}
+      ${td('Registered On', esc(r.registered_at))}${td('Last Seen', esc(r.last_seen_at))}
+      ${td('Status', badge(r.status_label, r.is_trusted ? 'trusted' : r.status)
+           + (r.locked ? ' <span class="badge bg-warning text-dark"><i class="fas fa-lock"></i> Locked</span>' : ''))}
+      ${td('Sessions', r.active_sessions)}
+      ${td('Actions', menu(deviceActions(r.id, r.status, r.is_trusted, r.current)))}</tr>`;
+  }
+
+  const historyRow = (r) => `<tr>${td('Time', esc(r.time))}${td('User', esc(r.username))}
+    ${td('Event', esc(EVENTS[r.event] || r.event))}${td('From', r.login_type === 'web' ? 'Web' : 'App')}
+    ${td('IP Address', esc(r.ip_address) || '—')}${td('Details', esc(r.details))}</tr>`;
+  const auditRow = (r) => `<tr>${td('Time', esc(r.time))}${td('Done by', esc(r.by))}${td('User', esc(r.user))}
+    ${td('Action', esc(r.action.replace(/_/g, ' ')))}${td('Before', esc(r.old))}${td('After', esc(r.new))}
+    ${td('IP Address', esc(r.ip_address) || '—')}</tr>`;
+
+  const sessionParams = () => ({search: $('search').value, channel: $('channel').value,
+    state: $('state').value, trust: $('trust').value, sort: $('sort').value});
+  // What each view shows, so that its file holds the same rows.
+  const PATHS = {sessions: 'sessions', devices: 'devices', history: 'login-history', audit: 'audit-logs'};
+  const PARAMS = {sessions: sessionParams,
+    devices: () => ({search: $('search').value, platform: $('channel').value, status: $('status').value}),
+    history: () => ({search: $('search').value}), audit: () => ({search: $('search').value})};
+  const tables = {
+    sessions: Sec.table({body: $('sessionRows'), pager: $('pager'), path: () => PATHS.sessions, params: PARAMS.sessions,
+      row: sessionRow, empty: 'No session matches.', after: () => { $('selectAll').checked = false; }}),
+    devices: Sec.table({body: $('deviceRows'), pager: $('pager'), path: () => 'devices', row: deviceRow,
+      params: PARAMS.devices, empty: 'No device matches.'}),
+    history: Sec.table({body: $('historyRows'), pager: $('pager'), path: () => 'login-history', row: historyRow,
+      params: PARAMS.history, empty: 'Nothing recorded yet.'}),
+    audit: Sec.table({body: $('auditRows'), pager: $('pager'), path: () => 'audit-logs', row: auditRow,
+      params: PARAMS.audit, empty: 'Nothing recorded yet.'}),
+  };
+
+  function show(name) {
+    view = name;
+    document.querySelectorAll('#views [data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
+    document.querySelectorAll('[data-view-table]').forEach((el) => el.classList.toggle('d-none', el.dataset.viewTable !== name));
+    document.querySelectorAll('[data-for]').forEach((el) => el.classList.toggle('d-none', !el.dataset.for.split(' ').includes(name)));
+    $('signOutSelected').classList.toggle('d-none', !(name === 'sessions' && can('sessions.logout')));
+    $('signOutAll').classList.toggle('d-none', !(name === 'sessions' && can('sessions.logout_all')));
+    tables[name].first();
+  }
+
+  const reload = () => { tables[view].load(); Sec.loadKpis(); };
+
+  async function run(promise, done) {
+    try { await promise; Sec.toast(done); reload(); } catch (error) { Sec.toast(error.message, true); }
+  }
+
+  async function openDetails(id, historyOnly) {
+    const panel = bootstrap.Offcanvas.getOrCreateInstance($('details'));
+    $('detailsTitle').textContent = historyOnly ? 'Login history' : 'Device details';
+    $('detailsBody').innerHTML = '<div class="sec-state"><div class="spinner-border spinner-border-sm"></div></div>';
+    panel.show();
+    try {
+      const d = await Sec.call('devices/' + id);
+      const line = (label, value) => `<dt class="col-5 text-muted fw-normal">${label}</dt><dd class="col-7">${value}</dd>`;
+      const info = historyOnly ? '' : `<dl class="row mb-3">
+        ${line('User', esc(d.username))}${line('Employee', esc(d.employee) || '—')}
+        ${line('Device', esc(d.device_name) || '—')}${line('Model', esc(d.device_model) || '—')}
+        ${line('Operating system', esc(d.os_version) || '—')}${line('App version', esc(d.app_version) || '—')}
+        ${line('Status', badge(d.status_label, d.is_trusted ? 'trusted' : d.status))}
+        ${line('Push alerts', d.platform === 'web' ? '—' : (d.push ? 'On' : 'Off'))}
+        ${line('Registered on', esc(d.registered_at))}${line('Last seen', esc(d.last_seen_at))}</dl>
+        <h6>Recent sessions</h6><ul class="list-group mb-3">${d.sessions.map((s) => `<li class="list-group-item d-flex justify-content-between align-items-center">
+          <span>${esc(s.login_at)}<br><small class="text-muted">${esc(s.ip_address)} ${esc(s.reason)}</small></span>
+          ${badge(s.status_label, s.status)}</li>`).join('') || '<li class="list-group-item text-muted">None</li>'}</ul>`;
+      const history = d.history ? `<h6>History</h6><ul class="list-group">${d.history.map((h) => `<li class="list-group-item">
+        <b>${esc(EVENTS[h.event] || h.event)}</b> <small class="text-muted">${esc(h.time)} ${esc(h.ip_address)}</small>
+        <br><small>${esc(h.details)}</small></li>`).join('') || '<li class="list-group-item text-muted">None</li>'}</ul>` : '';
+      $('detailsBody').innerHTML = info + history;
+    } catch (error) {
+      $('detailsBody').innerHTML = `<div class="sec-state text-danger">${esc(error.message)}</div>`;
+    }
+  }
+
+  document.addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-act]');
+    if (!button) return;
+    const action = button.dataset.act, device = Number(button.dataset.device);
+    if (action === 'details' || action === 'history') return openDetails(device, action === 'history');
+    if (action === 'signout') {
+      if (await Sec.confirm('Sign out', 'This person will have to sign in again on that device.')) {
+        run(Sec.call('sessions/revoke', 'POST', {session_ids: [Number(button.dataset.session)]}), 'Signed out.');
+      }
+      return;
+    }
+    const asks = {
+      approve: ['Approve device', 'This device will be able to sign in.'],
+      reject: ['Reject device', 'This device will not be let in.'],
+      block: ['Block device', 'It is signed out at once and cannot sign in again, even after reinstalling the app.'],
+      revoke: ['Revoke device', 'It is signed out and has to be approved again before it can be used.'],
+      trust: ['Mark as trusted', 'Trust this device?'],
+      untrust: ['Remove trust', 'This device will no longer be trusted.'],
+    }[action];
+    const answer = await Sec.confirm(asks[0], asks[1], {reason: action === 'reject'});
+    if (!answer) return;
+    const trust = action === 'trust' || action === 'untrust';
+    run(Sec.call('devices/' + (trust ? 'trust' : action), 'POST',
+      {device_id: device, reason: answer.reason, trusted: action === 'trust'}), 'Done.');
+  });
+
+  $('selectAll').onchange = (e) => document.querySelectorAll('.sel').forEach((c) => c.checked = e.target.checked);
+  $('signOutSelected').onclick = async () => {
+    const ids = [...document.querySelectorAll('.sel:checked')].map((c) => Number(c.value));
+    if (!ids.length) return Sec.toast('Tick the sessions first.', true);
+    if (await Sec.confirm('Force logout', `Sign out ${ids.length} selected session(s)?`)) {
+      run(Sec.call('sessions/revoke', 'POST', {session_ids: ids}), 'Signed out.');
+    }
+  };
+  $('signOutAll').onclick = async () => {
+    if (await Sec.confirm('Force logout all', 'Sign out everyone, on every device, except you here? People working now will have to sign in again.')) {
+      run(Sec.call('sessions/revoke-all', 'POST', {}), 'Everyone else is signed out.');
+    }
+  };
+  $('export').onclick = (e) => {
+    e.preventDefault();
+    window.location = `/api/security/${PATHS[view]}/export?` + new URLSearchParams(PARAMS[view]()).toString();
+  };
+  $('refresh').onclick = reload;
+  $('search').oninput = Sec.debounce(() => tables[view].first());
+  ['channel', 'state', 'trust', 'status', 'sort'].forEach((id) => $(id).onchange = () => tables[view].first());
+  document.querySelectorAll('#views [data-view]').forEach((b) => {
+    if (!views[b.dataset.view]) b.closest('li').remove();
+    else b.onclick = () => show(b.dataset.view);
+  });
+  const first = Object.keys(views).find((name) => views[name]);
+  if (first) show(first);
+})();
+</script>

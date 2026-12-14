@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
 
 import {
@@ -5,6 +6,7 @@ import {
   fetchPermissions,
   ModuleActions,
   MODULE_NAV,
+  Permissions,
   RESOURCE_TABS,
   TabActions,
 } from "@/api/permissions";
@@ -24,6 +26,8 @@ interface PermState {
   /** Registers the server says this user may print from. */
   printTabs: string[];
   loaded: boolean;
+  /** Nothing was heard from the server, so everything is being allowed on a guess. */
+  assumed: boolean;
   load: () => Promise<void>;
   /** Re-read permissions, keeping the last known answer on failure. */
   refresh: () => Promise<void>;
@@ -58,6 +62,38 @@ interface PermState {
   canUpload: (resourceKey: string) => boolean;
 }
 
+/** The device and session screens: for administrators, so offered once the server says so, never on a guess. */
+const GRANTED_ONLY = new Set(["signed_in_devices", "sign_in_rules", "device_policy"]);
+
+/** The last answer from the server, for starting up with no signal. */
+const SAVED = "bims.permissions";
+
+const remember = (p: Permissions) => AsyncStorage.setItem(SAVED, JSON.stringify(p)).catch(() => {});
+
+async function recall(): Promise<Permissions | null> {
+  try {
+    return JSON.parse((await AsyncStorage.getItem(SAVED)) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+function fromServer(p: Permissions) {
+  return {
+    unrestricted: p.unrestricted,
+    navGroups: new Set(p.nav_groups),
+    navOrder: p.nav_order ?? [],
+    tabs: new Set(p.tabs),
+    moduleActions: p.module_actions ?? {},
+    tabActions: p.tab_actions ?? {},
+    webScreens: p.web_screens ?? [],
+    whatsappModules: p.whatsapp_modules ?? [],
+    printTabs: p.print_tabs ?? [],
+    loaded: true,
+    assumed: false,
+  };
+}
+
 export const usePermissionsStore = create<PermState>((set, get) => ({
   unrestricted: false,
   navGroups: new Set(),
@@ -69,27 +105,21 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
   whatsappModules: [],
   printTabs: [],
   loaded: false,
+  assumed: false,
 
   load: async () => {
     try {
       const p = await fetchPermissions();
-      set({
-        unrestricted: p.unrestricted,
-        navGroups: new Set(p.nav_groups),
-        navOrder: p.nav_order ?? [],
-        tabs: new Set(p.tabs),
-        moduleActions: p.module_actions ?? {},
-        tabActions: p.tab_actions ?? {},
-        webScreens: p.web_screens ?? [],
-        whatsappModules: p.whatsapp_modules ?? [],
-        printTabs: p.print_tabs ?? [],
-        loaded: true,
-      });
+      set(fromServer(p));
+      void remember(p);
     } catch {
+      // With no answer, use what the server last said for this session.
+      const saved = get().loaded ? null : await recall();
+      if (saved && !get().loaded) set(fromServer(saved));
       // Fail-open: a transient error must never lock a user out of the app.
       // Only on the *first* load though — see refresh(), which keeps the last
       // known answer rather than throwing the doors open on a flaky network.
-      if (!get().loaded) set({ unrestricted: true, loaded: true });
+      if (!get().loaded) set({ unrestricted: true, loaded: true, assumed: true });
     }
   },
 
@@ -106,24 +136,15 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
   refresh: async () => {
     try {
       const p = await fetchPermissions();
-      set({
-        unrestricted: p.unrestricted,
-        navGroups: new Set(p.nav_groups),
-        navOrder: p.nav_order ?? [],
-        tabs: new Set(p.tabs),
-        moduleActions: p.module_actions ?? {},
-        tabActions: p.tab_actions ?? {},
-        webScreens: p.web_screens ?? [],
-        whatsappModules: p.whatsapp_modules ?? [],
-        printTabs: p.print_tabs ?? [],
-        loaded: true,
-      });
+      set(fromServer(p));
+      void remember(p);
     } catch {
       // keep the last known state
     }
   },
 
-  reset: () =>
+  reset: () => {
+    void AsyncStorage.removeItem(SAVED).catch(() => {});
     set({
       unrestricted: false,
       navGroups: new Set(),
@@ -135,7 +156,9 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
       whatsappModules: [],
       printTabs: [],
       loaded: false,
-    }),
+      assumed: false,
+    });
+  },
 
   canModule: (moduleKey) => {
     const s = get();
@@ -154,6 +177,7 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
 
   canTab: (tabCode) => {
     const s = get();
+    if (GRANTED_ONLY.has(tabCode) && (!s.loaded || s.assumed)) return false;
     if (!s.loaded || s.unrestricted) return true;
     return s.tabs.has(tabCode);
   },

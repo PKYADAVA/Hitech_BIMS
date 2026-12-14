@@ -1,0 +1,68 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Security &amp; Access{% endblock %}
+
+{% block nav %}
+{% include 'main_top_navbar.html' with active_tab='user' %}
+{% endblock %}
+
+{% block content %}
+{% include '_user_management_subnavbar.html' with active_tab=tab %}
+{% csrf_token %}
+{{ security|json_script:"sec-context" }}
+
+<div class="container-fluid px-3 py-3">
+  <div class="d-flex flex-wrap align-items-center mb-3 gap-2">
+    <h5 class="mb-0"><i class="fas fa-shield-halved me-2"></i>Security &amp; Access</h5>
+    <a class="ms-auto small" href="{% url 'my_devices' %}">My devices</a>
+  </div>
+
+  <div class="row row-cols-2 row-cols-md-3 row-cols-xl-5 g-2 mb-3" id="kpis">
+    <div class="col"><div class="card sec-kpi h-100"><div class="card-body py-2">
+      <div class="small text-muted">Active Sessions</div><div class="value" data-kpi="active_sessions">–</div></div></div></div>
+    <div class="col"><div class="card sec-kpi h-100"><div class="card-body py-2">
+      <div class="small text-muted">Total Registered Users</div><div class="value" data-kpi="registered_users">–</div></div></div></div>
+    <div class="col"><div class="card sec-kpi h-100"><div class="card-body py-2">
+      <div class="small text-muted">Total Registered Devices</div><div class="value" data-kpi="registered_devices">–</div></div></div></div>
+    <div class="col"><div class="card sec-kpi h-100"><div class="card-body py-2">
+      <div class="small text-muted">Untrusted Devices</div><div class="value" data-kpi="untrusted_devices">–</div></div></div></div>
+    <div class="col"><div class="card sec-kpi h-100"><div class="card-body py-2">
+      <div class="small text-muted">Locked Users</div><div class="value" data-kpi="locked_users">–</div></div></div></div>
+  </div>
+
+  <ul class="nav nav-tabs mb-3">
+    {% if 'signed_in_devices' in tabs %}<li class="nav-item"><a class="nav-link {% if tab == 'signed_in_devices' %}active{% endif %}" href="{% url 'signed_in_devices' %}">Signed-in Devices</a></li>{% endif %}
+    {% if 'sign_in_rules' in tabs %}<li class="nav-item"><a class="nav-link {% if tab == 'sign_in_rules' %}active{% endif %}" href="{% url 'sign_in_rules' %}">Sign-in Rules</a></li>{% endif %}
+    {% if 'device_policy' in tabs %}<li class="nav-item"><a class="nav-link {% if tab == 'device_policy' %}active{% endif %}" href="{% url 'device_policy' %}">Device Policy</a></li>{% endif %}
+  </ul>
+
+  {% if tab == 'signed_in_devices' %}{% include 'security/_devices.html' %}{% endif %}
+  {% if tab == 'sign_in_rules' %}{% include 'security/_rules.html' %}{% endif %}
+  {% if tab == 'device_policy' %}{% include 'security/_policy.html' %}{% endif %}
+</div>
+{% endblock %}
+
+{% block js %}
+{% include 'security/_assets.html' %}
+<script>
+  Sec.context = JSON.parse(document.getElementById('sec-context').textContent);
+  Sec.can = (code) => Sec.context.permissions.includes(code);
+  Sec.loadKpis = async function () {
+    if (!Sec.can('devices.view') && !Sec.can('sessions.view')) {
+      document.getElementById('kpis').classList.add('d-none');
+      return;
+    }
+    try {
+      const data = await Sec.call('summary');
+      document.querySelectorAll('[data-kpi]').forEach((el) => el.textContent = data[el.dataset.kpi]);
+      const pending = document.getElementById('pendingCount');
+      if (pending) pending.textContent = data.pending_approvals || '';
+    } catch (error) { Sec.toast(error.message, true); }
+  };
+  Sec.loadKpis();
+</script>
+{% if tab == 'signed_in_devices' %}{% include 'security/_devices_js.html' %}{% endif %}
+{% if tab == 'sign_in_rules' %}{% include 'security/_rules_js.html' %}{% endif %}
+{% if tab == 'device_policy' %}{% include 'security/_policy_js.html' %}{% endif %}
+{% endblock %}

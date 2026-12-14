@@ -22,6 +22,7 @@ from api.serializers import serializer_factory
 from api.permissions import DocumentPermission
 from api.viewsets import V1ViewMixin
 from user.access import user_can
+from security import auth as device_sessions
 
 from .comm_sources import (DOC_SOURCES, PARTY_TYPES, common_context, party_choices,
                            rows_in_reach, sms_metrics)
@@ -265,6 +266,11 @@ class DeviceRegisterView(V1ViewMixin, APIView):
         obj, _ = DeviceToken.objects.update_or_create(
             token=token, defaults={"user": request.user, "platform": platform}
         )
+        # Which phone this registration belongs to, so signing it out stops its alerts.
+        session = device_sessions.session_of(request.auth) if request.auth else None
+        if session is not None and session.device is not None:
+            session.device.push_token = token
+            session.device.save(update_fields=["push_token", "updated_at"])
         return Response({"registered": True, "id": obj.id})
 
 

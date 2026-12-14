@@ -36,6 +36,9 @@ OPEN_TO_ANY_LOGIN = {
     "ChangeRequestReviewView", "ChangeRequestCreateView",
     # Works out what a message would say; sends nothing.
     "SmsTransactionPreviewView",
+    # One's own sign-ins: the phone reporting itself, and ending one's own sessions. Ending
+    # somebody else's needs the permission, checked in the view (security/tests/test_access.py).
+    "OwnDeviceReportView", "SessionRevokeView",
 }
 
 

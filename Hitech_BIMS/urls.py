@@ -2,6 +2,7 @@
 URL configuration for Hitech_BIMS project.
 """
 
+from security.api_urls import urlpatterns as api_urls
 from django.contrib import admin
 from django.urls import path, include
 from django.conf import settings
@@ -48,6 +49,10 @@ urlpatterns = [
     # /api/alerthub/ REST API that the bell, centre and dashboard widget read.
     path("", include("alerthub.urls")),
     # Mobile API v1 (JWT-authenticated; additive, does not affect the web app).
+    # Security & Access: the website calls /api/security/, the app the same under /api/v1/.
+    path("api/security/", include((api_urls, "security_api"), namespace="security_api")),
+    path("api/v1/security/", include((api_urls, "security_api_v1"), namespace="security_api_v1")),
+    path("", include("security.urls")),
     path("api/v1/", include("api.urls")),
 ]
 

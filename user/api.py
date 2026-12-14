@@ -15,6 +15,7 @@ from django.contrib.auth.models import User as AuthUser
 from rest_framework.permissions import IsAdminUser
 
 from api.viewsets import register_model
+from security import auth as device_sessions
 
 from .models import GroupAccessProfile, GroupTabPermission, UserProfile
 
@@ -547,6 +548,8 @@ class MobileReportLinkView(V1ViewMixin, APIView):
                 if not user_can(request.user, tab, "view"):
                     return Response({"error": "You do not have access to this page."}, status=403)
         signer = signing.TimestampSigner(salt=MOBILE_LOGIN_SALT)
-        token = signer.sign(str(request.user.pk))
+        # The phone's session goes along, so ending it also ends the pages it opened.
+        session = device_sessions.session_of(request.auth) if request.auth else None
+        token = signer.sign(f"{request.user.pk}-{session.pk}" if session else str(request.user.pk))
         login_path = reverse("mobile_login_link") + "?" + urlencode({"token": token, "next": path})
         return Response({"url": request.build_absolute_uri(login_path)})

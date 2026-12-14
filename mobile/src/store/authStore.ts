@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 import { logout as apiLogout, fetchMe } from "@/api/auth";
 import { requestLogin, setSessionExpiredHandler } from "@/api/client";
+import { forgetUser, savedUser, saveUser, sessionRejected } from "@/api/session";
 import { tokenStore } from "@/api/tokenStore";
 import { registerForPush, savedPushToken } from "@/push";
 import { ApiError, AuthUser } from "@/api/types";
@@ -24,8 +25,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   error: null,
 
   bootstrap: async () => {
-    // When a refresh fails deep in the axios layer, drop straight to signedOut.
-    setSessionExpiredHandler(() => set({ status: "signedOut", user: null }));
+    // When a refresh is rejected deep in the axios layer, drop straight to signedOut.
+    // With the reason, when the server gave one, so the login screen can say why.
+    setSessionExpiredHandler((why) => {
+      void forgetUser();
+      // As at sign-out: a phone signed out from the office must not keep that person's registers
+      // for whoever signs in on it next. The outbox stays.
+      void clearCachedData();
+      set({ status: "signedOut", user: null, error: why ?? null });
+    });
 
     await tokenStore.hydrate();
     if (!tokenStore.getAccess()) {
@@ -34,11 +42,26 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
     try {
       const user = await fetchMe();
+      await saveUser(user);
       setQueueUser(String(user.id));
       set({ status: "signedIn", user });
       void registerForPush();
-    } catch {
-      await tokenStore.clear();
+    } catch (e) {
+      // Only the server turning the session down ends it. With no signal the
+      // app opens as the person it last signed in, to work offline.
+      const rejected = sessionRejected(e);
+      const user = rejected ? null : await savedUser();
+      if (user) {
+        setQueueUser(String(user.id));
+        set({ status: "signedIn", user });
+        return;
+      }
+      if (rejected) {
+        await tokenStore.clear();
+        await forgetUser();
+      }
+      // With nothing saved yet the sign-in screen shows, but the tokens stay, so
+      // the next start with a signal picks the session up again.
       set({ status: "signedOut" });
     }
   },
@@ -48,6 +71,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       const result = await requestLogin(username, password);
       await tokenStore.set(result.access, result.refresh);
+      await saveUser(result.user);
       // Anything this user queued on a previous session becomes sendable
       // again; anyone else's stays where it is.
       setQueueUser(String(result.user.id));
@@ -69,6 +93,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   logout: async () => {
     await apiLogout(await savedPushToken());
+    await forgetUser();
     // The read cache is on disk and outlives the session. Left there, the next
     // person to sign in on this handset opens a register and sees the last
     // one's farms — data their own scope may never have allowed them. Clearing

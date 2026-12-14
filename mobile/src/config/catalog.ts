@@ -184,7 +184,7 @@ export interface HubTool {
   key: string;
   title: string;
   icon: string;
-  screen: "ManageAccess" | "SmsTransaction";
+  screen: "ManageAccess" | "SmsTransaction" | "SecurityDevices" | "SecurityRules" | "SecurityPolicy";
   /** The section it sits in, and the web tab that opens it; without them, Tools. */
   section?: string;
   tab?: string;
@@ -2784,6 +2784,13 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
     ],
     tools: [
       { key: "manage-access", title: "Manage Access", icon: "🔐", screen: "ManageAccess" },
+      // The server lists these three tabs only for someone holding their permission.
+      { key: "signed-in-devices", title: "Signed-in Devices", icon: "📱", screen: "SecurityDevices",
+        section: "Security & Access", tab: "signed_in_devices" },
+      { key: "sign-in-rules", title: "Sign-in Rules", icon: "🔐", screen: "SecurityRules",
+        section: "Security & Access", tab: "sign_in_rules" },
+      { key: "device-policy", title: "Device Policy", icon: "🛡️", screen: "SecurityPolicy",
+        section: "Security & Access", tab: "device_policy" },
     ],
   },
 };

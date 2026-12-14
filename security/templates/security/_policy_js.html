@@ -1,0 +1,83 @@
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const {esc} = Sec;
+  let settings = [];
+
+  function draw(data) {
+    settings = data.settings;
+    $('policyFields').innerHTML = settings.map((s) => {
+      const value = data.values[s.key], id = 'p_' + s.key;
+      if (s.kind === 'bool') {
+        return `<div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" id="${id}" ${value ? 'checked' : ''}>
+          <label class="form-check-label" for="${id}">${esc(s.label)}</label><div class="form-text">${esc(s.help)}</div></div>`;
+      }
+      return `<div class="mb-2"><label class="form-label mb-1" for="${id}">${esc(s.label)}</label>
+        <input class="form-control" id="${id}" type="${s.kind === 'int' ? 'number' : 'text'}" min="0" value="${esc(value)}">
+        <div class="form-text">${esc(s.help)}</div></div>`;
+    }).join('');
+  }
+
+  async function load() {
+    try { draw(await Sec.call('policies')); }
+    catch (error) { $('policyFields').innerHTML = `<div class="sec-state text-danger">${esc(error.message)}</div>`; }
+  }
+
+  async function send(request, done) {
+    $('policyError').classList.add('d-none');
+    try { draw(await request); Sec.toast(done); }
+    catch (error) {
+      $('policyError').textContent = error.message;
+      $('policyError').classList.remove('d-none');
+      $('policyError').scrollIntoView({block: 'nearest'});
+    }
+  }
+
+  $('policyForm').onsubmit = async (event) => {
+    event.preventDefault();
+    const values = {};
+    settings.forEach((s) => {
+      const box = $('p_' + s.key);
+      values[s.key] = s.kind === 'bool' ? box.checked : (s.kind === 'int' ? Number(box.value || 0) : box.value.trim());
+    });
+    if (await Sec.confirm('Save policy', 'These settings apply to everyone. People who no longer meet them are signed out.')) {
+      send(Sec.call('policies', 'PUT', {values}), 'Policy saved.');
+    }
+  };
+  $('resetPolicy').onclick = async () => {
+    if (await Sec.confirm('Reset to defaults', 'Put every setting back to how it was before this module?')) {
+      send(Sec.call('policies/reset', 'POST', {}), 'Defaults restored.');
+    }
+  };
+  load();
+
+  if (!Sec.context.isAdmin) return;
+  let permissions = [], roles = [];
+  const chosen = () => roles.find((r) => r.id === Number($('role').value));
+  function drawRole() {
+    const role = chosen();
+    $('roleCodes').innerHTML = !role ? '<div class="text-muted">No roles yet.</div>' : permissions.map((p) => `
+      <div class="form-check"><input class="form-check-input code" type="checkbox" value="${p.code}" id="c_${p.code}"
+        ${role.codes.includes(p.code) ? 'checked' : ''}><label class="form-check-label" for="c_${p.code}">${esc(p.label)}
+        <code class="small">security.${p.code}</code></label></div>`).join('');
+    $('suggest').classList.toggle('d-none', !(role && role.suggested.length));
+  }
+  Sec.call('role-permissions').then((data) => {
+    permissions = data.permissions; roles = data.roles;
+    $('role').innerHTML = roles.map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join('');
+    $('rolesColumn').classList.remove('d-none');
+    drawRole();
+  }).catch((error) => Sec.toast(error.message, true));
+  $('role').onchange = drawRole;
+  $('suggest').onclick = () => document.querySelectorAll('.code').forEach((c) => c.checked = chosen().suggested.includes(c.value));
+  $('saveRole').onclick = async () => {
+    const role = chosen();
+    if (!role) return;
+    const codes = [...document.querySelectorAll('.code:checked')].map((c) => c.value);
+    try {
+      roles = (await Sec.call('role-permissions', 'PUT', {group_id: role.id, codes})).roles;
+      Sec.toast('Permissions saved for ' + role.name + '.');
+    } catch (error) { Sec.toast(error.message, true); }
+  };
+})();
+</script>

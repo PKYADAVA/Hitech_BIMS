@@ -59,6 +59,11 @@ import { ModuleHubScreen } from "@/screens/ModuleHubScreen";
 import { ProfileScreen } from "@/screens/ProfileScreen";
 import { RecordDetailScreen } from "@/screens/RecordDetailScreen";
 import { ManageAccessScreen } from "@/screens/ManageAccessScreen";
+import { MyDevicesScreen } from "@/screens/MyDevicesScreen";
+import { SecurityDeviceScreen } from "@/screens/SecurityDeviceScreen";
+import { SecurityDevicesScreen } from "@/screens/SecurityDevicesScreen";
+import { SecurityPolicyScreen } from "@/screens/SecurityPolicyScreen";
+import { SecurityRulesScreen } from "@/screens/SecurityRulesScreen";
 import { FarmPlannerScreen } from "@/screens/FarmPlannerScreen";
 import { FarmRouteScreen } from "@/screens/FarmRouteScreen";
 import { NotificationsScreen } from "@/screens/NotificationsScreen";
@@ -173,6 +178,9 @@ const TabbedWhatsappHistoryScreen = withSectionTabs(WhatsappHistoryScreen);
 const TabbedWhatsappSettingsScreen = withSectionTabs(WhatsappSettingsScreen);
 const TabbedWhatsappConversationsScreen = withSectionTabs(WhatsappConversationsScreen);
 const TabbedManageAccessScreen = withSectionTabs(ManageAccessScreen);
+const TabbedSecurityDevicesScreen = withSectionTabs(SecurityDevicesScreen);
+const TabbedSecurityRulesScreen = withSectionTabs(SecurityRulesScreen);
+const TabbedSecurityPolicyScreen = withSectionTabs(SecurityPolicyScreen);
 
 
 /**
@@ -314,6 +322,10 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
       <ModuleStack.Screen name="ReportWebView" component={ReportWebViewScreen}
         options={{ headerShown: false }} />
       <ModuleStack.Screen name="ManageAccess" component={TabbedManageAccessScreen} />
+      <ModuleStack.Screen name="SecurityDevices" component={TabbedSecurityDevicesScreen} />
+      <ModuleStack.Screen name="SecurityDevice" component={SecurityDeviceScreen} />
+      <ModuleStack.Screen name="SecurityRules" component={TabbedSecurityRulesScreen} />
+      <ModuleStack.Screen name="SecurityPolicy" component={TabbedSecurityPolicyScreen} />
     </ModuleStack.Navigator>
     </ModuleKeyContext.Provider>
     {/* One bar for the whole module, so pushing a list or a form keeps it. */}
@@ -453,6 +465,19 @@ export function RootNavigator() {
                 headerRight: () => <HeaderEnd navigation={navigation} />,
                 headerShown: true,
                 title: "Profile",
+                headerStyle: { backgroundColor: colors.tint },
+                headerTintColor: colors.onDark,
+                headerTitleStyle: { fontWeight: "800" },
+                headerShadowVisible: false,
+              })}
+            />
+            <Root.Screen
+              name="MyDevices"
+              component={MyDevicesScreen}
+              options={({ navigation }) => ({
+                headerRight: () => <HeaderEnd navigation={navigation} />,
+                headerShown: true,
+                title: "My Devices",
                 headerStyle: { backgroundColor: colors.tint },
                 headerTintColor: colors.onDark,
                 headerTitleStyle: { fontWeight: "800" },
