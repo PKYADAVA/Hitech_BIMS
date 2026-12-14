@@ -185,7 +185,9 @@ def _in_scope(user, notification) -> bool:
     for value, scope in pairs:
         if value is None:
             continue                      # not about that dimension
-        ids = allowed_ids(user, scope)
+        # As in scope_filter: a farm is limited by Line and Branch too, not by
+        # the Farm box alone, or people are pushed alerts they cannot open.
+        ids = farm_ids_for(user) if scope == "farms" else allowed_ids(user, scope)
         if ids is not None and value not in ids:
             return False
 

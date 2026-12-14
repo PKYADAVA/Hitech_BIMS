@@ -13,7 +13,7 @@ from alerthub.constants import Priority
 from alerthub.engine import raise_alert, unread_count
 from alerthub.models import AlertRule, Notification, NotificationRecipient
 from alerthub.scoping import audience_for, visible_notifications
-from broiler.models import Branch, BroilerFarm, Farmer, Region, Supervisor
+from broiler.models import Branch, BroilerFarm, BroilerLine, Farmer, Region, Supervisor
 from user.models import GroupAccessProfile
 
 
@@ -260,6 +260,47 @@ class AudienceTests(ScopeTestCase):
             raise_alert(rule, title="A", dedupe_key="a", branch=self.branch_a,
                         farm=self.farm_a)
         )
+
+
+class FanOutMatchesReadTests(ScopeTestCase):
+    """Nobody is sent (or pushed) an alert the list would then hide from them."""
+
+    def role_user(self, name, **limits):
+        lines = limits.pop("lines", None)
+        branches = limits.pop("branches", None)
+        group = Group.objects.create(name=name)
+        profile = GroupAccessProfile.objects.create(group=group, **limits)
+        if lines is not None:
+            profile.lines.set(lines)
+        if branches is not None:
+            profile.branches.set(branches)
+        user = User.objects.create_user(name, password="x")
+        user.groups.add(group)
+        return user
+
+    def told(self, **place):
+        notification = raise_alert(self.make_rule(), title="A", dedupe_key="a", **place)
+        return set(notification.recipients.values_list("user__username", flat=True))
+
+    def test_branch_limited_role_is_not_told_of_another_branchs_farm(self):
+        self.role_user("cal", all_branches=False, branches=[self.branch_a])
+        # Some alerts name the farm and no branch (stock and purchase ones).
+        self.assertEqual(self.told(farm=self.farm_b), {"bob", "hq"})
+
+    def test_branch_limited_role_is_still_told_of_its_own_farm(self):
+        self.role_user("cal", all_branches=False, branches=[self.branch_a])
+        self.assertEqual(self.told(farm=self.farm_a), {"ann", "cal", "hq"})
+
+    def test_line_limited_role_is_told_only_of_farms_on_its_lines(self):
+        region = self.branch_a.region
+        on_it = BroilerLine.objects.create(
+            description="L1", region=region, branch=self.branch_a)
+        off_it = BroilerLine.objects.create(
+            description="L2", region=region, branch=self.branch_a)
+        self.role_user("cal", all_lines=False, lines=[on_it])
+        self.role_user("dee", all_lines=False, lines=[off_it])
+        self.assertEqual(self.told(branch=self.branch_a, farm=self.farm_a),
+                         {"ann", "cal", "hq"})
 
 
 class UnreadCountTests(ScopeTestCase):
