@@ -138,8 +138,8 @@ update alone cannot add it; older installs show "Install the latest app".
   mapping under Tracking Settings to move them to the app.
 * The phone uses GPS while it is moving. Balanced accuracy all the time, used at
   first to save battery, gave positions about 100 m out that added distance.
-  Once the phone has been still for three minutes (Android says so, or, when it was
-  already still as recording began, it has not moved 150 m) the built app
+  Once the phone has been still for two minutes (Android says so, or, when it was
+  already still as recording began, or Android says "in a vehicle" while good fixes stay within 50 m, it has not moved 150 m) the built app
   drops to balanced accuracy, and it returns to GPS when the phone moves
   (`mobile/scripts/BimsMotion.kt`; needs the "Physical activity" permission,
   without which GPS stays on; so does Expo Go). The first minute or so of a

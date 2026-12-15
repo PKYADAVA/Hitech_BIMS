@@ -23,7 +23,7 @@ import com.google.android.gms.location.DetectedActivity
  *
  * Android reports only changes, so a phone already at rest when recording starts
  * is never reported: until a change is heard, the positions decide, and a phone
- * that goes nowhere for three minutes rests too. So does one that Android still
+ * that goes nowhere for two minutes rests too. So does one that Android still
  * calls "in a vehicle" but whose good GPS fixes stay within 50 m for three
  * minutes. Anything that goes wrong (no
  * permission, no Play services) leaves GPS on: it costs battery, never distance.
@@ -153,7 +153,7 @@ class BimsMotion(private val context: Context, private val changed: () -> Unit) 
           }
         } else {
           anchor = location
-          // Gone somewhere: the three minutes start again.
+          // Gone somewhere: the two minutes start again.
           if (watching && !onTheMove) restSoon()
         }
       } else {
@@ -164,7 +164,7 @@ class BimsMotion(private val context: Context, private val changed: () -> Unit) 
   }
 
   /**
-   * Whatever Android calls the activity: three minutes of good GPS fixes within
+   * Whatever Android calls the activity: two minutes of good GPS fixes within
    * 50 m of one spot is a phone at rest.
    */
   private fun stayedPut(location: Location) {
@@ -203,7 +203,7 @@ class BimsMotion(private val context: Context, private val changed: () -> Unit) 
 
   private companion object {
     const val TAG = "BimsMotion"
-    const val REST_AFTER_MS = 3 * 60_000L
+    const val REST_AFTER_MS = 2 * 60_000L
     const val FAR_M = 150f
     const val REST_RADIUS_M = 50f
     const val GOOD_FIX_M = 30f
