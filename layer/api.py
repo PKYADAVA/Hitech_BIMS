@@ -88,6 +88,16 @@ ITEM_ICONS = {
     "egg_transfer": "tray-arrow-up", "stock_verification": "clipboard-check-outline",
     "egg_sale": "cart-outline", "egg_sale_return": "cart-arrow-down", "customer_receipt": "cash-multiple",
     "bird_sale": "bird", "sales_order": "text-box-check-outline", "egg_dispatch": "truck-fast-outline",
+    # Reports are keyed by their tab code; without one of its own each is the same chart.
+    "layer_flock_register_report": "book-open-variant", "layer_placement_report": "map-marker-check-outline",
+    "layer_population_report": "counter", "layer_mortality_report": "skull-outline", "layer_feed_report": "corn",
+    "layer_weight_report": "scale-balance", "layer_vaccination_due_report": "calendar-alert",
+    "layer_egg_production_report": "chart-line", "layer_egg_grading_report": "chart-pie",
+    "layer_egg_stock_report": "archive-outline", "layer_egg_wastage_report": "egg-off-outline",
+    "layer_reconciliation_report": "compare-horizontal", "layer_sales_report": "receipt",
+    "layer_customer_outstanding_report": "account-cash-outline", "layer_flock_cost_ledger_report": "notebook-outline",
+    "layer_flock_profit_report": "finance", "layer_weekly_cost_report": "calendar-week",
+    "layer_budget_report": "target", "layer_feed_plan_report": "chart-timeline-variant",
 }
 #: Icons for the module's sections (the side list on the hub), by the section's label in the registry.
 SECTION_ICONS = {"Dashboard": "view-dashboard-outline", "Master": "database-cog-outline", "Egg Production": "egg",
