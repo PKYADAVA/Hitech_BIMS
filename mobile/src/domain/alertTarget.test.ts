@@ -1,4 +1,4 @@
-import { alertPage, alertRecord, pushedAlertId } from "./alertTarget";
+import { alertPage, alertRecord, isAttendancePush, pushedAlertId } from "./alertTarget";
 import { SearchPage } from "./globalSearch";
 
 const page = (tab: string): SearchPage => ({
@@ -37,5 +37,15 @@ describe("where an alert leads", () => {
     expect(pushedAlertId({ type: "alert", notification_id: 12 })).toBe(12);
     expect(pushedAlertId({ type: "test" })).toBeNull();
     expect(pushedAlertId(undefined)).toBeNull();
+  });
+});
+
+describe("isAttendancePush", () => {
+  it("knows the website punch message from an alert, a test push and nothing", () => {
+    expect(isAttendancePush({ type: "attendance", event: "check_in" })).toBe(true);
+    expect(isAttendancePush({ type: "alert", notification_id: 3 })).toBe(false);
+    expect(isAttendancePush({ type: "test" })).toBe(false);
+    expect(isAttendancePush(undefined)).toBe(false);
+    expect(isAttendancePush(null)).toBe(false);
   });
 });

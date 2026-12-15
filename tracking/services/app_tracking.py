@@ -10,6 +10,7 @@ Anyone an active vendor is mapped to is left entirely to that vendor: two
 devices reporting one person would interleave into a route neither travelled.
 """
 
+import logging
 from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -30,6 +31,8 @@ from ..models import (
 from .geo import haversine_km
 from .route_service import RouteBuilder
 from .sync_service import SyncService
+
+logger = logging.getLogger(__name__)
 
 INTERVAL_SECONDS = 30
 MAX_BATCH = 200
@@ -108,6 +111,51 @@ def already_checked_out(employee, at):
         EmployeeGpsAttendance.objects.filter(employee=employee, check_out_at__range=near).exists()
         or EmployeeGpsAttendance.objects.filter(employee=employee, breaks__out_at__range=near).exists()
     )
+
+
+def _send_in_background(tokens, title, body, data):
+    """The push is a call over the internet: the punch must not wait for it."""
+    import threading
+
+    from notification.push import send_push
+
+    def send():
+        try:
+            send_push(tokens, title, body, data=data)
+        except Exception:  # pylint: disable=broad-except
+            logger.exception("tracking: the website punch message was not sent")
+
+    threading.Thread(target=send, daemon=True).start()
+
+
+def tell_phone_of_website_punch(employee, event_type):
+    """A punch made on the website: let the person's phone know.
+
+    The phone learns of a shift only when its app is opened, so a Punch In made
+    on the website would leave the route unrecorded until then. The message
+    shows on the phone, and with the app open it starts or stops recording at
+    once; tapped, it opens the app, which does the same. Only people whose
+    route is recorded are told, and a failure never touches the punch itself.
+    Returns how many phones were messaged.
+    """
+    try:
+        allowed, _reason = eligibility(employee)
+        if not allowed or getattr(employee, "user", None) is None:
+            return 0
+        from alerthub.push import device_tokens_for
+
+        tokens = device_tokens_for([employee.user])
+        if not tokens:
+            return 0
+        if event_type == "check_in":
+            title, body = "Punched in on the website", "Open the app to start recording your route."
+        else:
+            title, body = "Punched out on the website", "Route recording stops."
+        _send_in_background(tokens, title, body, {"type": "attendance", "event": event_type})
+        return len(tokens)
+    except Exception:  # pylint: disable=broad-except
+        logger.exception("tracking: could not tell the phone of a website punch")
+        return 0
 
 
 def status(employee):

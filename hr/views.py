@@ -2313,14 +2313,28 @@ def _self_attendance_punch(request, event_type):
     })
 
 
+def _website_punch(request, event_type):
+    """The website's own Punch In / Out (the phone's API calls the shared
+    function directly), then a word to the person's phone so that route
+    recording follows."""
+    response = _self_attendance_punch(request, event_type)
+    if response.status_code == 200:
+        employee = getattr(request.user, "employee", None)
+        if employee is not None:
+            from tracking.services import app_tracking
+
+            app_tracking.tell_phone_of_website_punch(employee, event_type)
+    return response
+
+
 @login_required
 def self_attendance_check_in(request):
-    return _self_attendance_punch(request, "check_in")
+    return _website_punch(request, "check_in")
 
 
 @login_required
 def self_attendance_check_out(request):
-    return _self_attendance_punch(request, "check_out")
+    return _website_punch(request, "check_out")
 
 
 @login_required
