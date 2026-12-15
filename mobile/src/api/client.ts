@@ -7,6 +7,7 @@ import axios, {
 
 import { API_BASE_URL, REQUEST_TIMEOUT_MS } from "@/config";
 import { reportApiFailure, reportSlowRequest } from "@/monitoring";
+import { phoneHeaders } from "./phone";
 import { sessionRejected } from "./session";
 import { tokenStore } from "./tokenStore";
 import { ApiError, ApiErrorBody, Envelope, LoginResult } from "./types";
@@ -29,13 +30,20 @@ export const http: AxiosInstance = axios.create({
 });
 
 // --- session-expiry callback (registered by the auth store) --------------- //
-let onSessionExpired: (() => void) | null = null;
-export function setSessionExpiredHandler(fn: () => void): void {
+let onSessionExpired: ((why?: string) => void) | null = null;
+export function setSessionExpiredHandler(fn: (why?: string) => void): void {
   onSessionExpired = fn;
 }
 
-// --- request: attach bearer ------------------------------------------------ //
-http.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+/** The server's reason when it refuses this phone (signed out, or the account is locked to another). */
+function refusal(error: unknown): string | undefined {
+  const response = (error as AxiosError<Envelope<unknown>> | undefined)?.response;
+  return response?.status === 403 ? (response.data?.error as ApiErrorBody | undefined)?.message : undefined;
+}
+
+// --- request: attach bearer and say which phone ---------------------------- //
+http.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
+  for (const [name, value] of Object.entries(await phoneHeaders())) config.headers[name] = value;
   const token = tokenStore.getAccess();
   if (token) config.headers.Authorization = `Bearer ${token}`;
   // When it left, so a slow answer can be told from a fast one.
@@ -60,7 +68,7 @@ function renewAccess(): Promise<string> {
       // Signed out here, so once however many requests were waiting.
       if (sessionRejected(error)) {
         await tokenStore.clear();
-        onSessionExpired?.();
+        onSessionExpired?.(refusal(error));
       }
       throw error;
     })
@@ -78,7 +86,7 @@ async function refreshAccessToken(): Promise<string> {
   const resp = await axios.post<Envelope<{ access: string; refresh?: string }>>(
     `${API_BASE_URL}/auth/refresh`,
     { refresh },
-    { timeout: REQUEST_TIMEOUT_MS }
+    { timeout: REQUEST_TIMEOUT_MS, headers: await phoneHeaders() }
   );
   const data = resp.data.data;
   // Signed out, or signed in again, while this was out: the answer is not wanted.

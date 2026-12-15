@@ -61,6 +61,44 @@ class PushReplyTests(SimpleTestCase):
         self.assertEqual(post.call_count, 2)
         self.assertEqual((result["sent"], len(result["refused"])), (100, 30))
 
+    def test_phones_of_two_projects_are_sent_project_by_project(self):
+        def expo(url, json, **kwargs):
+            sent_to = [m["to"] for m in json]
+            answer = mock.Mock(status_code=200, content=b"x")
+            if "old" in sent_to and len(sent_to) > 1:
+                answer.status_code = 400
+                answer.json.return_value = {"errors": [{
+                    "code": "PUSH_TOO_MANY_EXPERIENCE_IDS",
+                    "details": {"@was/app": ["old"], "@now/app": ["a", "b"]},
+                }]}
+            else:
+                answer.json.return_value = {"data": [{"status": "ok", "id": t} for t in sent_to]}
+            return answer
+
+        with mock.patch("notification.push.requests.post", side_effect=expo) as post:
+            result = send_push(["a", "old", "b"], "T", "B")
+        self.assertEqual(post.call_count, 3)
+        self.assertEqual((result["sent"], result["refused"]), (3, []))
+        self.assertNotIn("error", result)
+
+    def test_one_unreadable_token_does_not_silence_the_others(self):
+        def expo(url, json, **kwargs):
+            sent_to = [m["to"] for m in json]
+            answer = mock.Mock(status_code=200, content=b"x")
+            if "bad" in sent_to:
+                answer.status_code = 400
+                answer.json.return_value = {"errors": [{"code": "VALIDATION_ERROR",
+                                                        "message": "not a push token"}]}
+            else:
+                answer.json.return_value = {"data": [{"status": "ok", "id": t} for t in sent_to]}
+            return answer
+
+        with mock.patch("notification.push.requests.post", side_effect=expo), \
+                self.assertLogs("notification.push", "WARNING"):
+            result = send_push(["a", "bad", "b"], "T", "B")
+        self.assertEqual((result["sent"], result["refused"]), (2, ["bad"]))
+        self.assertEqual(result["error"], "Expo answered 400: not a push token")
+
     def test_receipts_are_read_as_delivered_or_why_not(self):
         answer = {"data": {"1": {"status": "ok"},
                            "2": {"status": "error", "details": {"error": "InvalidCredentials"}}}}

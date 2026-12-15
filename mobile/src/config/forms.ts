@@ -944,33 +944,6 @@ export const FORMS: Record<string, FormSchema> = {
   },
   "hatchery-expense-types": { fields: [text("name", "Expense Type", true), active()] },
 
-  /* --------------------------- SMS module ------------------------------- */
-  "sms-templates": {
-    fields: [
-      text("key", "Key", true),
-      text("name", "Name", true),
-      { name: "body", label: "Message Body", type: "textarea", required: true },
-      text("module", "Module", true),
-      text("transaction", "Transaction"),
-      text("category", "Category"),
-      text("sms_type", "SMS Type"),
-      text("sender_id", "Sender ID"),
-      text("dlt_template_id", "DLT Template ID"),
-      text("description", "Description"),
-      active(),
-    ],
-  },
-  "sms-settings": {
-    fields: [
-      bool("enabled", "Enabled"),
-      bool("mock", "Mock mode (no real SMS)"),
-      text("sender_id", "Sender ID"),
-      text("entity_id", "Entity ID"),
-      text("api_key", "API Key (leave blank to keep)"),
-      text("default_country_code", "Default Country Code"),
-    ],
-  },
-
   /* -------------------------- Account masters --------------------------- */
   "account-financial-years": {
     fields: [

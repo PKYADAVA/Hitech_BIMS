@@ -59,6 +59,11 @@ import { ModuleHubScreen } from "@/screens/ModuleHubScreen";
 import { ProfileScreen } from "@/screens/ProfileScreen";
 import { RecordDetailScreen } from "@/screens/RecordDetailScreen";
 import { ManageAccessScreen } from "@/screens/ManageAccessScreen";
+import { MyDevicesScreen } from "@/screens/MyDevicesScreen";
+import { SecurityDeviceScreen } from "@/screens/SecurityDeviceScreen";
+import { SecurityDevicesScreen } from "@/screens/SecurityDevicesScreen";
+import { SecurityPolicyScreen } from "@/screens/SecurityPolicyScreen";
+import { SecurityRulesScreen } from "@/screens/SecurityRulesScreen";
 import { FarmPlannerScreen } from "@/screens/FarmPlannerScreen";
 import { FarmRouteScreen } from "@/screens/FarmRouteScreen";
 import { NotificationsScreen } from "@/screens/NotificationsScreen";
@@ -74,9 +79,18 @@ import { HeaderEnd, searchBack } from "@/components/headerBack";
 import { SearchScreen } from "@/screens/SearchScreen";
 import { SyncCenterScreen } from "@/screens/SyncCenterScreen";
 import { ResourceListScreen } from "@/screens/ResourceListScreen";
+import { SmsHistoryScreen } from "@/screens/SmsHistoryScreen";
 import { SmsSendScreen } from "@/screens/SmsSendScreen";
+import { SmsSettingsScreen } from "@/screens/SmsSettingsScreen";
+import { SmsTemplateFormScreen } from "@/screens/SmsTemplateFormScreen";
 import { SmsTransactionScreen } from "@/screens/SmsTransactionScreen";
 import { SupervisorTripFormScreen } from "@/screens/SupervisorTripFormScreen";
+import { WhatsappConversationsScreen } from "@/screens/WhatsappConversationsScreen";
+import { WhatsappHistoryScreen } from "@/screens/WhatsappHistoryScreen";
+import { WhatsappSettingsScreen } from "@/screens/WhatsappSettingsScreen";
+import { WhatsappTemplateFormScreen } from "@/screens/WhatsappTemplateFormScreen";
+import { WhatsappTemplateSendScreen } from "@/screens/WhatsappTemplateSendScreen";
+import { WhatsappThreadScreen } from "@/screens/WhatsappThreadScreen";
 import { useAuthStore } from "@/store/authStore";
 import { usePermissionsStore } from "@/store/permissionsStore";
 import { colors, shadow, useTheme } from "@/theme";
@@ -158,7 +172,15 @@ const TabbedVoucherListScreen = withSectionTabs(VoucherListScreen);
 const TabbedFarmPlannerScreen = withSectionTabs(FarmPlannerScreen);
 const TabbedTransferChargeListScreen = withSectionTabs(TransferChargeListScreen);
 const TabbedSmsTransactionScreen = withSectionTabs(SmsTransactionScreen);
+const TabbedSmsHistoryScreen = withSectionTabs(SmsHistoryScreen);
+const TabbedSmsSettingsScreen = withSectionTabs(SmsSettingsScreen);
+const TabbedWhatsappHistoryScreen = withSectionTabs(WhatsappHistoryScreen);
+const TabbedWhatsappSettingsScreen = withSectionTabs(WhatsappSettingsScreen);
+const TabbedWhatsappConversationsScreen = withSectionTabs(WhatsappConversationsScreen);
 const TabbedManageAccessScreen = withSectionTabs(ManageAccessScreen);
+const TabbedSecurityDevicesScreen = withSectionTabs(SecurityDevicesScreen);
+const TabbedSecurityRulesScreen = withSectionTabs(SecurityRulesScreen);
+const TabbedSecurityPolicyScreen = withSectionTabs(SecurityPolicyScreen);
 
 
 /**
@@ -287,10 +309,23 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
       <ModuleStack.Screen name="DocumentForm" component={DocumentFormScreen} />
       <ModuleStack.Screen name="SmsSend" component={SmsSendScreen} />
       <ModuleStack.Screen name="SmsTransaction" component={TabbedSmsTransactionScreen} />
+      <ModuleStack.Screen name="SmsHistory" component={TabbedSmsHistoryScreen} />
+      <ModuleStack.Screen name="SmsSettings" component={TabbedSmsSettingsScreen} />
+      <ModuleStack.Screen name="SmsTemplateForm" component={SmsTemplateFormScreen} />
+      <ModuleStack.Screen name="WhatsappHistory" component={TabbedWhatsappHistoryScreen} />
+      <ModuleStack.Screen name="WhatsappSettings" component={TabbedWhatsappSettingsScreen} />
+      <ModuleStack.Screen name="WhatsappConversations" component={TabbedWhatsappConversationsScreen} />
+      <ModuleStack.Screen name="WhatsappThread" component={WhatsappThreadScreen} />
+      <ModuleStack.Screen name="WhatsappTemplateForm" component={WhatsappTemplateFormScreen} />
+      <ModuleStack.Screen name="WhatsappTemplateSend" component={WhatsappTemplateSendScreen} />
       <ModuleStack.Screen name="Report" component={TabbedReportScreen} />
       <ModuleStack.Screen name="ReportWebView" component={ReportWebViewScreen}
         options={{ headerShown: false }} />
       <ModuleStack.Screen name="ManageAccess" component={TabbedManageAccessScreen} />
+      <ModuleStack.Screen name="SecurityDevices" component={TabbedSecurityDevicesScreen} />
+      <ModuleStack.Screen name="SecurityDevice" component={SecurityDeviceScreen} />
+      <ModuleStack.Screen name="SecurityRules" component={TabbedSecurityRulesScreen} />
+      <ModuleStack.Screen name="SecurityPolicy" component={TabbedSecurityPolicyScreen} />
     </ModuleStack.Navigator>
     </ModuleKeyContext.Provider>
     {/* One bar for the whole module, so pushing a list or a form keeps it. */}
@@ -430,6 +465,19 @@ export function RootNavigator() {
                 headerRight: () => <HeaderEnd navigation={navigation} />,
                 headerShown: true,
                 title: "Profile",
+                headerStyle: { backgroundColor: colors.tint },
+                headerTintColor: colors.onDark,
+                headerTitleStyle: { fontWeight: "800" },
+                headerShadowVisible: false,
+              })}
+            />
+            <Root.Screen
+              name="MyDevices"
+              component={MyDevicesScreen}
+              options={({ navigation }) => ({
+                headerRight: () => <HeaderEnd navigation={navigation} />,
+                headerShown: true,
+                title: "My Devices",
                 headerStyle: { backgroundColor: colors.tint },
                 headerTintColor: colors.onDark,
                 headerTitleStyle: { fontWeight: "800" },

@@ -3,6 +3,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, FlatList, Pressable, Text, View } from "react-native";
 
 import { Collapsible, useHideOnScroll } from "@/components/HideOnScroll";
+import { setTemplateActive } from "@/api/sms";
+import { setWhatsappTemplateActive } from "@/api/whatsapp";
 import { http } from "@/api/client";
 import { createChangeRequest } from "@/api/changeRequests";
 import { deleteDocument } from "@/api/documents";
@@ -140,6 +142,10 @@ export function ResourceListScreen({ route, navigation }: Props) {
     (s) => !!config.printTab && s.printTabs.includes(config.printTab));
   const mayConvert = usePermissionsStore((s) => s.canResource)("hatchery-chick-sales", "hatchery", "add");
   const mayRelieve = config.key === "hr-employees" && can("hr-employees", "hr", "edit");
+  const canTabAction = usePermissionsStore((s) => s.canTabAction);
+  const maySendTemplate =
+    (config.key === "sms-templates" && canTabAction("sms_transaction", "add"))
+    || (config.key === "whatsapp-templates" && canTabAction("whatsapp_transaction", "add"));
   const { colors } = useTheme();
   const styles = useStyles();
   const { hidden, scrollProps } = useHideOnScroll();
@@ -212,9 +218,21 @@ export function ResourceListScreen({ route, navigation }: Props) {
         screen, params),
       { add: canAdd, edit: canEdit, delete: canDelete, upload: canUpload,
         whatsapp: maySendWhatsapp ? config.whatsappModule : undefined,
-        print: mayPrint, convert: mayConvert, relieve: mayRelieve },
-      { clearLocation: confirmClearLocation, relieve: confirmRelieve }));
+        print: mayPrint, convert: mayConvert, relieve: mayRelieve, send: maySendTemplate },
+      { clearLocation: confirmClearLocation, relieve: confirmRelieve, toggleActive: toggleTemplate }));
     return orderActions(config.key, actions);
+  };
+
+  /** The web list's pause / play button on a message template. */
+  const toggleTemplate = async (row: Row) => {
+    const sms = config.key === "sms-templates";
+    try {
+      await (sms ? setTemplateActive : setWhatsappTemplateActive)(row.id, !row.is_active);
+      queryClient.invalidateQueries({ queryKey: ["list", config.path] });
+      queryClient.invalidateQueries({ queryKey: [sms ? "sms-txn-options" : "wa-txn-options"] });
+    } catch (e) {
+      notify("Failed", (e as Error)?.message ?? "Could not update the template.");
+    }
   };
 
   /**

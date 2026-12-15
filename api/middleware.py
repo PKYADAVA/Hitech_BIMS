@@ -92,10 +92,11 @@ def _requesting_user(request):
     A bad or expired token returns None: the view is about to reject it, and
     refusing it here as well would only change the error the phone sees.
     """
-    from rest_framework_simplejwt.authentication import JWTAuthentication
+    # The same check as the views, so a signed-out phone's write is not remembered as answered.
+    from security.auth import DeviceJWTAuthentication
 
     try:
-        resolved = JWTAuthentication().authenticate(request)
+        resolved = DeviceJWTAuthentication().authenticate(request)
     except Exception:
         return None
     if resolved:

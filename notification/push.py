@@ -31,6 +31,38 @@ def _refusal(ticket: dict) -> str:
     return (ticket.get("details") or {}).get("error") or ticket.get("message") or "refused"
 
 
+def _request_errors(answer) -> list:
+    errors = answer.get("errors") if isinstance(answer, dict) else None
+    return [e for e in errors or [] if isinstance(e, dict)]
+
+
+def _smaller(batch: list, status: int, answer) -> list:
+    """Parts to send a wholly refused request in, or [] when that would not help.
+
+    Expo turns away the whole request when it mixes phones of two Expo projects
+    (the app has moved account once, so old registrations are still about) or
+    holds one token it cannot read. One such phone must not silence the rest.
+    """
+    if status != 400 or len(batch) < 2:
+        return []
+    for error in _request_errors(answer):
+        if error.get("code") == "PUSH_TOO_MANY_EXPERIENCE_IDS":
+            # Expo lists which token belongs to which project.
+            listed = [set(tokens) for tokens in (error.get("details") or {}).values()]
+            parts = [[t for t in batch if t in tokens] for tokens in listed]
+            if len(parts) > 1 and sorted(sum(parts, [])) == sorted(batch):
+                return parts
+    return [[t] for t in batch]
+
+
+def _why(status: int, answer) -> str:
+    first = (_request_errors(answer) or [{}])[0]
+    reason = str(first.get("message") or first.get("code") or "")[:200]
+    if reason:
+        return "Expo answered %s: %s" % (status, reason)
+    return "Expo answered %s with no ticket." % status
+
+
 def send_push(tokens: Iterable[str], title: str, body: str,
               data: Optional[dict] = None) -> dict:
     """Hand one message per token to Expo.
@@ -43,8 +75,9 @@ def send_push(tokens: Iterable[str], title: str, body: str,
     if not valid:
         return {"sent": 0, "error": "No device tokens."}
     ids, dead, refused, errors, status, accepted = {}, [], [], set(), None, 0
-    for start in range(0, len(valid), _SEND_LIMIT):
-        batch = valid[start:start + _SEND_LIMIT]
+    queue = [valid[start:start + _SEND_LIMIT] for start in range(0, len(valid), _SEND_LIMIT)]
+    while queue:
+        batch = queue.pop(0)
         messages = [
             {"to": t, "title": title, "body": body, "data": data or {}, "sound": "default",
              "channelId": _ANDROID_CHANNEL, "priority": "high"}
@@ -62,8 +95,12 @@ def send_push(tokens: Iterable[str], title: str, body: str,
         # Expo answers 200 even when it refuses a message: each has its own ticket, in the order sent.
         tickets = answer.get("data") if isinstance(answer, dict) else None
         if not isinstance(tickets, list) or not tickets:
+            parts = _smaller(batch, status, answer)
+            if parts:
+                queue[:0] = parts
+                continue
             refused += batch
-            errors.add("Expo answered %s with no ticket." % status)
+            errors.add(_why(status, answer))
             continue
         for token, ticket in zip(batch, tickets):
             if ticket.get("status") == "ok":

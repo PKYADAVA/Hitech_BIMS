@@ -11,13 +11,36 @@ export interface SendResult {
 
 /* --------------------------- SMS Transaction ----------------------------- */
 
-/** A document type the transaction screen can pull (customer_due, chick_receipt, ...). */
+export interface SmsOption {
+  id: string | number;
+  name: string;
+}
+
+/** A document type the transaction screen can pull (sales, chick_receipt, ...). */
 export interface SmsDocSource {
   key: string;
   label: string;
   party_type: string;
   module: string;
   transaction: string;
+  /** Its documents are filed against a branch or location. */
+  has_location: boolean;
+}
+
+export interface SmsTransactionOptions {
+  sources: SmsDocSource[];
+  party_types: { key: string; label: string; options: SmsOption[] }[];
+  locations: { label: string; options: SmsOption[] }[];
+  templates: {
+    id: number; name: string; body: string; module: string; module_display: string; transaction: string;
+  }[];
+  /** CompanyName, UserName and the like, which the server fills in at send time. */
+  generics: Record<string, string>;
+  may_send: boolean;
+}
+
+export async function fetchTransactionOptions(): Promise<SmsTransactionOptions> {
+  return (await http.get<Envelope<SmsTransactionOptions>>("/sms/transaction/options")).data.data;
 }
 
 export interface SmsSentRecord {
@@ -42,61 +65,20 @@ export interface SmsDocRow {
   module: string;
   sent_history: SmsSentRecord[];
   already_sent: boolean;
+  /** WhatsApp sends of the same document; empty unless the user may see them. */
+  other_history: SmsSentRecord[];
 }
 
-export async function fetchDocSources(): Promise<SmsDocSource[]> {
-  return (await http.get<Envelope<SmsDocSource[]>>("/sms/doc-sources")).data.data;
-}
-
-export interface SmsPartyOption {
-  id: number;
-  name: string;
-}
-
-export interface SmsPartyGroup {
-  label: string;
-  options: SmsPartyOption[];
-}
-
-/** (id, name) pickers per party type (customer/supplier/farmer/employee), scoped to this user. */
-export async function fetchParties(): Promise<Record<string, SmsPartyGroup>> {
-  return (await http.get<Envelope<Record<string, SmsPartyGroup>>>("/sms/parties")).data.data;
-}
-
-/**
- * Rows eligible for SMS. Omit `module` to browse every document type at once
- * (party ids aren't comparable across different party tables then, so `party`
- * is only honoured alongside a specific `module`).
- */
+/** The web page's rows. Omit `module` for every document type (party then does not apply). */
 export async function fetchTransactionDocuments(params: {
   module?: string;
   from_date?: string;
   to_date?: string;
   party?: number | string;
-}): Promise<SmsDocRow[]> {
-  const resp = await http.get<Envelope<{ rows: SmsDocRow[] }>>("/sms/transaction/documents", {
-    params,
-  });
-  return resp.data.data.rows;
-}
-
-export interface TransactionPreview {
-  party_name: string;
-  mobile: string;
-  doc_no: string;
-  message: string;
-  char_count: number;
-  sms_parts: number;
-  is_unicode: boolean;
-}
-
-/** Render (never send) one document's SMS — the exact text a send would use. */
-export async function previewTransactionDocument(body: {
-  module: string;
-  doc_id: number | string;
-  template_id: number;
-}): Promise<TransactionPreview> {
-  const resp = await http.post<Envelope<TransactionPreview>>("/sms/transaction/preview", body);
+  location?: string;
+}): Promise<{ rows: SmsDocRow[]; other_visible: boolean }> {
+  const resp = await http.get<Envelope<{ rows: SmsDocRow[]; other_visible: boolean }>>(
+    "/sms/transaction/documents", { params });
   return resp.data.data;
 }
 
@@ -137,4 +119,122 @@ export function extractPlaceholders(body: string): string[] {
   let m: RegExpExecArray | null;
   while ((m = re.exec(body || "")) !== null) out.add(m[1]);
   return [...out];
+}
+
+/* ------------------------------ History ---------------------------------- */
+
+export interface SmsMessageRow {
+  id: number;
+  created_at: string;
+  party_type: string;
+  party_name: string;
+  mobile: string;
+  module_label: string;
+  document_no: string;
+  template_name: string;
+  message: string;
+  char_count: number;
+  sms_parts: number;
+  is_unicode: boolean;
+  status: string;
+  error_message: string;
+  gateway_message_id: string;
+  gateway_response: unknown;
+  retry_count: number;
+  retry_of: number | null;
+  sent_by: string;
+  delivery_time: string;
+  can_retry: boolean;
+}
+
+export interface SmsHistory {
+  rows: SmsMessageRow[];
+  stats: {
+    today: number; delivered: number; failed: number; pending: number;
+    success_rate: number; month: number;
+  };
+  filters: { modules: SmsOption[]; templates: SmsOption[]; statuses: SmsOption[] };
+  may_retry: boolean;
+}
+
+export async function fetchHistory(params: Record<string, string>): Promise<SmsHistory> {
+  return (await http.get<Envelope<SmsHistory>>("/sms/history", { params })).data.data;
+}
+
+/* ------------------------------ Settings --------------------------------- */
+
+export interface SmsSettingsState {
+  enabled: boolean;
+  mock: boolean;
+  sender_id: string;
+  entity_id: string;
+  default_country_code: string;
+  api_key_in_db: boolean;
+  api_key_effective: boolean;
+  effective: {
+    enabled: boolean; mock: boolean; provider: string; sender_id: string;
+    entity_id: string; country_code: string;
+  };
+  can_edit: boolean;
+}
+
+export async function fetchSettings(): Promise<SmsSettingsState> {
+  return (await http.get<Envelope<SmsSettingsState>>("/sms/settings-page")).data.data;
+}
+
+export async function saveSettings(body: {
+  enabled: boolean;
+  mock: boolean;
+  sender_id: string;
+  entity_id: string;
+  api_key: string;
+  clear_api_key: boolean;
+  default_country_code: string;
+}): Promise<void> {
+  await http.post("/sms/settings-page", body);
+}
+
+export async function sendTestSms(body: { mobile: string; message: string }) {
+  const resp = await http.post<Envelope<{
+    success: boolean; status: string; error: string | null; message_id: string | null;
+  }>>("/sms/settings-page/test", body);
+  return resp.data.data;
+}
+
+/* ------------------------------ Templates -------------------------------- */
+
+export interface SmsTemplateOptions {
+  modules: SmsOption[];
+  transactions: Record<string, SmsOption[]>;
+  categories: SmsOption[];
+  sms_types: SmsOption[];
+  variables: { name: string; hint: string }[];
+  transaction_variables: Record<string, string[]>;
+  generic_variables: string[];
+  can_send: boolean;
+}
+
+export async function fetchTemplateOptions(): Promise<SmsTemplateOptions> {
+  return (await http.get<Envelope<SmsTemplateOptions>>("/sms/template-options")).data.data;
+}
+
+export type SmsTemplateValues = Record<
+  "key" | "module" | "transaction" | "name" | "category" | "sms_type" | "sender_id"
+  | "description" | "dlt_template_id" | "body", string>;
+
+export async function fetchTemplate(id: number): Promise<SmsTemplateValues> {
+  return (await http.get<Envelope<SmsTemplateValues>>(`/sms/templates/${id}/`)).data.data;
+}
+
+export async function saveTemplate(id: number | undefined, values: SmsTemplateValues): Promise<void> {
+  if (id) await http.patch(`/sms/templates/${id}/`, values);
+  else await http.post("/sms/templates/", values);
+}
+
+export async function setTemplateActive(id: number, is_active: boolean): Promise<void> {
+  await http.patch(`/sms/templates/${id}/`, { is_active });
+}
+
+export async function deleteTemplate(id: number): Promise<void> {
+  await http.delete(`/sms/templates/${id}/`);
 }

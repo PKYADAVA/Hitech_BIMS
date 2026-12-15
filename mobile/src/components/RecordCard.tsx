@@ -38,6 +38,8 @@ const ACTION_COLOURS = {
   "request-edit": "warning",
   upload: "textMuted",
   whatsapp: "success",
+  send: "success",
+  toggle: "info",
   print: "textMuted",
   convert: "success",
 } as const;

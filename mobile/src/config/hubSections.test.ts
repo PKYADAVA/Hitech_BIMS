@@ -61,3 +61,35 @@ describe("reports", () => {
     }
   });
 });
+
+describe("Messaging", () => {
+  const web = (tab: string, title: string, section: string) =>
+    ({ tab, url_name: tab, title, section, module: "sms", icon: "cog" });
+  const served = [
+    web("whatsapp_settings", "WhatsApp Settings", "Master"),
+    web("notification_transaction", "Transaction Messaging", "Transactions"),
+    web("whatsapp_conversations", "WhatsApp Conversations", "Transactions"),
+  ];
+  const listed = (sections: ReturnType<typeof buildSections>) =>
+    Object.fromEntries(sections.map((s) => [s.label, s.tiles.map((t) => [t.title, t.target.screen])]));
+
+  it("is the web's menu, every page a screen of the app's own", () => {
+    expect(listed(buildSections("sms", all, served))).toEqual({
+      Master: [
+        ["SMS Templates", "List"], ["SMS Settings", "SmsSettings"],
+        ["WhatsApp Templates", "List"], ["WhatsApp Settings", "WhatsappSettings"],
+      ],
+      Transactions: [
+        ["Transaction Messaging", "SmsTransaction"], ["WhatsApp Conversations", "WhatsappConversations"],
+      ],
+      Reports: [["SMS History", "SmsHistory"], ["WhatsApp History", "WhatsappHistory"]],
+    });
+  });
+
+  it("offers Transaction Messaging to someone with either channel only", () => {
+    const titles = (can: (tab: string) => boolean) =>
+      buildSections("sms", can, []).flatMap((s) => s.tiles.map((t) => t.title));
+    expect(titles((tab) => tab === "whatsapp_transaction")).toContain("Transaction Messaging");
+    expect(titles((tab) => tab === "sms_history")).not.toContain("Transaction Messaging");
+  });
+});

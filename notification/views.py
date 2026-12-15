@@ -559,28 +559,32 @@ def sms_retry(request, message_id):
 # SMS Settings master (singleton configuration page)
 # ---------------------------------------------------------------------------
 
+def settings_context(user) -> dict:
+    """What the Settings screen shows, on the website and on the phone."""
+    from .conf import load_config
+    from .models import SmsSettings
+
+    row = SmsSettings.get_solo()
+    cfg = load_config()
+    return {
+        "row": row,
+        "api_key_in_db": bool(row.api_key),
+        "api_key_effective": bool(cfg.api_key),
+        "effective": {
+            "enabled": cfg.enabled, "mock": cfg.mock,
+            "provider": cfg.provider,
+            "sender_id": cfg.sender_id, "entity_id": cfg.entity_id,
+            "country_code": cfg.default_country_code,
+        },
+        "can_edit": user_can(user, "sms_settings", "edit"),
+    }
+
 @method_decorator(login_required, name="dispatch")
 class SmsSettingsPageView(View):
     """View/edit the runtime SMS configuration (SmsSettings singleton)."""
 
     def get(self, request):
-        from .conf import load_config
-        from .models import SmsSettings
-
-        row = SmsSettings.get_solo()
-        cfg = load_config()
-        return render(request, "sms_settings.html", {
-            "row": row,
-            "api_key_in_db": bool(row.api_key),
-            "api_key_effective": bool(cfg.api_key),
-            "effective": {
-                "enabled": cfg.enabled, "mock": cfg.mock,
-                "provider": cfg.provider,
-                "sender_id": cfg.sender_id, "entity_id": cfg.entity_id,
-                "country_code": cfg.default_country_code,
-            },
-            "can_edit": user_can(request.user, "sms_settings", "edit"),
-        })
+        return render(request, "sms_settings.html", settings_context(request.user))
 
     def post(self, request):
         from .models import SmsSettings
@@ -925,27 +929,33 @@ def send_whatsapp_template(request, template_id: int) -> JsonResponse:
 # WhatsApp Settings master (singleton configuration page)
 # ---------------------------------------------------------------------------
 
+def whatsapp_settings_context(user) -> dict:
+    """What the WhatsApp Settings screen shows, on the website and on the phone."""
+    from .conf import load_whatsapp_config
+    from .models import WhatsappSettings
+
+    row = WhatsappSettings.get_solo()
+    cfg = load_whatsapp_config()
+    return {
+        "row": row,
+        "api_key_in_db": bool(row.api_key),
+        "api_key_effective": bool(cfg.api_key),
+        "effective": {
+            "enabled": cfg.enabled, "mock": cfg.mock, "provider": cfg.provider,
+            "base_url": cfg.base_url,
+        },
+        "templates": WhatsappTemplate.objects.filter(is_active=True),
+        "can_edit": user_can(user, "whatsapp_settings", "edit"),
+    }
+
+
 @method_decorator(login_required, name="dispatch")
 class WhatsappSettingsPageView(View):
     """View/edit the runtime WhatsApp configuration (WhatsappSettings singleton)."""
 
     def get(self, request):
-        from .conf import load_whatsapp_config
-        from .models import WhatsappSettings
-
-        row = WhatsappSettings.get_solo()
-        cfg = load_whatsapp_config()
-        return render(request, "whatsapp_settings.html", {
-            "row": row,
-            "api_key_in_db": bool(row.api_key),
-            "api_key_effective": bool(cfg.api_key),
-            "effective": {
-                "enabled": cfg.enabled, "mock": cfg.mock, "provider": cfg.provider,
-                "base_url": cfg.base_url,
-            },
-            "templates": WhatsappTemplate.objects.filter(is_active=True),
-            "can_edit": user_can(request.user, "whatsapp_settings", "edit"),
-        })
+        return render(request, "whatsapp_settings.html",
+                      whatsapp_settings_context(request.user))
 
     def post(self, request):
         from .models import WhatsappSettings

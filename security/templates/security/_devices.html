@@ -1,0 +1,83 @@
+<ul class="nav nav-pills mb-3 gap-1" id="views">
+  <li class="nav-item"><button type="button" class="nav-link" data-view="sessions">Sessions</button></li>
+  <li class="nav-item"><button type="button" class="nav-link" data-view="devices">Devices &amp; approvals
+    <span class="badge bg-warning text-dark ms-1" id="pendingCount"></span></button></li>
+  <li class="nav-item"><button type="button" class="nav-link" data-view="history">Login history</button></li>
+  <li class="nav-item"><button type="button" class="nav-link" data-view="audit">Audit log</button></li>
+</ul>
+
+<div class="card sec-card">
+  <div class="card-body">
+    <div class="d-flex flex-wrap gap-2 sec-toolbar mb-3">
+      <input type="search" class="form-control" id="search" placeholder="Search user, employee, device or IP" aria-label="Search">
+      <select class="form-select" id="channel" data-for="sessions devices" aria-label="Web or Android">
+        <option value="">Web and Android</option><option value="web">Web</option><option value="android">Android</option>
+      </select>
+      <select class="form-select" id="state" data-for="sessions" aria-label="Session status">
+        <option value="active">Active</option><option value="expired">Expired</option>
+        <option value="revoked">Revoked</option><option value="logged_out">Signed out</option><option value="all">All sessions</option>
+      </select>
+      <select class="form-select" id="trust" data-for="sessions" aria-label="Trust">
+        <option value="">Any trust</option><option value="trusted">Trusted</option>
+        <option value="untrusted">Untrusted</option><option value="blocked">Blocked</option>
+      </select>
+      <select class="form-select" id="status" data-for="devices" aria-label="Device status">
+        <option value="">Any status</option><option value="pending">Pending approval</option>
+        <option value="approved">Approved</option><option value="trusted">Trusted</option>
+        <option value="untrusted">Untrusted</option><option value="blocked">Blocked</option>
+        <option value="revoked">Revoked</option><option value="rejected">Rejected</option>
+      </select>
+      <select class="form-select" id="sort" data-for="sessions" aria-label="Sort">
+        <option value="last_activity">Last used first</option><option value="login">Latest sign-in first</option>
+        <option value="user">By user</option>
+      </select>
+      <div class="w-100"></div>
+      <button type="button" class="btn btn-outline-primary" id="refresh"><i class="fas fa-rotate me-1"></i>Refresh</button>
+      <button type="button" class="btn btn-outline-danger d-none" id="signOutSelected" data-for="sessions">Force Logout Selected</button>
+      <button type="button" class="btn btn-danger d-none" id="signOutAll" data-for="sessions">Force Logout All</button>
+      <a class="btn btn-outline-secondary" id="export" href="#"><i class="fas fa-file-export me-1"></i>Export</a>
+    </div>
+
+    <div class="table-responsive" data-view-table="sessions">
+      <table class="table table-hover sec-table sec-actions">
+        <thead><tr>
+          <th><input type="checkbox" class="form-check-input" id="selectAll" aria-label="Select all"></th>
+          <th>User</th><th>Employee</th><th>Device Name</th><th>Device Model</th><th>Operating System</th>
+          <th>Browser/App</th><th>App Version</th><th>Signed-in On</th><th>Last Used</th><th>IP Address</th>
+          <th>Location</th><th>Device Trust Status</th><th>Session Status</th><th>Actions</th>
+        </tr></thead>
+        <tbody id="sessionRows"></tbody>
+      </table>
+    </div>
+    <div class="table-responsive d-none" data-view-table="devices">
+      <table class="table table-hover sec-table sec-actions">
+        <thead><tr>
+          <th>User</th><th>Employee</th><th>Device Name</th><th>Device Model</th><th>Type</th><th>App Version</th>
+          <th>Registered On</th><th>Last Seen</th><th>Status</th><th>Sessions</th><th>Actions</th>
+        </tr></thead>
+        <tbody id="deviceRows"></tbody>
+      </table>
+    </div>
+    <div class="table-responsive d-none" data-view-table="history">
+      <table class="table table-hover sec-table">
+        <thead><tr><th>Time</th><th>User</th><th>Event</th><th>From</th><th>IP Address</th><th>Details</th></tr></thead>
+        <tbody id="historyRows"></tbody>
+      </table>
+    </div>
+    <div class="table-responsive d-none" data-view-table="audit">
+      <table class="table table-hover sec-table">
+        <thead><tr><th>Time</th><th>Done by</th><th>User</th><th>Action</th><th>Before</th><th>After</th><th>IP Address</th></tr></thead>
+        <tbody id="auditRows"></tbody>
+      </table>
+    </div>
+    <div class="d-flex align-items-center gap-2" id="pager"></div>
+  </div>
+</div>
+
+<div class="offcanvas offcanvas-end" tabindex="-1" id="details" aria-labelledby="detailsTitle" style="width: min(560px, 100%)">
+  <div class="offcanvas-header">
+    <h6 class="offcanvas-title" id="detailsTitle">Device details</h6>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+  </div>
+  <div class="offcanvas-body" id="detailsBody"></div>
+</div>

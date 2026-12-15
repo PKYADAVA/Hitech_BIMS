@@ -164,6 +164,7 @@ export function ProfileScreen() {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const [pwOpen, setPwOpen] = useState(false);
+  const navigation = useNavigation<any>();
   const appLock = useSettingsStore((s) => s.appLockEnabled);
   const setAppLock = useSettingsStore((s) => s.setAppLock);
 
@@ -178,7 +179,6 @@ export function ProfileScreen() {
     await setAppLock(v);
   };
 
-  const navigation = useNavigation<any>();
   const blockedByShift = useLogoutGate(
     () => navigation.navigate("HrModule", { screen: "MyAttendance" }));
 
@@ -238,6 +238,14 @@ export function ProfileScreen() {
               title="Change password"
               subtitle="Update your login password"
               onPress={() => setPwOpen(true)}
+            />
+            <HairLine />
+            <ActionRow
+              icon="📱"
+              accent={colors.tint}
+              title="My devices"
+              subtitle="Where you are signed in"
+              onPress={() => navigation.navigate("MyDevices")}
             />
           </Card>
 

@@ -1,0 +1,66 @@
+{% extends 'base.html' %}
+
+{% block title %}My Devices{% endblock %}
+
+{% block nav %}
+{% include 'main_top_navbar.html' with active_tab='user' %}
+{% endblock %}
+
+{% block content %}
+{% csrf_token %}
+<div class="container-fluid px-3 py-3" style="max-width: 900px">
+  <div class="d-flex flex-wrap align-items-center mb-3 gap-2">
+    <h5 class="mb-0"><i class="fas fa-mobile-screen-button me-2"></i>My Devices</h5>
+    <button type="button" class="btn btn-outline-danger btn-sm ms-auto" id="others">Sign out of all other devices</button>
+  </div>
+  <h6>Where you are signed in</h6>
+  <div id="mySessions" class="mb-4"><div class="spinner-border spinner-border-sm"></div></div>
+  <h6>Your registered devices</h6>
+  <div id="myDevices"></div>
+</div>
+{% endblock %}
+
+{% block js %}
+{% include 'security/_assets.html' %}
+{{ security|json_script:"sec-context" }}
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const {esc, badge} = Sec;
+  const me = JSON.parse($('sec-context').textContent).me;
+  const card = (html) => `<div class="card sec-card mb-2"><div class="card-body py-2 d-flex gap-2 align-items-center">${html}</div></div>`;
+
+  async function load() {
+    try {
+      const data = await Sec.call('mine');
+      $('mySessions').innerHTML = data.sessions.map((s) => card(`<div class="me-auto">
+          <b>${esc(s.device_name) || esc(s.client)}</b> ${s.current ? badge('This one', 'approved') : ''}
+          <div class="small text-muted">Signed in ${esc(s.login_at)}, last used ${esc(s.last_activity_at)} ${esc(s.ip_address)}</div></div>
+          ${s.current ? '' : `<button type="button" class="btn btn-sm btn-outline-danger" data-session="${s.id}">Sign out</button>`}`)).join('')
+        || '<div class="text-muted">Nothing is signed in.</div>';
+      $('myDevices').innerHTML = data.devices.map((d) => card(`<div class="me-auto"><b>${esc(d.device_name) || 'Device'}</b>
+          <div class="small text-muted">${esc(d.device_model)} ${esc(d.os_version)}, registered ${esc(d.registered_at)}</div></div>
+          ${badge(d.status_label, d.is_trusted ? 'trusted' : d.status)}`)).join('') || '<div class="text-muted">No device yet.</div>';
+    } catch (error) {
+      $('mySessions').innerHTML = `<div class="text-danger">${esc(error.message)}</div>`;
+    }
+  }
+
+  async function run(request) {
+    try { await request; Sec.toast('Signed out.'); load(); } catch (error) { Sec.toast(error.message, true); }
+  }
+  $('mySessions').addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-session]');
+    if (button && await Sec.confirm('Sign out', 'Sign out on that device?')) {
+      run(Sec.call('sessions/revoke', 'POST', {session_ids: [Number(button.dataset.session)]}));
+    }
+  });
+  $('others').onclick = async () => {
+    if (await Sec.confirm('Sign out other devices', 'Every device except this one will have to sign in again.')) {
+      run(Sec.call('sessions/revoke-all', 'POST', {user_id: me}));
+    }
+  };
+  load();
+})();
+</script>
+{% endblock %}

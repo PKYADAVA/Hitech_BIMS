@@ -24,7 +24,12 @@ const ROW_FORM_SCREEN: Record<string,
   "DailyEntryGrid" | "MedicineEntryForm" | "FarmCaptureForm"
   | "SupervisorTripForm" | "BatchForm" | "RearingChargesForm" | "FarmerFarmSetupRequestForm" | "EggPurchaseForm"
   | "GeneralPurchaseForm" | "HatchSettingForm" | "DeliveryChallanForm" | "ChickSaleForm" | "SalesInvoiceForm" | "SalesReceiptForm" | "ChickReceiptForm"
-  | "CustomerDebitNoteForm" | "CustomerCreditNoteForm" | "DebitNoteForm" | "CreditNoteForm" | "SupplierPaymentForm" | "EmployeePaymentForm" | "EmployeeAdvanceForm"> = {
+  | "CustomerDebitNoteForm" | "CustomerCreditNoteForm" | "DebitNoteForm" | "CreditNoteForm" | "SupplierPaymentForm" | "EmployeePaymentForm" | "EmployeeAdvanceForm"
+  | "SmsTemplateForm" | "WhatsappTemplateForm"> = {
+  // The web's template modal: dependent drop-downs, variable buttons and a live preview.
+  "sms-templates": "SmsTemplateForm",
+  // The same for WhatsApp, with its ordered list of fields.
+  "whatsapp-templates": "WhatsappTemplateForm",
   // The shed picker has to know which units are free, and the batch number is
   // minted server-side — neither fits the generic form.
   "broiler-batches": "BatchForm",

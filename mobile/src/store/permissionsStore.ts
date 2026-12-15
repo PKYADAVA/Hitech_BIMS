@@ -26,6 +26,8 @@ interface PermState {
   /** Registers the server says this user may print from. */
   printTabs: string[];
   loaded: boolean;
+  /** Nothing was heard from the server, so everything is being allowed on a guess. */
+  assumed: boolean;
   load: () => Promise<void>;
   /** Re-read permissions, keeping the last known answer on failure. */
   refresh: () => Promise<void>;
@@ -60,6 +62,9 @@ interface PermState {
   canUpload: (resourceKey: string) => boolean;
 }
 
+/** The device and session screens: for administrators, so offered once the server says so, never on a guess. */
+const GRANTED_ONLY = new Set(["signed_in_devices", "sign_in_rules", "device_policy"]);
+
 /** The last answer from the server, for starting up with no signal. */
 const SAVED = "bims.permissions";
 
@@ -85,6 +90,7 @@ function fromServer(p: Permissions) {
     whatsappModules: p.whatsapp_modules ?? [],
     printTabs: p.print_tabs ?? [],
     loaded: true,
+    assumed: false,
   };
 }
 
@@ -99,6 +105,7 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
   whatsappModules: [],
   printTabs: [],
   loaded: false,
+  assumed: false,
 
   load: async () => {
     try {
@@ -112,7 +119,7 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
       // Fail-open: a transient error must never lock a user out of the app.
       // Only on the *first* load though — see refresh(), which keeps the last
       // known answer rather than throwing the doors open on a flaky network.
-      if (!get().loaded) set({ unrestricted: true, loaded: true });
+      if (!get().loaded) set({ unrestricted: true, loaded: true, assumed: true });
     }
   },
 
@@ -149,6 +156,7 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
       whatsappModules: [],
       printTabs: [],
       loaded: false,
+      assumed: false,
     });
   },
 
@@ -169,6 +177,7 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
 
   canTab: (tabCode) => {
     const s = get();
+    if (GRANTED_ONLY.has(tabCode) && (!s.loaded || s.assumed)) return false;
     if (!s.loaded || s.unrestricted) return true;
     return s.tabs.has(tabCode);
   },

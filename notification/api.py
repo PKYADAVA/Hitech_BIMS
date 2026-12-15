@@ -22,9 +22,12 @@ from api.serializers import serializer_factory
 from api.permissions import DocumentPermission
 from api.viewsets import V1ViewMixin
 from user.access import user_can
+from security import auth as device_sessions
 
-from .comm_sources import DOC_SOURCES, PARTY_TYPES, common_context, party_choices, sms_metrics
-from .models import DeviceToken, SmsMessage, SmsSettings, SmsTemplate
+from .comm_sources import (DOC_SOURCES, PARTY_TYPES, common_context, party_choices,
+                           rows_in_reach, sms_metrics)
+from .constants import transaction_label
+from .models import DeviceToken, SmsMessage, SmsSettings, SmsTemplate, WhatsappTemplate
 from .push import send_push
 from .services import get_sms_service
 from .services.template_service import extract_placeholders
@@ -65,6 +68,91 @@ class SmsSettingsSerializer(_SmsSettingsBase):
 
     class Meta(_SmsSettingsBase.Meta):
         extra_kwargs = {"api_key": {"write_only": True, "required": False}}
+
+
+_SmsTemplateBase = serializer_factory(SmsTemplate)
+
+
+class SmsTemplateSerializer(_SmsTemplateBase):
+    """A template saved from the phone passes the same checks as one saved on the web."""
+
+    module_label = serializers.CharField(source="get_module_display", read_only=True)
+    transaction_label = serializers.SerializerMethodField()
+    placeholders = serializers.SerializerMethodField()
+
+    def get_transaction_label(self, obj):
+        return transaction_label(obj.module, obj.transaction)
+
+    def get_placeholders(self, obj):
+        return sorted(extract_placeholders(obj.body))
+
+    def validate(self, attrs):
+        from .views import SmsTemplateAPI  # the web form's own checks
+
+        old = self.instance
+        if old and "key" in attrs and attrs["key"] != old.key:
+            raise ValidationError({"key": ["The key cannot be changed later."]})
+        # Switching a template on or off touches none of these and is not re-checked.
+        if old is None or any(f in attrs for f in ("module", "transaction", "name", "body")):
+            values = {f: attrs.get(f, getattr(old, f, "") if old else "")
+                      for f in ("key", "module", "transaction", "name", "body")}
+            problem = SmsTemplateAPI._validate(
+                values["key"], values["module"], values["name"], values["body"],
+                values["transaction"])
+            if problem:
+                raise ValidationError(problem)
+        return attrs
+
+    def create(self, validated_data):
+        user = self.context["request"].user
+        return super().create({**validated_data, "created_by": user, "modified_by": user})
+
+    def update(self, instance, validated_data):
+        return super().update(instance, {**validated_data,
+                                         "modified_by": self.context["request"].user})
+
+
+_WhatsappTemplateBase = serializer_factory(WhatsappTemplate)
+
+
+class WhatsappTemplateSerializer(_WhatsappTemplateBase):
+    """A WhatsApp template saved from the phone passes the web form's checks."""
+
+    module_label = serializers.CharField(source="get_module_display", read_only=True)
+    transaction_label = serializers.SerializerMethodField()
+
+    def get_transaction_label(self, obj):
+        return transaction_label(obj.module, obj.transaction)
+
+    def validate(self, attrs):
+        from .views import WhatsappTemplateAPI  # the web form's own checks
+
+        old = self.instance
+        if old and "key" in attrs and attrs["key"] != old.key:
+            raise ValidationError({"key": ["The key cannot be changed later."]})
+        names = attrs.get("parameter_map")
+        if names is not None and not (isinstance(names, list)
+                                      and all(isinstance(n, str) and n for n in names)):
+            raise ValidationError({"parameter_map": ["Choose a field for every parameter."]})
+        # Switching a template on or off touches none of these and is not re-checked.
+        checked = ("module", "transaction", "name", "template_name")
+        if old is None or any(f in attrs for f in checked):
+            values = {f: attrs.get(f, getattr(old, f, "") if old else "")
+                      for f in ("key", *checked)}
+            problem = WhatsappTemplateAPI._validate(
+                values["key"], values["module"], values["name"], values["template_name"],
+                values["transaction"])
+            if problem:
+                raise ValidationError(problem)
+        return attrs
+
+    def create(self, validated_data):
+        user = self.context["request"].user
+        return super().create({**validated_data, "created_by": user, "modified_by": user})
+
+    def update(self, instance, validated_data):
+        return super().update(instance, {**validated_data,
+                                         "modified_by": self.context["request"].user})
 
 
 class SmsTemplateSendView(V1ViewMixin, APIView):
@@ -178,6 +266,11 @@ class DeviceRegisterView(V1ViewMixin, APIView):
         obj, _ = DeviceToken.objects.update_or_create(
             token=token, defaults={"user": request.user, "platform": platform}
         )
+        # Which phone this registration belongs to, so signing it out stops its alerts.
+        session = device_sessions.session_of(request.auth) if request.auth else None
+        if session is not None and session.device is not None:
+            session.device.push_token = token
+            session.device.save(update_fields=["push_token", "updated_at"])
         return Response({"registered": True, "id": obj.id})
 
 
@@ -188,7 +281,8 @@ class SmsDocSourcesView(V1ViewMixin, APIView):
     builds for the web page's <select id="module">.
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "sms_transaction"
 
     def get(self, request):
         return Response([
@@ -206,7 +300,8 @@ class SmsPartiesView(V1ViewMixin, APIView):
     same customers_for/suppliers_for scoping the web page gets).
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "sms_transaction"
 
     def get(self, request):
         choices = party_choices(request.user)
@@ -217,61 +312,6 @@ class SmsPartiesView(V1ViewMixin, APIView):
             }
             for key, label in PARTY_TYPES.items()
         })
-
-
-class SmsTransactionDocumentsView(V1ViewMixin, APIView):
-    """GET /sms/transaction/documents — rows eligible for SMS, for the phone's list.
-
-    Mirrors notification.views.sms_transaction_source, party filter included.
-    """
-
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        module = str(request.query_params.get("module") or "").strip()
-        from_date = str(request.query_params.get("from_date") or "").strip() or None
-        to_date = str(request.query_params.get("to_date") or "").strip() or None
-        party_id = str(request.query_params.get("party") or "").strip() or None
-
-        if module:
-            source = DOC_SOURCES.get(module)
-            if not source:
-                raise ValidationError("Select a valid document type.")
-            modules = [module]
-        else:
-            modules = list(DOC_SOURCES)
-            # Party ids aren't comparable across different party tables when
-            # browsing every document type at once (mirrors the web view).
-            party_id = None
-
-        rows = []
-        for key in modules:
-            for r in DOC_SOURCES[key]["rows"](from_date, to_date, party_id):
-                r["module"] = key
-                rows.append(r)
-        rows.sort(key=lambda r: (r["date"], r["doc_id"]), reverse=True)
-
-        doc_nos = {r["doc_no"] for r in rows}
-        sent_map: dict = {}
-        successful = (
-            SmsMessage.objects
-            .filter(module__in=modules, document_no__in=doc_nos,
-                    status__in=["sent", "delivered", "mocked"])
-            .order_by("-created_at")
-            .values("module", "document_no", "template_id", "template_name",
-                     "mobile", "created_at")
-        )
-        for m in successful:
-            sent_map.setdefault((m["module"], m["document_no"]), []).append({
-                "template_id": m["template_id"],
-                "template_name": m["template_name"],
-                "mobile": m["mobile"],
-                "sent_at": timezone.localtime(m["created_at"]).strftime("%d-%m-%Y %H:%M"),
-            })
-        for r in rows:
-            r["sent_history"] = sent_map.get((r["module"], r["doc_no"]), [])
-            r["already_sent"] = bool(r["sent_history"])
-        return Response({"rows": rows})
 
 
 def _resolve_send(request, data) -> tuple:
@@ -294,7 +334,8 @@ def _resolve_send(request, data) -> tuple:
         (r for r in source["rows"](None, None, None) if str(r["doc_id"]) == str(doc_id)),
         None,
     )
-    if row is None:
+    # Nothing the list would not have shown: the user's places and party groups.
+    if row is None or not rows_in_reach(request.user, str(data["module"]), [row]):
         raise NotFound("Document not found.")
     mobile = str(row["mobile"] or "").strip().replace(" ", "")
 
@@ -312,7 +353,9 @@ class SmsTransactionPreviewView(V1ViewMixin, APIView):
     text + length/parts/unicode before committing to a send.
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, DocumentPermission]
+    tab_code = "sms_transaction"
+    document_action = "view"  # it shows a message; nothing is saved or sent
 
     def post(self, request):
         row, template, mobile, message = _resolve_send(request, request.data)

@@ -119,6 +119,12 @@ class ManifestTests(ApiBase):
             with self.subTest(section=section["label"]):
                 self.assertTrue(section["app_icon"])
 
+    def test_no_two_tiles_of_a_section_share_an_icon(self):
+        for section in self.manifest()["sections"]:
+            icons = [item["app_icon"] for item in section["items"]]
+            with self.subTest(section=section["label"]):
+                self.assertEqual(sorted(icons), sorted(set(icons)))
+
     def test_the_workflow_statuses_come_from_the_server(self):
         self.assertEqual(dict(self.manifest()["statuses"]), dict(WorkflowDocument.STATUSES))
 

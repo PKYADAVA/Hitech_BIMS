@@ -31,35 +31,51 @@ function SectionTabs({ moduleKey, route, navigation }: ScreenProps & { moduleKey
   if (!found || found.section.tiles.length < 2) return null;
   const colour = MODULES[moduleKey].color;
   const { replace } = navigation as { replace: (screen: string, params?: object) => void };
+  // Messaging never has more than four tabs a section, so they share the width;
+  // a pair is wide enough to put the name beside its icon.
+  const fill = moduleKey === "sms" && found.section.tiles.length <= 4;
+  const pair = fill && found.section.tiles.length === 2;
 
+  const tabs = found.section.tiles.map((tile, i) => {
+    const on = tile.key === found.tile.key;
+    const tint = iconColour(i);
+    return (
+      <Pressable
+        key={tile.key}
+        style={[styles.tab, fill ? styles.tabFill : styles.tabFixed, pair && styles.tabPair,
+                on && styles.tabOn]}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: on }}
+        onPress={on ? undefined : () => replace(tile.target.screen, tile.target.params)}
+        // The open tab is brought into view, wherever it sits in the strip.
+        onLayout={on ? (e) => scroller.current?.scrollTo(
+          { x: Math.max(0, e.nativeEvent.layout.x - spacing.xl), animated: false }) : undefined}
+      >
+        <View style={[styles.icon, { backgroundColor: withAlpha(tint, 0.14) }]}>
+          <AppIcon emoji={tile.icon} size={15} color={tint} />
+        </View>
+        {/* A box of two lines, so icons stay level whether a name takes one or two. */}
+        <View style={pair ? styles.labelBeside : fill && styles.labelUnder}>
+          <Text style={[styles.label, pair && styles.labelWide,
+                        on && { color: tint, fontWeight: "800" }]} numberOfLines={3}>
+            {tile.title}
+          </Text>
+        </View>
+      </Pressable>
+    );
+  });
+
+  // Tabs that share the width need a plain row: a scrolling one sizes each by its name.
   return (
     <View style={{ backgroundColor: colour }}>
-      <ScrollView ref={scroller} horizontal showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.strip} keyboardShouldPersistTaps="handled">
-        {found.section.tiles.map((tile, i) => {
-          const on = tile.key === found.tile.key;
-          const tint = iconColour(i);
-          return (
-            <Pressable
-              key={tile.key}
-              style={[styles.tab, on && styles.tabOn]}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: on }}
-              onPress={on ? undefined : () => replace(tile.target.screen, tile.target.params)}
-              // The open tab is brought into view, wherever it sits in the strip.
-              onLayout={on ? (e) => scroller.current?.scrollTo(
-                { x: Math.max(0, e.nativeEvent.layout.x - spacing.xl), animated: false }) : undefined}
-            >
-              <View style={[styles.icon, { backgroundColor: withAlpha(tint, 0.14) }]}>
-                <AppIcon emoji={tile.icon} size={15} color={tint} />
-              </View>
-              <Text style={[styles.label, on && { color: tint, fontWeight: "800" }]} numberOfLines={3}>
-                {tile.title}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      {fill ? (
+        <View style={styles.strip}>{tabs}</View>
+      ) : (
+        <ScrollView ref={scroller} horizontal showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.strip} keyboardShouldPersistTaps="handled">
+          {tabs}
+        </ScrollView>
+      )}
     </View>
   );
 }
@@ -85,15 +101,21 @@ export function withSectionTabs<P extends object>(Screen: React.ComponentType<P>
 }
 
 const useStyles = makeStyles((colors) => ({
-  strip: { paddingHorizontal: spacing.md, paddingBottom: spacing.sm, gap: spacing.sm },
-  // Narrow enough that the fifth tile is cut off on a small phone, which says "scroll".
+  strip: { flexDirection: "row", paddingHorizontal: spacing.md, paddingBottom: spacing.sm, gap: spacing.sm },
   tab: {
-    width: 70, minHeight: 50, alignItems: "center", justifyContent: "center", gap: 1,
-    paddingHorizontal: 2, paddingVertical: 3,
+    minHeight: 50, alignItems: "center", justifyContent: "center", gap: 1,
+    paddingHorizontal: 0, paddingVertical: 3,
     borderRadius: 10, borderWidth: 2, borderColor: "transparent",
     backgroundColor: colors.surface, opacity: 0.86,
   },
+  // Narrow enough that the fifth tile is cut off on a small phone, which says "scroll".
+  tabFixed: { width: 76 },
+  tabFill: { flex: 1 },
+  tabPair: { flexDirection: "row", minHeight: 44, gap: spacing.sm, paddingHorizontal: spacing.sm },
   tabOn: { opacity: 1, borderColor: colors.text },
   icon: { width: 24, height: 24, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  labelUnder: { height: 24, alignSelf: "stretch", justifyContent: "center" },
+  labelBeside: { flexShrink: 1 },
   label: { ...type.caption, fontSize: 10, lineHeight: 12, textAlign: "center", color: colors.text },
+  labelWide: { fontSize: 12, lineHeight: 15, textAlign: "left" },
 }));

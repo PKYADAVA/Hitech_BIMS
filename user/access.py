@@ -638,6 +638,14 @@ MODULE_REGISTRY = [
                     ("field_bindings", "Field Bindings"),
                 ],
             },
+            {
+                "label": "Security & Access",
+                "tabs": [
+                    ("signed_in_devices", "Signed-in Devices"),
+                    ("sign_in_rules", "Sign-in Rules"),
+                    ("device_policy", "Device Policy"),
+                ],
+            },
         ],
     },
     {
@@ -1852,7 +1860,12 @@ def menu_hidden_tabs(user, viewable):
 def menu_view_tabs(user, viewable=None):
     """The tabs the menu lists: those viewable, less those hidden from it."""
     viewable = allowed_view_tabs(user) if viewable is None else viewable
-    return set(viewable) - menu_hidden_tabs(user, viewable)
+    listed = set(viewable) - menu_hidden_tabs(user, viewable)
+    # The Security & Access pages answer to their own permissions, not to the screen matrix, so the
+    # menu lists them for those who hold one.
+    from security import access as security_access
+
+    return (listed - set(security_access.TAB_PERMISSIONS)) | security_access.open_tabs(user)
 
 
 def allowed_nav_groups(user, viewable=None):

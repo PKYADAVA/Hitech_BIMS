@@ -7,6 +7,7 @@ import { fetchMe } from "@/api/auth";
 import { saveUser, savedUser } from "@/api/session";
 import { tokenStore } from "@/api/tokenStore";
 import { ApiError } from "@/api/types";
+import { clearCachedData } from "@/query/cache";
 import { stopRouteRecording } from "@/tracking/routeRecording";
 
 import { useAuthStore } from "./authStore";
@@ -85,8 +86,10 @@ it("forgets the person on sign-out and on expiry", async () => {
 
   await state().bootstrap();
   (stopRouteRecording as jest.Mock).mockClear();
+  (clearCachedData as jest.Mock).mockClear();
   mockExpire();
   expect(stopRouteRecording).toHaveBeenCalled();
+  expect(clearCachedData).toHaveBeenCalled();
   expect(state().status).toBe("signedOut");
   expect(await savedUser()).toBeNull();
 });

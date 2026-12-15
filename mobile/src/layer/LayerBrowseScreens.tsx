@@ -6,6 +6,7 @@ import { FlatList, Pressable, RefreshControl, ScrollView, Text, useWindowDimensi
 import { ModuleStrip } from "@/components/ModuleStrip";
 import { AppIcon } from "@/components/AppIcon";
 import { DateField } from "@/components/DateField";
+import { iconColour } from "@/config/hubSections";
 import { Badge, Button, Card, EmptyOrError, ListItem, Loading, SearchBar, SectionHeader } from "@/components/ui";
 import { makeStyles, shadow, spacing, type, useTheme, withAlpha } from "@/theme";
 
@@ -20,13 +21,14 @@ const COLS = 5;
 const COLS_BESIDE_RAIL = 3;
 const RAIL_W = 88;
 
-function Tile({ item, width, onPress, roomy }: { item: LayerItem; width: number; onPress: () => void; roomy?: boolean }) {
+function Tile({ item, colour, width, onPress, roomy }: {
+  item: LayerItem; colour: string; width: number; onPress: () => void; roomy?: boolean;
+}) {
   const styles = useStyles();
-  const { colors } = useTheme();
   return (
     <Card padded={false} style={{ ...styles.tile, width }} onPress={onPress}>
-      <View style={[styles.tileIcon, { backgroundColor: withAlpha(colors.layer, 0.12) }]}>
-        <AppIcon name={safeIcon(item.app_icon)} size={18} color={colors.layer} />
+      <View style={[styles.tileIcon, { backgroundColor: withAlpha(colour, 0.14) }]}>
+        <AppIcon name={safeIcon(item.app_icon)} size={18} color={colour} />
       </View>
       <Text style={[styles.tileTitle, roomy && { fontSize: 11, lineHeight: 14 }]} numberOfLines={2}
         adjustsFontSizeToFit minimumFontScale={0.8}>{item.title}</Text>
@@ -108,16 +110,17 @@ export function LayerHubScreen({ route, navigation }: NativeStackScreenProps<Lay
         {sideBySide ? (
           <ScrollView style={[styles.rail, { width: RAIL_W }]} contentContainerStyle={styles.railContent}
             showsVerticalScrollIndicator={false}>
-            {sections.map((s) => {
+            {sections.map((s, i) => {
               const on = s.label === current.label;
+              const colour = iconColour(i);
               return (
                 <Pressable key={s.label} onPress={() => setPicked(s.label)} accessibilityRole="tab"
                   accessibilityState={{ selected: on }}
-                  style={[styles.railItem, on && { backgroundColor: withAlpha(colors.layer, 0.14), borderColor: colors.layer }]}>
-                  <View style={[styles.railIcon, { backgroundColor: withAlpha(colors.layer, on ? 0.22 : 0.1) }]}>
-                    <AppIcon name={safeIcon(s.app_icon ?? s.items[0]?.app_icon, "view-grid-outline")} size={18} color={colors.layer} />
+                  style={[styles.railItem, on && { backgroundColor: withAlpha(colour, 0.14), borderColor: colour }]}>
+                  <View style={[styles.railIcon, { backgroundColor: withAlpha(colour, on ? 0.26 : 0.14) }]}>
+                    <AppIcon name={safeIcon(s.app_icon ?? s.items[0]?.app_icon, "view-grid-outline")} size={18} color={colour} />
                   </View>
-                  <Text style={[styles.railText, on && { color: colors.layer }]} numberOfLines={2}
+                  <Text style={[styles.railText, on && { color: colour }]} numberOfLines={2}
                     adjustsFontSizeToFit minimumFontScale={0.75}>{s.label}</Text>
                 </Pressable>
               );
@@ -132,13 +135,15 @@ export function LayerHubScreen({ route, navigation }: NativeStackScreenProps<Lay
               {sideBySide ? (
                 // The chosen section's name tops the grid, with its icon, so it is plain which one is open.
                 <View style={styles.paneHead}>
-                  <AppIcon name={safeIcon(s.app_icon ?? s.items[0]?.app_icon, "view-grid-outline")} size={18} color={colors.layer} />
+                  <AppIcon name={safeIcon(s.app_icon ?? s.items[0]?.app_icon, "view-grid-outline")} size={18}
+                    color={iconColour(sections.indexOf(s))} />
                   <Text style={styles.paneTitle} numberOfLines={1}>{s.label}</Text>
                 </View>
               ) : <SectionHeader title={s.label} />}
               <View style={styles.grid}>
-                {s.items.map((item) => (
-                  <Tile key={`${item.kind}:${item.key}`} item={item} width={tileW} roomy={cols <= 3} onPress={() => open(item)} />
+                {s.items.map((item, i) => (
+                  <Tile key={`${item.kind}:${item.key}`} item={item} colour={iconColour(i)} width={tileW}
+                    roomy={cols <= 3} onPress={() => open(item)} />
                 ))}
               </View>
             </View>

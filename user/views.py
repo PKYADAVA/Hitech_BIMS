@@ -19,6 +19,8 @@ from django.urls import reverse
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 
 from hr.models import Designation, Employee
+from security import services as device_services
+from security.middleware import FROM_APP_KEY, SESSION_KEY
 from hr.models import Group as HrGroup
 from inventory.models import Warehouse
 from .models import (UserProfile, GroupTabPermission, GroupAccessProfile,
@@ -2320,13 +2322,23 @@ def mobile_login_link(request):
         raise Http404("Unknown report.")
     signer = signing.TimestampSigner(salt=MOBILE_LOGIN_SALT)
     try:
-        user_id = signer.unsign(request.GET.get("token") or "", max_age=MOBILE_LOGIN_MAX_AGE)
+        user_id, _, session_pk = signer.unsign(
+            request.GET.get("token") or "", max_age=MOBILE_LOGIN_MAX_AGE).partition("-")
     except signing.BadSignature:
         return redirect("login")
     user = User.objects.filter(pk=user_id, is_active=True).first()
     if user is None:
         return redirect("login")
+    session = device_services.find_session(pk=session_pk, user=user) if session_pk else None
+    if session_pk and (session is None or device_services.check(session)):
+        return redirect("login")
     auth_login(request, user)
+    # These pages are part of the phone's session, not a browser of their own.
+    request.session[FROM_APP_KEY] = True
+    if session is not None:
+        request.session[SESSION_KEY] = session.pk
+    else:
+        request.session.pop(SESSION_KEY, None)
     return redirect(next_url)
 
 

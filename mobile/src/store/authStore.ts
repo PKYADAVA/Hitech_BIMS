@@ -27,11 +27,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   bootstrap: async () => {
     // When a refresh is rejected deep in the axios layer, drop straight to signedOut.
-    setSessionExpiredHandler(() => {
+    // With the reason, when the server gave one, so the login screen can say why.
+    setSessionExpiredHandler((why) => {
       // Nothing may go on being recorded for a session that is over.
       void stopRouteRecording().catch(() => {});
       void forgetUser();
-      set({ status: "signedOut", user: null });
+      // As at sign-out: a phone signed out from the office must not keep that person's registers
+      // for whoever signs in on it next. The outbox stays.
+      void clearCachedData();
+      set({ status: "signedOut", user: null, error: why ?? null });
     });
 
     await tokenStore.hydrate();

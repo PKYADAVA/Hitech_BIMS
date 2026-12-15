@@ -1,0 +1,30 @@
+<div class="row g-3">
+  <div class="col-12 col-xl-7">
+    <form class="card sec-card" id="policyForm" novalidate>
+      <div class="card-body">
+        <h6 class="mb-3">Global settings</h6>
+        <div class="alert alert-danger py-2 d-none" id="policyError"></div>
+        <div id="policyFields"><div class="sec-state"><div class="spinner-border spinner-border-sm me-2"></div>Loading…</div></div>
+        <div class="d-flex flex-wrap gap-2 mt-3">
+          <button type="submit" class="btn btn-primary">Save Policy</button>
+          <button type="button" class="btn btn-outline-secondary" id="resetPolicy">Reset to Defaults</button>
+        </div>
+      </div>
+    </form>
+  </div>
+  <div class="col-12 col-xl-5 d-none" id="rolesColumn">
+    <div class="card sec-card">
+      <div class="card-body">
+        <h6>Role permissions</h6>
+        <p class="small text-muted">What each role may do in this module. Superusers and Admin roles may do everything.</p>
+        <label class="form-label small mb-1" for="role">Role</label>
+        <select class="form-select mb-2" id="role"></select>
+        <div id="roleCodes"></div>
+        <div class="d-flex flex-wrap gap-2 mt-3">
+          <button type="button" class="btn btn-primary" id="saveRole">Save permissions</button>
+          <button type="button" class="btn btn-outline-secondary d-none" id="suggest">Tick the suggested ones</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

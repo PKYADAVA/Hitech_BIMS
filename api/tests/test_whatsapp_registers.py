@@ -1,8 +1,8 @@
 """WhatsApp Templates and History on the phone API.
 
-They were web pages the phone opened in a browser; they are native, read-only lists now. The raw
-gateway reply and the sanitised request context stay on the server, and the registers must answer
-to their own web tabs.
+They were web pages the phone opened in a browser; they are native now. Templates are added and
+edited as on the web page; the history is a log that cannot be written. The raw gateway reply and
+the request context stay out of these lists, and the registers must answer to their own web tabs.
 """
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -51,8 +51,8 @@ class WiringTests(TestCase):
             self.assertIn(tab, mobile_access.SCREEN_TABS, tab)
             self.assertNotIn(tab, mobile_access.WEB_SCREEN_TABS, tab)
 
-    def test_the_settings_and_conversations_pages_stay_in_the_browser(self):
-        # The settings page holds the gateway key; it is not built natively.
+    def test_settings_and_conversations_keep_their_mobile_access_rows(self):
+        # The app draws its own screens from these rows; older builds open the web pages.
         for tab in ("whatsapp_settings", "whatsapp_conversations"):
             self.assertIn(tab, mobile_access.WEB_SCREEN_TABS, tab)
 
@@ -83,14 +83,12 @@ class ListTests(Base):
 
 
 class ReadOnlyTests(Base):
-    def test_nothing_can_be_written_through_the_phone(self):
-        for path in PATHS:
-            create = self.client.post(f"/api/v1/{path}/", {}, content_type="application/json")
-            self.assertEqual(create.status_code, 405, (path, create.content))
-            delete = self.client.delete(f"/api/v1/{path}/1/")
-            self.assertIn(delete.status_code, (404, 405), path)
+    def test_the_history_cannot_be_written_through_the_phone(self):
+        create = self.client.post("/api/v1/whatsapp/messages/", {}, content_type="application/json")
+        self.assertEqual(create.status_code, 405, create.content)
+        delete = self.client.delete(f"/api/v1/whatsapp/messages/{self.message.pk}/")
+        self.assertEqual(delete.status_code, 405)
         self.assertTrue(WhatsappMessage.objects.filter(pk=self.message.pk).exists())
-        self.assertTrue(WhatsappTemplate.objects.filter(pk=self.template.pk).exists())
 
 
 class AccessTests(Base):

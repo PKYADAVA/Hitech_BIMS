@@ -52,7 +52,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "change_requests", title: "Change Requests", icon: "file-document-edit",
     color: colors.change_requests, target: "ChangeRequestModule" },
   { key: "user", title: "User", icon: "shield-account", color: colors.user, target: "UserModule" },
-  { key: "sms", title: "SMS Management", icon: "message-text", color: colors.sms, target: "SmsModule" },
+  { key: "sms", title: "Messaging", icon: "message-text", color: colors.sms, target: "SmsModule" },
   // Not a module at all: what this phone has saved that the ERP has not seen.
   // It belongs in the sidebar rather than under a module because the records
   // waiting there can come from any of them, and because the moment it is

@@ -8,7 +8,7 @@ writes work without CSRF while the web app keeps its CSRF protection intact.
 
 Endpoints (all under ``/api/v1/auth/``):
     POST login    -> {access, refresh, user}   (rate-limited)
-    POST refresh  -> {access, refresh}           (rotates + blacklists old, see renewal.py)
+    POST refresh  -> {access}                    (rotates + blacklists old)
     POST logout   -> blacklist the given refresh token (per-device logout)
     GET  me       -> current user's profile
 """
@@ -22,14 +22,17 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenRefreshSerializer
+from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from notification.models import DeviceToken
+from security import access as security_access
+from security import auth as device_sessions
+from security import services as device_services
 
 from .envelope import EnvelopeJSONRenderer
 from .exceptions import api_exception_handler
-from .renewal import RenewalSerializer, sign_out
 
 
 # --- schema-only serializers (document the auth responses for the client) --- #
@@ -109,8 +112,18 @@ class LoginSerializer(TokenObtainPairSerializer):
 
     def validate(self, attrs):
         data = super().validate(attrs)
+        device_sessions.on_login(self.context["request"], self.user, data)
         data["user"] = _user_payload(self.user)
         return data
+
+
+class DeviceRefreshSerializer(TokenRefreshSerializer):
+    """Renews tokens only while the session behind them is still allowed."""
+
+    def validate(self, attrs):
+        renew = super().validate
+        return device_sessions.on_refresh(
+            self.context["request"], attrs["refresh"], lambda: renew(attrs))
 
 
 class _V1AuthView:
@@ -130,7 +143,7 @@ class LoginView(_V1AuthView, TokenObtainPairView):
 
 
 class RefreshView(_V1AuthView, TokenRefreshView):
-    serializer_class = RenewalSerializer
+    serializer_class = DeviceRefreshSerializer
 
 
 class LogoutView(APIView):
@@ -153,8 +166,11 @@ class LogoutView(APIView):
         push_token = str(request.data.get("push_token") or "").strip()
         if push_token:
             DeviceToken.objects.filter(user=request.user, token=push_token).delete()
+        session = device_sessions.session_of(request.auth) if request.auth else None
+        if session is not None and session.user_id == request.user.pk:
+            device_services.logged_out(session)
         try:
-            sign_out(token)
+            RefreshToken(token).blacklist()
         except Exception:
             # Already expired/blacklisted/invalid — logout is idempotent.
             pass
@@ -378,6 +394,13 @@ class PermissionsView(APIView):
                         module_actions[nav][name]
                         or any(tab_actions.get(code, {}).get(name) for code in codes)
                         or any(user_can(u, code, name) for code in codes & layer_tabs))
+
+        # The Security & Access screens answer to their own permissions, not the screen matrix, so
+        # they are listed for those who hold one, and their module shown to them.
+        security_tabs = security_access.open_tabs(u)
+        tabs = (tabs - set(security_access.TAB_PERMISSIONS)) | security_tabs
+        if security_tabs:
+            navs = set(navs) | {"user"}
 
         # A screen whose View is unticked must leave `tabs` too — the hub
         # filters its tiles on that set, so leaving it in would show a tile for

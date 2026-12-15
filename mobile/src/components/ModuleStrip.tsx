@@ -16,7 +16,7 @@ import { makeStyles, radius, spacing, type } from "@/theme";
 /** Modules that are also bottom tabs, so they are reached through the tabs. */
 const TABS = ["Broiler", "Hatchery", "Inventory"];
 /** Names that would wrap to a second line, and so make the whole row taller, shortened. */
-const SHORT: Record<string, string> = { hr: "HR", change_requests: "Requests", sms: "SMS" };
+const SHORT: Record<string, string> = { hr: "HR", change_requests: "Requests", sms: "Messaging" };
 
 export function ModuleStrip({ current }: { current?: string }) {
   const styles = useStyles();

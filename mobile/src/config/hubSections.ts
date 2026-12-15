@@ -18,6 +18,8 @@ export interface HubTile {
   title: string;
   icon: string;
   target: HubTarget;
+  /** The web tab, for a tile that is neither a resource nor a report. */
+  tab?: string;
 }
 
 export interface HubSection {
@@ -39,6 +41,13 @@ const ICON_COLOURS = [
 
 export const iconColour = (position: number) => ICON_COLOURS[position % ICON_COLOURS.length];
 
+/** Pages the server lists as web pages that the app now draws itself. */
+const NATIVE_FOR_WEB: Record<string, string> = {
+  notification_transaction: "SmsTransaction",
+  whatsapp_settings: "WhatsappSettings",
+  whatsapp_conversations: "WhatsappConversations",
+};
+
 const MENU_PLACE = new Map(TAB_ORDER.map((tab, at) => [tab, at]));
 const LAST = Number.MAX_SAFE_INTEGER;
 
@@ -47,7 +56,7 @@ export const menuPlace = (tab: string | undefined) => (tab ? MENU_PLACE.get(tab)
 
 /** The ERP tab behind a tile. */
 export const tileTab = (tile: HubTile) =>
-  RESOURCE_TABS[tile.key] ?? REPORT_TABS[tile.key]
+  tile.tab ?? RESOURCE_TABS[tile.key] ?? REPORT_TABS[tile.key]
   ?? (tile.key.startsWith("web-") ? tile.key.slice(4) : undefined);
 
 /** Sections and the tiles in them, in the order of the ERP's menu. */
@@ -127,19 +136,37 @@ export function buildSections(
       key: `web-${w.tab}`,
       title: w.title,
       icon: w.icon,
-      target: { screen: "ReportWebView", params: { title: w.title, webReportName: w.url_name } },
+      target: NATIVE_FOR_WEB[w.tab]
+        ? { screen: NATIVE_FOR_WEB[w.tab] }
+        : { screen: "ReportWebView", params: { title: w.title, webReportName: w.url_name } },
     }),
     (w, tiles) => ({ key: w.section, label: w.section, icon: tiles[0].icon, tiles }),
   ));
 
+  // A screen of the module that lists no records, under the web menu's own heading.
+  for (const tool of mod.tools ?? []) {
+    if (!tool.section || (tool.tab && ![tool.tab, ...(tool.orTabs ?? [])].some(canTab))) continue;
+    // The server's page of the same screen is already there: one tile, not two.
+    if (sections.some((s) => s.tiles.some((t) => t.target.screen === tool.screen))) continue;
+    let home = sections.find((s) => s.label === tool.section);
+    if (!home) {
+      home = { key: tool.section, label: tool.section, icon: tool.icon, tiles: [] };
+      sections.push(home);
+    }
+    home.tiles.push({
+      key: tool.key, title: tool.title, icon: tool.icon, target: { screen: tool.screen }, tab: tool.tab,
+    });
+  }
+
   inMenuOrder(sections);
 
-  if (mod.tools && mod.tools.length > 0) {
+  const tools = (mod.tools ?? []).filter((t) => !t.section && (!t.tab || canTab(t.tab)));
+  if (tools.length > 0) {
     sections.push({
       key: "Tools",
       label: "Tools",
       icon: "tools",
-      tiles: mod.tools.map((tool) => ({
+      tiles: tools.map((tool) => ({
         key: tool.key, title: tool.title, icon: tool.icon, target: { screen: tool.screen },
       })),
     });

@@ -66,6 +66,7 @@ const EMOJI_TO_ICON: Record<string, IconName> = {
   "📤": "tray-arrow-up",
   "📥": "tray-arrow-down",
   "📦": "package-variant-closed",
+  "📱": "cellphone",
   "🔁": "swap-horizontal",
   "🔐": "lock-outline",
   "🔒": "lock-outline",

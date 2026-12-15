@@ -20,6 +20,7 @@ NO_RECORD_TO_CHECK = {
     "TransferChargeCancelView", "TransferChargeAttachView",
     # The number is a message template or a sent message; neither has a place.
     "SmsTemplateSendView", "SmsMessageRetryView",
+    "WhatsappTemplateSendView", "WhatsappHistoryRetryView", "WhatsappHistoryRefreshView",
 }
 
 
