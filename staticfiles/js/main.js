@@ -1377,7 +1377,7 @@ window.loadOptions = function (select, url, data, options) {
 })();
 
 // ---------------------------------------------------------------------------
-// Navbar check in/out.
+// Navbar punch in/out.
 //
 // hr/templates/self_attendance.html has the full page with the same camera
 // capture flow; this is that same action reachable from every page, for the
@@ -1428,8 +1428,8 @@ window.loadOptions = function (select, url, data, options) {
   let capturedLat = null, capturedLng = null, capturedAccuracy = null, capturedAddress = '';
   let wizMap = null, wizMarker = null;
 
-  // Check In disables while checked in (or once a prior day is left open),
-  // Check Out disables unless checked in. Checking in again after checking
+  // Punch In disables while punched in (or once a prior day is left open),
+  // Punch Out disables unless punched in. Checking in again after checking
   // out is allowed. Both booleans match server state, so this runs on every
   // load.
   function applyButtons() {
@@ -1442,13 +1442,13 @@ window.loadOptions = function (select, url, data, options) {
   // The status badge is left exactly as the server rendered it on page
   // load -- Present/Half Day/Late In only becomes knowable once the day is
   // closed out (hr.views._self_attendance_row), and re-deriving the simpler
-  // "Checked Out" here on every load was overwriting that correct label with
-  // a wrong one. This only ever runs after a client-side check-in, where
-  // "Checked In" is the whole story and there is nothing left to get wrong.
+  // "Punched Out" here on every load was overwriting that correct label with
+  // a wrong one. This only ever runs after a client-side punch in, where
+  // "Punched In" is the whole story and there is nothing left to get wrong.
   function applyCheckedInStatus() {
     statusEl.classList.remove('na-checked-in', 'na-blocked');
     statusEl.classList.add('na-checked-in');
-    statusEl.textContent = 'Checked In';
+    statusEl.textContent = 'Punched In';
   }
 
   function fmtNow() {
@@ -1478,7 +1478,7 @@ window.loadOptions = function (select, url, data, options) {
     footerBtns.forEach(id => qs(id).classList.add('d-none'));
 
     if (step === 'location') {
-      qs('navWizTitle').textContent = isCheckIn ? 'Check In' : 'Check Out';
+      qs('navWizTitle').textContent = isCheckIn ? 'Punch In' : 'Punch Out';
       qs('navWizCancel').classList.remove('d-none');
       const cont = qs('navWizContinue');
       cont.classList.remove('d-none'); cont.disabled = true;
@@ -1489,11 +1489,11 @@ window.loadOptions = function (select, url, data, options) {
       captureBtn.classList.remove('d-none');
     } else if (step === 'confirm') {
       qs('navWizTitle').textContent = (selfieMode === 'off' ? 'Step 2: Confirm ' : 'Step 3: Confirm ') +
-        (isCheckIn ? 'Check In' : 'Check Out');
+        (isCheckIn ? 'Punch In' : 'Punch Out');
       qs('navWizBack').classList.remove('d-none');
       const submitBtn = qs('navWizConfirmSubmit');
       submitBtn.classList.remove('d-none');
-      submitBtn.textContent = isCheckIn ? 'Confirm Check In' : 'Confirm Check Out';
+      submitBtn.textContent = isCheckIn ? 'Confirm Punch In' : 'Confirm Punch Out';
       qs('navWizConfirmWhen').textContent = fmtNow();
       qs('navWizConfirmLoc').textContent = capturedAddress ||
         (capturedLat != null ? `${capturedLat.toFixed(5)}, ${capturedLng.toFixed(5)}` : '-');
@@ -1662,7 +1662,7 @@ window.loadOptions = function (select, url, data, options) {
         const body = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(body.error || 'Failed.');
         const when = [body.date, body.time].filter(Boolean).join(', ');
-        qs('navWizSuccessTitle').textContent = (isCheckIn ? 'Checked In' : 'Checked Out') + ' Successfully!';
+        qs('navWizSuccessTitle').textContent = (isCheckIn ? 'Punched In' : 'Punched Out') + ' Successfully!';
         qs('navWizSuccessWhen').textContent = when;
         qs('navWizSuccessLoc').textContent = capturedAddress || '';
         if (isCheckIn) { checkedIn = true; checkedOut = false; applyCheckedInStatus(); }

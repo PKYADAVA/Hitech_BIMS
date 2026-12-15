@@ -56,12 +56,12 @@
 <div class="page-header">
     <div class="page-header-main">
         <div class="page-header-title"><i class="fas fa-user-clock"></i> My Attendance</div>
-        <div class="page-header-subtitle">Check in and out with your location{% if selfie_mode != "off" %} and a quick selfie{% endif %}</div>
+        <div class="page-header-subtitle">Punch in and out with your location{% if selfie_mode != "off" %} and a quick selfie{% endif %}</div>
     </div>
 </div>
 
 {% if no_employee %}
-<div class="alert alert-warning">Your account has no linked Employee record, so there is nothing to check in against. Contact HR if this is unexpected.</div>
+<div class="alert alert-warning">Your account has no linked Employee record, so there is nothing to punch in against. Contact HR if this is unexpected.</div>
 {% else %}
 
 <div class="sa-greeting">
@@ -77,9 +77,9 @@
   <div class="sa-kpi">
     <div class="l">Today's Status</div>
     <div class="v" id="sa-today-status">
-      {% if todays_record.check_out_at %}<span class="sa-status-badge sa-status-out">Checked Out</span>
-      {% elif todays_record.check_in_at %}<span class="sa-status-badge sa-status-in">Checked In</span>
-      {% else %}<span class="text-muted">Not Checked In</span>{% endif %}
+      {% if todays_record.check_out_at %}<span class="sa-status-badge sa-status-out">Punched Out</span>
+      {% elif todays_record.check_in_at %}<span class="sa-status-badge sa-status-in">Punched In</span>
+      {% else %}<span class="text-muted">Not Punched In</span>{% endif %}
       {% if todays_record.status == "pending" %}<span class="sa-status-badge sa-status-pending ms-1" title="{{ todays_pending_reason }}">Pending Approval</span>{% endif %}
     </div>
     {% if todays_record.check_in_at %}
@@ -118,12 +118,12 @@
     <div class="row g-2 align-items-end">
       <div class="col-auto">
         <button class="btn btn-success" id="sa-checkin-btn" {% if todays_record.check_in_at and not todays_record.check_out_at %}disabled{% endif %}>
-          <i class="fas fa-right-to-bracket me-1"></i>Check In
+          <i class="fas fa-right-to-bracket me-1"></i>Punch In
         </button>
       </div>
       <div class="col-auto">
         <button class="btn btn-outline-secondary" id="sa-checkout-btn" {% if not todays_record.check_in_at or todays_record.check_out_at %}disabled{% endif %}>
-          <i class="fas fa-right-from-bracket me-1"></i>Check Out
+          <i class="fas fa-right-from-bracket me-1"></i>Punch Out
         </button>
       </div>
       <div class="col-auto">
@@ -142,7 +142,7 @@
         <a href="#" class="small" data-bs-toggle="modal" data-bs-target="#sa-log-modal"><i class="fas fa-book me-1"></i>View Today's Log</a>
       </div>
     </div>
-    <div class="form-text mt-2">Location access is required to check in or out.{% if selfie_mode == "mandatory" %} A selfie is required too.{% elif selfie_mode == "optional" %} You'll be asked for a quick selfie too; you may skip it.{% endif %}</div>
+    <div class="form-text mt-2">Location access is required to punch in or out.{% if selfie_mode == "mandatory" %} A selfie is required too.{% elif selfie_mode == "optional" %} You'll be asked for a quick selfie too; you may skip it.{% endif %}</div>
 
     <div class="sa-status-row">
       <span class="sa-status-row-label">Status</span>
@@ -150,7 +150,7 @@
       <span class="sa-status-badge {{ todays_status.status_css }}" title="{{ todays_pending_reason }}">{{ todays_status.status }}</span>
       {% if todays_status.approval_pending %}<span class="sa-status-badge sa-status-pending ms-1" title="{{ todays_pending_reason }}">Pending</span>{% endif %}
       {% else %}
-      <span class="text-muted">Not Checked In</span>
+      <span class="text-muted">Not Punched In</span>
       {% endif %}
     </div>
   </div>
@@ -170,23 +170,23 @@
           {% if todays_record.check_in_photo_url %}
           <div class="text-center">
             <a href="{{ todays_record.check_in_photo_url }}" target="_blank" rel="noopener">
-              <img src="{{ todays_record.check_in_photo_url }}" class="sa-wiz-confirm-photo" style="width:84px;height:84px;" alt="Check-in selfie">
+              <img src="{{ todays_record.check_in_photo_url }}" class="sa-wiz-confirm-photo" style="width:84px;height:84px;" alt="Punch-in selfie">
             </a>
-            <div class="small text-muted mt-1">Check In</div>
+            <div class="small text-muted mt-1">Punch In</div>
           </div>
           {% endif %}
           {% if todays_record.check_out_photo_url %}
           <div class="text-center">
             <a href="{{ todays_record.check_out_photo_url }}" target="_blank" rel="noopener">
-              <img src="{{ todays_record.check_out_photo_url }}" class="sa-wiz-confirm-photo" style="width:84px;height:84px;" alt="Check-out selfie">
+              <img src="{{ todays_record.check_out_photo_url }}" class="sa-wiz-confirm-photo" style="width:84px;height:84px;" alt="Punch-out selfie">
             </a>
-            <div class="small text-muted mt-1">Check Out</div>
+            <div class="small text-muted mt-1">Punch Out</div>
           </div>
           {% endif %}
         </div>
         {% endif %}
-        <div class="sa-wiz-confirm-row"><span class="l">Check In</span><span class="v">{% if todays_record.check_in_at %}{{ todays_record.check_in_at|date:"h:i A" }}{% else %}-{% endif %}</span></div>
-        <div class="sa-wiz-confirm-row"><span class="l">Check Out</span><span class="v">{% if todays_record.check_out_at %}{{ todays_record.check_out_at|date:"h:i A" }}{% else %}Pending{% endif %}</span></div>
+        <div class="sa-wiz-confirm-row"><span class="l">Punch In</span><span class="v">{% if todays_record.check_in_at %}{{ todays_record.check_in_at|date:"h:i A" }}{% else %}-{% endif %}</span></div>
+        <div class="sa-wiz-confirm-row"><span class="l">Punch Out</span><span class="v">{% if todays_record.check_out_at %}{{ todays_record.check_out_at|date:"h:i A" }}{% else %}Pending{% endif %}</span></div>
         <div class="sa-wiz-confirm-row"><span class="l">Attendance Type</span><span class="v">{{ todays_record.get_attendance_type_display }}</span></div>
         {% if todays_record.remarks %}<div class="sa-wiz-confirm-row"><span class="l">Remarks</span><span class="v">{{ todays_record.remarks }}</span></div>{% endif %}
         {% else %}
@@ -197,12 +197,12 @@
   </div>
 </div>
 
-<!-- Guided check in/out: Capture Location -> Take a Selfie -> Confirm -> Success -->
+<!-- Guided punch in/out: Capture Location -> Take a Selfie -> Confirm -> Success -->
 <div class="modal fade sa-camera-modal" id="sa-camera-modal" tabindex="-1" data-bs-backdrop="static">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content">
       <div class="modal-header">
-        <h6 class="modal-title" id="sa-wiz-title">Check In</h6>
+        <h6 class="modal-title" id="sa-wiz-title">Punch In</h6>
         <button type="button" class="btn-close" id="sa-camera-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
@@ -239,7 +239,7 @@
             <img id="sa-camera-preview" style="display:none;">
             <div id="sa-camera-fallback" class="sa-camera-fallback d-none">
               <i class="fas fa-video-slash fa-lg"></i>
-              <span>Camera isn't available.{% if selfie_mode == "mandatory" %} A selfie is required, so allow the camera and try again.{% else %} You can still check in — just skip the photo.{% endif %}</span>
+              <span>Camera isn't available.{% if selfie_mode == "mandatory" %} A selfie is required, so allow the camera and try again.{% else %} You can still punch in — just skip the photo.{% endif %}</span>
             </div>
           </div>
           <ul class="sa-wiz-selfie-tips ps-3 mb-0">
@@ -266,7 +266,7 @@
         <div class="sa-wiz-pane" data-pane="success">
           <div class="sa-wiz-success">
             <div class="icon"><i class="fas fa-check"></i></div>
-            <h6 class="fw-bold mb-1" id="sa-wiz-success-title">Checked In Successfully!</h6>
+            <h6 class="fw-bold mb-1" id="sa-wiz-success-title">Punched In Successfully!</h6>
             <div class="text-muted" id="sa-wiz-success-when">-</div>
             <div class="text-muted small mt-1" id="sa-wiz-success-loc"></div>
           </div>
@@ -281,7 +281,7 @@
           <button type="button" class="btn btn-secondary d-none" id="sa-camera-skip">Skip Photo</button>
           <button type="button" class="btn btn-success d-none" id="sa-camera-capture"><i class="fas fa-camera me-1"></i>Capture Photo</button>
           <button type="button" class="btn btn-success d-none" id="sa-wiz-continue">Continue <i class="fas fa-arrow-right ms-1"></i></button>
-          <button type="button" class="btn btn-success d-none" id="sa-wiz-confirm-submit">Confirm Check In</button>
+          <button type="button" class="btn btn-success d-none" id="sa-wiz-confirm-submit">Confirm Punch In</button>
           <button type="button" class="btn btn-success d-none" id="sa-wiz-close" data-bs-dismiss="modal">Close</button>
         </div>
       </div>
@@ -348,7 +348,7 @@ $(function () {
   const running = {% if todays_record.check_in_at and not todays_record.check_out_at %}true{% else %}false{% endif %};
   const loadedAt = Date.now();
 
-  // Working Hours ticks live while checked in; stands still once checked
+  // Working Hours ticks live while punched in; stands still once checked
   // out, rather than keep counting against the clock.
   function renderWorkingHours() {
     const ms = workedMs + (running ? Date.now() - loadedAt : 0);
@@ -361,7 +361,7 @@ $(function () {
   if (running) setInterval(renderWorkingHours, 30000);
 
   // Current Location: ambient "where am I right now" — read once on load,
-  // independent of whether today's check-in already has its own pin.
+  // independent of whether today's punch-in already has its own pin.
   if (navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(pos => {
       const lat = pos.coords.latitude.toFixed(6), lng = pos.coords.longitude.toFixed(6);
@@ -378,7 +378,7 @@ $(function () {
   }
 
   // ======================================================================
-  // Guided check in/out wizard: Location -> Selfie -> Confirm -> Success.
+  // Guided punch in/out wizard: Location -> Selfie -> Confirm -> Success.
   // One flow drives both buttons; which URL/title/labels apply depends on
   // which button opened it (isCheckIn below).
   // ======================================================================
@@ -417,7 +417,7 @@ $(function () {
     footerBtns.forEach(id => $("#" + id).addClass("d-none"));
 
     if (step === "location") {
-      $("#sa-wiz-title").text(isCheckIn ? "Check In" : "Check Out");
+      $("#sa-wiz-title").text(isCheckIn ? "Punch In" : "Punch Out");
       $("#sa-wiz-cancel").removeClass("d-none");
       $("#sa-wiz-continue").removeClass("d-none").prop("disabled", true);
     } else if (step === "selfie") {
@@ -426,9 +426,9 @@ $(function () {
       $("#sa-camera-skip").toggleClass("d-none", SELFIE_MODE === "mandatory");
       $("#sa-camera-capture").removeClass("d-none");
     } else if (step === "confirm") {
-      $("#sa-wiz-title").text((SELFIE_MODE === "off" ? "Step 2: Confirm " : "Step 3: Confirm ") + (isCheckIn ? "Check In" : "Check Out"));
+      $("#sa-wiz-title").text((SELFIE_MODE === "off" ? "Step 2: Confirm " : "Step 3: Confirm ") + (isCheckIn ? "Punch In" : "Punch Out"));
       $("#sa-wiz-back").removeClass("d-none");
-      $("#sa-wiz-confirm-submit").removeClass("d-none").text(isCheckIn ? "Confirm Check In" : "Confirm Check Out");
+      $("#sa-wiz-confirm-submit").removeClass("d-none").text(isCheckIn ? "Confirm Punch In" : "Confirm Punch Out");
       $("#sa-wiz-confirm-when").text(fmtNow());
       $("#sa-wiz-confirm-loc").text(capturedAddress || (capturedLat != null ? `${capturedLat.toFixed(5)}, ${capturedLng.toFixed(5)}` : "-"));
       $("#sa-wiz-confirm-type").text($("#sa-attendance-type option:selected").text());
@@ -598,7 +598,7 @@ $(function () {
         const body = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(body.error || "Failed.");
         const when = [body.date, body.time].filter(Boolean).join(", ");
-        $("#sa-wiz-success-title").text((isCheckIn ? "Checked In" : "Checked Out") + " Successfully!");
+        $("#sa-wiz-success-title").text((isCheckIn ? "Punched In" : "Punched Out") + " Successfully!");
         $("#sa-wiz-success-when").text(when);
         $("#sa-wiz-success-loc").text(capturedAddress || "");
         goToStep("success");
