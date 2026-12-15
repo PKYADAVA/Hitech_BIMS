@@ -109,6 +109,86 @@ Rules the module never breaks:
    the secret in the `X-Webhook-Secret` header; a valid receipt triggers an
    immediate live sync for that provider.
 
+## Tracking with our own phone app
+
+Records the route while an employee is punched in under **My Attendance** (breaks
+are left out), without a vendor. It sits beside the vendor integration and changes nothing about it.
+
+**Switch on**
+
+1. `python manage.py migrate tracking`
+2. Give the group **App Tracking** (User → Web-Access, under Employee Trip And Route).
+   Saving needs Edit, not just View.
+3. HR → Employee Trip And Route → **App Tracking**: turn on, tick employees, Save.
+
+Each employee needs a login linked to their employee record, My Attendance on
+the phone, and an app build that includes `expo-task-manager`. An over-the-air
+update alone cannot add it; older installs show "Install the latest app".
+
+**Rules**
+
+* Nothing is recorded unless the module is enabled, app tracking is on, the
+  employee is ticked, and they are checked in (at most 16 hours).
+* Recording needs location allowed "While using the app"; it starts with the app
+  in front and runs on under its notification. "Allow all the time" helps it
+  carry on if Android closes the app: it is offered once at Punch In, and My
+  Attendance keeps a button for it until it is set. HR is not told which of the
+  two a person chose.
+* Anyone mapped to an active provider is left to that provider. Remove their
+  mapping under Tracking Settings to move them to the app.
+* The phone uses GPS while it is moving. Balanced accuracy all the time, used at
+  first to save battery, gave positions about 100 m out that added distance.
+  Once the phone has been still for three minutes (Android says so, or, when it was
+  already still as recording began, it has not moved 150 m) the built app
+  drops to balanced accuracy, and it returns to GPS when the phone moves
+  (`mobile/scripts/BimsMotion.kt`; needs the "Physical activity" permission,
+  without which GPS stays on; so does Expo Go). The first minute or so of a
+  journey may be coarse. A point comes at most every 20-30 seconds and only after
+  30 m of movement, handed over in groups up to 90 seconds late. A phone at rest
+  sends nothing, so it can look offline and stop times are approximate. Fixes
+  worse than 100 m are refused and leave gaps.
+* Distance is the straight line from each point to the next, not the road. The
+  app's points worse than 50 m are left out of it when good points within two
+  minutes bridge them, or when they jump away and come back within five minutes
+  (`travelled_pings` in `tracking/services/route_service.py`). Jumps that do not
+  come back are still counted.
+* Points under 3 km/h within 25 m (or the accuracy) of the last one are pinned
+  there, so a resting phone adds no distance.
+* Points made while offline are accepted for 7 days.
+* Faked (mock) locations, fixes worse than 100 m or with no stated accuracy, and
+  anything past 16 hours after punching in are refused. The app stops itself at
+  that limit even if the phone never moves.
+* A batch is taken only under the login that recorded it.
+* The app does not allow log out while punched in: it asks for a Punch Out first.
+  A sign-in the server rejects still ends, and recording stops with it.
+* A shift may run past midnight. Punch Out the next morning closes the evening's
+  record, up to 16 hours after punching in; older than that is a forgotten punch
+  out, which HR fixes.
+* Selfie at punch in and out: **Tracking Settings > Selfie on Check In/Out** is
+  Off (none is taken or kept), Optional (Skip selfie on the camera, or Skip Photo on
+  the website, punches without it) or Mandatory. The app uses its own camera
+  screen (`expo-camera`), so it needs a new app build.
+* Location and internet going off and on during a shift are recorded with their
+  times (`employee_shift_events`), sent in the same queue as the points, and shown
+  as gaps on Route History; App Tracking lists the time Location was off.
+  Punching out ends a gap. In the built app the recording service watches for
+  them (`mobile/scripts/BimsShiftWatch.kt`) and, while Location is off, turns the
+  notification into a warning; Expo Go can only watch while the app runs. HR
+  hears of a gap when the phone next sends: with the next point, or when the app
+  is opened.
+* A Punch Out without internet is kept on the phone with the time it was made and
+  sent on reconnect (when the app is running or next opened). The server takes it
+  up to 7 days later, marks the record "Punched out offline", and refuses a time
+  in the future or outside the shift. Punch In needs internet.
+* Points go into the same tables a provider's do (`provider` empty), so Live
+  Dashboard, Route History and Reports show them as they are. Geofence entry and
+  exit alerts are raised; there is no "went offline" alert for app users.
+* After a phone restart, or if Android closes the app, recording is fully back
+  once the employee opens the app. Set the app's Battery to Unrestricted.
+
+**Code**: `tracking/services/app_tracking.py` (rules), `tracking/api_phone.py`
+(`/api/v1/tracking/app-status`, `app-points`), `mobile/src/tracking/`.
+
 ## TrackWick specifics
 
 Every request carries: `platform: API`, `tlp-cid: <customer id>`,

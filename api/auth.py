@@ -8,7 +8,7 @@ writes work without CSRF while the web app keeps its CSRF protection intact.
 
 Endpoints (all under ``/api/v1/auth/``):
     POST login    -> {access, refresh, user}   (rate-limited)
-    POST refresh  -> {access}                    (rotates + blacklists old)
+    POST refresh  -> {access, refresh}           (rotates + blacklists old, see renewal.py)
     POST logout   -> blacklist the given refresh token (per-device logout)
     GET  me       -> current user's profile
 """
@@ -23,13 +23,13 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
-from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from notification.models import DeviceToken
 
 from .envelope import EnvelopeJSONRenderer
 from .exceptions import api_exception_handler
+from .renewal import RenewalSerializer, sign_out
 
 
 # --- schema-only serializers (document the auth responses for the client) --- #
@@ -130,7 +130,7 @@ class LoginView(_V1AuthView, TokenObtainPairView):
 
 
 class RefreshView(_V1AuthView, TokenRefreshView):
-    pass
+    serializer_class = RenewalSerializer
 
 
 class LogoutView(APIView):
@@ -154,7 +154,7 @@ class LogoutView(APIView):
         if push_token:
             DeviceToken.objects.filter(user=request.user, token=push_token).delete()
         try:
-            RefreshToken(token).blacklist()
+            sign_out(token)
         except Exception:
             # Already expired/blacklisted/invalid — logout is idempotent.
             pass

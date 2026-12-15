@@ -25,26 +25,24 @@ def self_attendance_status(request):
     try:
         from django.utils import timezone
 
-        from tracking.models import EmployeeGpsAttendance
+        from tracking.models import EmployeeGpsAttendance, TrackingSettings
+
+        from hr.views import forgotten_attendance, running_attendance
 
         today = timezone.localdate()
-        record = EmployeeGpsAttendance.objects.filter(employee=employee, date=today).first()
+        running = running_attendance(employee)
+        record = running or EmployeeGpsAttendance.objects.filter(employee=employee, date=today).first()
         # A prior day with no checkout blocks today's check-in (see
         # hr.views._self_attendance_punch) — the badge needs to know so it
         # can point at the problem instead of just refusing the click.
-        open_prior_day = (EmployeeGpsAttendance.objects
-                          .filter(employee=employee, check_in_at__isnull=False,
-                                  check_out_at__isnull=True)
-                          .exclude(date=today)
-                          .only("date")
-                          .order_by("-date")
-                          .first())
+        open_prior_day = forgotten_attendance(employee, running)
 
         nav_status = None
         if record:
             from hr.views import _self_attendance_row
             nav_status = _self_attendance_row(record, today, employee)
 
-        return {"nav_attendance": record, "nav_open_prior_day": open_prior_day, "nav_status": nav_status}
+        return {"nav_attendance": record, "nav_open_prior_day": open_prior_day, "nav_status": nav_status,
+                "nav_selfie_mode": TrackingSettings.get_solo().selfie_mode}
     except Exception:
         return {}

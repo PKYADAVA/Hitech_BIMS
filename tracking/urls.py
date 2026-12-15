@@ -20,6 +20,7 @@ urlpatterns = [
     path("tracking/geofences/", views.tracking_geofences, name="tracking_geofences"),
     path("tracking/alerts/", views.tracking_alerts, name="tracking_alerts"),
     path("tracking/settings/", views.tracking_settings, name="tracking_settings"),
+    path("tracking/app-tracking/", views.tracking_app_tracking, name="tracking_app_tracking"),
     # JSON APIs
     path("api/tracking/live/", api_views.LiveDashboardAPI.as_view(),
          name="api_tracking_live"),
@@ -47,6 +48,8 @@ urlpatterns = [
          name="api_tracking_attendance"),
     path("api/tracking/attendance/approve/", api_views.GpsAttendanceApprovalAPI.as_view(),
          name="api_tracking_attendance_approve"),
+    path("api/tracking/app-tracking/", api_views.AppTrackingAPI.as_view(),
+         name="api_tracking_app_tracking"),
     path("api/tracking/sync-now/", api_views.SyncNowAPI.as_view(),
          name="api_tracking_sync_now"),
     path("api/tracking/geofences/", api_views.GeofenceAPI.as_view(),

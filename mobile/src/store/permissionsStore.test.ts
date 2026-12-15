@@ -195,3 +195,24 @@ describe("reset", () => {
     expect(store().tabActions).toEqual({});
   });
 });
+
+describe("starting up with no signal", () => {
+  it("uses what the server last said instead of opening everything", async () => {
+    fetchPermissions.mockResolvedValueOnce(payload({ nav_groups: ["only_this"] }));
+    await store().load();
+    usePermissionsStore.setState({ loaded: false, navGroups: new Set() }); // a fresh process
+    fetchPermissions.mockRejectedValueOnce(new Error("Network Error"));
+    await store().load();
+    expect(store().unrestricted).toBe(false);
+    expect([...store().navGroups]).toEqual(["only_this"]);
+  });
+
+  it("forgets it at sign-out", async () => {
+    fetchPermissions.mockResolvedValueOnce(payload({ nav_groups: ["only_this"] }));
+    await store().load();
+    store().reset();
+    fetchPermissions.mockRejectedValueOnce(new Error("Network Error"));
+    await store().load();
+    expect(store().unrestricted).toBe(true);
+  });
+});

@@ -58,6 +58,7 @@ from inventory.models import Item, Warehouse
 from hr.api import register as register_hr
 from layer.api import layer_urls
 from hr.api_write import write_urls as hr_write_urls
+from tracking.api_phone import AppTrackingPointsView, AppTrackingStatusView
 from purchase.api import register as register_purchase
 from purchase.api_write import write_urls as purchase_write_urls
 from picklist.api import PicklistFieldConfigView
@@ -400,6 +401,8 @@ urlpatterns = [
     *broiler_planner_urls(),
     *hatchery_write_urls(),
     *hr_write_urls(),
+    path("tracking/app-status", AppTrackingStatusView.as_view(), name="tracking-app-status"),
+    path("tracking/app-points", AppTrackingPointsView.as_view(), name="tracking-app-points"),
     # Layer: server-described screens (see layer/api.py) - the phone app draws what it is told.
     *layer_urls(),
     *inventory_write_urls(),

@@ -31,6 +31,13 @@ export function locationNeed(perm: LocationPermission, servicesEnabled: boolean)
   return servicesEnabled ? "ok" : "services";
 }
 
+/** Location switched off in the middle of a shift. */
+export const SHIFT_LOCATION_COPY = {
+  title: "Enable Location",
+  body: "You are punched in. Turn Location back on so your route is recorded.",
+  button: "Enable Location",
+};
+
 /** The words for each way of being blocked. */
 export const LOCATION_COPY: Record<Exclude<LocationNeed, "ok">, { body: string; button: string }> = {
   ask: {

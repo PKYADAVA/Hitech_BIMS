@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
 
 import {
@@ -5,6 +6,7 @@ import {
   fetchPermissions,
   ModuleActions,
   MODULE_NAV,
+  Permissions,
   RESOURCE_TABS,
   TabActions,
 } from "@/api/permissions";
@@ -58,6 +60,34 @@ interface PermState {
   canUpload: (resourceKey: string) => boolean;
 }
 
+/** The last answer from the server, for starting up with no signal. */
+const SAVED = "bims.permissions";
+
+const remember = (p: Permissions) => AsyncStorage.setItem(SAVED, JSON.stringify(p)).catch(() => {});
+
+async function recall(): Promise<Permissions | null> {
+  try {
+    return JSON.parse((await AsyncStorage.getItem(SAVED)) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+function fromServer(p: Permissions) {
+  return {
+    unrestricted: p.unrestricted,
+    navGroups: new Set(p.nav_groups),
+    navOrder: p.nav_order ?? [],
+    tabs: new Set(p.tabs),
+    moduleActions: p.module_actions ?? {},
+    tabActions: p.tab_actions ?? {},
+    webScreens: p.web_screens ?? [],
+    whatsappModules: p.whatsapp_modules ?? [],
+    printTabs: p.print_tabs ?? [],
+    loaded: true,
+  };
+}
+
 export const usePermissionsStore = create<PermState>((set, get) => ({
   unrestricted: false,
   navGroups: new Set(),
@@ -73,19 +103,12 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
   load: async () => {
     try {
       const p = await fetchPermissions();
-      set({
-        unrestricted: p.unrestricted,
-        navGroups: new Set(p.nav_groups),
-        navOrder: p.nav_order ?? [],
-        tabs: new Set(p.tabs),
-        moduleActions: p.module_actions ?? {},
-        tabActions: p.tab_actions ?? {},
-        webScreens: p.web_screens ?? [],
-        whatsappModules: p.whatsapp_modules ?? [],
-        printTabs: p.print_tabs ?? [],
-        loaded: true,
-      });
+      set(fromServer(p));
+      void remember(p);
     } catch {
+      // With no answer, use what the server last said for this session.
+      const saved = get().loaded ? null : await recall();
+      if (saved && !get().loaded) set(fromServer(saved));
       // Fail-open: a transient error must never lock a user out of the app.
       // Only on the *first* load though — see refresh(), which keeps the last
       // known answer rather than throwing the doors open on a flaky network.
@@ -106,24 +129,15 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
   refresh: async () => {
     try {
       const p = await fetchPermissions();
-      set({
-        unrestricted: p.unrestricted,
-        navGroups: new Set(p.nav_groups),
-        navOrder: p.nav_order ?? [],
-        tabs: new Set(p.tabs),
-        moduleActions: p.module_actions ?? {},
-        tabActions: p.tab_actions ?? {},
-        webScreens: p.web_screens ?? [],
-        whatsappModules: p.whatsapp_modules ?? [],
-        printTabs: p.print_tabs ?? [],
-        loaded: true,
-      });
+      set(fromServer(p));
+      void remember(p);
     } catch {
       // keep the last known state
     }
   },
 
-  reset: () =>
+  reset: () => {
+    void AsyncStorage.removeItem(SAVED).catch(() => {});
     set({
       unrestricted: false,
       navGroups: new Set(),
@@ -135,7 +149,8 @@ export const usePermissionsStore = create<PermState>((set, get) => ({
       whatsappModules: [],
       printTabs: [],
       loaded: false,
-    }),
+    });
+  },
 
   canModule: (moduleKey) => {
     const s = get();

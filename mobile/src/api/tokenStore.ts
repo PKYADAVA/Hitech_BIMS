@@ -28,11 +28,11 @@ export const tokenStore = {
 
   async set(access: string, refresh?: string): Promise<void> {
     accessToken = access;
+    if (refresh) refreshToken = refresh;
+    // The refresh token is written first: it is the one that cannot be replaced
+    // if Android ends the app part way.
+    if (refresh) await storage.set(REFRESH_KEY, refresh);
     await storage.set(ACCESS_KEY, access);
-    if (refresh) {
-      refreshToken = refresh;
-      await storage.set(REFRESH_KEY, refresh);
-    }
   },
 
   async clear(): Promise<void> {

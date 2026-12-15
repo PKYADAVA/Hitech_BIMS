@@ -32,6 +32,10 @@ def _clock(when) -> str:
     return timezone.localtime(when).strftime("%I:%M %p") if when else ""
 
 
+def _exact(when):
+    return when.isoformat() if when else None
+
+
 class MyAttendanceView(V1ViewMixin, APIView):
     """GET /api/v1/hr/my-attendance — today, this month and the last seven days."""
 
@@ -46,6 +50,8 @@ class MyAttendanceView(V1ViewMixin, APIView):
         data = web.self_attendance_data(employee)
         record, status, open_day = data["todays_record"], data["todays_status"], data["open_prior_day"]
         shift = employee.shift
+        now = timezone.now()
+        punched_in = bool(record and record.check_in_at and not record.check_out_at)
         photos = []
         if record is not None:
             photos = [{"label": label, "url": url} for label, url in (
@@ -58,18 +64,29 @@ class MyAttendanceView(V1ViewMixin, APIView):
             "shift": (f"{shift.name} ({shift.start_time:%I:%M %p} - {shift.end_time:%I:%M %p})"
                       if shift and shift.start_time and shift.end_time else getattr(shift, "name", "") or ""),
             "date": data["today"].isoformat(),
+            # With the exact punch times, so the phone can count the seconds
+            # without trusting its own clock.
+            "now": _exact(now),
             "today": {
                 "check_in": _clock(record.check_in_at) if record else "",
                 "check_out": _clock(record.check_out_at) if record else "",
+                "check_in_at": _exact(record.check_in_at) if record else None,
+                "check_out_at": _exact(record.check_out_at) if record else None,
+                # The punch in still running; later than the first after a break.
+                "since": _clock(record.intervals()[-1][0]) if punched_in else "",
+                # Time punched in as of "now", breaks left out.
+                "worked_seconds": int(record.worked(now).total_seconds()) if record else 0,
                 "status": status["status"] if status else "Not Checked In",
                 "pending": bool(status and status["approval_pending"]),
                 "pending_reason": data["todays_pending_reason"],
                 "hours": status["hours_display"] if status else "",
                 "remarks": record.remarks if record else "",
+                # Chosen at check-in; the phone shows it as fixed until check-out.
+                "attendance_type": record.attendance_type if record else "",
                 "photos": photos,
             },
-            "can_check_in": not (record and record.check_in_at) and open_day is None,
-            "can_check_out": bool(record and record.check_in_at and not record.check_out_at),
+            "can_check_in": not punched_in and open_day is None,
+            "can_check_out": punched_in,
             "blocked": (f"You never checked out on {open_day.date.strftime('%b %d')}. "
                         "Contact HR to fix that day before checking in again.") if open_day else "",
             "month": {
@@ -82,6 +99,8 @@ class MyAttendanceView(V1ViewMixin, APIView):
                 for row in data["week_log"]],
             "types": [{"value": v, "label": label}
                       for v, label in EmployeeGpsAttendance.ATTENDANCE_TYPE_CHOICES],
+            "selfie_mode": TrackingSettings.get_solo().selfie_mode,
+            # For apps built before the three-way setting.
             "selfie_required": TrackingSettings.get_solo().selfie_required_for_attendance,
         })
 

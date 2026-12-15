@@ -8,7 +8,8 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "jest"
+    "test": "jest",
+    "postinstall": "node scripts/patch-headless-tasks.js"
   },
   "dependencies": {
     "@expo/metro-runtime": "~6.1.2",
@@ -24,6 +25,8 @@
     "@tanstack/react-query-persist-client": "^5.101.4",
     "axios": "^1.7.2",
     "expo": "^54.0.0",
+    "expo-battery": "~10.0.8",
+    "expo-camera": "~17.0.10",
     "expo-constants": "~18.0.13",
     "expo-crypto": "~15.0.9",
     "expo-device": "~8.0.10",
@@ -42,6 +45,7 @@
     "expo-splash-screen": "~31.0.13",
     "expo-sqlite": "~16.0.10",
     "expo-status-bar": "~3.0.9",
+    "expo-task-manager": "~14.0.9",
     "expo-updates": "~29.0.20",
     "react": "19.1.0",
     "react-dom": "19.1.0",
@@ -61,6 +65,17 @@
     "typescript": "~5.9.2"
   },
   "private": true,
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          "expo-task-manager",
+          "unimodules-app-loader",
+          "expo-location"
+        ]
+      }
+    }
+  },
   "jest": {
     "preset": "jest-expo",
     "transformIgnorePatterns": [

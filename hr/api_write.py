@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import timedelta
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.urls import path
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
@@ -205,6 +207,8 @@ class SupervisorTripWriteView(V1ViewMixin, APIView):
             # "supervisor" here was left over from the rename; the field is
             # `employee` now and is set above, so it validates normally.
             trip.full_clean(exclude=["trip_no", "created_by", "employee"])
+            if pk is None:
+                self._require_punch_in(request, trip)
             trip.save()
         except DjangoValidationError as exc:
             raise ValidationError(getattr(exc, "message_dict", None) or exc.messages)
@@ -220,6 +224,31 @@ class SupervisorTripWriteView(V1ViewMixin, APIView):
             {"id": trip.id, "trip_no": trip.trip_no, "status": trip.status,
              "distance_km": trip.distance_km},
             status=201 if pk is None else 200)
+
+    def _require_punch_in(self, request, trip):
+        """A driver punches in before starting their own trip.
+
+        Judged by the trip's day, not the present moment: a start saved with
+        no signal may arrive after the punch out. Someone who cannot use My
+        Attendance has no way to punch in, so is not asked to; nor is an
+        office entry made for somebody else.
+        """
+        from tracking.models import EmployeeGpsAttendance
+        from tracking.services.app_tracking import open_shift
+        from user.access import user_can
+
+        if trip.employee != getattr(request.user, "employee", None):
+            return
+        if not user_can(request.user, "self_attendance", "view"):
+            return
+        punched = EmployeeGpsAttendance.objects.filter(
+            Q(date=trip.date)
+            # A night shift that began the evening before and ended on the trip's day.
+            | Q(date=trip.date - timedelta(days=1), check_out_at__date__gte=trip.date),
+            employee=trip.employee, check_in_at__isnull=False)
+        running = open_shift(trip.employee)
+        if not punched.exists() and not (running and running.date <= trip.date):
+            raise ValidationError({"date": "Punch In first to start a trip."})
 
     def _employee_for(self, request, posted):
         """Whose trip this is — the person logged in, not a choice on a form.

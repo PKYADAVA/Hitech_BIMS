@@ -10,6 +10,7 @@ from django import forms
 from django.contrib import admin
 
 from .models import (
+    EmployeeAttendanceBreak,
     EmployeeCustomerVisit,
     EmployeeExpenseClaim,
     EmployeeGeofence,
@@ -151,8 +152,21 @@ class EmployeeExpenseClaimAdmin(admin.ModelAdmin):
     date_hierarchy = "expense_date"
 
 
+class EmployeeAttendanceBreakInline(admin.TabularInline):
+    """Punched out and in again: HR can see each gap, not rewrite it."""
+
+    model = EmployeeAttendanceBreak
+    extra = 0
+    fields = readonly_fields = ("out_at", "in_at")
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(EmployeeGpsAttendance)
 class EmployeeGpsAttendanceAdmin(admin.ModelAdmin):
+    inlines = [EmployeeAttendanceBreakInline]
     list_display = ("employee", "date", "check_in_at", "check_out_at",
                     "is_late", "is_early_exit", "check_in_inside_fence", "status")
     list_filter = ("status", "is_late", "is_early_exit")

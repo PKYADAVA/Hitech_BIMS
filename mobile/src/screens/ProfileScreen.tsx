@@ -1,7 +1,9 @@
+import { useNavigation } from "@react-navigation/native";
 import React, { useState } from "react";
 import { Alert, Pressable, ScrollView, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useLogoutGate } from "@/attendance/logoutGate";
 import { ChangePasswordModal } from "@/components/ChangePasswordModal";
 import { biometricsAvailable } from "@/components/LockGate";
 import { AppIcon, IconName } from "@/components/AppIcon";
@@ -176,7 +178,12 @@ export function ProfileScreen() {
     await setAppLock(v);
   };
 
+  const navigation = useNavigation<any>();
+  const blockedByShift = useLogoutGate(
+    () => navigation.navigate("HrModule", { screen: "MyAttendance" }));
+
   const confirmLogout = async () => {
+    if (await blockedByShift()) return;
     if (await confirm({
       title: "Log out",
       message: "Are you sure you want to sign out?",

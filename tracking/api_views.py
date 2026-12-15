@@ -41,6 +41,7 @@ from sales.models import Customer
 
 from .exceptions import TrackingConfigurationError, TrackingProviderError
 from .models import (
+    AppTrackingSettings,
     EmployeeCustomerVisit,
     EmployeeExpenseClaim,
     EmployeeGeofence,
@@ -48,12 +49,14 @@ from .models import (
     EmployeeLiveLocation,
     EmployeeProviderMapping,
     EmployeeRoute,
+    EmployeeShiftEvent,
     SyncLock,
     TrackingLog,
     TrackingProvider,
     TrackingSettings,
 )
 from .providers import get_adapter
+from .services import app_tracking, shift_events
 from .services.attendance_service import AttendanceIntegrationService
 from .services.sync_service import DEFAULT_KINDS, SyncService
 
@@ -75,12 +78,11 @@ _SETTINGS_FIELDS = (
     "default_geofence_radius_m", "distance_unit", "history_retention_days",
     "alerts_enabled", "sms_alerts_enabled",
     "attendance_sync_enabled", "attendance_auto_approve",
-    "selfie_required_for_attendance",
+    "selfie_mode",
 )
 #: Settings fields that are booleans (re-asserted after the ""->None pass).
 _SETTINGS_BOOLS = ("enabled", "alerts_enabled", "sms_alerts_enabled",
-                   "attendance_sync_enabled", "attendance_auto_approve",
-                   "selfie_required_for_attendance")
+                   "attendance_sync_enabled", "attendance_auto_approve")
 
 
 # ------------------------------------------------------------------- helpers
@@ -366,7 +368,7 @@ class TrackingSettingsAPI(View):
             "sms_alerts_enabled": settings_row.sms_alerts_enabled,
             "attendance_sync_enabled": settings_row.attendance_sync_enabled,
             "attendance_auto_approve": settings_row.attendance_auto_approve,
-            "selfie_required_for_attendance": settings_row.selfie_required_for_attendance,
+            "selfie_mode": settings_row.selfie_mode,
         }
 
 
@@ -570,6 +572,7 @@ class RouteAPI(View):
             "date": day.isoformat(),
             "route": None,
             "timeline": self._timeline(employee, day, route),
+            "gaps": self._gaps(employee, day),
             "last_location": self._last_location(route),
         }
         if route:
@@ -591,6 +594,19 @@ class RouteAPI(View):
                 "is_finalized": route.is_finalized,
             }
         return JsonResponse(payload)
+
+    @staticmethod
+    def _gaps(employee, day):
+        """When Location or the internet was off, with the map's two ends."""
+        record = EmployeeGpsAttendance.objects.filter(employee=employee, date=day).first()
+        gaps = []
+        for gap in shift_events.shift_gaps(record):
+            before, after = (shift_events.gap_ends(employee.pk, gap)
+                             if gap["channel"] == "gps" else (None, None))
+            gaps.append({**gap, "from": gap["from"].isoformat(),
+                         "to": gap["to"].isoformat() if gap["to"] else None,
+                         "before": before, "after": after})
+        return gaps
 
     @staticmethod
     def _last_location(route):
@@ -677,6 +693,27 @@ class RouteAPI(View):
                 "longitude": float(attendance.check_out_longitude)
                     if attendance.check_out_longitude is not None else None,
                 "duration_min": None,
+            })
+        for gap in (attendance.breaks.all() if attendance else ()):
+            for kind, label, at, latitude, longitude in (
+                    ("check_out", "Checked out", gap.out_at, gap.out_latitude, gap.out_longitude),
+                    ("check_in", "Checked in again", gap.in_at, gap.in_latitude, gap.in_longitude)):
+                entries.append({
+                    "time": at.isoformat(), "type": kind, "label": label, "address": "",
+                    "latitude": float(latitude) if latitude is not None else None,
+                    "longitude": float(longitude) if longitude is not None else None,
+                    "duration_min": None,
+                })
+        for gap in shift_events.shift_gaps(attendance):
+            label = "Location off" if gap["channel"] == "gps" else "Internet off"
+            if gap["airplane"]:
+                label += " (airplane mode)"
+            entries.append({
+                "time": gap["from"].isoformat(),
+                "end_time": gap["to"].isoformat() if gap["to"] else None,
+                "type": f"{gap['channel']}_off", "label": label, "address": "",
+                "latitude": None, "longitude": None,
+                "duration_min": gap["minutes"],
             })
         entries.sort(key=lambda entry: entry["time"])
         return entries
@@ -1341,3 +1378,75 @@ class SyncNowAPI(View):
             lock.started_at = timezone.now()
             lock.save(update_fields=["is_running", "started_at"])
             return True
+
+
+# ------------------------------------------------------------- app tracking
+
+@method_decorator(login_required, name="dispatch")
+class AppTrackingAPI(View):
+    """Who our own phone app records. Changes nothing about any vendor."""
+
+    def get(self, request):
+        config = AppTrackingSettings.get_solo()
+        chosen = set(config.employees.values_list("pk", flat=True))
+        held = app_tracking.vendor_held_ids()
+        live = dict(
+            EmployeeLiveLocation.objects.filter(provider__isnull=True)
+            .values_list("employee_id", "recorded_at")
+        )
+        rows = (Employee.objects.exclude(relieve=True).order_by("full_name")
+                .values("id", "full_name", "employee_id", "user_id"))
+        gaps = self._location_gaps()
+        return JsonResponse({
+            "enabled": config.enabled,
+            "module_enabled": TrackingSettings.get_solo().enabled,
+            "employees": [{
+                "id": row["id"],
+                "name": row["full_name"] or "",
+                "code": row["employee_id"],
+                "selected": row["id"] in chosen,
+                "has_login": row["user_id"] is not None,
+                "vendor": row["id"] in held,
+                "last_point_at": live[row["id"]].isoformat() if row["id"] in live else None,
+                "location_gaps": gaps.get(row["id"], []),
+            } for row in rows],
+        })
+
+    @staticmethod
+    def _location_gaps():
+        """Location-off gaps of each person's running shift, else of today's."""
+        now = timezone.now()
+        ids = (EmployeeShiftEvent.objects
+               .filter(occurred_at__gte=now - timedelta(days=2))
+               .values_list("employee_id", flat=True).distinct())
+        records = (EmployeeGpsAttendance.objects
+                   .filter(Q(date=timezone.localdate())
+                           | Q(check_out_at__isnull=True,
+                               check_in_at__gte=now - app_tracking.MAX_SHIFT),
+                           employee_id__in=list(ids))
+                   .prefetch_related("breaks").order_by("date"))
+        found = {}
+        for record in records:  # the later record wins: today's over last night's
+            found[record.employee_id] = [
+                {"from": gap["from"].isoformat(),
+                 "to": gap["to"].isoformat() if gap["to"] else None,
+                 "minutes": gap["minutes"], "ongoing": gap["ongoing"]}
+                for gap in shift_events.shift_gaps(record, now) if gap["channel"] == "gps"
+            ]
+        return found
+
+    @transaction.atomic
+    def post(self, request):
+        body = _body(request)
+        ids = body.get("employee_ids")
+        if not isinstance(ids, list) or not all(isinstance(i, int) for i in ids):
+            return JsonResponse({"error": "employee_ids must be a list of ids."}, status=400)
+        config = AppTrackingSettings.get_solo()
+        config.enabled = body.get("enabled") is True
+        config.modified_by = request.user
+        config.save()
+        config.employees.set(Employee.objects.filter(pk__in=ids))
+        _audit(request, "settings_changed",
+               f"App tracking {'on' if config.enabled else 'off'} "
+               f"for {config.employees.count()} employee(s).")
+        return self.get(request)

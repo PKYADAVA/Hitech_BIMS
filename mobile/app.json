@@ -54,7 +54,10 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Allow Hitech BIMS to record where a daily entry was captured."
+          "locationWhenInUsePermission": "Allow Hitech BIMS to record where a daily entry was captured.",
+          "locationAlwaysAndWhenInUsePermission": "Allow Hitech BIMS to record your route during a shift, and where a daily entry was captured.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
         }
       ],
       "@react-native-community/datetimepicker",

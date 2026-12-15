@@ -155,3 +155,9 @@ def tracking_settings(request):
         "provider_types": TrackingProvider.PROVIDER_CHOICES,
         "employees": list(employees),
     })
+
+
+@login_required(login_url="login")
+def tracking_app_tracking(request):
+    """Which employees our own phone app records, between check-in and check-out."""
+    return render(request, "tracking_app_tracking.html")

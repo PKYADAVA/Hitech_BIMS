@@ -7,6 +7,7 @@ import React, { useEffect, useRef } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { LocationGate } from "@/components/LocationGate";
+import { SelfieCamera } from "@/components/SelfieCamera";
 import { LockGate } from "@/components/LockGate";
 import { OfflineBar } from "@/components/OfflineBar";
 import { OtaGate } from "@/components/OtaGate";
@@ -19,6 +20,7 @@ import { saveOffline } from "@/offline/save";
 import { insertEntry, listEntries, summarise } from "@/offline/queue";
 import { writeThrough } from "@/net/writeThrough";
 import { RootNavigator } from "@/navigation/RootNavigator";
+import { RouteRecorder } from "@/tracking/RouteRecorder";
 import { registerForPush } from "@/push";
 import { queryClient } from "@/query/queryClient";
 import { useAuthStore } from "@/store/authStore";
@@ -125,6 +127,8 @@ export default function App() {
             <UpdateGate />
             <OtaGate />
             <LocationGate />
+            <RouteRecorder />
+            <SelfieCamera />
             <RootNavigator />
           </LockGate>
         </PersistQueryClientProvider>

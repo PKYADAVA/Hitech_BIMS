@@ -50,14 +50,15 @@ layouts open it from the account menu.
     <div class="ms-xl-1 mt-3 mt-xl-0 mb-3 mb-xl-0 nav-attendance-group{% if not has_employee %} na-no-employee{% endif %}" id="navAttendanceWrap"
          data-csrf="{{ csrf_token }}"
          data-checkin-url="{% url 'self_attendance_check_in' %}"
+         data-selfie="{{ nav_selfie_mode|default:'optional' }}"
          data-checkout-url="{% url 'self_attendance_check_out' %}"
          data-page-url="{% url 'self_attendance' %}"
          data-checked-in="{% if nav_attendance.check_in_at %}1{% else %}0{% endif %}"
          data-checked-out="{% if nav_attendance.check_out_at %}1{% else %}0{% endif %}"
          data-blocked="{% if nav_open_prior_day and not nav_attendance.check_in_at %}1{% else %}0{% endif %}">
       <button type="button" class="nav-attendance-btn nav-checkin-btn btn" id="navCheckInBtn"
-              {% if not has_employee or nav_attendance.check_in_at or nav_open_prior_day and not nav_attendance.check_in_at %}disabled{% endif %}
-              title="{% if not has_employee %}Your account has no linked Employee record — contact HR{% elif nav_open_prior_day and not nav_attendance.check_in_at %}You never checked out on {{ nav_open_prior_day.date|date:'M d' }} — contact HR first{% elif nav_attendance.check_in_at %}Already checked in{% else %}Tap to check in{% endif %}">
+              {% if not has_employee or nav_attendance.check_in_at and not nav_attendance.check_out_at or nav_open_prior_day and not nav_attendance.check_in_at %}disabled{% endif %}
+              title="{% if not has_employee %}Your account has no linked Employee record — contact HR{% elif nav_open_prior_day and not nav_attendance.check_in_at %}You never checked out on {{ nav_open_prior_day.date|date:'M d' }} — contact HR first{% elif nav_attendance.check_in_at and not nav_attendance.check_out_at %}Already checked in{% elif nav_attendance.check_in_at %}Tap to check in again{% else %}Tap to check in{% endif %}">
         <i class="fas fa-right-to-bracket" aria-hidden="true"></i>
         <span class="nav-attendance-label">Check In</span>
       </button>
@@ -1179,6 +1180,9 @@ layouts open it from the account menu.
               {% if 'tracking_alerts' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_alerts' %}">
                 <i class="fas fa-bell"></i>Alerts
               </a></li>{% endif %}
+              {% if 'tracking_app_tracking' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_app_tracking' %}">
+                <i class="fas fa-mobile-alt"></i>App Tracking
+              </a></li>{% endif %}
               {% if 'tracking_settings' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'tracking_settings' %}">
                 <i class="fas fa-gear"></i>Tracking Settings
               </a></li>{% endif %}
@@ -1393,7 +1397,7 @@ layouts open it from the account menu.
             <img id="navCameraPreview" style="display:none;">
             <div id="navCameraFallback" class="sa-camera-fallback d-none">
               <i class="fas fa-video-slash fa-lg"></i>
-              <span>Camera isn't available. You can still check in — just skip the photo.</span>
+              <span id="navCameraFallbackText">Camera isn't available. You can still check in — just skip the photo.</span>
             </div>
           </div>
           <ul class="sa-wiz-selfie-tips ps-3 mb-0">

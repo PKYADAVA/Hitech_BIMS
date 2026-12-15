@@ -2,6 +2,7 @@ import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import React, { useLayoutEffect, useMemo, useState } from "react";
 import { Alert, Image, Pressable, ScrollView, Text, View } from "react-native";
 
+import { askToPunchIn, PUNCH_IN_FIRST, useNeedsPunchIn } from "@/attendance/tripGate";
 import { fetchMe } from "@/api/auth";
 import { http } from "@/api/client";
 import { Envelope, Row } from "@/api/types";
@@ -142,6 +143,8 @@ export function SupervisorTripFormScreen({ navigation, route }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
   const existing = route.params?.row ?? null;
+  /** A driver punches in before starting a trip. */
+  const unpunched = useNeedsPunchIn();
   /** Arrived here from the register's End Trip, to supply the closing evidence. */
   const finishing = !!route.params?.ending;
   const canEdit = usePermissionsStore((s) => s.canResource)(
@@ -185,6 +188,12 @@ export function SupervisorTripFormScreen({ navigation, route }: Props) {
   useLayoutEffect(() => {
     navigation.setOptions({ title: "Supervisor Daily Trip" });
   }, [navigation]);
+
+  const openAttendance = () => navigation.navigate("MyAttendance");
+  // Opened to start a trip, from the New button or the register: say so at once.
+  React.useEffect(() => {
+    if (!existing && !tripId && unpunched) void askToPunchIn(openAttendance);
+  }, [unpunched]);
 
   React.useEffect(() => {
     loadFarms();
@@ -432,6 +441,7 @@ export function SupervisorTripFormScreen({ navigation, route }: Props) {
   const save = async (extra: Record<string, string> = {}, thenLeave = false) => {
     setError(null);
     if (!values.date) return setError("Date is required.");
+    if (!tripId && unpunched) return void askToPunchIn(openAttendance);
     // A trip is a travel claim; without the opening photograph and the pin it
     // was taken at, there is nothing to check it against later.
     if (!tripId) {
@@ -610,6 +620,16 @@ export function SupervisorTripFormScreen({ navigation, route }: Props) {
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         {error ? <Text style={styles.error}>{error}</Text> : null}
+        {/* Said at the top, before anyone photographs an odometer for nothing. */}
+        {!started && unpunched ? (
+          <Pressable style={styles.finishNote} onPress={openAttendance}
+                     accessibilityRole="button">
+            <AppIcon name="clock-alert-outline" size={16} color={colors.warning} />
+            <Text style={[styles.finishText, { color: colors.warning }]}>
+              {PUNCH_IN_FIRST} Tap to open My Attendance.
+            </Text>
+          </Pressable>
+        ) : null}
         {finishing && open ? (
           <View style={styles.finishNote}>
             <AppIcon name="flag-checkered" size={16} color={colors.warning} />

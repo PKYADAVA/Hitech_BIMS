@@ -10,14 +10,23 @@ export interface MyAttendance {
   designation: string;
   shift: string;
   date: string;
+  /** The server's clock when it answered. A server before this sends no exact times. */
+  now?: string | null;
   today: {
     check_in: string;
     check_out: string;
+    check_in_at?: string | null;
+    check_out_at?: string | null;
+    /** The punch in still running, and the time punched in as of `now`, breaks left out. */
+    since?: string;
+    worked_seconds?: number;
     status: string;
     pending: boolean;
     pending_reason: string;
     hours: string;
     remarks: string;
+    /** Chosen at Punch In; absent from an older server. */
+    attendance_type?: string;
     photos: { label: string; url: string }[];
   };
   can_check_in: boolean;
@@ -41,6 +50,8 @@ export interface MyAttendance {
   }[];
   types: { value: string; label: string }[];
   selfie_required: boolean;
+  /** Missing from a server older than the three-way setting. */
+  selfie_mode?: "off" | "optional" | "mandatory";
 }
 
 export type PunchEvent = "check_in" | "check_out";
@@ -52,6 +63,8 @@ export interface Punch {
   remarks: string;
   /** The selfie's file, when one was taken. */
   photo?: string;
+  /** Only for a Punch Out saved without signal: when it was made. */
+  occurred_at?: string;
 }
 
 export async function fetchMyAttendance() {
@@ -60,8 +73,9 @@ export async function fetchMyAttendance() {
 }
 
 /**
- * Sent straight to the server, never queued: the server stamps the time it
- * receives the punch, so one held on the phone would record the wrong hour.
+ * The server stamps the time it receives a punch. Only a Punch Out made without
+ * signal is held on the phone, and it says when it was made
+ * (attendance/pendingPunch.ts).
  */
 export async function punch(event: PunchEvent, { photo, ...fields }: Punch) {
   const form = new FormData();

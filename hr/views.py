@@ -18,6 +18,7 @@ from django.db.models.deletion import ProtectedError
 from datetime import datetime
 from django.contrib import messages
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from django.db.models import Q
 from django.utils.timezone import now
 from django.core.paginator import Paginator
@@ -1918,7 +1919,7 @@ def _is_half_day(r, employee):
     4 hours when the employee has no shift assigned to measure against."""
     if not (r.check_in_at and r.check_out_at):
         return False
-    worked_minutes = (r.check_out_at - r.check_in_at).total_seconds() / 60
+    worked_minutes = r.worked().total_seconds() / 60
     shift = getattr(employee, "shift", None)
     if shift and shift.start_time and shift.end_time:
         shift_minutes = ((shift.end_time.hour * 60 + shift.end_time.minute)
@@ -1954,13 +1955,8 @@ def _self_attendance_row(r, today, employee=None):
     """One log-table row's display fields, derived rather than stored — the
     same reasoning as UserAttendance.status: a stored label would drift from
     the times/flags it is supposed to summarize."""
-    if r.check_in_at and r.check_out_at:
-        delta = r.check_out_at - r.check_in_at
-        minutes = max(int(delta.total_seconds() // 60), 0)
-        hours_display = f"{minutes // 60:02d}h {minutes % 60:02d}m"
-    elif r.check_in_at:
-        delta = timezone.now() - r.check_in_at
-        minutes = max(int(delta.total_seconds() // 60), 0)
+    if r.check_in_at:
+        minutes = int(r.worked(timezone.now()).total_seconds() // 60)
         hours_display = f"{minutes // 60:02d}h {minutes % 60:02d}m"
     else:
         hours_display = "-"
@@ -1988,6 +1984,30 @@ def _self_attendance_row(r, today, employee=None):
     }
 
 
+def running_attendance(employee):
+    """The punch in a Punch Out would close: today's, or an earlier one less than
+    16 hours old, so a night shift ends the next morning."""
+    from tracking.models import EmployeeGpsAttendance
+    from tracking.services.app_tracking import open_shift
+
+    todays = EmployeeGpsAttendance.objects.filter(
+        employee=employee, date=timezone.localdate(),
+        check_in_at__isnull=False, check_out_at__isnull=True).first()
+    return todays or open_shift(employee)
+
+
+def forgotten_attendance(employee, running):
+    """The latest earlier day never punched out and too old to be a night shift."""
+    from tracking.models import EmployeeGpsAttendance
+
+    return (EmployeeGpsAttendance.objects
+            .filter(employee=employee, check_in_at__isnull=False, check_out_at__isnull=True)
+            .exclude(date=timezone.localdate())
+            .exclude(pk=running.pk if running else None)
+            .order_by("-date")
+            .first())
+
+
 def self_attendance_data(employee):
     """Today, this month and the last seven days for one employee. Shared by
     the web page and the phone."""
@@ -1996,20 +2016,18 @@ def self_attendance_data(employee):
     today = timezone.localdate()
     month_start = today.replace(day=1)
     week_start = today - timedelta(days=6)
-    todays_record = EmployeeGpsAttendance.objects.filter(employee=employee, date=today).first()
+    # A night shift still running is shown as the current one until punched out.
+    running = running_attendance(employee)
+    todays_record = running or EmployeeGpsAttendance.objects.filter(
+        employee=employee, date=today).first()
     # Surfaced so Check In can be disabled with a reason rather than just
     # bouncing the request — see the matching refusal in _self_attendance_punch.
-    open_prior_day = (EmployeeGpsAttendance.objects
-                      .filter(employee=employee, check_in_at__isnull=False,
-                              check_out_at__isnull=True)
-                      .exclude(date=today)
-                      .order_by("-date")
-                      .first())
+    open_prior_day = forgotten_attendance(employee, running)
     month_records = list(EmployeeGpsAttendance.objects.filter(
-        employee=employee, date__gte=month_start, date__lte=today))
+        employee=employee, date__gte=month_start, date__lte=today).prefetch_related("breaks"))
     week_records = (EmployeeGpsAttendance.objects.filter(
         employee=employee, date__gte=week_start, date__lte=today)
-        .order_by("-date"))
+        .prefetch_related("breaks").order_by("-date"))
 
     # Working days so far this month, weekends aside — the denominator the
     # attendance-rate bar is read against. A calendar day with no record at
@@ -2065,11 +2083,13 @@ def self_attendance(request):
     return render(request, "self_attendance.html", {
         **data,
         "employee": employee,
+        "worked_ms": (int(data["todays_record"].worked(timezone.now()).total_seconds() * 1000)
+                      if data["todays_record"] else 0),
         "total_days_so_far": data["today"].day,
         "greeting_part": greeting_part,
         "company_name": CompanyProfile.get_solo().name,
         "attendance_type_choices": EmployeeGpsAttendance.ATTENDANCE_TYPE_CHOICES,
-        "selfie_required": TrackingSettings.get_solo().selfie_required_for_attendance,
+        "selfie_mode": TrackingSettings.get_solo().selfie_mode,
     })
 
 
@@ -2207,35 +2227,60 @@ def _self_attendance_punch(request, event_type):
     today = timezone.localdate()
     from tracking.models import EmployeeGpsAttendance
     existing = EmployeeGpsAttendance.objects.filter(employee=employee, date=today).first()
+    running = running_attendance(employee)
+
+    # A punch out saved on a phone without signal carries the time it was made.
+    made_at = None
+    if event_type == "check_out" and request.POST.get("occurred_at"):
+        from tracking.services import app_tracking
+
+        try:
+            made_at = parse_datetime(request.POST["occurred_at"])
+        except ValueError:
+            made_at = None
+        now = timezone.now()
+        if made_at is None or timezone.is_naive(made_at):
+            return JsonResponse({"error": "Invalid punch time."}, status=400)
+        if made_at > now + app_tracking.CLOCK_SKEW:
+            return JsonResponse({"error": "The phone's clock is ahead. Set it to automatic "
+                                          "time and contact HR."}, status=400)
+        if now - made_at > app_tracking.LATE_LIMIT:
+            return JsonResponse({"error": "That punch out is more than 7 days old. "
+                                          "Contact HR."}, status=400)
+        made_at = min(made_at, now)
+        running = app_tracking.offline_checkout_shift(employee, made_at)
+        if running is None and app_tracking.already_checked_out(employee, made_at):
+            local = timezone.localtime(made_at)
+            return JsonResponse({"message": "Checked out.", "time": local.strftime("%I:%M %p"),
+                                 "date": local.strftime("%d %b %Y")})
+
     if event_type == "check_in":
-        if existing and existing.check_in_at:
-            return JsonResponse({"error": "Already checked in today."}, status=400)
+        if running:
+            return JsonResponse({"error": "Already checked in today." if running.date == today
+                                 else f"Punch Out of your {running.date:%b %d} shift first."}, status=400)
         # A day with no checkout is left exactly as it happened rather than
         # silently carried forward or auto-closed — HR fixes it (the GPS
         # Attendance admin lets check_out_at be edited), and until then the
         # next day's check-in is refused rather than let a second open day
         # pile up on top of the first.
-        open_prior = (EmployeeGpsAttendance.objects
-                      .filter(employee=employee, check_in_at__isnull=False,
-                              check_out_at__isnull=True)
-                      .exclude(date=today)
-                      .order_by("-date")
-                      .first())
+        open_prior = forgotten_attendance(employee, None)
         if open_prior:
             return JsonResponse({
                 "error": f"You never checked out on {open_prior.date.strftime('%b %d')}. "
                          f"Contact HR to fix that day before checking in again.",
             }, status=400)
-    if event_type == "check_out":
-        if not existing or not existing.check_in_at:
-            return JsonResponse({"error": "Check in first."}, status=400)
-        if existing.check_out_at:
+    if event_type == "check_out" and not running:
+        if existing and existing.check_out_at:
             return JsonResponse({"error": "Already checked out today."}, status=400)
+        return JsonResponse({"error": "Check in first."}, status=400)
 
     from tracking.models import TrackingSettings
 
-    photo_file = request.FILES.get("photo")
-    if TrackingSettings.get_solo().selfie_required_for_attendance and not photo_file:
+    selfie_mode = TrackingSettings.get_solo().selfie_mode
+    # Off: a photo sent anyway (an older app, a page left open) is not kept.
+    photo_file = (None if selfie_mode == TrackingSettings.SELFIE_OFF
+                  else request.FILES.get("photo"))
+    if selfie_mode == TrackingSettings.SELFIE_MANDATORY and not photo_file:
         return JsonResponse({"error": "A selfie is required to check in/out."}, status=400)
 
     photo_url = ""
@@ -2247,19 +2292,24 @@ def _self_attendance_punch(request, event_type):
     if attendance_type not in valid_types:
         attendance_type = "regular"
     remarks = (request.POST.get("remarks") or "").strip()[:255]
+    if made_at:
+        # HR can see it was not stamped by the server.
+        note = f"Punched out offline, received {timezone.localtime():%d %b %H:%M}"
+        remarks = f"{remarks[:190]} | {note}" if remarks else note
 
     event = AttendanceEvent(
         external_employee_id=str(employee.pk), event=event_type,
-        occurred_at=timezone.now(), latitude=latitude, longitude=longitude,
+        occurred_at=made_at or timezone.now(), latitude=latitude, longitude=longitude,
         photo_url=photo_url, attendance_type=attendance_type, remarks=remarks,
     )
-    record = AttendanceIntegrationService().apply_event(employee, None, event)
-    when = record.check_in_at if event_type == "check_in" else record.check_out_at
-    when_local = timezone.localtime(when) if when else None
+    AttendanceIntegrationService().apply_event(
+        employee, None, event, own_punch=True,
+        day=running.date if event_type == "check_out" else None)
+    when_local = timezone.localtime(event.occurred_at)
     return JsonResponse({
         "message": "Checked in." if event_type == "check_in" else "Checked out.",
-        "time": when_local.strftime("%I:%M %p") if when_local else "",
-        "date": when_local.strftime("%d %b %Y") if when_local else "",
+        "time": when_local.strftime("%I:%M %p"),
+        "date": when_local.strftime("%d %b %Y"),
     })
 
 

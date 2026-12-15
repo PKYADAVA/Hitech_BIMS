@@ -1410,18 +1410,32 @@ window.loadOptions = function (select, url, data, options) {
   let checkedIn = wrap.dataset.checkedIn === '1';
   let checkedOut = wrap.dataset.checkedOut === '1';
   const blocked = wrap.dataset.blocked === '1';
+  // 'off': no selfie step. 'mandatory': no skipping it.
+  const selfieMode = wrap.dataset.selfie || 'optional';
+  if (selfieMode === 'off') {
+    const dot = modalEl.querySelector('.sa-wiz-step[data-step="selfie"]');
+    if (dot.nextElementSibling) dot.nextElementSibling.classList.add('d-none');
+    dot.classList.add('d-none');
+    modalEl.querySelector('.sa-wiz-step[data-step="confirm"] .dot').textContent = '2';
+  }
+  if (selfieMode === 'mandatory') {
+    document.getElementById('navCameraFallbackText').textContent =
+      "Camera isn't available. A selfie is required, so allow the camera and try again.";
+  }
 
   let isCheckIn = true;
   let cameraStream = null, streamWatchdog = null, capturedBlob = null;
   let capturedLat = null, capturedLng = null, capturedAccuracy = null, capturedAddress = '';
   let wizMap = null, wizMarker = null;
 
-  // Check In disables once used (or once a prior day is left open), Check
-  // Out disables until checked in (or once used) — both are plain booleans
-  // that match server state exactly, so this runs on every load.
+  // Check In disables while checked in (or once a prior day is left open),
+  // Check Out disables unless checked in. Checking in again after checking
+  // out is allowed. Both booleans match server state, so this runs on every
+  // load.
   function applyButtons() {
-    checkInBtn.disabled = checkedIn || blocked;
-    checkOutBtn.disabled = !checkedIn || checkedOut;
+    const onDuty = checkedIn && !checkedOut;
+    checkInBtn.disabled = onDuty || blocked;
+    checkOutBtn.disabled = !onDuty;
   }
   applyButtons();
 
@@ -1471,10 +1485,11 @@ window.loadOptions = function (select, url, data, options) {
     } else if (step === 'selfie') {
       qs('navWizTitle').textContent = 'Step 2: Take a Selfie';
       qs('navWizBack').classList.remove('d-none');
-      skipBtn.classList.remove('d-none');
+      skipBtn.classList.toggle('d-none', selfieMode === 'mandatory');
       captureBtn.classList.remove('d-none');
     } else if (step === 'confirm') {
-      qs('navWizTitle').textContent = 'Step 3: Confirm ' + (isCheckIn ? 'Check In' : 'Check Out');
+      qs('navWizTitle').textContent = (selfieMode === 'off' ? 'Step 2: Confirm ' : 'Step 3: Confirm ') +
+        (isCheckIn ? 'Check In' : 'Check Out');
       qs('navWizBack').classList.remove('d-none');
       const submitBtn = qs('navWizConfirmSubmit');
       submitBtn.classList.remove('d-none');
@@ -1619,6 +1634,7 @@ window.loadOptions = function (select, url, data, options) {
   });
 
   qs('navWizContinue').addEventListener('click', function () {
+    if (selfieMode === 'off') { capturedBlob = null; goToStep('confirm'); return; }
     goToStep('selfie');
     openCamera();
   });
@@ -1626,7 +1642,11 @@ window.loadOptions = function (select, url, data, options) {
   qs('navWizBack').addEventListener('click', function () {
     const current = modalEl.querySelector('.sa-wiz-pane.is-active').dataset.pane;
     if (current === 'selfie') { stopCamera(); goToStep('location'); }
-    else if (current === 'confirm') { goToStep('selfie'); openCamera(); }
+    else if (current === 'confirm') {
+      if (selfieMode === 'off') { goToStep('location'); qs('navWizContinue').disabled = false; return; }
+      goToStep('selfie');
+      openCamera();
+    }
   });
 
   qs('navWizConfirmSubmit').addEventListener('click', function () {
@@ -1645,7 +1665,7 @@ window.loadOptions = function (select, url, data, options) {
         qs('navWizSuccessTitle').textContent = (isCheckIn ? 'Checked In' : 'Checked Out') + ' Successfully!';
         qs('navWizSuccessWhen').textContent = when;
         qs('navWizSuccessLoc').textContent = capturedAddress || '';
-        if (isCheckIn) { checkedIn = true; applyCheckedInStatus(); }
+        if (isCheckIn) { checkedIn = true; checkedOut = false; applyCheckedInStatus(); }
         else { checkedOut = true; }
         goToStep('success');
       })

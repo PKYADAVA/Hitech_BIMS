@@ -197,12 +197,13 @@ def working_hours(start, end, employee_id=None, warehouse_id=None):
             date__range=(start, end),
             check_in_at__isnull=False, check_out_at__isnull=False)
         .select_related("employee", "employee__warehouse")
+        .prefetch_related("breaks")
         .order_by("employee__full_name", "date"),
         employee_id, warehouse_id,
     )
     rows = []
     for record in records:
-        worked = record.check_out_at - record.check_in_at
+        worked = record.worked()
         rows.append({
             **_employee_cells(record.employee),
             "date": record.date.isoformat(),

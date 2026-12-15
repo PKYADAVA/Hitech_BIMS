@@ -30,6 +30,8 @@ the schema. Dashboards read the pre-aggregated ``employee_route`` /
 ``employee_live_location`` tables, never the raw pings.
 """
 
+from datetime import timedelta
+
 from django.contrib.auth.models import User
 from django.contrib.postgres.indexes import BrinIndex
 from django.core.validators import MaxValueValidator, MinValueValidator
@@ -852,6 +854,85 @@ class EmployeeGpsAttendance(models.Model):
     def __str__(self):
         return f"{self.employee} — {self.date} ({self.status})"
 
+    def intervals(self):
+        """(punched in, punched out) for each spell of the day, in order.
+        ``out`` is None for the spell still running."""
+        if not self.check_in_at:
+            return []
+        spans, start = [], self.check_in_at
+        for gap in (self.breaks.all() if self.pk else ()):
+            spans.append((start, gap.out_at))
+            start = gap.in_at
+        spans.append((start, self.check_out_at))
+        return spans
+
+    def worked(self, now=None):
+        """Time punched in, breaks left out. A running spell counts up to
+        ``now``, or not at all without one."""
+        return sum(
+            (max((end or now) - start, timedelta())
+             for start, end in self.intervals() if end or now),
+            timedelta(),
+        )
+
+
+class EmployeeAttendanceBreak(models.Model):
+    """Time away between a punch out and punching in again the same day.
+
+    The day's record keeps the first punch in and the last punch out, so
+    everything reading those two goes on working; these are the gaps between.
+    """
+
+    attendance = models.ForeignKey(
+        EmployeeGpsAttendance, on_delete=models.CASCADE, related_name="breaks"
+    )
+    out_at = models.DateTimeField()
+    in_at = models.DateTimeField()
+    out_latitude = _lat_field(null=True, blank=True)
+    out_longitude = _lng_field(null=True, blank=True)
+    in_latitude = _lat_field(null=True, blank=True)
+    in_longitude = _lng_field(null=True, blank=True)
+    out_photo_url = models.URLField(max_length=500, blank=True)
+    in_photo_url = models.URLField(max_length=500, blank=True)
+
+    class Meta:
+        ordering = ["out_at"]
+
+    def __str__(self):
+        return f"{self.attendance} - away {self.out_at:%H:%M} to {self.in_at:%H:%M}"
+
+
+class EmployeeShiftEvent(models.Model):
+    """The phone's Location or internet going off or on during a shift."""
+
+    GPS_OFF, GPS_ON, NET_OFF, NET_ON = "gps_off", "gps_on", "net_off", "net_on"
+    KIND_CHOICES = (
+        (GPS_OFF, "Location off"),
+        (GPS_ON, "Location on"),
+        (NET_OFF, "Internet off"),
+        (NET_ON, "Internet on"),
+    )
+
+    employee = models.ForeignKey(
+        "hr.Employee", on_delete=models.CASCADE, related_name="shift_events"
+    )
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    occurred_at = models.DateTimeField()
+    airplane = models.BooleanField(default=False, help_text="Airplane mode was on.")
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "employee_shift_events"
+        ordering = ["occurred_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["employee", "kind", "occurred_at"], name="uniq_shift_event"),
+        ]
+        indexes = [models.Index(fields=["employee", "occurred_at"], name="shift_event_emp_at")]
+
+    def __str__(self):
+        return f"{self.employee_id} {self.kind} {self.occurred_at:%Y-%m-%d %H:%M}"
+
 
 class SyncLock(models.Model):
     """Singleton row (pk=1) coordinating sync_tracking runs across processes.
@@ -928,10 +1009,21 @@ class TrackingSettings(models.Model):
         default=False,
         help_text="Mirror GPS attendance into HR immediately, without manual approval.",
     )
+    SELFIE_OFF, SELFIE_OPTIONAL, SELFIE_MANDATORY = "off", "optional", "mandatory"
+    SELFIE_CHOICES = (
+        (SELFIE_OFF, "Off - no selfie"),
+        (SELFIE_OPTIONAL, "Optional - can be skipped"),
+        (SELFIE_MANDATORY, "Mandatory"),
+    )
+
+    selfie_mode = models.CharField(
+        max_length=10, choices=SELFIE_CHOICES, default=SELFIE_OPTIONAL,
+        help_text="The selfie on self-service check in/out: not taken at all, asked "
+                  "for but skippable, or required.",
+    )
     selfie_required_for_attendance = models.BooleanField(
-        default=False,
-        help_text="Require a selfie on self-service check in/out. When off, Skip Photo "
-                  "completes the punch and the skip is recorded, not silently allowed.",
+        default=False, editable=False,
+        help_text="Kept in step with selfie_mode on save, for older code.",
     )
     modified_by = models.ForeignKey(
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
@@ -945,6 +1037,43 @@ class TrackingSettings(models.Model):
 
     def __str__(self):
         return "Employee Tracking Settings"
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        self.selfie_required_for_attendance = self.selfie_mode == self.SELFIE_MANDATORY
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def get_solo(cls):
+        obj, _created = cls.objects.get_or_create(pk=1)
+        return obj
+
+
+class AppTrackingSettings(models.Model):
+    """Route recording by our own phone app (singleton).
+
+    Deliberately separate from ``TrackingSettings`` and ``TrackingProvider``:
+    switching this on or off changes nothing about the vendor integration.
+    Off by default, and only the listed employees are ever recorded.
+    """
+
+    enabled = models.BooleanField(default=False)
+    employees = models.ManyToManyField(
+        Employee, blank=True, related_name="+",
+        help_text="Employees whose phone records their route between check-in and check-out.",
+    )
+    modified_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    modified_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "employee_app_tracking_settings"
+        verbose_name = "App Tracking Settings"
+        verbose_name_plural = "App Tracking Settings"
+
+    def __str__(self):
+        return "App Tracking Settings"
 
     def save(self, *args, **kwargs):
         self.pk = 1

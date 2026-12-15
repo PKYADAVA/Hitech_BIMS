@@ -124,9 +124,10 @@
         </div>
         <div class="col-md-2">
           <label class="form-label">Selfie on Check In/Out</label>
-          <select class="form-select" name="selfie_required_for_attendance">
-            <option value="false">Optional (Skip Photo allowed)</option>
-            <option value="true">Required</option>
+          <select class="form-select" name="selfie_mode">
+            <option value="off">Off (no selfie)</option>
+            <option value="optional">Optional (can be skipped)</option>
+            <option value="mandatory">Mandatory</option>
           </select>
         </div>
         <div class="col-md-4 d-flex align-items-end justify-content-end">
@@ -334,7 +335,8 @@
   function fillSettings(data) {
     ["map_provider","dashboard_refresh_seconds","offline_after_minutes","idle_after_minutes",
      "late_check_in_time","early_check_out_time","working_start","working_end",
-     "default_geofence_radius_m","distance_unit","history_retention_days"].forEach(name => {
+     "default_geofence_radius_m","distance_unit","history_retention_days",
+     "selfie_mode"].forEach(name => {
       const input = settingsForm.querySelector('[name="' + name + '"]');
       if (input) input.value = data[name] == null ? "" : data[name];
     });
@@ -343,11 +345,10 @@
     setSelect(settingsForm, "sms_alerts_enabled", data.sms_alerts_enabled);
     setSelect(settingsForm, "attendance_sync_enabled", data.attendance_sync_enabled);
     setSelect(settingsForm, "attendance_auto_approve", data.attendance_auto_approve);
-    setSelect(settingsForm, "selfie_required_for_attendance", data.selfie_required_for_attendance);
     document.getElementById("trk-google-key-hint").textContent =
       data.has_google_maps_api_key ? "A key is stored — leave blank to keep it." : "";
     ["map_provider","enabled","alerts_enabled","sms_alerts_enabled","distance_unit",
-     "attendance_sync_enabled","attendance_auto_approve","selfie_required_for_attendance"].forEach(name => {
+     "attendance_sync_enabled","attendance_auto_approve","selfie_mode"].forEach(name => {
       const el = settingsForm.querySelector('[name="' + name + '"]');
       el.dispatchEvent(new Event("change", { bubbles: true }));
     });
@@ -362,8 +363,7 @@
     settingsForm.querySelectorAll("[name]").forEach(input => {
       let value = input.value;
       if (["enabled","alerts_enabled","sms_alerts_enabled",
-           "attendance_sync_enabled","attendance_auto_approve",
-           "selfie_required_for_attendance"].includes(input.name)) value = value === "true";
+           "attendance_sync_enabled","attendance_auto_approve"].includes(input.name)) value = value === "true";
       payload[input.name] = value;
     });
     post(URLS.settings, payload).then(({ ok, data }) => {

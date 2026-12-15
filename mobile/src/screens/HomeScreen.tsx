@@ -5,13 +5,15 @@ import { Modal, Platform, Pressable, RefreshControl, ScrollView, Text, View } fr
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AlertBell } from "@/components/AlertBell";
+import { askToPunchIn, useNeedsPunchIn } from "@/attendance/tripGate";
+import { AttendanceCard } from "@/components/AttendanceCard";
 import { GlobalSearchBar } from "@/components/GlobalSearch";
 import { ModuleStrip } from "@/components/ModuleStrip";
 import { DatePicker } from "@/components/DatePicker";
 import { Collapsible, HideOnScrollProvider, useHideOnScroll } from "@/components/HideOnScroll";
 import { SyncStatusChip } from "@/components/SyncStatusChip";
 import { AppIcon, IconName } from "@/components/AppIcon";
-import { Badge, Button, Card, Screen, SectionHeader, withAlpha } from "@/components/ui";
+import { Badge, Card, Screen, SectionHeader, withAlpha } from "@/components/ui";
 import { ActionRequiredCard } from "@/components/dashboard/ActionRequiredCard";
 import { AlertsCard } from "@/components/dashboard/AlertsCard";
 import { FieldTeamCard } from "@/components/dashboard/FieldTeamCard";
@@ -34,6 +36,7 @@ import { usePermissionsStore } from "@/store/permissionsStore";
  *  already pairs screens with tabs rather than spelled out a second time. */
 const TRIP_RESOURCE = "hr-supervisor-trips";
 const TRIP_TAB = RESOURCE_TABS[TRIP_RESOURCE];
+const ATTENDANCE_TAB = RESOURCE_TABS["hr-my-attendance"];
 
 type Props = BottomTabScreenProps<TabParams, "Home">;
 
@@ -112,21 +115,29 @@ function TodayTrip({
   loading,
   onStart,
   onEnd,
+  onPunch,
 }: {
   trip: Row | null | undefined;
   linked: boolean;
   loading: boolean;
   onStart: () => void;
   onEnd: () => void;
+  /** Where a punch in is done, for a start that comes too early. */
+  onPunch: () => void;
 }) {
   const styles = useStyles();
   const view = describeTodayTrip(trip, linked);
+  // Only starting waits for the punch: an open trip can always be ended.
+  const unpunched = useNeedsPunchIn();
+  const start = unpunched ? () => askToPunchIn(onPunch) : onStart;
+  // Greyed, yet still tappable: the tap is what explains why.
+  const greyed = view.action === "start" && unpunched;
 
   return (
-    <Card style={styles.tripCard}>
+    <Card own style={styles.tripCard}>
       <View style={styles.tripTop}>
         <View style={[styles.tripIcon, { backgroundColor: withAlpha(colors.hr, 0.14) }]}>
-          <AppIcon name="car-side" size={22} color={colors.hr} />
+          <AppIcon name="car-side" size={18} color={colors.hr} />
         </View>
         <View style={styles.panelMain}>
           <Text style={styles.tripTitle} numberOfLines={1}>{view.title}</Text>
@@ -137,12 +148,10 @@ function TodayTrip({
         <Badge label={view.badge.label} tone={view.badge.tone} />
       </View>
       {loading || !view.action ? null : (
-        <View style={styles.tripActions}>
-          <Button
-            title={view.action === "start" ? "Start Trip" : "End Trip"}
-            onPress={view.action === "start" ? onStart : onEnd}
-          />
-        </View>
+        <Pressable style={({ pressed }) => [styles.tripButton, greyed && styles.tripGreyed, pressed && styles.pressed]}
+                   onPress={view.action === "start" ? start : onEnd} accessibilityRole="button">
+          <Text style={styles.tripButtonText}>{view.action === "start" ? "Start Trip" : "End Trip"}</Text>
+        </Pressable>
       )}
     </Card>
   );
@@ -481,14 +490,24 @@ function HomeContent({ navigation }: Props) {
           }
         />
 
+        {/* First on the page: the day starts with a check-in. */}
+        {user?.employee && canTab(ATTENDANCE_TAB) ? (
+          <View style={styles.compact}>
+            <AttendanceCard
+              onOpen={() => navigation.navigate("HrModule" as any, { screen: "MyAttendance" })}
+            />
+          </View>
+        ) : null}
+
         {drives ? (
-          <View style={styles.body}>
-            <SectionHeader title="Today's Trip" subtitle="Your day on the road" />
+          <View style={styles.compact}>
+            <SectionHeader widget title="Today's Trip" subtitle="Your day on the road" />
             <TodayTrip
               trip={trip}
               linked={linked}
               loading={tripLoading}
               onStart={() => openTrip({})}
+              onPunch={() => navigation.navigate("HrModule" as any, { screen: "MyAttendance" })}
               onEnd={() => openTrip({ row: trip ?? undefined, ending: true })}
             />
           </View>
@@ -719,18 +738,19 @@ const useStyles = makeStyles((colors) => ({
   panelMain: { flex: 1 },
   panelMeta: { ...type.caption, color: colors.textMuted, marginTop: 1 },
 
-  tripCard: { marginBottom: spacing.sm, gap: spacing.sm },
+  // Attendance and the trip: the usual layout, drawn smaller.
+  compact: { paddingHorizontal: spacing.md, paddingTop: spacing.sm },
+  tripCard: { padding: spacing.sm + 2, gap: spacing.sm },
   tripTop: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  tripIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.md,
-    alignItems: "center",
-    justifyContent: "center",
+  tripIcon: { width: 34, height: 34, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
+  tripTitle: { ...type.label, color: colors.text, fontWeight: "700" },
+  tripButton: {
+    height: 38, borderRadius: radius.sm, alignItems: "center", justifyContent: "center",
+    backgroundColor: colors.primary,
   },
-  tripTitle: { ...type.title, color: colors.text },
-  // Full-width, because it is the one thing this card is for.
-  tripActions: { marginTop: spacing.xs },
+  tripButtonText: { ...type.label, color: "#fff", fontWeight: "800" },
+  // Faded, not blank: it must still look like the button it is.
+  tripGreyed: { opacity: 0.45 },
   quickGrid: {
     flexDirection: "row",
     flexWrap: "wrap",

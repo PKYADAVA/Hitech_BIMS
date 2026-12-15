@@ -2,10 +2,12 @@ import * as Location from "expo-location";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, BackHandler, Modal, Platform, Pressable, Text, View } from "react-native";
 
+import { useAttendance } from "@/attendance/useAttendance";
+import { isPunchedIn } from "@/attendance/tripGate";
 import { openLocationSettings } from "@/capture";
 import { REQUIRE_LOCATION } from "@/config";
 import { withPrivilegedUI } from "@/lockSuppress";
-import { LOCATION_COPY, LocationNeed, locationNeed } from "@/permissions/locationGate";
+import { LOCATION_COPY, LocationNeed, locationNeed, SHIFT_LOCATION_COPY } from "@/permissions/locationGate";
 import { useAuthStore } from "@/store/authStore";
 import { makeStyles, radius, spacing, type, useTheme } from "@/theme";
 import { AppIcon } from "./AppIcon";
@@ -26,7 +28,11 @@ const WHILE_OK_MS = 15000;
  */
 export function LocationGate() {
   const signedIn = useAuthStore((s) => s.status === "signedIn");
-  const active = REQUIRE_LOCATION && signedIn && Platform.OS !== "web";
+  const linked = useAuthStore((s) => !!s.user?.employee);
+  // While punched in, Location off blocks even a build that does not otherwise ask.
+  const { data } = useAttendance(signedIn && linked);
+  const onShift = signedIn && isPunchedIn(data, new Date());
+  const active = (REQUIRE_LOCATION || onShift) && signedIn && Platform.OS !== "web";
   const [need, setNeed] = useState<LocationNeed>("ok");
   const busy = useRef(false);
   const styles = useStyles();
@@ -100,13 +106,14 @@ export function LocationGate() {
   };
 
   if (!active || need === "ok") return null;
-  const copy = LOCATION_COPY[need];
+  const shiftOff = onShift && need === "services";
+  const copy = shiftOff ? SHIFT_LOCATION_COPY : LOCATION_COPY[need];
   return (
     <Modal visible transparent={false} animationType="fade" statusBarTranslucent onRequestClose={() => {}}>
       <View style={styles.screen}>
         <View style={styles.card}>
           <AppIcon name="crosshairs-gps" size={44} color={colors.tint} />
-          <Text style={styles.title}>Location is required</Text>
+          <Text style={styles.title}>{shiftOff ? SHIFT_LOCATION_COPY.title : "Location is required"}</Text>
           <Text style={styles.body}>{copy.body}</Text>
           <Pressable style={styles.button} onPress={fix} accessibilityRole="button">
             <AppIcon name="map-marker-radius-outline" size={18} color={colors.onDark} />

@@ -56,7 +56,7 @@
 <div class="page-header">
     <div class="page-header-main">
         <div class="page-header-title"><i class="fas fa-user-clock"></i> My Attendance</div>
-        <div class="page-header-subtitle">Check in and out with your location and a quick selfie</div>
+        <div class="page-header-subtitle">Check in and out with your location{% if selfie_mode != "off" %} and a quick selfie{% endif %}</div>
     </div>
 </div>
 
@@ -117,7 +117,7 @@
   <div class="card-body">
     <div class="row g-2 align-items-end">
       <div class="col-auto">
-        <button class="btn btn-success" id="sa-checkin-btn" {% if todays_record.check_in_at %}disabled{% endif %}>
+        <button class="btn btn-success" id="sa-checkin-btn" {% if todays_record.check_in_at and not todays_record.check_out_at %}disabled{% endif %}>
           <i class="fas fa-right-to-bracket me-1"></i>Check In
         </button>
       </div>
@@ -142,7 +142,7 @@
         <a href="#" class="small" data-bs-toggle="modal" data-bs-target="#sa-log-modal"><i class="fas fa-book me-1"></i>View Today's Log</a>
       </div>
     </div>
-    <div class="form-text mt-2">Location access is required to check in or out.{% if selfie_required %} A selfie is required too.{% else %} You'll be asked for a quick selfie too.{% endif %}</div>
+    <div class="form-text mt-2">Location access is required to check in or out.{% if selfie_mode == "mandatory" %} A selfie is required too.{% elif selfie_mode == "optional" %} You'll be asked for a quick selfie too; you may skip it.{% endif %}</div>
 
     <div class="sa-status-row">
       <span class="sa-status-row-label">Status</span>
@@ -209,9 +209,9 @@
         <div class="sa-wiz-steps">
           <div class="sa-wiz-step" data-step="location"><span class="dot">1</span>Location</div>
           <div class="sa-wiz-sep"></div>
-          <div class="sa-wiz-step" data-step="selfie"><span class="dot">2</span>Selfie</div>
-          <div class="sa-wiz-sep"></div>
-          <div class="sa-wiz-step" data-step="confirm"><span class="dot">3</span>Confirm</div>
+          <div class="sa-wiz-step{% if selfie_mode == "off" %} d-none{% endif %}" data-step="selfie"><span class="dot">2</span>Selfie</div>
+          <div class="sa-wiz-sep{% if selfie_mode == "off" %} d-none{% endif %}"></div>
+          <div class="sa-wiz-step" data-step="confirm"><span class="dot">{% if selfie_mode == "off" %}2{% else %}3{% endif %}</span>Confirm</div>
         </div>
 
         <!-- Step 1: Capture Location -->
@@ -239,7 +239,7 @@
             <img id="sa-camera-preview" style="display:none;">
             <div id="sa-camera-fallback" class="sa-camera-fallback d-none">
               <i class="fas fa-video-slash fa-lg"></i>
-              <span>Camera isn't available.{% if not selfie_required %} You can still check in — just skip the photo.{% endif %}</span>
+              <span>Camera isn't available.{% if selfie_mode == "mandatory" %} A selfie is required, so allow the camera and try again.{% else %} You can still check in — just skip the photo.{% endif %}</span>
             </div>
           </div>
           <ul class="sa-wiz-selfie-tips ps-3 mb-0">
@@ -278,7 +278,7 @@
           <button type="button" class="btn btn-outline-secondary d-none" id="sa-wiz-back">
             <i class="fas fa-arrow-left me-1"></i>Back
           </button>
-          <button type="button" class="btn btn-secondary d-none" id="sa-camera-skip">Skip Photo{% if selfie_required %} (If allowed){% endif %}</button>
+          <button type="button" class="btn btn-secondary d-none" id="sa-camera-skip">Skip Photo</button>
           <button type="button" class="btn btn-success d-none" id="sa-camera-capture"><i class="fas fa-camera me-1"></i>Capture Photo</button>
           <button type="button" class="btn btn-success d-none" id="sa-wiz-continue">Continue <i class="fas fa-arrow-right ms-1"></i></button>
           <button type="button" class="btn btn-success d-none" id="sa-wiz-confirm-submit">Confirm Check In</button>
@@ -343,21 +343,22 @@
 <script>
 $(function () {
   const csrfToken = "{{ csrf_token }}";
-  const checkInAt = {% if todays_record.check_in_at %}new Date("{{ todays_record.check_in_at|date:'c' }}").getTime(){% else %}null{% endif %};
-  const checkOutAt = {% if todays_record.check_out_at %}new Date("{{ todays_record.check_out_at|date:'c' }}").getTime(){% else %}null{% endif %};
+  // Time punched in so far, from the server so that breaks are left out.
+  const workedMs = {{ worked_ms|default:0 }};
+  const running = {% if todays_record.check_in_at and not todays_record.check_out_at %}true{% else %}false{% endif %};
+  const loadedAt = Date.now();
 
-  // Working Hours ticks live while checked in; freezes at the actual span
-  // once checked out, rather than keep counting against the clock.
+  // Working Hours ticks live while checked in; stands still once checked
+  // out, rather than keep counting against the clock.
   function renderWorkingHours() {
-    if (!checkInAt) { $("#sa-working-hours").text("00:00"); return; }
-    const end = checkOutAt || Date.now();
-    const totalMin = Math.max(Math.floor((end - checkInAt) / 60000), 0);
+    const ms = workedMs + (running ? Date.now() - loadedAt : 0);
+    const totalMin = Math.max(Math.floor(ms / 60000), 0);
     const h = String(Math.floor(totalMin / 60)).padStart(2, "0");
     const m = String(totalMin % 60).padStart(2, "0");
     $("#sa-working-hours").text(`${h}:${m}`);
   }
   renderWorkingHours();
-  if (checkInAt && !checkOutAt) setInterval(renderWorkingHours, 30000);
+  if (running) setInterval(renderWorkingHours, 30000);
 
   // Current Location: ambient "where am I right now" — read once on load,
   // independent of whether today's check-in already has its own pin.
@@ -381,7 +382,7 @@ $(function () {
   // One flow drives both buttons; which URL/title/labels apply depends on
   // which button opened it (isCheckIn below).
   // ======================================================================
-  const SELFIE_REQUIRED = {% if selfie_required %}true{% else %}false{% endif %};
+  const SELFIE_MODE = "{{ selfie_mode|escapejs }}";
   const $modal = $("#sa-camera-modal");
   const video = document.getElementById("sa-camera-video");
   const canvas = document.getElementById("sa-camera-canvas");
@@ -422,10 +423,10 @@ $(function () {
     } else if (step === "selfie") {
       $("#sa-wiz-title").text("Step 2: Take a Selfie");
       $("#sa-wiz-back").removeClass("d-none");
-      $("#sa-camera-skip").toggleClass("d-none", SELFIE_REQUIRED && !capturedBlob);
+      $("#sa-camera-skip").toggleClass("d-none", SELFIE_MODE === "mandatory");
       $("#sa-camera-capture").removeClass("d-none");
     } else if (step === "confirm") {
-      $("#sa-wiz-title").text("Step 3: Confirm " + (isCheckIn ? "Check In" : "Check Out"));
+      $("#sa-wiz-title").text((SELFIE_MODE === "off" ? "Step 2: Confirm " : "Step 3: Confirm ") + (isCheckIn ? "Check In" : "Check Out"));
       $("#sa-wiz-back").removeClass("d-none");
       $("#sa-wiz-confirm-submit").removeClass("d-none").text(isCheckIn ? "Confirm Check In" : "Confirm Check Out");
       $("#sa-wiz-confirm-when").text(fmtNow());
@@ -569,6 +570,7 @@ $(function () {
   });
 
   $("#sa-wiz-continue").on("click", function () {
+    if (SELFIE_MODE === "off") { capturedBlob = null; goToStep("confirm"); return; }
     goToStep("selfie");
     openCamera();
   });
@@ -576,7 +578,11 @@ $(function () {
   $("#sa-wiz-back").on("click", function () {
     const current = $(".sa-wiz-pane.is-active").data("pane");
     if (current === "selfie") { stopCamera(); goToStep("location"); }
-    else if (current === "confirm") { goToStep("selfie"); openCamera(); }
+    else if (current === "confirm") {
+      if (SELFIE_MODE === "off") { goToStep("location"); $("#sa-wiz-continue").prop("disabled", false); return; }
+      goToStep("selfie");
+      openCamera();
+    }
   });
 
   $("#sa-wiz-confirm-submit").on("click", function () {

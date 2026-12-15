@@ -1,0 +1,139 @@
+{% extends 'base.html' %}
+
+{% block title %}Employee Tracking — App Tracking{% endblock %}
+
+{% block nav %}
+ {% include 'main_top_navbar.html' with active_tab='hr' %}
+{% endblock %}
+
+{% block content %}
+ {% include '_hr_tracking_subnavbar.html' with active_tab='tracking_app_tracking' %}
+ {% csrf_token %}
+
+<div class="page-header">
+    <div class="page-header-main">
+      <div class="page-header-title"><i class="fas fa-mobile-alt"></i>App Tracking</div>
+      <div class="page-header-subtitle">Our own phone app records the route between My Attendance check-in and check-out</div>
+    </div>
+</div>
+
+<div class="alert alert-info" id="app-module-off" hidden>
+  Employee Tracking is switched off in Tracking Settings, so nothing is recorded.
+</div>
+
+<div class="card mb-3">
+  <div class="card-body">
+    <div class="form-check form-switch mb-3">
+      <input class="form-check-input" type="checkbox" id="app-enabled">
+      <label class="form-check-label" for="app-enabled">Record routes from our phone app</label>
+    </div>
+    <p class="text-muted small mb-3">
+      Tick the employees to record. Anyone mapped to a tracking provider stays with that provider
+      and is not recorded by the app. Each person needs a login linked to their employee record,
+      and sees a notification on their phone while their route is being recorded.
+    </p>
+    <input type="search" class="form-control mb-2" id="app-search" placeholder="Search employee name or code">
+    <div class="table-responsive" style="max-height: 60vh; overflow: auto;">
+      <table class="table table-sm align-middle text-nowrap">
+        <thead><tr><th style="width:3rem">Track</th><th>Employee</th><th>Code</th><th>Note</th><th>Last point from app</th><th>Location off (today's shift)</th></tr></thead>
+        <tbody id="app-rows"><tr><td colspan="6" class="text-muted">Loading…</td></tr></tbody>
+      </table>
+    </div>
+    <button type="button" class="btn btn-primary" id="app-save">Save</button>
+    <span class="ms-2 small" id="app-status" role="status"></span>
+  </div>
+</div>
+
+<script>
+(function () {
+  const URL_API = "{% url 'api_tracking_app_tracking' %}";
+  const CSRF = document.querySelector('[name=csrfmiddlewaretoken]').value;
+  const byId = (id) => document.getElementById(id);
+  const chosen = new Set();
+  let people = [];
+
+  function cell(row, text) {
+    const td = document.createElement("td");
+    td.textContent = text;
+    row.appendChild(td);
+    return td;
+  }
+
+  const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const length = (minutes) => (minutes < 1 ? "under a minute"
+    : minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`);
+
+  /** One red line per gap, the one still running marked as such. */
+  function showGaps(td, gaps) {
+    if (!gaps.length) { td.textContent = "—"; return; }
+    gaps.forEach((gap) => {
+      const line = document.createElement("div");
+      line.className = gap.ongoing ? "text-danger fw-bold" : "text-danger";
+      line.textContent = gap.ongoing
+        ? `Off now, since ${clock(gap.from)} (${length(gap.minutes)})`
+        : `${length(gap.minutes)} (${clock(gap.from)} – ${clock(gap.to)})`;
+      td.appendChild(line);
+    });
+  }
+
+  function draw() {
+    const q = byId("app-search").value.trim().toLowerCase();
+    const shown = people.filter((p) => !q || `${p.name} ${p.code || ""}`.toLowerCase().includes(q));
+    const body = byId("app-rows");
+    body.textContent = "";
+    shown.forEach((p) => {
+      const row = document.createElement("tr");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.className = "form-check-input";
+      box.checked = chosen.has(p.id);
+      box.setAttribute("aria-label", `Track ${p.name}`);
+      box.addEventListener("change", () => (box.checked ? chosen.add(p.id) : chosen.delete(p.id)));
+      cell(row, "").appendChild(box);
+      cell(row, p.name);
+      cell(row, p.code || "");
+      cell(row, p.vendor ? "Tracked by the provider" : p.has_login ? "" : "No login linked");
+      cell(row, p.last_point_at ? new Date(p.last_point_at).toLocaleString() : "—");
+      showGaps(cell(row, ""), p.location_gaps);
+      body.appendChild(row);
+    });
+    if (!shown.length) cell(body.appendChild(document.createElement("tr")), "No employees.").colSpan = 6;
+  }
+
+  function show(data) {
+    people = data.employees;
+    chosen.clear();
+    people.filter((p) => p.selected).forEach((p) => chosen.add(p.id));
+    byId("app-enabled").checked = data.enabled;
+    byId("app-module-off").hidden = data.module_enabled;
+    draw();
+  }
+
+  async function call(options) {
+    const response = await fetch(URL_API, Object.assign({ credentials: "same-origin" }, options));
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || data.message || `Request failed (${response.status})`);
+    return data;
+  }
+
+  byId("app-search").addEventListener("input", draw);
+  byId("app-save").addEventListener("click", async () => {
+    byId("app-save").disabled = true;
+    byId("app-status").textContent = "Saving…";
+    try {
+      show(await call({
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+        body: JSON.stringify({ enabled: byId("app-enabled").checked, employee_ids: [...chosen] }),
+      }));
+      byId("app-status").textContent = "Saved.";
+    } catch (e) {
+      byId("app-status").textContent = e.message;
+    } finally {
+      byId("app-save").disabled = false;
+    }
+  });
+  call().then(show).catch((e) => { byId("app-status").textContent = e.message; });
+})();
+</script>
+{% endblock %}

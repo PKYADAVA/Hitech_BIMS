@@ -39,14 +39,17 @@ export function Card({
   onPress,
   style,
   padded = true,
+  own = false,
 }: {
   children: React.ReactNode;
   onPress?: () => void;
   style?: ViewStyle;
   padded?: boolean;
+  /** The person's own day, told apart from the figures on the dashboard. */
+  own?: boolean;
 }) {
   const styles = useStyles();
-  const content = [styles.card, padded && styles.cardPadded, style];
+  const content = [styles.card, padded && styles.cardPadded, own && styles.cardOwn, style];
   if (!onPress) return <View style={content}>{children}</View>;
   return (
     <Pressable
@@ -67,16 +70,19 @@ export function SectionHeader({
   title,
   subtitle,
   action,
+  widget = false,
 }: {
   title: string;
   subtitle?: string;
   action?: React.ReactNode;
+  /** A Home widget's heading: the size the dashboard cards use. */
+  widget?: boolean;
 }) {
   const styles = useStyles();
   return (
     <View style={styles.sectionHeader}>
       <View style={{ flex: 1 }}>
-        <Text style={styles.sectionTitle}>{title}</Text>
+        <Text style={widget ? styles.widgetTitle : styles.sectionTitle}>{title}</Text>
         {subtitle ? <Text style={styles.sectionSubtitle}>{subtitle}</Text> : null}
       </View>
       {action}
@@ -423,6 +429,12 @@ const useStyles = makeStyles((colors) => ({
     borderColor: colors.border,
   },
   cardPadded: { padding: spacing.lg },
+  cardOwn: {
+    backgroundColor: withAlpha(colors.hr, 0.08),
+    borderColor: withAlpha(colors.hr, 0.35),
+    borderLeftWidth: 4,
+    borderLeftColor: colors.hr,
+  },
   divider: { height: 1, backgroundColor: colors.border, marginVertical: spacing.sm },
 
   sectionHeader: {
@@ -434,6 +446,7 @@ const useStyles = makeStyles((colors) => ({
     paddingHorizontal: spacing.xs,
   },
   sectionTitle: { ...type.h3, color: colors.text },
+  widgetTitle: { ...type.title, color: colors.text },
   sectionSubtitle: { ...type.caption, color: colors.textMuted, marginTop: 1 },
 
   iconCircle: { alignItems: "center", justifyContent: "center" },

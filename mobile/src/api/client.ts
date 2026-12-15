@@ -7,6 +7,7 @@ import axios, {
 
 import { API_BASE_URL, REQUEST_TIMEOUT_MS } from "@/config";
 import { reportApiFailure, reportSlowRequest } from "@/monitoring";
+import { sessionRejected } from "./session";
 import { tokenStore } from "./tokenStore";
 import { ApiError, ApiErrorBody, Envelope, LoginResult } from "./types";
 
@@ -16,8 +17,9 @@ import { ApiError, ApiErrorBody, Envelope, LoginResult } from "./types";
  * Request interceptor  -> attaches `Authorization: Bearer <access>`.
  * Response interceptor -> on a 401 it performs a *single-flight* refresh
  *   (concurrent 401s share one refresh call), updates the stored tokens, and
- *   replays the original request. If refresh fails, it clears the session and
- *   notifies the app to route back to Login. All other errors are normalized
+ *   replays the original request. If the server rejects the refresh, it clears the
+ *   session and notifies the app to route back to Login; a refresh that merely got
+ *   no answer keeps the session. All other errors are normalized
  *   into an `ApiError` carrying the envelope's {code, message, fields}.
  */
 export const http: AxiosInstance = axios.create({
@@ -49,7 +51,24 @@ function elapsed(config?: TimedConfig): number | undefined {
 }
 
 // --- single-flight refresh ------------------------------------------------- //
-let refreshPromise: Promise<string> | null = null;
+let renewing: Promise<string> | null = null;
+
+/** One renewal at a time: every caller that arrives while it is out shares it. */
+function renewAccess(): Promise<string> {
+  renewing ??= refreshAccessToken()
+    .catch(async (error) => {
+      // Signed out here, so once however many requests were waiting.
+      if (sessionRejected(error)) {
+        await tokenStore.clear();
+        onSessionExpired?.();
+      }
+      throw error;
+    })
+    .finally(() => {
+      renewing = null;
+    });
+  return renewing;
+}
 
 async function refreshAccessToken(): Promise<string> {
   const refresh = tokenStore.getRefresh();
@@ -62,6 +81,8 @@ async function refreshAccessToken(): Promise<string> {
     { timeout: REQUEST_TIMEOUT_MS }
   );
   const data = resp.data.data;
+  // Signed out, or signed in again, while this was out: the answer is not wanted.
+  if (tokenStore.getRefresh() !== refresh) throw new Error("Session changed");
   await tokenStore.set(data.access, data.refresh);
   return data.access;
 }
@@ -90,15 +111,18 @@ http.interceptors.response.use(
     if (status === 401 && original && !original._retried && tokenStore.getRefresh()) {
       original._retried = true;
       try {
-        refreshPromise = refreshPromise ?? refreshAccessToken();
-        const newAccess = await refreshPromise;
-        refreshPromise = null;
-        original.headers.Authorization = `Bearer ${newAccess}`;
+        // A renewal that finished while this request was out has done the work.
+        const held = tokenStore.getAccess();
+        const access = held && original.headers.Authorization !== `Bearer ${held}`
+          ? held : await renewAccess();
+        original.headers.Authorization = `Bearer ${access}`;
         return http(original);
-      } catch {
-        refreshPromise = null;
-        await tokenStore.clear();
-        onSessionExpired?.();
+      } catch (refreshError) {
+        if (!sessionRejected(refreshError)) {
+          // No signal, a timeout or a server restarting: still signed in. Not
+          // thrown as the 401, which callers take to mean the session is over.
+          throw new ApiError({ code: "network_error", message: "Network error", fields: {} });
+        }
       }
     }
 

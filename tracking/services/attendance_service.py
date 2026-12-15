@@ -24,6 +24,7 @@ transitions, never on re-processing.
 import logging
 from datetime import datetime, timedelta
 
+from django.db import transaction
 from django.utils import timezone
 
 from hr.models import Attendance
@@ -53,18 +54,30 @@ class AttendanceIntegrationService:
 
     # ---------------------------------------------------------------- events
 
-    def apply_event(self, employee, provider, event: AttendanceEvent) -> EmployeeGpsAttendance:
-        """Fold one check-in/out event into the employee's day record."""
-        day = timezone.localtime(event.occurred_at).date()
-        record, _created = EmployeeGpsAttendance.objects.get_or_create(
-            employee=employee, date=day, defaults={"provider": provider}
-        )
+    def apply_event(self, employee, provider, event: AttendanceEvent,
+                    own_punch: bool = False, day=None) -> EmployeeGpsAttendance:
+        """Fold one check-in/out event into the employee's day record.
 
-        if event.event == "check_in":
-            self._apply_check_in(record, event)
-        else:
-            self._apply_check_out(record, event)
-        record.save()
+        ``own_punch`` marks the employee's own button press. Only that may
+        reopen a day already checked out: a provider replaying its sync
+        window must never do so. ``day`` names the record when it is not the
+        event's own date: a night shift checked out the next morning.
+        """
+        day = day or timezone.localtime(event.occurred_at).date()
+        with transaction.atomic():
+            record, _created = EmployeeGpsAttendance.objects.get_or_create(
+                employee=employee, date=day, defaults={"provider": provider}
+            )
+            # Two taps at once must not write the same break twice.
+            record = EmployeeGpsAttendance.objects.select_for_update().get(pk=record.pk)
+
+            if event.event != "check_in":
+                self._apply_check_out(record, event)
+            elif own_punch and record.check_out_at and event.occurred_at > record.check_out_at:
+                self._check_in_again(record, event)
+            else:
+                self._apply_check_in(record, event)
+            record.save()
 
         if self._settings.attendance_auto_approve and record.status == "pending":
             self.approve(record, user=None, auto=True)
@@ -90,9 +103,39 @@ class AttendanceIntegrationService:
         self._evaluate_late(record)
         self._sync_live_flag(record.employee_id, checked_in=True)
 
+    def _check_in_again(self, record, event):
+        """Punching in after punching out: the time between is a break."""
+        record.breaks.create(
+            out_at=record.check_out_at,
+            in_at=event.occurred_at,
+            out_latitude=record.check_out_latitude,
+            out_longitude=record.check_out_longitude,
+            out_photo_url=record.check_out_photo_url,
+            in_latitude=event.latitude,
+            in_longitude=event.longitude,
+            in_photo_url=(event.photo_url or "")[:500],
+        )
+        record.check_out_at = None
+        record.check_out_latitude = record.check_out_longitude = None
+        record.check_out_address = record.check_out_photo_url = ""
+        record.check_out_inside_fence = None
+        record.is_early_exit, record.early_by = False, None
+        if event.remarks:
+            record.remarks = f"{record.remarks} | {event.remarks}" if record.remarks else event.remarks
+        # "Regular" is the form's default, so it does not undo a field duty
+        # or official visit chosen earlier in the day.
+        if event.attendance_type and event.attendance_type != "regular":
+            record.attendance_type = event.attendance_type
+        self._sync_live_flag(record.employee_id, checked_in=True)
+
     def _apply_check_out(self, record, event):
         # Latest check-out of the day wins.
         if record.check_out_at and event.occurred_at <= record.check_out_at:
+            return
+        # An old check-out arriving after they have punched in again must not
+        # end the new spell.
+        last_break = record.breaks.last()
+        if last_break and event.occurred_at < last_break.in_at:
             return
         record.check_out_at = event.occurred_at
         record.check_out_latitude = event.latitude
@@ -157,7 +200,8 @@ class AttendanceIntegrationService:
             return
         local = timezone.localtime(record.check_out_at)
         was_early = record.is_early_exit
-        record.is_early_exit = local.time() < threshold
+        # Leaving on a later date is a night shift, not an early exit.
+        record.is_early_exit = local.date() == record.date and local.time() < threshold
         record.early_by = (
             local.replace(hour=threshold.hour, minute=threshold.minute,
                           second=threshold.second, microsecond=0) - local

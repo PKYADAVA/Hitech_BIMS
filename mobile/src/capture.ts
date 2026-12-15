@@ -50,8 +50,9 @@ export class LocationUnavailableError extends Error {
   }
 }
 
-/** Current position, or a typed error saying what to fix. */
-export async function requireLocation(): Promise<CapturedPoint> {
+/** Current position, or a typed error saying what to fix. One reading: nothing
+ *  is left listening. ``high`` asks for GPS, as a punch does. */
+export async function requireLocation(options: { high?: boolean } = {}): Promise<CapturedPoint> {
   return withPrivilegedUI(async () => {
     if (!(await Location.hasServicesEnabledAsync())) {
       throw new LocationUnavailableError("services-off");
@@ -60,7 +61,7 @@ export async function requireLocation(): Promise<CapturedPoint> {
     if (!perm.granted) throw new LocationUnavailableError("denied");
     try {
       const pos = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
+        accuracy: options.high ? Location.Accuracy.High : Location.Accuracy.Balanced,
       });
       return {
         latitude: String(pos.coords.latitude),

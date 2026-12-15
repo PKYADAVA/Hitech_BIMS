@@ -8,12 +8,14 @@ at request time.
 """
 
 import logging
+from bisect import bisect_right
 from datetime import datetime, time as dt_time, timedelta
 
 from django.db import transaction
 from django.utils import timezone
 
 from ..models import (
+    EmployeeAttendanceBreak,
     EmployeeLocationHistory,
     EmployeeRoute,
     EmployeeRoutePoint,
@@ -27,6 +29,47 @@ logger = logging.getLogger("tracking.routes")
 STOP_RADIUS_KM = 0.05  # 50 m
 #: GPS jitter guard: a leg implying > this speed is discarded from distance.
 MAX_PLAUSIBLE_SPEED_KMH = 160.0
+
+#: The phone app's own fixes worse than this come from masts, not GPS, and jump
+#: about. A provider's fixes are counted as they arrive.
+ROUGH_ACCURACY_M = 50
+#: A run of rough fixes that is back within this distance of where it left...
+JUMP_RETURN_KM = 0.03
+#: ...within this long was the position jumping, not the person travelling.
+JUMP_WINDOW = timedelta(minutes=5)
+#: Good fixes this close in time make a rough one between them unnecessary.
+BRIDGE_WINDOW = timedelta(minutes=2)
+
+
+def _rough(ping):
+    return ping.provider_id is None and (ping.accuracy_m or 0) > ROUGH_ACCURACY_M
+
+
+def travelled_pings(pings):
+    """The pings distance is measured along, with the phone's jumps left out.
+
+    Every ping is still stored, drawn and counted for stops; only the kilometres
+    skip these.
+    """
+    good = [i for i, ping in enumerate(pings) if not _rough(ping)]
+    kept = []
+    for i, ping in enumerate(pings):
+        if _rough(ping):
+            nxt = bisect_right(good, i)
+            if 0 < nxt < len(good) and (
+                    pings[good[nxt]].recorded_at - pings[good[nxt - 1]].recorded_at
+                    <= BRIDGE_WINDOW):
+                continue
+        for j in range(len(kept) - 2, -1, -1):
+            if ping.recorded_at - kept[j].recorded_at > JUMP_WINDOW:
+                break
+            if (all(_rough(k) for k in kept[j + 1:])
+                    and haversine_km(kept[j].latitude, kept[j].longitude,
+                                     ping.latitude, ping.longitude) <= JUMP_RETURN_KM):
+                del kept[j + 1:]
+                break
+        kept.append(ping)
+    return kept
 
 
 class RouteBuilder:
@@ -84,18 +127,29 @@ class RouteBuilder:
         max_speed = 0.0
         idle_threshold = timedelta(minutes=self._settings.idle_after_minutes)
 
+        # A break (punched out, then in again) splits the day into runs, and
+        # nothing is counted from one run to the next.
+        cuts = self._break_midpoints(route.employee_id, pings)
+        runs = [([pings[0]], [])]  # (pings, stops) of each run
+        run_no = bisect_right(cuts, pings[0].recorded_at)
+        off = timedelta()
+
         stops = []  # (first_ping, last_ping) of each stationary cluster
         cluster_start = pings[0]
         cluster_last = pings[0]
 
         for prev, current in zip(pings, pings[1:]):
-            leg_km = haversine_km(prev.latitude, prev.longitude,
-                                  current.latitude, current.longitude)
-            leg_time = (current.recorded_at - prev.recorded_at).total_seconds()
-            if leg_time > 0:
-                implied_speed = leg_km / (leg_time / 3600)
-                if implied_speed <= MAX_PLAUSIBLE_SPEED_KMH:
-                    total_km += leg_km
+            current_run = bisect_right(cuts, current.recorded_at)
+            if current_run != run_no:
+                before = len(stops)
+                self._close_cluster(stops, cluster_start, cluster_last, idle_threshold)
+                runs[-1][1].extend(stops[before:])
+                runs.append(([current], []))
+                run_no = current_run
+                off += current.recorded_at - prev.recorded_at
+                cluster_start = cluster_last = current
+                continue
+            runs[-1][0].append(current)
             if current.speed_kmh:
                 max_speed = max(max_speed, current.speed_kmh)
 
@@ -105,14 +159,27 @@ class RouteBuilder:
             if from_cluster_km <= STOP_RADIUS_KM:
                 cluster_last = current
             else:
+                before = len(stops)
                 self._close_cluster(stops, cluster_start, cluster_last, idle_threshold)
+                runs[-1][1].extend(stops[before:])
                 cluster_start = cluster_last = current
+        before = len(stops)
         self._close_cluster(stops, cluster_start, cluster_last, idle_threshold)
+        runs[-1][1].extend(stops[before:])
+
+        for run_pings, _stops in runs:
+            path = travelled_pings(run_pings)
+            for prev, current in zip(path, path[1:]):
+                leg_km = haversine_km(prev.latitude, prev.longitude,
+                                      current.latitude, current.longitude)
+                leg_time = (current.recorded_at - prev.recorded_at).total_seconds()
+                if leg_time > 0 and leg_km / (leg_time / 3600) <= MAX_PLAUSIBLE_SPEED_KMH:
+                    total_km += leg_km
 
         first, last = pings[0], pings[-1]
         elapsed = last.recorded_at - first.recorded_at
         idle = sum((s[1].recorded_at - s[0].recorded_at for s in stops), timedelta())
-        travel = max(elapsed - idle, timedelta())
+        travel = max(elapsed - off - idle, timedelta())
         travel_hours = travel.total_seconds() / 3600
 
         route.total_distance_km = round(total_km, 2)
@@ -128,7 +195,17 @@ class RouteBuilder:
         route.polyline = encode_polyline((p.latitude, p.longitude) for p in pings)
         route.stops_count = len(stops)
 
-        self._write_points(route, pings, stops)
+        self._write_points(route, runs)
+
+    @staticmethod
+    def _break_midpoints(employee_id, pings):
+        """The middle of each break inside these pings: a ping either side of
+        it belongs to the spell before or after, clock drift included."""
+        gaps = EmployeeAttendanceBreak.objects.filter(
+            attendance__employee_id=employee_id,
+            in_at__gte=pings[0].recorded_at, out_at__lte=pings[-1].recorded_at,
+        )
+        return sorted(gap.out_at + (gap.in_at - gap.out_at) / 2 for gap in gaps)
 
     @staticmethod
     def _close_cluster(stops, cluster_start, cluster_last, idle_threshold):
@@ -137,7 +214,7 @@ class RouteBuilder:
             stops.append((cluster_start, cluster_last))
 
     @staticmethod
-    def _write_points(route, pings, stops):
+    def _write_points(route, runs):
         """Alternating leg sequence: a travel leg for every gap, then each stop.
 
         Unlike the day's two bookend pings (which have no duration of their
@@ -148,8 +225,6 @@ class RouteBuilder:
         """
         points = []
         sequence = 0
-        first, last = pings[0], pings[-1]
-        previous_ping = first
 
         def add_travel_leg(start_ping, end_ping):
             nonlocal sequence
@@ -166,18 +241,20 @@ class RouteBuilder:
                     end_ping.latitude, end_ping.longitude), 2),
             ))
 
-        for stop_start, stop_end in stops:
-            add_travel_leg(previous_ping, stop_start)
-            sequence += 1
-            points.append(EmployeeRoutePoint(
-                route=route, sequence=sequence, point_type="stop",
-                latitude=stop_start.latitude, longitude=stop_start.longitude,
-                address=stop_start.address,
-                started_at=stop_start.recorded_at, ended_at=stop_end.recorded_at,
-                duration=stop_end.recorded_at - stop_start.recorded_at,
-            ))
-            previous_ping = stop_end
+        for pings, stops in runs:
+            previous_ping, last = pings[0], pings[-1]
+            for stop_start, stop_end in stops:
+                add_travel_leg(previous_ping, stop_start)
+                sequence += 1
+                points.append(EmployeeRoutePoint(
+                    route=route, sequence=sequence, point_type="stop",
+                    latitude=stop_start.latitude, longitude=stop_start.longitude,
+                    address=stop_start.address,
+                    started_at=stop_start.recorded_at, ended_at=stop_end.recorded_at,
+                    duration=stop_end.recorded_at - stop_start.recorded_at,
+                ))
+                previous_ping = stop_end
 
-        if last is not previous_ping:
-            add_travel_leg(previous_ping, last)
+            if last is not previous_ping:
+                add_travel_leg(previous_ping, last)
         EmployeeRoutePoint.objects.bulk_create(points)

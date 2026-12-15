@@ -421,6 +421,7 @@ export const TAB_ORDER: string[] = [
   "tracking_reports",
   "tracking_geofences",
   "tracking_alerts",
+  "tracking_app_tracking",
   "tracking_settings",
   "change_requests",
   "create_user",

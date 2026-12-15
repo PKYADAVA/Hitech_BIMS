@@ -588,6 +588,9 @@ MODULE_REGISTRY = [
                     ("tracking_alerts", "Tracking Alerts", (
                         "api_tracking_alerts",
                     )),
+                    ("tracking_app_tracking", "App Tracking", (
+                        "api_tracking_app_tracking",
+                    )),
                     ("tracking_settings", "Tracking Settings", (
                         "api_tracking_settings", "api_tracking_providers",
                         "api_tracking_provider_test", "api_tracking_mappings",
@@ -1520,6 +1523,7 @@ _PAGE_OPERATIONS = {
     "employee_leave_details": "change", "save_attendance": "change",
     # One settings record, or a set that is replaced as a whole.
     "sms_settings": "change", "whatsapp_settings": "change",
+    "api_tracking_app_tracking": "change",
     "breed_standard_save": "change", "organization_centre_mapping_save": "change",
     # Cancelling one of these removes it, and the view asks for Delete.
     "api_voucher_cancel": "delete", "api_petty_expense_cancel": "delete",
