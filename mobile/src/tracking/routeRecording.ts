@@ -300,28 +300,26 @@ export async function allowRouteRecording(user: string): Promise<void> {
   await refreshRouteRecording(user);
 }
 
-const ASKED_ALWAYS_KEY = "bims.route.askedAlways";
+// A new name, so that a phone shown the older, longer box is asked this once too.
+const ASKED_ALWAYS_KEY = "bims.route.offeredAlways";
 
 /**
- * Offered once. Recording works without "Allow all the time", but with it has a
- * better chance of carrying on if Android closes the app.
+ * Asked once, after Punch In. "Turn on" goes where the My Attendance button goes.
+ * Recording works without "Allow all the time", but with it has a better chance
+ * of carrying on if Android closes the app.
  */
 export async function offerAlwaysAllow(): Promise<void> {
   if (!TRACKING_SUPPORTED || useRouteStore.getState().state !== "on") return;
   if ((await Location.getBackgroundPermissionsAsync()).granted
     || (await AsyncStorage.getItem(ASKED_ALWAYS_KEY))) return;
   await AsyncStorage.setItem(ASKED_ALWAYS_KEY, "1");
-  if (await agreesToAlways()) await withPrivilegedUI(() => Location.requestBackgroundPermissionsAsync());
+  if (await confirm({
+    title: "Allow location all the time?",
+    message: "Tap Turn on, then Permissions, Location, Allow all the time.",
+    cancelLabel: "Not now",
+    confirmLabel: "Turn on",
+  })) await allowAlways();
 }
-
-// Google Play asks for this to be said before the background permission prompt.
-const agreesToAlways = () => confirm({
-  title: "Keep recording if the app closes?",
-  message: "Your location is recorded until you punch out, even when you leave the app. "
-    + 'Choose "Allow all the time" next so it can carry on if Android closes the app.',
-  cancelLabel: "Not now",
-  confirmLabel: "Continue",
-});
 
 /**
  * The "Allow all the time" button on My Attendance: opens the app's page in

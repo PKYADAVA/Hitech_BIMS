@@ -131,7 +131,7 @@ update alone cannot add it; older installs show "Install the latest app".
   employee is ticked, and they are checked in (at most 16 hours).
 * Recording needs location allowed "While using the app"; it starts with the app
   in front and runs on under its notification. "Allow all the time" helps it
-  carry on if Android closes the app: it is offered once at Punch In, and My
+  carry on if Android closes the app: a box with a "Turn on" button asks once after Punch In, and My
   Attendance keeps a button for it until it is set. HR is not told which of the
   two a person chose.
 * Anyone mapped to an active provider is left to that provider. Remove their

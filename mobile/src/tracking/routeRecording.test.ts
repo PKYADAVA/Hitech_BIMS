@@ -255,9 +255,11 @@ it("records with only While using the app, and offers Allow all the time once", 
   expect(await running()).toBe(true);
   expect(useRouteStore.getState().state).toBe("on");
   expect(Location.requestBackgroundPermissionsAsync).not.toHaveBeenCalled(); // no prompt unasked
+  const settings = jest.spyOn(Linking, "openSettings").mockResolvedValue();
+  settings.mockClear();
   await offerAlwaysAllow();
   await offerAlwaysAllow();
-  expect(Location.requestBackgroundPermissionsAsync).toHaveBeenCalledTimes(1);
+  expect(settings).toHaveBeenCalledTimes(1); // "Turn on" goes where the card's button goes
 });
 
 it("leaves a running recording alone while the server cannot be reached", async () => {

@@ -23,7 +23,9 @@ import com.google.android.gms.location.DetectedActivity
  *
  * Android reports only changes, so a phone already at rest when recording starts
  * is never reported: until a change is heard, the positions decide, and a phone
- * that goes nowhere for three minutes rests too. Anything that goes wrong (no
+ * that goes nowhere for three minutes rests too. So does one that Android still
+ * calls "in a vehicle" but whose good GPS fixes stay within 50 m for three
+ * minutes. Anything that goes wrong (no
  * permission, no Play services) leaves GPS on: it costs battery, never distance.
  */
 class BimsMotion(private val context: Context, private val changed: () -> Unit) {
@@ -36,6 +38,10 @@ class BimsMotion(private val context: Context, private val changed: () -> Unit) 
   /** The last fix, and the one the phone is counted as not having left. */
   private var lastSeen: Location? = null
   private var anchor: Location? = null
+  /** The good fix the phone has stayed within 50 m of, since when it counts. */
+  private var dwell: Location? = null
+  /** Fixes in a row, while resting, that are far from the anchor. */
+  private var farFixes = 0
   private val action = context.packageName + ".BIMS_MOTION"
   /** An alarm, not a timer: a timer stands still while the phone sleeps. */
   private val restAction = context.packageName + ".BIMS_REST"
@@ -115,6 +121,8 @@ class BimsMotion(private val context: Context, private val changed: () -> Unit) 
     onTheMove = false
     lastSeen = null
     anchor = null
+    dwell = null
+    farFixes = 0
     if (!watching) return
     watching = false
     updates?.let {
@@ -137,11 +145,37 @@ class BimsMotion(private val context: Context, private val changed: () -> Unit) 
       if (from == null) {
         anchor = location
       } else if (location.distanceTo(from) > maxOf(FAR_M, from.accuracy + location.accuracy)) {
-        anchor = location
-        if (still) moving()
-        // Gone somewhere: the three minutes start again.
-        if (watching && !onTheMove) restSoon()
+        if (still) {
+          // Battery-saving fixes jump about: one far fix is not a journey.
+          if (++farFixes >= 2) {
+            anchor = location
+            moving()
+          }
+        } else {
+          anchor = location
+          // Gone somewhere: the three minutes start again.
+          if (watching && !onTheMove) restSoon()
+        }
+      } else {
+        farFixes = 0
       }
+      if (!still) stayedPut(location)
+    }
+  }
+
+  /**
+   * Whatever Android calls the activity: three minutes of good GPS fixes within
+   * 50 m of one spot is a phone at rest.
+   */
+  private fun stayedPut(location: Location) {
+    if (!location.hasAccuracy() || location.accuracy > GOOD_FIX_M) return
+    val from = dwell
+    if (from == null || location.distanceTo(from) > REST_RADIUS_M) {
+      dwell = location
+    } else if (location.elapsedRealtimeNanos - from.elapsedRealtimeNanos >= REST_AFTER_MS * 1_000_000L) {
+      onTheMove = false
+      alarms.cancel(rest)
+      set(true)
     }
   }
 
@@ -161,6 +195,8 @@ class BimsMotion(private val context: Context, private val changed: () -> Unit) 
     if (still == value) return
     still = value
     anchor = lastSeen
+    dwell = null
+    farFixes = 0
     Log.i(TAG, if (value) "Still: battery-saving location" else "Moving: GPS")
     changed()
   }
@@ -169,5 +205,7 @@ class BimsMotion(private val context: Context, private val changed: () -> Unit) 
     const val TAG = "BimsMotion"
     const val REST_AFTER_MS = 3 * 60_000L
     const val FAR_M = 150f
+    const val REST_RADIUS_M = 50f
+    const val GOOD_FIX_M = 30f
   }
 }
