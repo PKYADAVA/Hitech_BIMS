@@ -5,6 +5,8 @@ import { Envelope } from "./types";
 
 export interface MyAttendance {
   no_employee: boolean;
+  /** BIMS stays closed until Punch In. Missing from an older server. */
+  punch_required?: boolean;
   name: string;
   branch: string;
   designation: string;

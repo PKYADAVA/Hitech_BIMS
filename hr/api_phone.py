@@ -43,6 +43,7 @@ class MyAttendanceView(V1ViewMixin, APIView):
 
     def get(self, request):
         from tracking.models import EmployeeGpsAttendance, TrackingSettings
+        from tracking.services import punch_gate
 
         employee = getattr(request.user, "employee", None)
         if employee is None:
@@ -58,6 +59,8 @@ class MyAttendanceView(V1ViewMixin, APIView):
                 ("Check In", record.check_in_photo_url), ("Check Out", record.check_out_photo_url)) if url]
         return Response({
             "no_employee": False,
+            # The app shows only Punch In while this is true.
+            "punch_required": punch_gate.must_punch_in(request.user),
             "name": employee.full_name or request.user.username,
             "branch": employee.branch_name or "",
             "designation": getattr(employee.designation, "title", "") or "",

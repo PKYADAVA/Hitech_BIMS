@@ -34,11 +34,18 @@
       and is not recorded by the app. Each person needs a login linked to their employee record,
       and sees a notification on their phone while their route is being recorded.
     </p>
+    <p class="text-muted small mb-3">
+      Tick <em>Punch in first</em> to keep a person out of BIMS, on the website and the phone, until they
+      punch in that day. It works on its own, with or without recording. It never applies to admins, a
+      person on approved leave, or a day you have already marked for them in Attendance &ndash; mark
+      their day there if their phone or location fails. Holidays and weekly offs are not known to BIMS,
+      and the phone app stays open when it has no signal.
+    </p>
     <input type="search" class="form-control mb-2" id="app-search" placeholder="Search employee name or code">
     <div class="table-responsive" style="max-height: 60vh; overflow: auto;">
       <table class="table table-sm align-middle text-nowrap">
-        <thead><tr><th style="width:3rem">Track</th><th style="width:4rem" title="Lets a tracked person punch in on the website as well as on the phone">Website punch-in</th><th>Employee</th><th>Code</th><th>Note</th><th>Last point from app</th><th>Location off (today's shift)</th></tr></thead>
-        <tbody id="app-rows"><tr><td colspan="7" class="text-muted">Loading…</td></tr></tbody>
+        <thead><tr><th style="width:3rem">Track</th><th style="width:4rem" title="Lets a tracked person punch in on the website as well as on the phone">Website punch-in</th><th style="width:4rem" title="Keeps the person out of BIMS until they punch in">Punch in first</th><th>Employee</th><th>Code</th><th>Note</th><th>Last point from app</th><th>Location off (today's shift)</th></tr></thead>
+        <tbody id="app-rows"><tr><td colspan="8" class="text-muted">Loading…</td></tr></tbody>
       </table>
     </div>
     <button type="button" class="btn btn-primary" id="app-save">Save</button>
@@ -53,6 +60,7 @@
   const byId = (id) => document.getElementById(id);
   const chosen = new Set();
   const webOk = new Set();
+  const gated = new Set();
   let people = [];
 
   function cell(row, text) {
@@ -100,6 +108,13 @@
       web.setAttribute("aria-label", `Allow ${p.name} to punch in on the website`);
       web.addEventListener("change", () => (web.checked ? webOk.add(p.id) : webOk.delete(p.id)));
       cell(row, "").appendChild(web);
+      const first = document.createElement("input");
+      first.type = "checkbox";
+      first.className = "form-check-input";
+      first.checked = gated.has(p.id);
+      first.setAttribute("aria-label", `${p.name} must punch in before using BIMS`);
+      first.addEventListener("change", () => (first.checked ? gated.add(p.id) : gated.delete(p.id)));
+      cell(row, "").appendChild(first);
       cell(row, p.name);
       cell(row, p.code || "");
       cell(row, p.vendor ? "Tracked by the provider" : p.has_login ? "" : "No login linked");
@@ -107,7 +122,7 @@
       showGaps(cell(row, ""), p.location_gaps);
       body.appendChild(row);
     });
-    if (!shown.length) cell(body.appendChild(document.createElement("tr")), "No employees.").colSpan = 7;
+    if (!shown.length) cell(body.appendChild(document.createElement("tr")), "No employees.").colSpan = 8;
   }
 
   function show(data) {
@@ -116,6 +131,8 @@
     people.filter((p) => p.selected).forEach((p) => chosen.add(p.id));
     webOk.clear();
     people.filter((p) => p.web_punch).forEach((p) => webOk.add(p.id));
+    gated.clear();
+    people.filter((p) => p.punch_gate).forEach((p) => gated.add(p.id));
     byId("app-enabled").checked = data.enabled;
     byId("app-module-off").hidden = data.module_enabled;
     draw();
@@ -136,7 +153,7 @@
       show(await call({
         method: "POST",
         headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
-        body: JSON.stringify({ enabled: byId("app-enabled").checked, employee_ids: [...chosen], web_punch_ids: [...webOk] }),
+        body: JSON.stringify({ enabled: byId("app-enabled").checked, employee_ids: [...chosen], web_punch_ids: [...webOk], gate_ids: [...gated] }),
       }));
       byId("app-status").textContent = "Saved.";
     } catch (e) {

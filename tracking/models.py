@@ -1067,6 +1067,11 @@ class AppTrackingSettings(models.Model):
         help_text="Recorded employees who may also punch in on the website "
                   "(everyone else recorded punches in on the phone).",
     )
+    gate_employees = models.ManyToManyField(
+        Employee, blank=True, related_name="+",
+        help_text="Employees who must punch in before they can use BIMS "
+                  "(whether or not their route is recorded).",
+    )
     modified_by = models.ForeignKey(
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )

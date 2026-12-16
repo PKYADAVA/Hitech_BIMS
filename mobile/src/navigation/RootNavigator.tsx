@@ -54,6 +54,8 @@ import { FarmerFarmSetupRequestFormScreen } from "@/screens/FarmerFarmSetupReque
 import { FormScreen } from "@/screens/FormScreen";
 import { HomeScreen } from "@/screens/HomeScreen";
 import { LoginScreen } from "@/screens/LoginScreen";
+import { PunchGateScreen } from "@/screens/PunchGateScreen";
+import { usePunchGate } from "@/attendance/usePunchGate";
 import { MedicineEntryFormScreen } from "@/screens/MedicineEntryFormScreen";
 import { ModuleHubScreen } from "@/screens/ModuleHubScreen";
 import { ProfileScreen } from "@/screens/ProfileScreen";
@@ -387,6 +389,7 @@ function AppTabs() {
 export function RootNavigator() {
   const status = useAuthStore((s) => s.status);
   const { scheme, colors } = useTheme();
+  const gated = usePunchGate(status === "signedIn");
 
   if (status === "loading") return <Loading label="Starting…" />;
 
@@ -400,7 +403,20 @@ export function RootNavigator() {
   return (
     <NavigationContainer theme={navTheme}>
       <Root.Navigator screenOptions={{ headerShown: false }}>
-        {status === "signedIn" ? (
+        {status === "signedIn" && gated ? (
+          <Root.Screen
+            name="PunchGate"
+            component={PunchGateScreen}
+            options={{
+              headerShown: true,
+              title: "Punch In",
+              headerStyle: { backgroundColor: colors.tint },
+              headerTintColor: colors.onDark,
+              headerTitleStyle: { fontWeight: "800" },
+              headerShadowVisible: false,
+            }}
+          />
+        ) : status === "signedIn" ? (
           <>
             <Root.Screen name="App" component={AppTabs} />
             <Root.Screen name="Search" component={SearchScreen} />
@@ -504,8 +520,8 @@ export function RootNavigator() {
       </Root.Navigator>
       {/* Rendered inside the container so it can navigate, and outside the
           navigator so it floats over whatever screen is showing. */}
-      {status === "signedIn" ? <SideNav /> : null}
-      {status === "signedIn" && Platform.OS !== "web" ? <PushTapHandler /> : null}
+      {status === "signedIn" && !gated ? <SideNav /> : null}
+      {status === "signedIn" && !gated && Platform.OS !== "web" ? <PushTapHandler /> : null}
     </NavigationContainer>
   );
 }

@@ -2080,7 +2080,7 @@ def self_attendance(request):
 
     from account.models import CompanyProfile
     from tracking.models import EmployeeGpsAttendance, TrackingSettings
-    from tracking.services import app_tracking
+    from tracking.services import app_tracking, punch_gate
 
     return render(request, "self_attendance.html", {
         **data,
@@ -2093,6 +2093,7 @@ def self_attendance(request):
         "attendance_type_choices": EmployeeGpsAttendance.ATTENDANCE_TYPE_CHOICES,
         "selfie_mode": TrackingSettings.get_solo().selfie_mode,
         "route_from_app": app_tracking.must_punch_in_on_phone(employee),
+        "punch_gate": punch_gate.must_punch_in(request.user),
     })
 
 

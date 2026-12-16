@@ -413,6 +413,56 @@ class WebAccessMiddleware:
         return redirect("home")
 
 
+#: Phone addresses (after /api/v1/) open before Punch In: signing in and out, the
+#: punch itself, and what keeps the app and its saved entries alive.
+PHONE_OPEN = ("auth/", "app-version", "health", "ready", "hr/my-attendance",
+              "tracking/app-", "devices/", "monitoring/", "sync/heartbeat")
+#: Web pages open before Punch In.
+WEB_OPEN = frozenset({
+    "login", "logout", "impersonate_stop", "toggle_theme", "toggle_nav_layout",
+    "self_attendance", "self_attendance_check_in", "self_attendance_check_out",
+    "self_attendance_timesheet_csv",
+})
+
+
+class PunchGateMiddleware:
+    """Keeps a ticked person out until they punch in. See tracking.services.punch_gate."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        return self.get_response(request)
+
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        from tracking.services import punch_gate
+
+        phone = request.path.startswith("/api/v1/")
+        if phone:
+            rest = request.path[len("/api/v1/"):]
+            # An entry saved earlier and only now being sent is never turned
+            # away: the phone would be left holding work it cannot deliver.
+            if rest.startswith(PHONE_OPEN) or request.headers.get("x-sync-origin") == "offline-queue":
+                return None
+        elif (request.path.startswith(("/static/", "/media/"))
+              or getattr(request.resolver_match, "url_name", None) in WEB_OPEN):
+            return None
+        # The phone signs in with a token the view has not read yet.
+        if not punch_gate.in_use() or not punch_gate.must_punch_in(_requesting_user(request)):
+            return None
+        if phone:
+            return JsonResponse({
+                "success": False, "data": None, "meta": {},
+                "error": {"code": "punch_in_required", "message": punch_gate.MESSAGE, "fields": {}},
+            }, status=403)
+        if (request.method == "GET"
+                and request.headers.get("x-requested-with") != "XMLHttpRequest"
+                and "text/html" in request.headers.get("accept", "")):
+            messages.info(request, punch_gate.MESSAGE)
+            return redirect("self_attendance")
+        return JsonResponse({"error": punch_gate.MESSAGE}, status=403)
+
+
 OUTSIDE_LIMITS = ("That would put a record outside your limits (a branch, farm, "
                   "line or warehouse that is not yours), so nothing was saved.")
 

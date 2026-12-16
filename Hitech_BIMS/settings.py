@@ -149,6 +149,9 @@ MIDDLEWARE = [
     "user.services.phone_mode.PhoneRequestMiddleware",
     # Enforces the per-group Web-Access matrix server-side (see user/access.py).
     "user.middleware.WebAccessMiddleware",
+    # Keeps the people HR ticks out until they punch in. Ahead of the duplicate
+    # guard, so a refusal is never remembered as the answer to a save.
+    "user.middleware.PunchGateMiddleware",
     # Performs a keyed API write once however many times the phone sends it,
     # so replaying the offline outbox on reconnect cannot file a day twice.
     # Only touches /api/ requests that carry an Idempotency-Key.
