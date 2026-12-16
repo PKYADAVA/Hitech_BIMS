@@ -1,9 +1,7 @@
 import { onlineManager } from "@tanstack/react-query";
-import * as Notifications from "expo-notifications";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 
-import { isAttendancePush } from "@/domain/alertTarget";
 import { useAuthStore } from "@/store/authStore";
 
 import { watchInExpoGo } from "./events";
@@ -30,14 +28,9 @@ export function RouteRecorder() {
     const reconnected = onlineManager.subscribe((online) => {
       if (online) void refreshRouteRecording(user);
     });
-    // A Punch In or Out made on the website: do not wait for the app to be reopened.
-    const punched = Notifications.addNotificationReceivedListener((received) => {
-      if (isAttendancePush(received.request.content.data)) void refreshRouteRecording(user);
-    });
     return () => {
       listener.remove();
       reconnected();
-      punched.remove();
     };
   }, [user]);
 

@@ -1,5 +1,6 @@
 {% load static %}
 {% load user_extras %}
+{% load custom_filters %}
 {% comment %}
 Two layouts, one include.
 
@@ -55,10 +56,11 @@ layouts open it from the account menu.
          data-page-url="{% url 'self_attendance' %}"
          data-checked-in="{% if nav_attendance.check_in_at %}1{% else %}0{% endif %}"
          data-checked-out="{% if nav_attendance.check_out_at %}1{% else %}0{% endif %}"
-         data-blocked="{% if nav_open_prior_day and not nav_attendance.check_in_at %}1{% else %}0{% endif %}">
+         data-blocked="{% if nav_open_prior_day and not nav_attendance.check_in_at %}1{% else %}0{% endif %}"
+         data-app-only="{% if nav_route_from_app %}1{% else %}0{% endif %}">
       <button type="button" class="nav-attendance-btn nav-checkin-btn btn" id="navCheckInBtn"
-              {% if not has_employee or nav_attendance.check_in_at and not nav_attendance.check_out_at or nav_open_prior_day and not nav_attendance.check_in_at %}disabled{% endif %}
-              title="{% if not has_employee %}Your account has no linked Employee record — contact HR{% elif nav_open_prior_day and not nav_attendance.check_in_at %}You never punched out on {{ nav_open_prior_day.date|date:'M d' }} — contact HR first{% elif nav_attendance.check_in_at and not nav_attendance.check_out_at %}Already punched in{% elif nav_attendance.check_in_at %}Tap to punch in again{% else %}Tap to punch in{% endif %}">
+              {% if not has_employee or nav_route_from_app or nav_attendance.check_in_at and not nav_attendance.check_out_at or nav_open_prior_day and not nav_attendance.check_in_at %}disabled{% endif %}
+              title="{% if not has_employee %}Your account has no linked Employee record — contact HR{% elif nav_route_from_app and not nav_attendance.check_in_at or nav_route_from_app and nav_attendance.check_out_at %}Punch in from the BIMS phone app{% elif nav_open_prior_day and not nav_attendance.check_in_at %}You never punched out on {{ nav_open_prior_day.date|date:'M d' }} — contact HR first{% elif nav_attendance.check_in_at and not nav_attendance.check_out_at %}Already punched in{% elif nav_attendance.check_in_at %}Tap to punch in again{% else %}Tap to punch in{% endif %}">
         <i class="fas fa-right-to-bracket" aria-hidden="true"></i>
         <span class="nav-attendance-label">Punch In</span>
       </button>
@@ -83,10 +85,10 @@ layouts open it from the account menu.
           {% elif nav_attendance.check_in_at %}fa-clock
           {% else %}fa-circle{% endif %}" aria-hidden="true"></i>
         <span class="na-status-label">{% if not has_employee %}Not Linked
-        {% elif nav_open_prior_day and not nav_attendance.check_in_at %}Missed Punch Out
-        {% elif nav_attendance.check_out_at %}{{ nav_status.status }}
-        {% elif nav_attendance.check_in_at %}Punched In
-        {% else %}Not Punched In{% endif %}</span>
+        {% elif nav_open_prior_day and not nav_attendance.check_in_at %}Punch Out missed
+        {% elif nav_attendance.check_out_at %}{{ nav_status.status|attendance_words }}
+        {% elif nav_attendance.check_in_at %}{{ "On Duty"|attendance_words:nav_attendance.is_late }}
+        {% else %}Attendance not marked{% endif %}</span>
       </span>
     </div>
     {% endwith %}

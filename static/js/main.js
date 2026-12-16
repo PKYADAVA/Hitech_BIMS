@@ -1410,6 +1410,8 @@ window.loadOptions = function (select, url, data, options) {
   let checkedIn = wrap.dataset.checkedIn === '1';
   let checkedOut = wrap.dataset.checkedOut === '1';
   const blocked = wrap.dataset.blocked === '1';
+  // Their route is recorded from the phone app, so Punch In is made there.
+  const appOnly = wrap.dataset.appOnly === '1';
   // 'off': no selfie step. 'mandatory': no skipping it.
   const selfieMode = wrap.dataset.selfie || 'optional';
   if (selfieMode === 'off') {
@@ -1434,7 +1436,7 @@ window.loadOptions = function (select, url, data, options) {
   // load.
   function applyButtons() {
     const onDuty = checkedIn && !checkedOut;
-    checkInBtn.disabled = onDuty || blocked;
+    checkInBtn.disabled = onDuty || blocked || appOnly;
     checkOutBtn.disabled = !onDuty;
   }
   applyButtons();
@@ -1445,10 +1447,10 @@ window.loadOptions = function (select, url, data, options) {
   // "Punched Out" here on every load was overwriting that correct label with
   // a wrong one. This only ever runs after a client-side punch in, where
   // "Punched In" is the whole story and there is nothing left to get wrong.
-  function applyCheckedInStatus() {
+  function applyCheckedInStatus(late) {
     statusEl.classList.remove('na-checked-in', 'na-blocked');
     statusEl.classList.add('na-checked-in');
-    statusEl.textContent = 'Punched In';
+    statusEl.textContent = late ? 'Marked late' : 'Attendance marked';
   }
 
   function fmtNow() {
@@ -1665,7 +1667,7 @@ window.loadOptions = function (select, url, data, options) {
         qs('navWizSuccessTitle').textContent = (isCheckIn ? 'Punched In' : 'Punched Out') + ' Successfully!';
         qs('navWizSuccessWhen').textContent = when;
         qs('navWizSuccessLoc').textContent = capturedAddress || '';
-        if (isCheckIn) { checkedIn = true; checkedOut = false; applyCheckedInStatus(); }
+        if (isCheckIn) { checkedIn = true; checkedOut = false; applyCheckedInStatus(body.late); }
         else { checkedOut = true; }
         goToStep('success');
       })

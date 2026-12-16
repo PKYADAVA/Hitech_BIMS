@@ -77,6 +77,7 @@ class MyAttendanceView(V1ViewMixin, APIView):
                 # Time punched in as of "now", breaks left out.
                 "worked_seconds": int(record.worked(now).total_seconds()) if record else 0,
                 "status": status["status"] if status else "Not Checked In",
+                "late": bool(record and record.is_late),
                 "pending": bool(status and status["approval_pending"]),
                 "pending_reason": data["todays_pending_reason"],
                 "hours": status["hours_display"] if status else "",
@@ -95,7 +96,7 @@ class MyAttendanceView(V1ViewMixin, APIView):
                 "absent": data["absent_days"], "working_days": data["working_days_so_far"],
             },
             "week": [{key: row[key] for key in (
-                "date_display", "check_in_display", "check_out_display", "hours_display", "status")}
+                "date_display", "check_in_display", "check_out_display", "hours_display", "status", "late")}
                 for row in data["week_log"]],
             "types": [{"value": v, "label": label}
                       for v, label in EmployeeGpsAttendance.ATTENDANCE_TYPE_CHOICES],

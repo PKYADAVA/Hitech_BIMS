@@ -42,7 +42,10 @@ def self_attendance_status(request):
             from hr.views import _self_attendance_row
             nav_status = _self_attendance_row(record, today, employee)
 
+        from tracking.services import app_tracking
+
         return {"nav_attendance": record, "nav_open_prior_day": open_prior_day, "nav_status": nav_status,
-                "nav_selfie_mode": TrackingSettings.get_solo().selfie_mode}
+                "nav_selfie_mode": TrackingSettings.get_solo().selfie_mode,
+                "nav_route_from_app": app_tracking.must_punch_in_on_phone(employee)}
     except Exception:
         return {}

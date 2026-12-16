@@ -34,7 +34,7 @@ export function locationNeed(perm: LocationPermission, servicesEnabled: boolean)
 /** Location switched off in the middle of a shift. */
 export const SHIFT_LOCATION_COPY = {
   title: "Enable Location",
-  body: "You are punched in. Turn Location back on so your route is recorded.",
+  body: "You are punched in. Turn Location back on.",
   button: "Enable Location",
 };
 

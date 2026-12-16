@@ -1062,6 +1062,11 @@ class AppTrackingSettings(models.Model):
         Employee, blank=True, related_name="+",
         help_text="Employees whose phone records their route between check-in and check-out.",
     )
+    web_punch_employees = models.ManyToManyField(
+        Employee, blank=True, related_name="+",
+        help_text="Recorded employees who may also punch in on the website "
+                  "(everyone else recorded punches in on the phone).",
+    )
     modified_by = models.ForeignKey(
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )

@@ -281,8 +281,8 @@ export async function allowRouteRecording(user: string): Promise<void> {
   if (!TRACKING_SUPPORTED) return;
   // Google Play asks for this to be said before the background permission prompt.
   const agreed = await confirm({
-    title: "Turn on route recording?",
-    message: "Location is recorded until you punch out, even when the app is closed. "
+    title: "Allow location?",
+    message: "Location is used until you punch out, even when the app is closed. "
       + 'Choose "Allow all the time" next.',
     cancelLabel: "Not now",
     confirmLabel: "Turn on",

@@ -1389,6 +1389,7 @@ class AppTrackingAPI(View):
     def get(self, request):
         config = AppTrackingSettings.get_solo()
         chosen = set(config.employees.values_list("pk", flat=True))
+        web_ok = set(config.web_punch_employees.values_list("pk", flat=True))
         held = app_tracking.vendor_held_ids()
         live = dict(
             EmployeeLiveLocation.objects.filter(provider__isnull=True)
@@ -1405,6 +1406,7 @@ class AppTrackingAPI(View):
                 "name": row["full_name"] or "",
                 "code": row["employee_id"],
                 "selected": row["id"] in chosen,
+                "web_punch": row["id"] in web_ok,
                 "has_login": row["user_id"] is not None,
                 "vendor": row["id"] in held,
                 "last_point_at": live[row["id"]].isoformat() if row["id"] in live else None,
@@ -1446,6 +1448,11 @@ class AppTrackingAPI(View):
         config.modified_by = request.user
         config.save()
         config.employees.set(Employee.objects.filter(pk__in=ids))
+        web_ids = body.get("web_punch_ids")
+        if web_ids is not None:
+            if not isinstance(web_ids, list) or not all(isinstance(i, int) for i in web_ids):
+                return JsonResponse({"error": "web_punch_ids must be a list of ids."}, status=400)
+            config.web_punch_employees.set(Employee.objects.filter(pk__in=web_ids))
         _audit(request, "settings_changed",
                f"App tracking {'on' if config.enabled else 'off'} "
                f"for {config.employees.count()} employee(s).")

@@ -1979,6 +1979,7 @@ def _self_attendance_row(r, today, employee=None):
                               else timezone.localtime(r.check_out_at).strftime("%I:%M %p") if r.check_out_at else "-"),
         "hours_display": hours_display,
         "status": status, "status_css": status_css,
+        "late": bool(r.is_late),
         "approval_pending": r.status == "pending",
         "pending_reason": _pending_reason(r),
     }
@@ -2079,6 +2080,7 @@ def self_attendance(request):
 
     from account.models import CompanyProfile
     from tracking.models import EmployeeGpsAttendance, TrackingSettings
+    from tracking.services import app_tracking
 
     return render(request, "self_attendance.html", {
         **data,
@@ -2090,6 +2092,7 @@ def self_attendance(request):
         "company_name": CompanyProfile.get_solo().name,
         "attendance_type_choices": EmployeeGpsAttendance.ATTENDANCE_TYPE_CHOICES,
         "selfie_mode": TrackingSettings.get_solo().selfie_mode,
+        "route_from_app": app_tracking.must_punch_in_on_phone(employee),
     })
 
 
@@ -2306,25 +2309,28 @@ def _self_attendance_punch(request, event_type):
         employee, None, event, own_punch=True,
         day=running.date if event_type == "check_out" else None)
     when_local = timezone.localtime(event.occurred_at)
+    late = (event_type == "check_in" and EmployeeGpsAttendance.objects
+            .filter(employee=employee, date=timezone.localdate(), is_late=True).exists())
     return JsonResponse({
         "message": "Checked in." if event_type == "check_in" else "Checked out.",
         "time": when_local.strftime("%I:%M %p"),
         "date": when_local.strftime("%d %b %Y"),
+        "late": late,
     })
 
 
 def _website_punch(request, event_type):
     """The website's own Punch In / Out (the phone's API calls the shared
-    function directly), then a word to the person's phone so that route
-    recording follows."""
-    response = _self_attendance_punch(request, event_type)
-    if response.status_code == 200:
+    function directly). A person who punches in on the phone app (see
+    app_tracking.must_punch_in_on_phone) is turned away here."""
+    if event_type == "check_in":
         employee = getattr(request.user, "employee", None)
         if employee is not None:
             from tracking.services import app_tracking
 
-            app_tracking.tell_phone_of_website_punch(employee, event_type)
-    return response
+            if app_tracking.must_punch_in_on_phone(employee):
+                return JsonResponse({"error": "Punch in from the BIMS phone app."}, status=400)
+    return _self_attendance_punch(request, event_type)
 
 
 @login_required

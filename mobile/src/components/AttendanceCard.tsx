@@ -7,16 +7,16 @@ import { offlineLine, useAttendance, useOnline } from "@/attendance/useAttendanc
 import { PUNCH_IN_COLOUR, PUNCH_NAMES, punchWords, usePunch } from "@/attendance/usePunch";
 import { WorkedTime } from "@/attendance/WorkedTime";
 import { AppIcon } from "@/components/AppIcon";
-import { Badge, Card, SectionHeader, withAlpha } from "@/components/ui";
+import { Card, SectionHeader, withAlpha } from "@/components/ui";
+import { attendanceTone, attendanceWords } from "@/domain/attendanceWords";
 import { makeStyles, radius, spacing, type, useTheme } from "@/theme";
 import { useRouteStore } from "@/tracking/routeRecording";
 import { formatDate } from "@/utils/format";
 
-/** Only what is wrong with route recording: working as it should, it says nothing. */
+/** Only what the person can fix; the rest says nothing. */
 const ROUTE_LINES: Record<string, string> = {
-  needs_permission: "Route not recording: location is not allowed",
-  failed: "Route not recording: it could not start",
-  update_app: "Install the latest app to record your route",
+  needs_permission: "Location is not allowed",
+  update_app: "Install the latest app version",
 };
 
 const GREEN = "#0f9d58";
@@ -25,31 +25,30 @@ const AMBER = "#d97706";
 /** What the day looks like, and the one thing to do next. My Attendance heads its day the same way. */
 export function describeDay(data: MyAttendance) {
   const { today } = data;
-  const note = today.pending ? " (pending approval)" : "";
+  const words = today.pending ? "Waiting for approval" : attendanceWords(today.status, today.late);
+  const colour = attendanceTone(words) === "success" ? GREEN : AMBER;
   if (data.can_check_out) {
     return {
-      title: "You are punched in", detail: `Since ${today.since || today.check_in}${note}`, colour: GREEN, icon: "clock-outline" as const,
-      badge: { label: today.status, tone: /late|half|absent/i.test(today.status) ? "warning" as const : "success" as const },
+      title: words, detail: `Since ${today.since || today.check_in}`, colour, icon: "clock-outline" as const,
       next: { event: "check_out" as PunchEvent, colour: AMBER },
     };
   }
   const punchIn = data.can_check_in ? { event: "check_in" as PunchEvent, colour: PUNCH_IN_COLOUR } : null;
   if (today.check_out) {
     return {
-      title: "Punched out", detail: `${today.status}${note}`, colour: GREEN, icon: "check-circle-outline" as const,
-      badge: { label: "out", tone: "neutral" as const }, next: punchIn,
+      title: words, detail: `Punched out at ${today.check_out}`, colour, icon: "check-circle-outline" as const,
+      next: punchIn,
     };
   }
   if (data.blocked) {
     return {
-      title: "Punch In blocked", detail: punchWords(data.blocked), colour: AMBER, icon: "alert-circle-outline" as const,
-      badge: { label: "blocked", tone: "danger" as const }, next: null,
+      title: "Punch Out missed", detail: punchWords(data.blocked), colour: AMBER,
+      icon: "alert-circle-outline" as const, next: null,
     };
   }
   return {
-    title: "Not punched in", detail: data.shift || "Your day has not started.", colour: AMBER,
-    icon: "clock-outline" as const, badge: { label: "not started", tone: "warning" as const },
-    next: punchIn,
+    title: "Attendance not marked", detail: data.shift || "Your day has not started.", colour: AMBER,
+    icon: "clock-outline" as const, next: punchIn,
   };
 }
 
@@ -92,7 +91,6 @@ export function AttendanceCard({ onOpen }: { onOpen: () => void }) {
             <Text style={styles.title}>{view.title}</Text>
             <Text style={styles.muted} numberOfLines={3}>{view.detail}</Text>
           </View>
-          <Badge label={view.badge.label} tone={view.badge.tone} />
         </View>
 
         <View style={styles.times}>

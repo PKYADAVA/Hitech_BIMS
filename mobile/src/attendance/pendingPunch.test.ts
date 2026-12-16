@@ -78,7 +78,7 @@ it("shows the day as punched out until the server hears", () => {
 });
 
 it("says what being offline means only during a shift", () => {
-  expect(offlineLine(false, true, true)).toBe("Offline — queueing points locally");
+  expect(offlineLine(false, true, true)).toBe("Offline — will sync when you are online");
   expect(offlineLine(false, true, false)).toBe("Offline — Punch Out will be saved on this phone");
   expect(offlineLine(false, false, true)).toBe("");
   expect(offlineLine(true, true, true)).toBe("");

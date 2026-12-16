@@ -68,3 +68,22 @@ def rupees_in_words(value):
     if paise:
         words += f" and {_under_hundred(paise)} Paise"
     return words + " Only"
+
+
+#: What a person reads about their own day, for the stored-derived statuses.
+_ATTENDANCE_WORDS = {
+    "Not Checked In": "Attendance not marked",
+    "Present": "Attendance marked",
+    "Late In": "Marked late",
+    "Half Day": "Half day",
+}
+
+
+@register.filter
+def attendance_words(status, late=False):
+    """A status in plain words, for the person's own screens (HR's reports keep theirs)."""
+    if not status:
+        return "Attendance not marked"
+    if status == "On Duty":
+        return "Marked late" if late else "Attendance marked"
+    return _ATTENDANCE_WORDS.get(status, status)

@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load custom_filters %}
 {% block title %}My Attendance{% endblock %}
 {% block nav %}{% include 'main_top_navbar.html' with active_tab='hr' %}{% endblock %}
 
@@ -77,9 +78,9 @@
   <div class="sa-kpi">
     <div class="l">Today's Status</div>
     <div class="v" id="sa-today-status">
-      {% if todays_record.check_out_at %}<span class="sa-status-badge sa-status-out">Punched Out</span>
-      {% elif todays_record.check_in_at %}<span class="sa-status-badge sa-status-in">Punched In</span>
-      {% else %}<span class="text-muted">Not Punched In</span>{% endif %}
+      {% if todays_record.check_out_at %}<span class="sa-status-badge {{ todays_status.status_css }}">{{ todays_status.status|attendance_words }}</span>
+      {% elif todays_record.check_in_at %}<span class="sa-status-badge {% if todays_record.is_late %}sa-status-late{% else %}sa-status-in{% endif %}">{{ "On Duty"|attendance_words:todays_record.is_late }}</span>
+      {% else %}<span class="text-muted">Attendance not marked</span>{% endif %}
       {% if todays_record.status == "pending" %}<span class="sa-status-badge sa-status-pending ms-1" title="{{ todays_pending_reason }}">Pending Approval</span>{% endif %}
     </div>
     {% if todays_record.check_in_at %}
@@ -116,8 +117,13 @@
 <div class="card mb-3">
   <div class="card-body">
     <div class="row g-2 align-items-end">
-      <div class="col-auto">
-        <button class="btn btn-success" id="sa-checkin-btn" {% if todays_record.check_in_at and not todays_record.check_out_at %}disabled{% endif %}>
+      {% if route_from_app and not todays_record.check_in_at or route_from_app and todays_record.check_out_at %}<div class="col-12">
+        <div class="alert alert-light border d-flex align-items-center gap-2 mb-1">
+          <i class="fas fa-mobile-alt fa-lg text-success"></i><span>Punch in from the BIMS phone app.</span>
+        </div>
+      </div>{% endif %}
+      <div class="col-auto{% if route_from_app %} d-none{% endif %}">
+        <button class="btn btn-success" id="sa-checkin-btn" {% if route_from_app or todays_record.check_in_at and not todays_record.check_out_at %}disabled{% endif %}{% if route_from_app %} title="Punch in from the phone app"{% endif %}>
           <i class="fas fa-right-to-bracket me-1"></i>Punch In
         </button>
       </div>
@@ -147,10 +153,10 @@
     <div class="sa-status-row">
       <span class="sa-status-row-label">Status</span>
       {% if todays_status %}
-      <span class="sa-status-badge {{ todays_status.status_css }}" title="{{ todays_pending_reason }}">{{ todays_status.status }}</span>
+      <span class="sa-status-badge {{ todays_status.status_css }}" title="{{ todays_pending_reason }}">{{ todays_status.status|attendance_words:todays_status.late }}</span>
       {% if todays_status.approval_pending %}<span class="sa-status-badge sa-status-pending ms-1" title="{{ todays_pending_reason }}">Pending</span>{% endif %}
       {% else %}
-      <span class="text-muted">Not Punched In</span>
+      <span class="text-muted">Attendance not marked</span>
       {% endif %}
     </div>
   </div>
@@ -324,7 +330,7 @@
             <td{% if r.check_out_display == "In Progress" %} class="sa-in-progress"{% endif %}>{{ r.check_out_display }}</td>
             <td>{{ r.hours_display }}</td>
             <td>
-              <span class="sa-status-badge {{ r.status_css }}">{{ r.status }}</span>
+              <span class="sa-status-badge {{ r.status_css }}">{{ r.status|attendance_words:r.late }}</span>
               {% if r.approval_pending %}<span class="sa-status-badge sa-status-pending ms-1" title="{{ r.pending_reason }}">Pending</span>{% endif %}
             </td>
           </tr>

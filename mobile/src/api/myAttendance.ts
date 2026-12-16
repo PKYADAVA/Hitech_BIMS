@@ -21,6 +21,8 @@ export interface MyAttendance {
     since?: string;
     worked_seconds?: number;
     status: string;
+    /** Missing from an older server. */
+    late?: boolean;
     pending: boolean;
     pending_reason: string;
     hours: string;
@@ -47,6 +49,7 @@ export interface MyAttendance {
     check_out_display: string;
     hours_display: string;
     status: string;
+    late?: boolean;
   }[];
   types: { value: string; label: string }[];
   selfie_required: boolean;

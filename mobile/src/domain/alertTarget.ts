@@ -48,8 +48,3 @@ export function pushedAlertId(data: unknown): number | null {
   const id = Number(payload.notification_id);
   return Number.isInteger(id) && id > 0 ? id : null;
 }
-
-/** A push saying the person punched in or out on the website, so route recording should follow. */
-export function isAttendancePush(data: unknown): boolean {
-  return (data as { type?: unknown } | null | undefined)?.type === "attendance";
-}

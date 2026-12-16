@@ -28,15 +28,17 @@
       <label class="form-check-label" for="app-enabled">Record routes from our phone app</label>
     </div>
     <p class="text-muted small mb-3">
-      Tick the employees to record. Anyone mapped to a tracking provider stays with that provider
+      Tick the employees to record. A recorded person punches in on the phone app, and the website turns
+      that Punch In away; tick <em>Website punch-in</em> to let one person use the website too (a lost or
+      broken phone, for example). Anyone mapped to a tracking provider stays with that provider
       and is not recorded by the app. Each person needs a login linked to their employee record,
       and sees a notification on their phone while their route is being recorded.
     </p>
     <input type="search" class="form-control mb-2" id="app-search" placeholder="Search employee name or code">
     <div class="table-responsive" style="max-height: 60vh; overflow: auto;">
       <table class="table table-sm align-middle text-nowrap">
-        <thead><tr><th style="width:3rem">Track</th><th>Employee</th><th>Code</th><th>Note</th><th>Last point from app</th><th>Location off (today's shift)</th></tr></thead>
-        <tbody id="app-rows"><tr><td colspan="6" class="text-muted">Loading…</td></tr></tbody>
+        <thead><tr><th style="width:3rem">Track</th><th style="width:4rem" title="Lets a tracked person punch in on the website as well as on the phone">Website punch-in</th><th>Employee</th><th>Code</th><th>Note</th><th>Last point from app</th><th>Location off (today's shift)</th></tr></thead>
+        <tbody id="app-rows"><tr><td colspan="7" class="text-muted">Loading…</td></tr></tbody>
       </table>
     </div>
     <button type="button" class="btn btn-primary" id="app-save">Save</button>
@@ -50,6 +52,7 @@
   const CSRF = document.querySelector('[name=csrfmiddlewaretoken]').value;
   const byId = (id) => document.getElementById(id);
   const chosen = new Set();
+  const webOk = new Set();
   let people = [];
 
   function cell(row, text) {
@@ -90,6 +93,13 @@
       box.setAttribute("aria-label", `Track ${p.name}`);
       box.addEventListener("change", () => (box.checked ? chosen.add(p.id) : chosen.delete(p.id)));
       cell(row, "").appendChild(box);
+      const web = document.createElement("input");
+      web.type = "checkbox";
+      web.className = "form-check-input";
+      web.checked = webOk.has(p.id);
+      web.setAttribute("aria-label", `Allow ${p.name} to punch in on the website`);
+      web.addEventListener("change", () => (web.checked ? webOk.add(p.id) : webOk.delete(p.id)));
+      cell(row, "").appendChild(web);
       cell(row, p.name);
       cell(row, p.code || "");
       cell(row, p.vendor ? "Tracked by the provider" : p.has_login ? "" : "No login linked");
@@ -97,13 +107,15 @@
       showGaps(cell(row, ""), p.location_gaps);
       body.appendChild(row);
     });
-    if (!shown.length) cell(body.appendChild(document.createElement("tr")), "No employees.").colSpan = 6;
+    if (!shown.length) cell(body.appendChild(document.createElement("tr")), "No employees.").colSpan = 7;
   }
 
   function show(data) {
     people = data.employees;
     chosen.clear();
     people.filter((p) => p.selected).forEach((p) => chosen.add(p.id));
+    webOk.clear();
+    people.filter((p) => p.web_punch).forEach((p) => webOk.add(p.id));
     byId("app-enabled").checked = data.enabled;
     byId("app-module-off").hidden = data.module_enabled;
     draw();
@@ -124,7 +136,7 @@
       show(await call({
         method: "POST",
         headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
-        body: JSON.stringify({ enabled: byId("app-enabled").checked, employee_ids: [...chosen] }),
+        body: JSON.stringify({ enabled: byId("app-enabled").checked, employee_ids: [...chosen], web_punch_ids: [...webOk] }),
       }));
       byId("app-status").textContent = "Saved.";
     } catch (e) {

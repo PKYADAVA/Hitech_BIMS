@@ -31,6 +31,6 @@ export function useOnline(): boolean {
 /** What to say about being offline during a shift; empty when there is nothing to say. */
 export function offlineLine(online: boolean, onShift: boolean, recording: boolean): string {
   if (online || !onShift) return "";
-  return recording ? "Offline — queueing points locally"
+  return recording ? "Offline — will sync when you are online"
     : "Offline — Punch Out will be saved on this phone";
 }

@@ -15,16 +15,12 @@ import { Badge, withAlpha } from "@/components/ui";
 import { MEDIA_BASE_URL } from "@/config";
 import { fileUrl } from "@/layer/files";
 import { useAuthStore } from "@/store/authStore";
+import { attendanceTone, attendanceWords } from "@/domain/attendanceWords";
 import { makeStyles, radius, spacing, type, useTheme } from "@/theme";
-import { allowAlways, allowRouteRecording, refreshRouteRecording, useRouteStore } from "@/tracking/routeRecording";
+import { allowAlways, useRouteStore } from "@/tracking/routeRecording";
 import { formatDate } from "@/utils/format";
 
 /** How a day went, as a colour that can be read at a glance. */
-function dayTone(status: string) {
-  if (/absent/i.test(status)) return "danger" as const;
-  if (/not punched|late|half/i.test(status)) return "warning" as const;
-  return /present|on duty/i.test(status) ? "success" as const : "neutral" as const;
-}
 
 /**
  * The signed-in person's own attendance, as the web page has it: check in and
@@ -44,8 +40,6 @@ export function MyAttendanceScreen() {
   const { busy, record } = usePunch(data, () => query.refetch());
   const userId = useAuthStore((s) => String(s.user?.id ?? ""));
   const route = useRouteStore((s) => s.state);
-  const batteryLimited = useRouteStore((s) => s.batteryRestricted);
-  const routeProblem = useRouteStore((s) => s.problem);
   const whileUsingOnly = useRouteStore((s) => s.whileUsingOnly);
   const locationAllowed = useRouteStore((s) => s.locationAllowed);
 
@@ -85,7 +79,6 @@ export function MyAttendanceScreen() {
   // Headed and tinted as the Home card is, so the two never disagree.
   const view = describeDay(data);
   const since = data.can_check_out ? `Since ${today.since || today.check_in}` : "";
-  const status = today.status === "Not Checked In" ? "Not punched in" : punchWords(today.status);
   const typeName = data.types.find((t) => t.value === today.attendance_type)?.label || "";
   // Only the one that can be done now is offered.
   const next = data.can_check_out
@@ -127,7 +120,6 @@ export function MyAttendanceScreen() {
             <Text style={styles.title}>{view.title}</Text>
             {since ? <Text style={styles.muted}>{since}</Text> : null}
           </View>
-          <Badge label={status + (today.pending ? " (pending approval)" : "")} tone={dayTone(status)} />
         </View>
         <View style={styles.duration}>
           <Text style={styles.muted}>Duration</Text>
@@ -205,48 +197,6 @@ export function MyAttendanceScreen() {
         <Text style={styles.warning}>{offlineLine(online, data.can_check_out, route === "on")}</Text>
       ) : null}
 
-      {/* Recording as it should says nothing: only a problem is shown. */}
-      {route !== "off" && (route !== "on" || batteryLimited) ? (
-        <View style={styles.card}>
-          <Text style={styles.heading}>ROUTE RECORDING</Text>
-          {route !== "on" ? (
-            <Text style={styles.value}>
-              {route === "update_app" ? "Install the latest app to record your route"
-                : route === "failed" ? "Not recording: it could not start"
-                  : "Off: location is not allowed"}
-            </Text>
-          ) : null}
-          {route === "failed" ? (
-            <>
-              <Text style={styles.muted}>{routeProblem}</Text>
-              <Pressable style={styles.retry} onPress={() => refreshRouteRecording(userId)} accessibilityRole="button">
-                <Text style={styles.retryText}>Try again</Text>
-              </Pressable>
-            </>
-          ) : null}
-          {route === "needs_permission" ? (
-            <>
-              <Pressable style={styles.retry} onPress={() => allowRouteRecording(userId)} accessibilityRole="button">
-                <Text style={styles.retryText}>Turn on</Text>
-              </Pressable>
-              <Pressable style={styles.retry} onPress={() => Linking.openSettings()} accessibilityRole="button">
-                <Text style={styles.retryText}>Open app settings</Text>
-              </Pressable>
-            </>
-          ) : null}
-          {route !== "update_app" && batteryLimited ? (
-            <>
-              <Text style={styles.value}>
-                Battery saving may stop recording. In app settings, set Battery to Unrestricted.
-              </Text>
-              <Pressable style={styles.retry} onPress={() => Linking.openSettings()} accessibilityRole="button">
-                <Text style={styles.retryText}>Battery settings</Text>
-              </Pressable>
-            </>
-          ) : null}
-        </View>
-      ) : null}
-
       {whileUsingOnly && route !== "needs_permission" && route !== "update_app" ? (
         <View style={styles.card}>
           <Text style={styles.heading}>LOCATION PERMISSION</Text>
@@ -290,7 +240,7 @@ export function MyAttendanceScreen() {
           <View key={day.date_display} style={styles.day}>
             <View style={styles.dayHead}>
               <Text style={styles.value}>{day.date_display}</Text>
-              <Badge label={punchWords(day.status)} tone={dayTone(day.status)} />
+              <Badge label={attendanceWords(day.status, day.late)} tone={attendanceTone(attendanceWords(day.status, day.late))} />
             </View>
             <View style={styles.dayHead}>
               <Text style={[styles.muted, styles.grow]}>
