@@ -43,6 +43,7 @@
     "plugins": [
       "./plugins/withReleaseSigning",
       ["./plugins/withSizeOptimisation", { "minify": false }],
+      "./plugins/withoutUnusedParts",
       "expo-notifications",
       [
         "expo-image-picker",

@@ -36,6 +36,28 @@ re-applies the settings on every `expo prebuild`.
   regression. Set it to `true` to produce the Stage 2 size; set it back to `false` to isolate a shrinker fault.
 - For an emulator build: `-PreactNativeArchitectures=x86_64` on the Gradle command line. Do not ship it.
 
+## 0.4.1 (16-Dec-2026): 56 MB to 29.5 MB
+
+Route recording and the selfie camera took the first 0.4.1 build to 56 MB (0.3.5 was 46 MB). Two changes bring it to
+29.5 MB, still one universal ARM APK signed with the same key:
+
+| Part of the smaller APK | Size |
+|---|---|
+| Native libraries, arm64 (compressed) | 5.5 MB |
+| Native libraries, ARMv7 (compressed) | 4.8 MB |
+| Code (DEX) | 11.0 MB |
+| JavaScript bundle | 3.4 MB |
+| Other | 4.6 MB |
+
+- **Compressed native libraries** (`expo.useLegacyPackaging=true`, set by `plugins/withSizeOptimisation.js`). The
+  trade-off below was accepted: the app takes a little more room once installed (76.0 MB against 73.7 MB for 0.3.5,
+  measured on an emulator).
+- **Unused parts left out** (`plugins/withoutUnusedParts.js`): the ML Kit barcode reader that comes with `expo-camera`
+  (nothing in BIMS scans a code; `expo-camera` checks for it before using it) and the post-quantum tables in Bouncy
+  Castle (used by nothing in the app). If a screen ever needs to scan a barcode or QR code, remove the first exclusion.
+
+No app feature was removed. The shrinker (R8) is still off.
+
 ## What is NOT proven
 
 - Stage 1 and Stage 2 were each installed over 0.3.3 on one 64-bit phone (Motorola edge 60 stylus, Android 16) and
@@ -48,6 +70,5 @@ re-applies the settings on every `expo prebuild`.
 
 ## Not done, and why
 
-- Compressing the native libraries (`expo.useLegacyPackaging=true`) would shrink the download further, but makes the
-  installed app larger and slower to install. It is a trade-off for the owner, not a free win.
+- Compressing the native libraries was left undone here; it was switched on for 0.4.1 (see above).
 - Image optimisation: the images in `assets/` total about 1.9 MB, and resources are 4.5 MB in all. Little to gain.

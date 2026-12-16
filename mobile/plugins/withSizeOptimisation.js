@@ -15,6 +15,10 @@ const { withGradleProperties } = require('@expo/config-plugins');
  *   phone architectures. For an emulator build, pass
  *   `-PreactNativeArchitectures=x86_64` to Gradle (see mobile/APK_SIZE.md).
  *
+ * - `expo.useLegacyPackaging`: keeps the native libraries compressed inside the
+ *   APK, which makes the download far smaller. Android unpacks the one set the
+ *   phone needs when it installs.
+ *
  * - `android.enableMinifyInReleaseBuilds` / `...ShrinkResources...`: R8 code
  *   and resource shrinking. Options below let it be switched off for a
  *   build that needs to isolate a shrinker problem.
@@ -39,6 +43,7 @@ module.exports = function withSizeOptimisation(config, options = {}) {
   return withGradleProperties(config, (cfg) => {
     const props = cfg.modResults;
     setProperty(props, 'reactNativeArchitectures', options.architectures || ARCHITECTURES);
+    setProperty(props, 'expo.useLegacyPackaging', 'true');
     setProperty(props, 'android.enableMinifyInReleaseBuilds', String(minify));
     setProperty(props, 'android.enableShrinkResourcesInReleaseBuilds', String(minify));
     return cfg;
