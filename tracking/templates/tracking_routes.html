@@ -307,9 +307,36 @@
         '<div class="t-time">' + hhmm(entry.time) +
         ' <i class="fas ' + (TYPE_ICON[entry.type] || "fa-circle") + ' ms-1"></i></div>' +
         '<div class="t-label">' + label + "</div>" +
-        (entry.address ? "<small>" + esc(entry.address) + "</small>" : "") +
+        (known(entry) ? "<small>" + esc(known(entry)) + "</small>" : "") +
         "</li>";
     }).join("");
+  }
+
+  // Street addresses worked out from the map point, for points that came without one.
+  const found = new Map();  // "lat,lng" → address
+  let turn = 0;             // rises on each load, so an older lookup stops
+
+  const placeKey = (item) => Number(item.latitude).toFixed(4) + "," + Number(item.longitude).toFixed(4);
+  const known = (item) => item.address || found.get(placeKey(item)) || "";
+
+  /** One at a time, a second apart: the free address service asks for that. */
+  async function findAddresses(data) {
+    const mine = ++turn;
+    if (!window.reverseGeocode) return;
+    const wanted = [data.last_location].concat(
+      data.timeline.filter(e => e.latitude != null && e.type !== "travel")).filter(Boolean);
+    for (const item of wanted) {
+      if (known(item)) continue;
+      const place = await window.reverseGeocode(item.latitude, item.longitude);
+      if (mine !== turn) return;
+      if (place) {
+        found.set(placeKey(item), place.display);
+        timeline(data.timeline);
+        nearestLocation(data.last_location);
+      }
+      await new Promise(done => setTimeout(done, 1100));
+      if (mine !== turn) return;
+    }
   }
 
   function nearestLocation(loc) {
@@ -320,7 +347,9 @@
       mapsLink.style.display = "none";
       return;
     }
-    container.innerHTML = "<div>" + esc(loc.address || "Unknown address") + "</div>" +
+    const address = known(loc);
+    container.innerHTML = "<div>" + esc(address || loc.near || "Unknown address") + "</div>" +
+      (address && loc.near ? '<small class="text-muted d-block">' + esc(loc.near) + "</small>" : "") +
       '<small class="text-muted">as of ' + hhmm(loc.time) + "</small>";
     mapsLink.href = "https://www.google.com/maps/search/?api=1&query=" + loc.latitude + "," + loc.longitude;
     mapsLink.style.display = "";
@@ -355,8 +384,8 @@
       if (entry.latitude == null || entry.type === "travel") return;
       bounds.push([entry.latitude, entry.longitude]);
       L.marker([entry.latitude, entry.longitude])
-        .bindPopup("<strong>" + hhmm(entry.time) + "</strong> " + esc(entry.label) +
-                   (entry.address ? "<br><small>" + esc(entry.address) + "</small>" : "") +
+        .bindPopup(() => "<strong>" + hhmm(entry.time) + "</strong> " + esc(entry.label) +
+                   (known(entry) ? "<br><small>" + esc(known(entry)) + "</small>" : "") +
                    gmapsLink(entry.latitude, entry.longitude))
         .addTo(layer);
     });
@@ -376,6 +405,7 @@
         timeline(data.timeline);
         drawMap(data);
         nearestLocation(data.last_location);
+        findAddresses(data);
       });
   }
 

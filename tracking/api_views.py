@@ -57,7 +57,7 @@ from .models import (
     TrackingSettings,
 )
 from .providers import get_adapter
-from .services import app_tracking, shift_events
+from .services import app_tracking, nearby, shift_events
 from .services.attendance_service import AttendanceIntegrationService
 from .services.sync_service import DEFAULT_KINDS, SyncService
 
@@ -567,6 +567,9 @@ class RouteAPI(View):
             EmployeeRoute.objects.filter(employee=employee, date=day)
             .prefetch_related("points__customer").first()
         )
+        last = self._last_location(route)
+        if last and not last["address"]:
+            last["near"] = nearby.describe(request.user, last["latitude"], last["longitude"])
         payload = {
             "employee": employee.full_name or "",
             "employee_code": employee.employee_id,
@@ -574,7 +577,7 @@ class RouteAPI(View):
             "route": None,
             "timeline": self._timeline(employee, day, route),
             "gaps": self._gaps(employee, day),
-            "last_location": self._last_location(route),
+            "last_location": last,
         }
         if route:
             payload["route"] = {
