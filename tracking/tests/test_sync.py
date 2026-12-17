@@ -5,8 +5,10 @@ from datetime import timedelta
 from io import StringIO
 from unittest import mock
 
+from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from hr.models import Employee
@@ -27,6 +29,7 @@ from tracking.models import (
     TrackingProvider,
     TrackingSettings,
     TrackingSync,
+    UnlinkedProviderIdentity,
 )
 from tracking.providers.mock import MockProviderAdapter
 from tracking.services.sync_service import SyncService
@@ -63,6 +66,46 @@ class SyncEngineTests(TestCase):
         }
         self.assertEqual(mappings["EXT-1"], self.employee_one.pk)
         self.assertEqual(mappings["EXT-2"], self.employee_two.pk)
+
+    def unmap(self, external_id, employee_id=None):
+        user = User.objects.filter(username="mapper").first() or User.objects.create_superuser(
+            "mapper", password="x")
+        self.client.force_login(user)
+        answer = self.client.post(
+            reverse("api_tracking_mappings"),
+            {"provider": self.provider.pk, "external_id": external_id, "employee_id": employee_id},
+            content_type="application/json")
+        self.assertEqual(answer.status_code, 200, answer.content)
+
+    def mapped(self):
+        return dict(EmployeeProviderMapping.objects.filter(provider=self.provider)
+                    .values_list("external_id", "employee_id"))
+
+    def sync_directory(self):
+        return self.service.sync_provider(self.provider, kinds=["employees"])[0]
+
+    def test_somebody_unmapped_by_hand_stays_unmapped(self):
+        self.sync_directory()
+        self.unmap("EXT-1")
+        self.sync_directory()
+        self.assertEqual(self.mapped(), {"EXT-2": self.employee_two.pk})
+        self.assertFalse(TrackingLog.objects.filter(message__icontains="EXT-1").filter(
+            message__icontains="no ERP match").exists())
+
+    def test_their_phone_does_not_match_them_through_another_identity(self):
+        self.sync_directory()
+        self.unmap("EXT-1")
+        UnlinkedProviderIdentity.objects.update(external_id="an-older-id")
+        self.sync_directory()
+        self.assertNotIn("EXT-1", self.mapped())
+
+    def test_mapping_them_again_is_kept(self):
+        self.sync_directory()
+        self.unmap("EXT-1")
+        self.unmap("EXT-1", self.employee_one.pk)
+        self.assertFalse(UnlinkedProviderIdentity.objects.exists())
+        self.sync_directory()
+        self.assertEqual(self.mapped()["EXT-1"], self.employee_one.pk)
 
     def test_unmatched_provider_employee_logged_not_crashed(self):
         self.employee_two.delete()

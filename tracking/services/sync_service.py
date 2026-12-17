@@ -47,6 +47,7 @@ from ..models import (
     EmployeeLocationHistory,
     EmployeeCustomerVisit,
     EmployeeProviderMapping,
+    UnlinkedProviderIdentity,
     TrackingLog,
     TrackingProvider,
     TrackingSettings,
@@ -257,6 +258,10 @@ class SyncService:
         created = updated = skipped = 0
         unmatched = []
         now = timezone.now()
+        # Unmapped by hand: never matched again until somebody maps them.
+        unlinked = UnlinkedProviderIdentity.objects.filter(provider=provider)
+        left_identities = set(unlinked.values_list("external_id", flat=True))
+        left_employees = set(unlinked.values_list("employee_id", flat=True))
 
         for person in employees:
             mapping = existing.get(person.external_id)
@@ -268,7 +273,13 @@ class SyncService:
                                             "last_seen_at", "updated_at"])
                 updated += 1
                 continue
+            if person.external_id in left_identities:
+                skipped += 1
+                continue
             employee = self._match_employee(person)
+            if employee is not None and employee.pk in left_employees:
+                skipped += 1
+                continue
             if employee is None:
                 unmatched.append(f"{person.name or '?'} (id {person.external_id})")
                 skipped += 1

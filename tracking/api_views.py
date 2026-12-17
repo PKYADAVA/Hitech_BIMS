@@ -54,6 +54,7 @@ from .models import (
     SyncLock,
     TrackingLog,
     TrackingProvider,
+    UnlinkedProviderIdentity,
     TrackingSettings,
 )
 from .providers import get_adapter
@@ -509,8 +510,14 @@ class MappingAPI(View):
 
         employee_id = body.get("employee_id")
         if not employee_id:  # unmap
-            deleted, _ = EmployeeProviderMapping.objects.filter(
-                provider=provider, external_id=external_id).delete()
+            mappings = EmployeeProviderMapping.objects.filter(
+                provider=provider, external_id=external_id)
+            was = mappings.values_list("employee_id", flat=True).first()
+            deleted, _ = mappings.delete()
+            # Remembered, or the next directory sync matches them straight back.
+            UnlinkedProviderIdentity.objects.update_or_create(
+                provider=provider, external_id=external_id,
+                defaults={"employee_id": was} if was else {})
             if deleted:
                 _audit(request, "mapping_changed",
                        f"Unmapped provider identity {external_id}.", provider=provider)
@@ -540,6 +547,8 @@ class MappingAPI(View):
                 "is_active": True,
             },
         )
+        UnlinkedProviderIdentity.objects.filter(
+            Q(external_id=external_id) | Q(employee=employee), provider=provider).delete()
         _audit(request, "mapping_changed",
                f"Mapped provider identity {external_id} to {employee.full_name}.",
                provider=provider)

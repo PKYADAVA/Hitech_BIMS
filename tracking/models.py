@@ -198,6 +198,37 @@ class EmployeeProviderMapping(models.Model):
         return f"{self.employee} ↔ {self.provider.name}:{self.external_id}"
 
 
+class UnlinkedProviderIdentity(models.Model):
+    """A provider identity somebody unmapped by hand.
+
+    The directory sync matches unmapped identities to employees by phone and
+    name, so without this it undid the unmapping on its next run. Mapping the
+    identity or the employee again removes the row.
+    """
+
+    provider = models.ForeignKey(
+        TrackingProvider, on_delete=models.CASCADE, related_name="unlinked_identities"
+    )
+    external_id = models.CharField(max_length=100)
+    #: Who it was mapped to, so that another identity of theirs is not matched either.
+    employee = models.ForeignKey(
+        Employee, on_delete=models.CASCADE, null=True, blank=True,
+        related_name="tracking_unlinks",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "employee_tracking_unlinked_identity"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["provider", "external_id"], name="uq_tracking_unlinked_identity"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.provider.name}:{self.external_id} unmapped"
+
+
 class TrackingSync(models.Model):
     """One row per background-sync run (per provider, per data kind).
 
