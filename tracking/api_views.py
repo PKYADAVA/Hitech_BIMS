@@ -50,6 +50,7 @@ from .models import (
     EmployeeProviderMapping,
     EmployeeRoute,
     EmployeeShiftEvent,
+    PunchPlaceRule,
     SyncLock,
     TrackingLog,
     TrackingProvider,
@@ -1053,6 +1054,7 @@ class GpsAttendanceAPI(View):
             "geofence": record.geofence.name if record.geofence else "",
             "check_in_inside_fence": record.check_in_inside_fence,
             "check_out_inside_fence": record.check_out_inside_fence,
+            "punch_outside": record.punch_outside.strip(),
             "is_late": record.is_late,
             "late_by_minutes": _duration_minutes(record.late_by),
             "is_early_exit": record.is_early_exit,
@@ -1399,7 +1401,18 @@ class AppTrackingAPI(View):
         rows = (Employee.objects.exclude(relieve=True).order_by("full_name")
                 .values("id", "full_name", "employee_id", "user_id"))
         gaps = self._location_gaps()
+        rules = {rule.employee_id: {
+            "place_ids": sorted(place.pk for place in rule.places.all()),
+            "radius_m": rule.radius_m,
+            "when_outside": rule.when_outside,
+            "on_punch_in": rule.on_punch_in,
+            "on_punch_out": rule.on_punch_out,
+        } for rule in PunchPlaceRule.objects.prefetch_related("places")}
         return JsonResponse({
+            "places": [{
+                "id": place.pk, "name": place.name, "radius_m": place.radius_m,
+                "active": place.is_active,
+            } for place in EmployeeGeofence.objects.order_by("name")],
             "enabled": config.enabled,
             "module_enabled": TrackingSettings.get_solo().enabled,
             "employees": [{
@@ -1409,6 +1422,7 @@ class AppTrackingAPI(View):
                 "selected": row["id"] in chosen,
                 "web_punch": row["id"] in web_ok,
                 "punch_gate": row["id"] in gated,
+                "punch_places": rules.get(row["id"]),
                 "has_login": row["user_id"] is not None,
                 "vendor": row["id"] in held,
                 "last_point_at": live[row["id"]].isoformat() if row["id"] in live else None,
@@ -1445,6 +1459,11 @@ class AppTrackingAPI(View):
         ids = body.get("employee_ids")
         if not isinstance(ids, list) or not all(isinstance(i, int) for i in ids):
             return JsonResponse({"error": "employee_ids must be a list of ids."}, status=400)
+        rules = body.get("punch_places")
+        if rules is not None:
+            rules, problem = self._read_punch_places(rules)
+            if problem:
+                return JsonResponse({"error": problem}, status=400)
         config = AppTrackingSettings.get_solo()
         config.enabled = body.get("enabled") is True
         config.modified_by = request.user
@@ -1460,8 +1479,51 @@ class AppTrackingAPI(View):
             if not isinstance(gate_ids, list) or not all(isinstance(i, int) for i in gate_ids):
                 return JsonResponse({"error": "gate_ids must be a list of ids."}, status=400)
             config.gate_employees.set(Employee.objects.filter(pk__in=gate_ids))
+        if rules is not None:
+            self._save_punch_places(rules, request.user)
         _audit(request, "settings_changed",
                f"App tracking {'on' if config.enabled else 'off'} "
                f"for {config.employees.count()} employee(s); "
-               f"{config.gate_employees.count()} must punch in first.")
+               f"{config.gate_employees.count()} must punch in first; "
+               f"{PunchPlaceRule.objects.count()} have punch places.")
         return self.get(request)
+
+    @staticmethod
+    def _read_punch_places(entries):
+        """``([(employee, values, places), …], "")``, or what is wrong. Read in
+        full before anything is written, so a mistake changes nothing."""
+        if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+            return None, "punch_places must be a list."
+        rules = []
+        for entry in entries:
+            pk = entry.get("employee_id")
+            employee = Employee.objects.filter(pk=pk).first() if isinstance(pk, int) else None
+            if employee is None:
+                return None, "punch_places names an unknown employee."
+            who = employee.full_name or employee.employee_id
+            ids = entry.get("place_ids")
+            if not isinstance(ids, list) or not all(isinstance(i, int) for i in ids):
+                return None, f"{who}: choose at least one place."
+            places = list(EmployeeGeofence.objects.filter(pk__in=ids))
+            if not places:
+                return None, f"{who}: choose at least one place."
+            radius = entry.get("radius_m")
+            if radius is not None and (type(radius) is not int or not 20 <= radius <= 100000):
+                return None, f"{who}: the radius must be from 20 to 100000 metres."
+            action = entry.get("when_outside")
+            if action not in (PunchPlaceRule.MARK, PunchPlaceRule.REFUSE):
+                return None, f"{who}: choose what happens from too far away."
+            punches = {key: entry.get(key) is True for key in ("on_punch_in", "on_punch_out")}
+            if not any(punches.values()):
+                return None, f"{who}: tick Punch In, Punch Out or both."
+            rules.append((employee, {"radius_m": radius, "when_outside": action, **punches}, places))
+        return rules, ""
+
+    @staticmethod
+    def _save_punch_places(rules, user):
+        PunchPlaceRule.objects.exclude(
+            employee_id__in=[employee.pk for employee, _values, _places in rules]).delete()
+        for employee, values, places in rules:
+            rule, _created = PunchPlaceRule.objects.update_or_create(
+                employee=employee, defaults={**values, "modified_by": user})
+            rule.places.set(places)

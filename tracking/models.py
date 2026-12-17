@@ -805,6 +805,10 @@ class EmployeeGpsAttendance(models.Model):
         null=True, blank=True, help_text="Null when no active fence was available to verify against."
     )
     check_out_inside_fence = models.BooleanField(null=True, blank=True)
+    punch_outside = models.TextField(
+        blank=True,
+        help_text="One line per punch made away from the person's Punch In places.",
+    )
     is_late = models.BooleanField(default=False)
     late_by = models.DurationField(null=True, blank=True)
     is_early_exit = models.BooleanField(default=False)
@@ -1093,3 +1097,40 @@ class AppTrackingSettings(models.Model):
     def get_solo(cls):
         obj, _created = cls.objects.get_or_create(pk=1)
         return obj
+
+
+class PunchPlaceRule(models.Model):
+    """Where one employee may Punch In and Punch Out. No row, no check.
+
+    Personal to each employee: their places, radius, what happens from too far
+    away and which punches it covers. Set on App Tracking.
+    """
+
+    MARK = "mark"
+    REFUSE = "refuse"
+    WHEN_OUTSIDE_CHOICES = [
+        (MARK, "Save and mark it for HR"),
+        (REFUSE, "Refuse the punch"),
+    ]
+
+    employee = models.OneToOneField(
+        Employee, on_delete=models.CASCADE, related_name="punch_place_rule"
+    )
+    places = models.ManyToManyField(EmployeeGeofence, blank=True, related_name="+")
+    radius_m = models.PositiveIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(20)],
+        help_text="This person's own radius in metres; blank uses each place's.",
+    )
+    when_outside = models.CharField(max_length=6, choices=WHEN_OUTSIDE_CHOICES, default=MARK)
+    on_punch_in = models.BooleanField(default=True)
+    on_punch_out = models.BooleanField(default=True)
+    modified_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    modified_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "employee_punch_place_rule"
+
+    def __str__(self):
+        return f"Punch places of {self.employee}"

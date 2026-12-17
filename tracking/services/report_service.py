@@ -137,6 +137,7 @@ def attendance_gps(start, end, employee_id=None, warehouse_id=None):
             "early_exit": "Yes" if record.is_early_exit else "",
             "fence": record.geofence.name if record.geofence else "",
             "inside_fence": {True: "Yes", False: "No", None: ""}[record.check_in_inside_fence],
+            "punch_outside": "; ".join(record.punch_outside.split("\n")).strip("; "),
             "status": record.status,
         })
     columns = _employee_cols() + [
@@ -148,6 +149,7 @@ def attendance_gps(start, end, employee_id=None, warehouse_id=None):
         {"key": "early_exit", "label": "Early Exit"},
         {"key": "fence", "label": "Geofence"},
         {"key": "inside_fence", "label": "Inside Fence"},
+        {"key": "punch_outside", "label": "Away from punch places"},
         {"key": "status", "label": "Approval"},
     ]
     summary = {
@@ -155,6 +157,7 @@ def attendance_gps(start, end, employee_id=None, warehouse_id=None):
         "Late arrivals": sum(1 for r in rows if r["late"]),
         "Early exits": sum(1 for r in rows if r["early_exit"]),
         "Outside fence": sum(1 for r in rows if r["inside_fence"] == "No"),
+        "Punched away from their places": sum(1 for r in rows if r["punch_outside"]),
     }
     return {"columns": columns, "rows": rows, "summary": summary}
 

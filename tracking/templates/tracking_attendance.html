@@ -194,6 +194,7 @@
               "<strong>" + esc(record.name) + "</strong>" +
               "<br><small>In: " + hhmm(record.check_in_at) +
               (record.geofence ? " · " + esc(record.geofence) : "") + "</small>" +
+              (record.punch_outside ? "<br><small class='text-danger'>" + esc(record.punch_outside).replace(/\n/g, "<br>") + "</small>" : "") +
               (record.check_in_address ? "<br><small>" + esc(record.check_in_address) + "</small>" : "") +
               gmapsLink(record.check_in_latitude, record.check_in_longitude)
             );
@@ -210,7 +211,9 @@
             "<td>" + hhmm(record.check_in_at) + "<br><small class='text-muted'>" + esc(record.check_in_address || "") + "</small></td>" +
             "<td>" + hhmm(record.check_out_at) + "</td>" +
             "<td>" + fenceIconHtml(record.check_in_inside_fence) +
-              (record.geofence ? " <small>" + esc(record.geofence) + "</small>" : "") + "</td>" +
+              (record.geofence ? " <small>" + esc(record.geofence) + "</small>" : "") +
+              (record.punch_outside ? record.punch_outside.split("\n").map(line =>
+                "<br><span class='badge bg-danger text-wrap text-start mt-1'>" + esc(line) + "</span>").join("") : "") + "</td>" +
             "<td>" + (record.is_late ? '<span class="badge bg-warning text-dark">+' + record.late_by_minutes + " min</span>" : "–") + "</td>" +
             "<td>" + (record.is_early_exit ? '<span class="badge bg-warning text-dark">-' + record.early_by_minutes + " min</span>" : "–") + "</td>" +
             "<td>" + (photos || "–") + "</td>" +

@@ -41,15 +41,61 @@
       their day there if their phone or location fails. Holidays and weekly offs are not known to BIMS,
       and the phone app stays open when it has no signal.
     </p>
+    <p class="text-muted small mb-3">
+      Tick <em>Punch places</em> to say where a person may punch from. Each person has their own places,
+      distance, choice of what happens from too far away, and whether it covers Punch In, Punch Out or
+      both. Places are added on <a href="{% url 'tracking_geofences' %}">Geofences</a>.
+    </p>
     <input type="search" class="form-control mb-2" id="app-search" placeholder="Search employee name or code">
     <div class="table-responsive" style="max-height: 60vh; overflow: auto;">
       <table class="table table-sm align-middle text-nowrap">
-        <thead><tr><th style="width:3rem">Track</th><th style="width:4rem" title="Lets a tracked person punch in on the website as well as on the phone">Website punch-in</th><th style="width:4rem" title="Keeps the person out of BIMS until they punch in">Punch in first</th><th>Employee</th><th>Code</th><th>Note</th><th>Last point from app</th><th>Location off (today's shift)</th></tr></thead>
-        <tbody id="app-rows"><tr><td colspan="8" class="text-muted">Loading…</td></tr></tbody>
+        <thead><tr><th style="width:3rem">Track</th><th style="width:4rem" title="Lets a tracked person punch in on the website as well as on the phone">Website punch-in</th><th style="width:4rem" title="Keeps the person out of BIMS until they punch in">Punch in first</th><th title="Checks where the person punches from">Punch places</th><th>Employee</th><th>Code</th><th>Note</th><th>Last point from app</th><th>Location off (today's shift)</th></tr></thead>
+        <tbody id="app-rows"><tr><td colspan="9" class="text-muted">Loading…</td></tr></tbody>
       </table>
     </div>
     <button type="button" class="btn btn-primary" id="app-save">Save</button>
     <span class="ms-2 small" id="app-status" role="status"></span>
+  </div>
+</div>
+
+<div class="modal fade" id="pp-modal" tabindex="-1" aria-labelledby="pp-title">
+  <div class="modal-dialog modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="pp-title">Punch places</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label fw-semibold" for="pp-search">Places this person may punch from</label>
+        <input type="search" class="form-control form-control-sm mb-2" id="pp-search" placeholder="Search places">
+        <div class="border rounded p-2 mb-1" id="pp-places" style="max-height: 30vh; overflow: auto;"></div>
+        <p class="small mb-3"><a href="{% url 'tracking_geofences' %}" target="_blank" rel="noopener">Add a place on Geofences</a>, then open this page again.</p>
+
+        <label class="form-label fw-semibold" for="pp-radius">How near, in metres</label>
+        <input type="number" min="20" max="100000" step="1" class="form-control form-control-sm mb-1" id="pp-radius" placeholder="Each place's own distance">
+        <p class="small text-muted mb-3">Leave empty to use the distance set on each place.</p>
+
+        <div class="fw-semibold mb-1">From too far away</div>
+        <div class="form-check"><input class="form-check-input" type="radio" name="pp-when" id="pp-mark" value="mark">
+          <label class="form-check-label" for="pp-mark">Save the punch and mark it for HR, with the distance</label></div>
+        <div class="form-check mb-1"><input class="form-check-input" type="radio" name="pp-when" id="pp-refuse" value="refuse">
+          <label class="form-check-label" for="pp-refuse">Refuse the punch</label></div>
+        <p class="small text-danger mb-3" id="pp-refuse-note" hidden>
+          A weak location reading can refuse someone who is really there. A refused Punch Out leaves the day open.
+        </p>
+
+        <div class="fw-semibold mb-1">Check</div>
+        <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" id="pp-in">
+          <label class="form-check-label" for="pp-in">Punch In</label></div>
+        <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" id="pp-out">
+          <label class="form-check-label" for="pp-out">Punch Out</label></div>
+      </div>
+      <div class="modal-footer">
+        <span class="small text-danger w-100 text-end" id="pp-error" role="alert"></span>
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="pp-done">Done</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -61,7 +107,11 @@
   const chosen = new Set();
   const webOk = new Set();
   const gated = new Set();
+  const rules = new Map();  // employee id → their punch places settings
+  let places = [];
   let people = [];
+  let editing = null;  // the person whose settings are open
+  const picked = new Set();
 
   function cell(row, text) {
     const td = document.createElement("td");
@@ -85,6 +135,109 @@
         : `${length(gap.minutes)} (${clock(gap.from)} – ${clock(gap.to)})`;
       td.appendChild(line);
     });
+  }
+
+  /** "Head Office +1 · Mark · In, Out" */
+  function summary(rule) {
+    const chosenPlaces = places.filter((place) => rule.place_ids.includes(place.id));
+    const live = chosenPlaces.filter((place) => place.active);
+    if (!live.length) return "No active place – not checked";
+    const where = live.length > 1 ? `${live[0].name} +${live.length - 1}` : live[0].name;
+    const what = rule.when_outside === "refuse" ? "Refuse" : "Mark";
+    const punches = [rule.on_punch_in && "In", rule.on_punch_out && "Out"].filter(Boolean).join(", ");
+    return `${where} · ${what} · ${punches}`;
+  }
+
+  function drawPlaces() {
+    const q = byId("pp-search").value.trim().toLowerCase();
+    const list = byId("pp-places");
+    list.textContent = "";
+    places.filter((place) => (place.active || picked.has(place.id))
+      && (!q || place.name.toLowerCase().includes(q))).forEach((place) => {
+      const line = document.createElement("label");
+      line.className = "form-check d-block mb-1";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.className = "form-check-input";
+      box.checked = picked.has(place.id);
+      box.addEventListener("change", () => (box.checked ? picked.add(place.id) : picked.delete(place.id)));
+      const text = document.createElement("span");
+      text.className = "form-check-label";
+      text.textContent = `${place.name} (${place.radius_m} m)${place.active ? "" : " – switched off"}`;
+      line.append(box, text);
+      list.appendChild(line);
+    });
+    if (!list.childElementCount) list.textContent = places.length ? "No place matches." : "No places yet.";
+  }
+
+  function openPlaces(person) {
+    const rule = rules.get(person.id)
+      || { place_ids: [], radius_m: null, when_outside: "mark", on_punch_in: true, on_punch_out: true };
+    editing = person;
+    picked.clear();
+    rule.place_ids.forEach((id) => picked.add(id));
+    byId("pp-title").textContent = `Punch places – ${person.name}`;
+    byId("pp-search").value = "";
+    byId("pp-radius").value = rule.radius_m ?? "";
+    byId("pp-mark").checked = rule.when_outside !== "refuse";
+    byId("pp-refuse").checked = rule.when_outside === "refuse";
+    byId("pp-refuse-note").hidden = rule.when_outside !== "refuse";
+    byId("pp-in").checked = rule.on_punch_in;
+    byId("pp-out").checked = rule.on_punch_out;
+    byId("pp-error").textContent = "";
+    drawPlaces();
+    bootstrap.Modal.getOrCreateInstance(byId("pp-modal")).show();
+  }
+
+  function keepPlaces() {
+    const text = byId("pp-radius").value.trim();
+    const radius = text === "" ? null : Number(text);
+    const punchIn = byId("pp-in").checked;
+    const punchOut = byId("pp-out").checked;
+    const problem = !picked.size ? "Choose at least one place."
+      : byId("pp-radius").validity.badInput
+        || (radius !== null && !(Number.isInteger(radius) && radius >= 20 && radius <= 100000))
+        ? "The distance must be from 20 to 100000 metres."
+        : !punchIn && !punchOut ? "Tick Punch In, Punch Out or both." : "";
+    byId("pp-error").textContent = problem;
+    if (problem) return;
+    rules.set(editing.id, {
+      place_ids: [...picked], radius_m: radius,
+      when_outside: byId("pp-refuse").checked ? "refuse" : "mark",
+      on_punch_in: punchIn, on_punch_out: punchOut,
+    });
+    bootstrap.Modal.getOrCreateInstance(byId("pp-modal")).hide();
+    byId("app-status").textContent = "Press Save to keep this change.";
+  }
+
+  function placesCell(td, person) {
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.className = "form-check-input me-2 align-middle mt-0";
+    box.checked = rules.has(person.id);
+    box.setAttribute("aria-label", `Check where ${person.name} punches from`);
+    box.addEventListener("change", () => {
+      if (box.checked) {
+        box.checked = false;  // ticked only once places are chosen
+        openPlaces(person);
+      } else {
+        rules.delete(person.id);
+        byId("app-status").textContent = "Press Save to keep this change.";
+        draw();
+      }
+    });
+    td.appendChild(box);
+    const rule = rules.get(person.id);
+    if (!rule) return;
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "btn btn-link btn-sm p-0 align-middle";
+    edit.textContent = summary(rule);
+    if (!places.some((place) => place.active && rule.place_ids.includes(place.id))) {
+      edit.classList.add("text-danger");
+    }
+    edit.addEventListener("click", () => openPlaces(person));
+    td.appendChild(edit);
   }
 
   function draw() {
@@ -115,6 +268,7 @@
       first.setAttribute("aria-label", `${p.name} must punch in before using BIMS`);
       first.addEventListener("change", () => (first.checked ? gated.add(p.id) : gated.delete(p.id)));
       cell(row, "").appendChild(first);
+      placesCell(cell(row, ""), p);
       cell(row, p.name);
       cell(row, p.code || "");
       cell(row, p.vendor ? "Tracked by the provider" : p.has_login ? "" : "No login linked");
@@ -122,7 +276,7 @@
       showGaps(cell(row, ""), p.location_gaps);
       body.appendChild(row);
     });
-    if (!shown.length) cell(body.appendChild(document.createElement("tr")), "No employees.").colSpan = 8;
+    if (!shown.length) cell(body.appendChild(document.createElement("tr")), "No employees.").colSpan = 9;
   }
 
   function show(data) {
@@ -133,6 +287,9 @@
     people.filter((p) => p.web_punch).forEach((p) => webOk.add(p.id));
     gated.clear();
     people.filter((p) => p.punch_gate).forEach((p) => gated.add(p.id));
+    places = data.places;
+    rules.clear();
+    people.filter((p) => p.punch_places).forEach((p) => rules.set(p.id, p.punch_places));
     byId("app-enabled").checked = data.enabled;
     byId("app-module-off").hidden = data.module_enabled;
     draw();
@@ -146,6 +303,13 @@
   }
 
   byId("app-search").addEventListener("input", draw);
+  byId("pp-search").addEventListener("input", drawPlaces);
+  byId("pp-done").addEventListener("click", keepPlaces);
+  byId("pp-modal").addEventListener("input", () => { byId("pp-error").textContent = ""; });
+  byId("pp-modal").addEventListener("hidden.bs.modal", draw);
+  ["pp-mark", "pp-refuse"].forEach((id) => byId(id).addEventListener("change", () => {
+    byId("pp-refuse-note").hidden = !byId("pp-refuse").checked;
+  }));
   byId("app-save").addEventListener("click", async () => {
     byId("app-save").disabled = true;
     byId("app-status").textContent = "Saving…";
@@ -153,7 +317,8 @@
       show(await call({
         method: "POST",
         headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
-        body: JSON.stringify({ enabled: byId("app-enabled").checked, employee_ids: [...chosen], web_punch_ids: [...webOk], gate_ids: [...gated] }),
+        body: JSON.stringify({ enabled: byId("app-enabled").checked, employee_ids: [...chosen], web_punch_ids: [...webOk], gate_ids: [...gated],
+          punch_places: [...rules].map(([id, rule]) => Object.assign({ employee_id: id }, rule)) }),
       }));
       byId("app-status").textContent = "Saved.";
     } catch (e) {

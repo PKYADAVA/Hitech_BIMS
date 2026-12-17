@@ -2279,6 +2279,13 @@ def _self_attendance_punch(request, event_type):
         return JsonResponse({"error": "Check in first."}, status=400)
 
     from tracking.models import TrackingSettings
+    from tracking.services import punch_places
+
+    # Before the photo is saved: a refused punch keeps nothing. A Punch Out made
+    # without signal is over and done, so it is only ever marked.
+    outside = punch_places.check(employee, event_type, latitude, longitude)
+    if outside and outside.refuse and not made_at:
+        return JsonResponse({"error": outside.refusal}, status=400)
 
     selfie_mode = TrackingSettings.get_solo().selfie_mode
     # Off: a photo sent anyway (an older app, a page left open) is not kept.
@@ -2306,9 +2313,11 @@ def _self_attendance_punch(request, event_type):
         occurred_at=made_at or timezone.now(), latitude=latitude, longitude=longitude,
         photo_url=photo_url, attendance_type=attendance_type, remarks=remarks,
     )
-    AttendanceIntegrationService().apply_event(
+    record = AttendanceIntegrationService().apply_event(
         employee, None, event, own_punch=True,
         day=running.date if event_type == "check_out" else None)
+    if outside:
+        punch_places.mark(record, outside, event.occurred_at)
     when_local = timezone.localtime(event.occurred_at)
     late = (event_type == "check_in" and EmployeeGpsAttendance.objects
             .filter(employee=employee, date=timezone.localdate(), is_late=True).exists())
