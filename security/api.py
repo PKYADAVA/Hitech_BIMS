@@ -131,7 +131,7 @@ def device_rows(devices, viewer, current_session=None):
     return [{
         "id": d.pk, "current": d.pk == own, **_who(d.user, employees),
         "device_name": d.device_name, "device_model": d.device_model, "platform": d.platform,
-        "os_version": d.os_version, "app_version": d.app_version,
+        "device_uuid": d.device_uuid, "os_version": d.os_version, "app_version": d.app_version,
         "status": d.device_status, "status_label": d.status_label, "is_trusted": d.is_trusted,
         "locked": d.pk in locked, "active_sessions": active.get(d.pk, 0),
         "push": d.pk in pushes,
@@ -146,7 +146,7 @@ def _device_query(request):
     if text:
         query = query.filter(
             _person_search("user__", text) | Q(device_name__icontains=text)
-            | Q(device_model__icontains=text)
+            | Q(device_model__icontains=text) | Q(device_uuid__icontains=text)
             | Q(pk__in=Session.objects.filter(ip_address__icontains=text).values("device_id")))
     platform = params.get("platform", "")
     if platform in Channel.values:
@@ -265,6 +265,7 @@ def session_rows(sessions, current=None):
             "id": s.pk, **_who(s.user, employees),
             "device_id": s.device_id,
             "device_name": d.device_name if d else "", "device_model": d.device_model if d else "",
+            "device_uuid": d.device_uuid if d else "",
             "os": d.os_version if d else "",
             "login_type": s.login_type,
             "client": ("App" if s.login_type != Channel.WEB else (d.device_model if d else "") or "Browser"),
@@ -290,7 +291,8 @@ def _session_query(request):
     if text:
         query = query.filter(
             _person_search("user__", text) | Q(device__device_name__icontains=text)
-            | Q(device__device_model__icontains=text) | Q(ip_address__icontains=text))
+            | Q(device__device_model__icontains=text) | Q(device__device_uuid__icontains=text)
+            | Q(ip_address__icontains=text))
     channel = params.get("channel", "")
     if channel in Channel.values:
         query = query.filter(login_type=channel)
@@ -343,7 +345,8 @@ class SessionExportView(SecurityView):
     needs = {"GET": ["sessions.view"]}
 
     COLUMNS = [("username", "User"), ("employee", "Employee"), ("device_name", "Device Name"),
-               ("device_model", "Device Model"), ("os", "Operating System"), ("client", "Browser/App"),
+               ("device_model", "Device Model"), ("device_uuid", "Device ID"),
+               ("os", "Operating System"), ("client", "Browser/App"),
                ("app_version", "App Version"), ("login_at", "Signed-in On"),
                ("last_activity_at", "Last Used"), ("ip_address", "IP Address"),
                ("location", "Location"), ("trust", "Device Trust"), ("status_label", "Session Status")]
@@ -357,7 +360,8 @@ class DeviceExportView(SecurityView):
     needs = {"GET": ["devices.view", "devices.approve"]}
 
     COLUMNS = [("username", "User"), ("employee", "Employee"), ("device_name", "Device Name"),
-               ("device_model", "Device Model"), ("platform", "Type"), ("os_version", "Operating System"),
+               ("device_model", "Device Model"), ("device_uuid", "Device ID"), ("platform", "Type"),
+               ("os_version", "Operating System"),
                ("app_version", "App Version"), ("registered_at", "Registered On"),
                ("last_seen_at", "Last Seen"), ("status_label", "Status"),
                ("active_sessions", "Active Sessions")]
@@ -461,7 +465,8 @@ def rule_rows(users):
     for device in Device.objects.filter(user__in=users, platform__in=services.PHONES,
                                         device_status=Device.Status.APPROVED):
         phones.setdefault(device.user_id, []).append(
-            {"id": device.pk, "name": device.device_name or "Phone"})
+            {"id": device.pk,
+             "name": (device.device_name or "Phone") + f" ({device.device_uuid[-6:]})"})
     default_max = policies.load().default_max_devices
     rows = []
     for user in users:
@@ -473,6 +478,7 @@ def rule_rows(users):
             "lock_to_one_phone": bool(rule and rule.lock_to_one_phone),
             "locked_device_id": locked.pk if locked else None,
             "locked_device": (locked.device_name or "Phone") if locked else "",
+            "locked_device_uuid": locked.device_uuid if locked else "",
             "app_only": bool(rule and rule.app_only),
             "web_only": bool(rule and rule.web_only),
             "max_devices": rule.max_devices if rule else None,

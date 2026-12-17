@@ -36,6 +36,9 @@
               data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false">Actions</button>
       <ul class="dropdown-menu dropdown-menu-end">${items.join('')}</ul></div>` : '';
 
+  /** The ID the lock goes by: Android's own for this app on this phone, or a browser's cookie. */
+  const idCell = (id) => id ? `<code class="small user-select-all">${esc(id)}</code>` : '—';
+
   function sessionRow(r) {
     const items = deviceActions(r.device_id, r.device_status, r.is_trusted, r.current);
     if (r.status === 'active' && can('sessions.logout') && !r.current) {
@@ -46,7 +49,8 @@
     return `<tr>${td('Select', check)}
       ${td('User', esc(r.username) + (r.current ? ' <span class="badge bg-info text-dark">This one</span>' : ''))}
       ${td('Employee', esc(r.employee) || '—')}${td('Device Name', esc(r.device_name) || '—')}
-      ${td('Device Model', esc(r.device_model) || '—')}${td('Operating System', esc(r.os) || '—')}
+      ${td('Device Model', esc(r.device_model) || '—')}${td('Device ID', idCell(r.device_uuid))}
+      ${td('Operating System', esc(r.os) || '—')}
       ${td('Browser/App', esc(r.client))}${td('App Version', esc(r.app_version) || '—')}
       ${td('Signed-in On', esc(r.login_at))}${td('Last Used', esc(r.last_activity_at))}
       ${td('IP Address', esc(r.ip_address) || '—')}${td('Location', esc(r.location) || '—')}
@@ -57,7 +61,7 @@
   function deviceRow(r) {
     return `<tr>${td('User', esc(r.username))}${td('Employee', esc(r.employee) || '—')}
       ${td('Device Name', esc(r.device_name) || '—')}${td('Device Model', esc(r.device_model) || '—')}
-      ${td('Type', r.platform === 'web' ? 'Browser' : 'Phone')}${td('App Version', esc(r.app_version) || '—')}
+      ${td('Device ID', idCell(r.device_uuid))}${td('Type', r.platform === 'web' ? 'Browser' : 'Phone')}${td('App Version', esc(r.app_version) || '—')}
       ${td('Registered On', esc(r.registered_at))}${td('Last Seen', esc(r.last_seen_at))}
       ${td('Status', badge(r.status_label, r.is_trusted ? 'trusted' : r.status)
            + (r.locked ? ' <span class="badge bg-warning text-dark"><i class="fas fa-lock"></i> Locked</span>' : ''))}

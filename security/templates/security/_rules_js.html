@@ -10,7 +10,9 @@
   function row(r) {
     rows.set(r.user_id, r);
     const locked = !r.lock_to_one_phone ? '—'
-      : (r.locked_device ? esc(r.locked_device) : '<span class="text-muted">Next sign-in</span>');
+      : (r.locked_device ? esc(r.locked_device) + (r.locked_device_uuid
+          ? `<br><code class="small user-select-all">${esc(r.locked_device_uuid)}</code>` : '')
+        : '<span class="text-muted">Next sign-in</span>');
     const status = !r.has_rule ? badge('No rule', 'unknown')
       : (r.is_enabled ? badge('Enabled', 'active') : badge('Disabled', 'revoked'));
     const toggle = r.has_rule ? `<button type="button" class="btn btn-sm btn-outline-secondary ms-1" data-toggle-rule="${r.user_id}">
