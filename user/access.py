@@ -509,6 +509,7 @@ MODULE_REGISTRY = [
                 "tabs": [
                     ("self_attendance", "My Attendance", (
                         "self_attendance_check_in", "self_attendance_check_out",
+                        "self_attendance_location_blocked",
                     )),
                     ("team_attendance", "Team Attendance"),
                     ("daily_attendance", "Daily Attendance", ("save_attendance",)),
@@ -1121,6 +1122,7 @@ _ACTION_URL_OVERRIDES = {
     # as opening it, not as a separate edit right.
     "self_attendance_check_in": ("self_attendance", "view"),
     "self_attendance_check_out": ("self_attendance", "view"),
+    "self_attendance_location_blocked": ("self_attendance", "view"),
     "self_attendance_timesheet_csv": ("self_attendance", "view"),
     "daily_attendance_delete": ("daily_attendance", "delete"),
     # Submits the Mark Attendance grid — gated on that page's edit right,
@@ -1504,7 +1506,7 @@ READ_BY_POST = frozenset({
 SELF_RULED_WRITES = frozenset({
     # Field work: recording where you are is using the page.
     "route_check_in", "route_check_out", "route_start_trip",
-    "self_attendance_check_in", "self_attendance_check_out",
+    "self_attendance_check_in", "self_attendance_check_out", "self_attendance_location_blocked",
     # Asking for a change is what someone without Edit does.
     "change_request_api_list",
 })

@@ -1556,6 +1556,7 @@ window.loadOptions = function (select, url, data, options) {
       },
       err => {
         capturedLat = capturedLng = capturedAccuracy = null;
+        if (err && err.code === err.PERMISSION_DENIED) document.dispatchEvent(new CustomEvent('bims:location-denied'));
         const msg = err && err.code === err.PERMISSION_DENIED
           ? 'Location access was denied. Allow it in your browser settings and retry.'
           : 'Could not read your location. Check your connection and retry.';

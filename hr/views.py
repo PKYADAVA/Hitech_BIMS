@@ -2345,6 +2345,27 @@ def self_attendance_check_out(request):
 
 
 @login_required
+def self_attendance_location_blocked(request):
+    """The browser refuses location. Says whether to show the box; at a refused
+    Punch In (``punch``) also tells the person's phone to punch in from the app."""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST required."}, status=405)
+
+    from tracking.services import location_notice
+    from user.views import IMPERSONATE_SESSION_KEY
+
+    # An administrator viewing as someone must not reach that person's phone.
+    if request.session.get(IMPERSONATE_SESSION_KEY) or not location_notice.applies_to(request.user):
+        return JsonResponse({"popup": False, "notified": False})
+    if request.POST.get("punch"):
+        return JsonResponse({"popup": True, "notified": location_notice.tell_phone(request.user)})
+    # Only opening a page: the box once per sign-in (signing out empties the session), and no notification.
+    popup = not request.session.get("location_box_shown")
+    request.session["location_box_shown"] = True
+    return JsonResponse({"popup": popup, "notified": False})
+
+
+@login_required
 def daily_attendance(request):
     """HR > Attendance > Daily Attendance — dashboard for a date."""
     rows, filters, options, on_date = _attendance_rows(request.GET)

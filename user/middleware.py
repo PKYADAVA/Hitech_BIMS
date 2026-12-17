@@ -421,7 +421,7 @@ PHONE_OPEN = ("auth/", "app-version", "health", "ready", "hr/my-attendance",
 WEB_OPEN = frozenset({
     "login", "logout", "impersonate_stop", "toggle_theme", "toggle_nav_layout",
     "self_attendance", "self_attendance_check_in", "self_attendance_check_out",
-    "self_attendance_timesheet_csv",
+    "self_attendance_timesheet_csv", "self_attendance_location_blocked",
 })
 
 

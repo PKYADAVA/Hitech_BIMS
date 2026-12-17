@@ -1353,6 +1353,8 @@ layouts open it from the account menu.
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 {# The backup notice, for the few pages that show this bar without base.html. It runs once. #}
 {% if request.user.is_authenticated %}<script src="{% static 'js/backup_notice.js' %}?v=20261127" data-status-url="{% url 'data_backup_status' %}" defer></script>{% endif %}
+{# The box shown when the browser refuses location, to someone who could punch in here. It runs once. #}
+{% if nav_selfie_mode and not nav_route_from_app %}<script src="{% static 'js/location_notice.js' %}?v=20261216b" data-url="{% url 'self_attendance_location_blocked' %}" data-csrf="{{ csrf_token }}" defer></script>{% endif %}
 
 <!-- Punch in/out selfie modal, outside the layout branch above for the same
      reason as sign-out below: a modal nested inside the navbar's own
