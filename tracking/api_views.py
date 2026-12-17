@@ -54,6 +54,7 @@ from .models import (
     SyncLock,
     TrackingLog,
     TrackingProvider,
+    AppPhoneStatus,
     UnlinkedProviderIdentity,
     TrackingSettings,
 )
@@ -1406,6 +1407,12 @@ class AppTrackingAPI(View):
         web_ok = set(config.web_punch_employees.values_list("pk", flat=True))
         gated = set(config.gate_employees.values_list("pk", flat=True))
         held = app_tracking.vendor_held_ids()
+        phones = {
+            row.pop("employee_id"): row
+            for row in AppPhoneStatus.objects.filter(employee_id__in=chosen).values(
+                "employee_id", "reported_at", "battery_pct", "network", "location_on",
+                "location_always", "motion_allowed", "battery_restricted", "app_version")
+        }
         live = dict(
             EmployeeLiveLocation.objects.filter(provider__isnull=True)
             .values_list("employee_id", "recorded_at")
@@ -1439,6 +1446,7 @@ class AppTrackingAPI(View):
                 "vendor": row["id"] in held,
                 "last_point_at": live[row["id"]].isoformat() if row["id"] in live else None,
                 "location_gaps": gaps.get(row["id"], []),
+                "phone": phones.get(row["id"]),
             } for row in rows],
         })
 

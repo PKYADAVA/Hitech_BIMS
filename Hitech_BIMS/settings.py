@@ -800,6 +800,7 @@ ALERT_SETTINGS = {
         "tracking.EmployeeLocationHistory",
         "tracking.SyncLock",
         "tracking.TrackingLog",
+        "tracking.AppPhoneStatus",
     ] + env_list("ALERTS_IGNORE_MODELS"),
     # Field-level noise dropped across all models (merged with the built-in
     # defaults). last_synced_at/last_sync_status bump on every provider sync;

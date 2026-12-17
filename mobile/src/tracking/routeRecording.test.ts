@@ -32,6 +32,7 @@ jest.mock("expo-location", () => {
     requestBackgroundPermissionsAsync: jest.fn(async () => ({ granted: true })),
   };
 });
+jest.mock("./phoneStatus", () => ({ reportPhone: jest.fn(async () => {}) }));
 jest.mock("@/ui/confirm", () => ({ confirm: jest.fn(async () => true), notify: jest.fn() }));
 jest.mock("@/lockSuppress", () => ({ withPrivilegedUI: (work: () => unknown) => work() }));
 

@@ -10,10 +10,26 @@ import { withPrivilegedUI } from "@/lockSuppress";
 
 let asked = false;
 
+const applies = () =>
+  Platform.OS === "android" && Number(Platform.Version) >= 29 && !isRunningInExpoGo();
+
+/**
+ * Whether the permission is given. Null where there is no such permission, or where it has not
+ * been given and has not been asked for yet: that is not a refusal.
+ */
+export async function motionAllowed(): Promise<boolean | null> {
+  if (!applies()) return null;
+  try {
+    if (await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.ACTIVITY_RECOGNITION)) return true;
+  } catch {
+    return null;
+  }
+  return asked ? false : null;
+}
+
 /** Once per run of the app, and only while it is in front to show the prompt. */
 export async function askForMotion(): Promise<void> {
-  if (asked || Platform.OS !== "android" || Number(Platform.Version) < 29 || isRunningInExpoGo()
-    || AppState.currentState !== "active") return;
+  if (asked || !applies() || AppState.currentState !== "active") return;
   asked = true;
   try {
     const permission = PermissionsAndroid.PERMISSIONS.ACTIVITY_RECOGNITION;

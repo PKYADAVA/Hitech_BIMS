@@ -20,6 +20,7 @@ import { confirm, notify } from "@/ui/confirm";
 import { batteryPercent, batteryRestricted, ROUTE_TASK, taskManager, TRACKING_SUPPORTED } from "./native";
 import { drainEvents } from "./events";
 import { askForMotion } from "./motion";
+import { reportPhone } from "./phoneStatus";
 import { addToQueue, isEvent, removeFromQueue, RoutePoint, waitingFor } from "./queue";
 
 const SESSION_KEY = "bims.route.session";
@@ -171,6 +172,7 @@ if (TRACKING_SUPPORTED) {
     // A run already under way takes these points too. Waiting on it here would
     // make Android pile up the new ones behind this job.
     if (!sending) await sendRoute(session.user, BATCHES_PER_WAKE);
+    await reportPhone().catch(() => {});
   });
 }
 
@@ -229,6 +231,8 @@ async function apply(user: string, status: Status): Promise<void> {
   await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ user, since }));
   await startUpdates(status.interval_seconds, since + MAX_SHIFT_MS);
   setState("on");
+  // Not waited for, and a failure is left to the next time.
+  void reportPhone(true).catch(() => {});
 }
 
 /** Brings the phone into line with the server. Safe to call at any time. */

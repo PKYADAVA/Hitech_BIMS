@@ -24,12 +24,23 @@ class OtherPersonsPoints(APIException):
 
 
 class AppTrackingStatusView(V1ViewMixin, APIView):
-    """GET /api/v1/tracking/app-status"""
+    """GET /api/v1/tracking/app-status
+
+    POST {"phone": {...}}: battery, network, location and permissions.
+    """
 
     permission_classes = [IsAuthenticated, OwnAttendancePermission]
 
     def get(self, request):
         return Response(app_tracking.status(getattr(request.user, "employee", None)))
+
+    def post(self, request):
+        body = request.data if isinstance(request.data, dict) else {}
+        phone = body.get("phone")
+        if not isinstance(phone, dict):
+            raise ValidationError("Send the phone's details.")
+        app_tracking.note_phone(getattr(request.user, "employee", None), phone)
+        return Response({})
 
 
 class AppTrackingPointsView(V1ViewMixin, APIView):

@@ -1130,6 +1130,30 @@ class AppTrackingSettings(models.Model):
         return obj
 
 
+class AppPhoneStatus(models.Model):
+    """The latest a recorded person's phone said about itself.
+
+    One row each, overwritten: it is there so HR can see why a route is missing
+    or a battery is draining, not as a history. Sent only while recording.
+    """
+
+    employee = models.OneToOneField(Employee, on_delete=models.CASCADE, related_name="app_phone")
+    reported_at = models.DateTimeField()
+    battery_pct = models.PositiveSmallIntegerField(null=True, blank=True)
+    #: "wifi", "2g" … "5g", "mobile" or "other"; blank when the phone did not say.
+    network = models.CharField(max_length=10, blank=True)
+    location_on = models.BooleanField(null=True, blank=True)
+    location_always = models.BooleanField(null=True, blank=True)
+    #: The "Physical activity" permission. Without it GPS stays on while still.
+    motion_allowed = models.BooleanField(null=True, blank=True)
+    battery_restricted = models.BooleanField(null=True, blank=True)
+    app_version = models.CharField(max_length=20, blank=True)
+
+    class Meta:
+        db_table = "employee_app_phone_status"
+        verbose_name = "App Phone Status"
+
+
 class PunchPlaceRule(models.Model):
     """Where one employee may Punch In and Punch Out. No row, no check.
 

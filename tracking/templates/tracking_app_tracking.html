@@ -49,8 +49,8 @@
     <input type="search" class="form-control mb-2" id="app-search" placeholder="Search employee name or code">
     <div class="table-responsive" style="max-height: 60vh; overflow: auto;">
       <table class="table table-sm align-middle text-nowrap">
-        <thead><tr><th style="width:3rem">Track</th><th style="width:4rem" title="Lets a tracked person punch in on the website as well as on the phone">Website punch-in</th><th style="width:4rem" title="Keeps the person out of BIMS until they punch in">Punch in first</th><th title="Checks where the person punches from">Punch places</th><th>Employee</th><th>Code</th><th>Note</th><th>Last point from app</th><th>Location off (today's shift)</th></tr></thead>
-        <tbody id="app-rows"><tr><td colspan="9" class="text-muted">Loading…</td></tr></tbody>
+        <thead><tr><th style="width:3rem">Track</th><th style="width:4rem" title="Lets a tracked person punch in on the website as well as on the phone">Website punch-in</th><th style="width:4rem" title="Keeps the person out of BIMS until they punch in">Punch in first</th><th title="Checks where the person punches from">Punch places</th><th>Employee</th><th>Code</th><th>Note</th><th>Last point from app</th><th title="What the phone last said about itself">Phone</th><th>Location off (today's shift)</th></tr></thead>
+        <tbody id="app-rows"><tr><td colspan="10" class="text-muted">Loading…</td></tr></tbody>
       </table>
     </div>
     <button type="button" class="btn btn-primary" id="app-save">Save</button>
@@ -135,6 +135,29 @@
         : `${length(gap.minutes)} (${clock(gap.from)} – ${clock(gap.to)})`;
       td.appendChild(line);
     });
+  }
+
+  const NETWORKS = { wifi: "Wi-Fi", "2g": "2G", "3g": "3G", "4g": "4G", "5g": "5G",
+    mobile: "Mobile data", other: "Other network" };
+
+  /** What the phone last said; only what is wrong is coloured. */
+  function showPhone(td, phone) {
+    if (!phone) { td.textContent = "—"; return; }
+    const line = (text, style) => {
+      const div = document.createElement("div");
+      if (style) div.className = style;
+      div.textContent = text;
+      td.appendChild(div);
+    };
+    const facts = [phone.battery_pct != null && `Battery ${phone.battery_pct}%`,
+      NETWORKS[phone.network], phone.location_on === true && "Location on"].filter(Boolean);
+    if (facts.length) line(facts.join(" · "));
+    if (phone.location_on === false) line("Location is off", "text-danger");
+    if (phone.location_always === false) line("Location only while using the app", "text-warning-emphasis");
+    if (phone.motion_allowed === false) line("Physical activity not allowed", "text-danger");
+    if (phone.battery_restricted === true) line("Battery saver may stop the app", "text-danger");
+    line(`as of ${new Date(phone.reported_at).toLocaleString()}`
+      + (phone.app_version ? ` · app ${phone.app_version}` : ""), "text-muted small");
   }
 
   /** "Head Office +1 · Mark · In, Out" */
@@ -273,10 +296,11 @@
       cell(row, p.code || "");
       cell(row, p.vendor ? "Tracked by the provider" : p.has_login ? "" : "No login linked");
       cell(row, p.last_point_at ? new Date(p.last_point_at).toLocaleString() : "—");
+      showPhone(cell(row, ""), p.phone);
       showGaps(cell(row, ""), p.location_gaps);
       body.appendChild(row);
     });
-    if (!shown.length) cell(body.appendChild(document.createElement("tr")), "No employees.").colSpan = 9;
+    if (!shown.length) cell(body.appendChild(document.createElement("tr")), "No employees.").colSpan = 10;
   }
 
   function show(data) {

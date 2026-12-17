@@ -12,6 +12,7 @@ from rest_framework_simplejwt.tokens import AccessToken
 
 from hr.models import Employee
 from tracking.models import (
+    AppPhoneStatus,
     AppTrackingSettings,
     EmployeeGeofence,
     EmployeeGpsAttendance,
@@ -77,6 +78,59 @@ class PhoneTests(TestCase):
 
     def drive(self, count=10, step=0.001):
         return [self.point(30 * i, lat=26.43 + step * i) for i in range(1, count + 1)]
+
+    # -- what the phone says about itself
+
+    def report(self, expect=200, **phone):
+        answer = self.client.post(STATUS, json.dumps({"phone": phone}),
+                                  content_type="application/json", **self.headers())
+        self.assertEqual(answer.status_code, expect, answer.content)
+
+    def shown(self):
+        User.objects.create_superuser("boss", password="x")
+        self.client.login(username="boss", password="x")
+        rows = self.client.get(reverse("api_tracking_app_tracking")).json()["employees"]
+        return next(r["phone"] for r in rows if r["id"] == self.employee.pk)
+
+    def test_the_phones_details_are_shown_to_hr(self):
+        self.select()
+        self.report(battery_pct=62, network="4g", location_on=True, location_always=False,
+                    motion_allowed=False, battery_restricted=True, app_version="0.4.1")
+        shown = self.shown()
+        del shown["reported_at"]
+        self.assertEqual(shown, {
+            "battery_pct": 62, "network": "4g", "location_on": True, "location_always": False,
+            "motion_allowed": False, "battery_restricted": True, "app_version": "0.4.1"})
+
+    def test_what_it_does_not_know_is_not_overwritten(self):
+        self.select()
+        self.report(motion_allowed=False)
+        self.report(battery_pct=40, motion_allowed=None)
+        self.assertFalse(AppPhoneStatus.objects.get().motion_allowed)
+        self.report(motion_allowed=True)
+        self.assertTrue(AppPhoneStatus.objects.get().motion_allowed)
+
+    def test_nonsense_is_left_unknown(self):
+        self.select()
+        self.report(battery_pct=900, network="<b>", location_on="yes", app_version="v" * 90)
+        row = AppPhoneStatus.objects.get()
+        self.assertEqual((row.battery_pct, row.network, row.location_on, len(row.app_version)),
+                         (None, "", None, 20))
+        answer = self.client.post(STATUS, json.dumps({"phone": "no"}),
+                                  content_type="application/json", **self.headers())
+        self.assertEqual(answer.status_code, 400)
+
+    def test_the_dashboards_row_gets_battery_network_and_gps(self):
+        self.select()
+        self.check_in()
+        self.send(self.drive())
+        self.report(battery_pct=33, network="wifi", location_on=False)
+        live = EmployeeLiveLocation.objects.get()
+        self.assertEqual((live.battery_pct, live.network, live.gps_enabled), (33, "wifi", False))
+
+    def test_nobody_is_kept_for_who_is_not_recorded(self):
+        self.report(battery_pct=50)
+        self.assertFalse(AppPhoneStatus.objects.exists())
 
     # -- who is recorded
 

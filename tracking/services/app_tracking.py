@@ -19,6 +19,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from ..models import (
+    AppPhoneStatus,
     AppTrackingSettings,
     EmployeeGeofence,
     EmployeeGpsAttendance,
@@ -134,6 +135,39 @@ def status(employee):
         "since": shift.intervals()[-1][0].isoformat() if shift else None,
         "interval_seconds": INTERVAL_SECONDS,
     }
+
+
+NETWORKS = {"wifi", "2g", "3g", "4g", "5g", "mobile", "other"}
+
+
+def note_phone(employee, phone: dict) -> None:
+    """Keep what a recorded person's phone says about itself.
+
+    Anything it did not say, or said in a form not understood, is left unknown."""
+    allowed, _reason = eligibility(employee)
+    if not allowed:
+        return
+    battery = _number(phone.get("battery_pct"), 0, 100)
+    network = phone.get("network")
+    values = {
+        "reported_at": timezone.now(),
+        "battery_pct": None if battery is None else int(round(battery)),
+        "network": network if network in NETWORKS else "",
+        "app_version": str(phone.get("app_version") or "")[:20],
+    }
+    for flag in ("location_on", "location_always", "motion_allowed", "battery_restricted"):
+        said = phone.get(flag)
+        if isinstance(said, bool):
+            values[flag] = said
+    AppPhoneStatus.objects.update_or_create(employee=employee, defaults=values)
+
+    # The dashboard's battery, network and GPS columns read the live row.
+    live = {key: values[key] for key in ("battery_pct", "network") if values[key] not in (None, "")}
+    if "location_on" in values:
+        live["gps_enabled"] = values["location_on"]
+    if live:
+        EmployeeLiveLocation.objects.filter(
+            employee=employee, provider__isnull=True).update(**live)
 
 
 def _number(value, low, high):
