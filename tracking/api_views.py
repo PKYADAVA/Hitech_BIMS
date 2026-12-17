@@ -174,6 +174,8 @@ class LiveDashboardAPI(View):
                 "employee_id", "location_always", "motion_allowed", "battery_restricted",
                 "reported_at")
         }
+        app_punches = self._app_punches([row.employee_id for row in rows], today)
+        places = nearby.places_for(request.user)
         employees, status_filter = [], (request.GET.get("status") or "").strip()
         for row in rows:
             # Same freshest-signal rule as the sync engine: a stationary but
@@ -203,7 +205,10 @@ class LiveDashboardAPI(View):
                 "gps_enabled": row.gps_enabled,
                 "status": status,
                 "is_checked_in": row.is_checked_in,
+                # The provider's "address" is the person's profile address, not where
+                # they are. Kept for older readers; the page does not show it.
                 "address": row.address,
+                "near": nearby.describe(request.user, row.latitude, row.longitude, places),
                 "current_customer": row.current_customer.name if row.current_customer else "",
                 "recorded_at": row.recorded_at.isoformat(),
                 "last_seen": last_seen.isoformat(),
@@ -212,6 +217,8 @@ class LiveDashboardAPI(View):
                 "today_visits": visits_by_employee.get(employee.pk, 0),
                 # Only people the app records have these; see AppPhoneStatus.
                 "phone": phones.get(employee.pk),
+                # Our own punch, for people the app records; the vendor's is asked for by button.
+                "app_punch": app_punches.get(employee.pk),
             })
 
         return JsonResponse({
@@ -237,6 +244,34 @@ class LiveDashboardAPI(View):
             if value and value.isdigit():
                 rows = rows.filter(**{field: int(value)})
         return rows
+
+    @staticmethod
+    def _app_punches(employee_ids, today):
+        """Punched In or Out, and when, for those our own app records.
+
+        Read from our attendance records, not the vendor's. Someone not recorded
+        by the app, or a vendor-tracked one, is left out so that the dashboard
+        keeps asking the vendor for them."""
+        config = AppTrackingSettings.get_solo()
+        if not config.enabled:
+            return {}
+        ids = (set(config.employees.filter(pk__in=employee_ids).values_list("pk", flat=True))
+               - app_tracking.vendor_held_ids())
+        found = {}
+        for employee in Employee.objects.filter(pk__in=ids):
+            shift = app_tracking.open_shift(employee)
+            if shift is not None:
+                found[employee.pk] = {"state": "in", "at": shift.intervals()[-1][0].isoformat()}
+                continue
+            record = (EmployeeGpsAttendance.objects
+                      .filter(employee=employee, date=today, check_in_at__isnull=False)
+                      .prefetch_related("breaks").order_by("-check_in_at").first())
+            if record is None:
+                found[employee.pk] = {"state": "none", "at": None}
+            else:
+                out = record.intervals()[-1][1]
+                found[employee.pk] = {"state": "out", "at": out.isoformat() if out else None}
+        return found
 
     @staticmethod
     def _tiles(now, today, offline_after):

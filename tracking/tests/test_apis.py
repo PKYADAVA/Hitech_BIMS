@@ -118,6 +118,40 @@ class LiveDashboardAPITests(ApiTestCase):
         self.assertTrue(by_name["Fresh Fielder"]["phone"]["battery_restricted"])
         self.assertIsNone(by_name["Stale Fielder"]["phone"])
 
+    def test_the_row_says_which_saved_place_is_near_and_not_the_profile_address(self):
+        from tracking.models import EmployeeGeofence
+
+        EmployeeGeofence.objects.create(
+            name="Lucknow Office", geofence_type="office",
+            center_latitude="26.8501", center_longitude="80.9501")
+        EmployeeLiveLocation.objects.filter(employee=self.fresh_employee).update(
+            address="C/O Somebody, a village far away")
+        _response, data = self.get_json(reverse("api_tracking_live"))
+        row = {e["name"]: e for e in data["employees"]}["Fresh Fielder"]
+        self.assertEqual(row["near"], "At Lucknow Office")
+
+    def test_punch_comes_from_our_attendance_for_people_the_app_records(self):
+        from tracking.models import AppTrackingSettings, EmployeeGpsAttendance
+
+        config = AppTrackingSettings.get_solo()
+        config.enabled = True
+        config.save()
+        config.employees.set([self.fresh_employee])
+        started = timezone.now() - timedelta(hours=1)
+        record = EmployeeGpsAttendance.objects.create(
+            employee=self.fresh_employee, date=timezone.localdate(), check_in_at=started)
+
+        def punches():
+            _response, data = self.get_json(reverse("api_tracking_live"))
+            return {e["name"]: e["app_punch"] for e in data["employees"]}
+
+        self.assertEqual(punches()["Fresh Fielder"]["state"], "in")
+        self.assertIsNone(punches()["Stale Fielder"])
+
+        record.check_out_at = timezone.now()
+        record.save()
+        self.assertEqual(punches()["Fresh Fielder"]["state"], "out")
+
     def test_filters(self):
         _response, data = self.get_json(
             reverse("api_tracking_live"), warehouse=self.warehouse.pk

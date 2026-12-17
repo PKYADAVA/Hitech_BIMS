@@ -143,20 +143,27 @@
   /** What the phone last said; only what is wrong is coloured. */
   function showPhone(td, phone) {
     if (!phone) { td.textContent = "—"; return; }
-    const line = (text, style) => {
+    const line = (name, text, style) => {
       const div = document.createElement("div");
       if (style) div.className = style;
-      div.textContent = text;
+      const mark = document.createElement("i");
+      mark.className = `fas fa-${name} me-1`;
+      div.append(mark, text);
       td.appendChild(div);
     };
-    const facts = [phone.battery_pct != null && `Battery ${phone.battery_pct}%`,
-      NETWORKS[phone.network], phone.location_on === true && "Location on"].filter(Boolean);
-    if (facts.length) line(facts.join(" · "));
-    if (phone.location_on === false) line("Location is off", "text-danger");
-    if (phone.location_always === false) line("Location only while using the app", "text-warning-emphasis");
-    if (phone.motion_allowed === false) line("Physical activity not allowed", "text-danger");
-    if (phone.battery_restricted === true) line("Battery saver may stop the app", "text-danger");
-    line(`as of ${new Date(phone.reported_at).toLocaleString()}`
+    if (phone.battery_pct != null) {
+      const pct = phone.battery_pct;
+      line(pct >= 88 ? "battery-full" : pct >= 63 ? "battery-three-quarters" : pct >= 38 ? "battery-half"
+        : pct >= 13 ? "battery-quarter" : "battery-empty", `Battery ${pct}%`,
+        pct <= 15 ? "text-danger" : pct <= 30 ? "text-warning-emphasis" : "");
+    }
+    if (NETWORKS[phone.network]) line(phone.network === "wifi" ? "wifi" : "signal", NETWORKS[phone.network]);
+    if (phone.location_on === true) line("location-dot", "Location on", "text-success");
+    if (phone.location_on === false) line("location-crosshairs", "Location is off", "text-danger");
+    if (phone.location_always === false) line("location-dot", "Location only while using the app", "text-warning-emphasis");
+    if (phone.motion_allowed === false) line("person-running", "Physical activity not allowed", "text-danger");
+    if (phone.battery_restricted === true) line("bolt", "Battery saver may stop the app", "text-danger");
+    line("mobile-screen-button", `as of ${new Date(phone.reported_at).toLocaleString()}`
       + (phone.app_version ? ` · app ${phone.app_version}` : ""), "text-muted small");
   }
 

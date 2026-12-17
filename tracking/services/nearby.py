@@ -14,11 +14,8 @@ MAX_KM = 25
 AT_KM = 0.2
 
 
-def describe(user, latitude, longitude) -> str:
-    """"1.2 km from X", or "" when nothing saved is near.
-
-    Only farms ``user`` may see are named.
-    """
+def places_for(user) -> list:
+    """The farms ``user`` may see and the saved places, as (name, latitude, longitude)."""
     places = list(
         farms_for(user)
         .filter(farm_latitude__isnull=False, farm_longitude__isnull=False)
@@ -26,6 +23,17 @@ def describe(user, latitude, longitude) -> str:
     )
     places += EmployeeGeofence.objects.filter(is_active=True).values_list(
         "name", "center_latitude", "center_longitude")
+    return places
+
+
+def describe(user, latitude, longitude, places=None) -> str:
+    """"1.2 km from X", or "" when nothing saved is near.
+
+    Only farms ``user`` may see are named. Pass ``places`` (from :func:`places_for`)
+    when describing many points, so they are read once.
+    """
+    if places is None:
+        places = places_for(user)
     if not places:
         return ""
     km, name = min(

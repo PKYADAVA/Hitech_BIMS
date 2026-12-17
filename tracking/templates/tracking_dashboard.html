@@ -154,7 +154,7 @@
             <th></th><th>Employee</th><th>Designation</th><th>Branch</th><th class="ds-mid">Status</th>
             <th>Speed</th><th>Battery</th><th>Network</th><th>Customer</th>
             <th class="text-end">Km Today</th><th class="text-end">Visits</th>
-            <th>Address</th><th>Last Update</th><th>Vendor Punch</th>
+            <th title="Street address of the latest position">Last Location</th><th>Last Update</th><th>Vendor Punch</th>
           </tr>
         </thead>
         <tbody id="trk-rows">
@@ -240,10 +240,45 @@
   // since lastEmployees is re-grouped by screen distance each time).
   const expandedGroups = new Set();
 
+  // Where each person is, in words. The provider's own "address" is their profile address, so the
+  // street address is worked out from the map point instead, one a second (the free service asks for that).
+  const found = new Map();  // "lat,lng" -> street address
+  const placeKey = (e) => Number(e.latitude).toFixed(4) + "," + Number(e.longitude).toFixed(4);
+  const placeOf = (e) => found.get(placeKey(e)) || e.near || "";
+
+  function whereCell(e) {
+    const street = found.get(placeKey(e));
+    if (!street) return '<small>' + esc(e.near || "–") + "</small>";
+    return "<small>" + esc(street) + (e.near ? '<br><span class="text-muted">' + esc(e.near) + "</span>" : "") + "</small>";
+  }
+
+  let lookups = 0;  // rises on each load, so an older run of lookups stops
+  async function findAddresses(employees) {
+    const mine = ++lookups;
+    if (!window.reverseGeocode) return;
+    const asked = new Set();
+    for (const e of employees) {
+      const key = placeKey(e);
+      if (found.has(key) || asked.has(key)) continue;
+      asked.add(key);
+      const place = await window.reverseGeocode(e.latitude, e.longitude);
+      if (mine !== lookups) return;
+      if (place && place.display) {
+        found.set(key, place.display);
+        document.querySelectorAll('.trk-where[data-key="' + key + '"]').forEach((cell) => {
+          const who = employees.find((x) => placeKey(x) === key);
+          cell.innerHTML = whereCell(who);
+        });
+      }
+      await new Promise((done) => setTimeout(done, 1100));
+      if (mine !== lookups) return;
+    }
+  }
+
   function employeePopup(e) {
     return "<strong>" + esc(e.name) + "</strong> " + statusBadge(e.status) +
       "<br><small>" + esc(e.designation) + (e.warehouse ? " · " + esc(e.warehouse) : "") + "</small>" +
-      (e.address ? "<br><small>" + esc(e.address) + "</small>" : "") +
+      (placeOf(e) ? "<br><small>" + esc(placeOf(e)) + "</small>" : "") +
       "<br><small>Seen " + esc(agoLabel(e.last_seen || e.recorded_at)) +
       " · GPS fix " + esc(agoLabel(e.recorded_at)) + "</small>" +
       (e.current_customer ? "<br><small>At: " + esc(e.current_customer) + "</small>" : "");
@@ -256,14 +291,29 @@
   const NETWORK_NAMES = { wifi: "Wi-Fi", "2g": "2G", "3g": "3G", "4g": "4G", "5g": "5G",
     mobile: "Mobile data", other: "Other" };
 
+  const icon = (name, extra) => '<i class="fas fa-' + name + ' me-1' + (extra ? " " + extra : "") + '"></i>';
+
+  function batteryIcon(pct) {
+    const name = pct >= 88 ? "battery-full" : pct >= 63 ? "battery-three-quarters"
+      : pct >= 38 ? "battery-half" : pct >= 13 ? "battery-quarter" : "battery-empty";
+    return icon(name, pct <= 15 ? "text-danger" : pct <= 30 ? "text-warning" : "text-success");
+  }
+
+  function networkLabel(network) {
+    const name = NETWORK_NAMES[network] || network;
+    if (!name) return "–";
+    return icon(network === "wifi" ? "wifi" : "signal", "text-secondary") + esc(name);
+  }
+
   /** What the phone says is wrong with how it is set up. Nothing shown when all is well. */
   function phoneWarnings(phone) {
     if (!phone) return "";
     const lines = [];
-    if (phone.location_always === false) lines.push("Location only while using the app");
-    if (phone.motion_allowed === false) lines.push("Physical activity not allowed");
-    if (phone.battery_restricted === true) lines.push("Battery saver may stop the app");
-    return lines.map(line => '<div class="small text-danger">' + esc(line) + "</div>").join("");
+    if (phone.location_always === false) lines.push(["location-dot", "Location only while using the app"]);
+    if (phone.motion_allowed === false) lines.push(["person-running", "Physical activity not allowed"]);
+    if (phone.battery_restricted === true) lines.push(["bolt", "Battery saver may stop the app"]);
+    return lines.map(([name, line]) =>
+      '<div class="small text-danger">' + icon(name) + esc(line) + "</div>").join("");
   }
 
   function drawEmployeePins(employees) {
@@ -417,7 +467,26 @@
     return '<span class="badge trk-status-badge bg-' + (STATUS_BADGE[status] || "secondary") + '">' + esc(status) + "</span>";
   }
 
-  function punchCell(employeeId) {
+  const clockTime = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+  /** People our app records show our own punch; the rest ask the vendor by button. */
+  function punchCell(e) {
+    const punch = e.app_punch;
+    if (punch) {
+      if (punch.state === "in") {
+        return '<span class="badge bg-success"><i class="fas fa-right-to-bracket me-1"></i>Punched In ' +
+          clockTime(punch.at) + "</span>";
+      }
+      if (punch.state === "out") {
+        return '<span class="badge bg-secondary"><i class="fas fa-right-from-bracket me-1"></i>Punched Out' +
+          (punch.at ? " " + clockTime(punch.at) : "") + "</span>";
+      }
+      return '<span class="text-muted">Not punched in today</span>';
+    }
+    return vendorPunchCell(e.employee_id);
+  }
+
+  function vendorPunchCell(employeeId) {
     return '<button type="button" class="btn btn-outline-secondary btn-sm trk-punch-check" ' +
       'data-employee="' + employeeId + '">Check</button> ' +
       '<span class="trk-punch-result" data-employee="' + employeeId + '"></span>';
@@ -490,16 +559,16 @@
         "<td>" + statusBadge(e.status) + (e.gps_enabled ? "" : ' <i class="fas fa-location-crosshairs text-danger" title="GPS disabled"></i>') + "</td>" +
         "<td>" + (e.speed_kmh != null ? e.speed_kmh.toFixed(0) + " km/h" : "–") + "</td>" +
         "<td" + (e.battery_pct != null && e.battery_pct <= 15 ? ' class="text-danger fw-bold"' : "") + ">" +
-          (e.battery_pct != null ? e.battery_pct + "%" : "–") + "</td>" +
-        "<td>" + esc(NETWORK_NAMES[e.network] || e.network || "–") + phoneWarnings(e.phone) + "</td>" +
+          (e.battery_pct != null ? batteryIcon(e.battery_pct) + e.battery_pct + "%" : "–") + "</td>" +
+        "<td>" + networkLabel(e.network) + phoneWarnings(e.phone) + "</td>" +
         "<td>" + esc(e.current_customer || "–") + "</td>" +
         "<td class='text-end'>" + e.today_distance_km.toFixed(1) + "</td>" +
         "<td class='text-end'>" + e.today_visits + "</td>" +
-        "<td><small>" + esc(e.address || "–") + "</small></td>" +
+        '<td class="trk-where" data-key="' + placeKey(e) + '">' + whereCell(e) + "</td>" +
         "<td><small>" + esc(agoLabel(e.last_seen || e.recorded_at)) +
           (e.last_seen && e.last_seen !== e.recorded_at
             ? "<br>GPS fix " + esc(agoLabel(e.recorded_at)) : "") + "</small></td>" +
-        "<td>" + punchCell(e.employee_id) + "</td>" +
+        "<td>" + punchCell(e) + "</td>" +
         "</tr>";
     });
     document.getElementById("trk-rows").innerHTML = rows.length
@@ -510,6 +579,7 @@
       map.fitBounds(bounds, { padding: [30, 30], maxZoom: 14 });
       fitted = true;
     }
+    findAddresses(data.employees);
   }
 
   let timer = null;
