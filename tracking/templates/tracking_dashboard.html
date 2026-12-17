@@ -253,6 +253,19 @@
     return group.map(e => e.employee_id).sort((a, b) => a - b).join(",");
   }
 
+  const NETWORK_NAMES = { wifi: "Wi-Fi", "2g": "2G", "3g": "3G", "4g": "4G", "5g": "5G",
+    mobile: "Mobile data", other: "Other" };
+
+  /** What the phone says is wrong with how it is set up. Nothing shown when all is well. */
+  function phoneWarnings(phone) {
+    if (!phone) return "";
+    const lines = [];
+    if (phone.location_always === false) lines.push("Location only while using the app");
+    if (phone.motion_allowed === false) lines.push("Physical activity not allowed");
+    if (phone.battery_restricted === true) lines.push("Battery saver may stop the app");
+    return lines.map(line => '<div class="small text-danger">' + esc(line) + "</div>").join("");
+  }
+
   function drawEmployeePins(employees) {
     cluster.clearLayers();
     if (!employees.length) return;
@@ -476,8 +489,9 @@
         "<td>" + esc(e.warehouse) + "</td>" +
         "<td>" + statusBadge(e.status) + (e.gps_enabled ? "" : ' <i class="fas fa-location-crosshairs text-danger" title="GPS disabled"></i>') + "</td>" +
         "<td>" + (e.speed_kmh != null ? e.speed_kmh.toFixed(0) + " km/h" : "–") + "</td>" +
-        "<td>" + (e.battery_pct != null ? e.battery_pct + "%" : "–") + "</td>" +
-        "<td>" + esc(e.network || "–") + "</td>" +
+        "<td" + (e.battery_pct != null && e.battery_pct <= 15 ? ' class="text-danger fw-bold"' : "") + ">" +
+          (e.battery_pct != null ? e.battery_pct + "%" : "–") + "</td>" +
+        "<td>" + esc(NETWORK_NAMES[e.network] || e.network || "–") + phoneWarnings(e.phone) + "</td>" +
         "<td>" + esc(e.current_customer || "–") + "</td>" +
         "<td class='text-end'>" + e.today_distance_km.toFixed(1) + "</td>" +
         "<td class='text-end'>" + e.today_visits + "</td>" +

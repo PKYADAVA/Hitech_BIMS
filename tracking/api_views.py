@@ -168,6 +168,12 @@ class LiveDashboardAPI(View):
             .values_list("employee_id", "n")
         )
 
+        phones = {
+            r["employee_id"]: r for r in AppPhoneStatus.objects.filter(
+                employee_id__in=[row.employee_id for row in rows]).values(
+                "employee_id", "location_always", "motion_allowed", "battery_restricted",
+                "reported_at")
+        }
         employees, status_filter = [], (request.GET.get("status") or "").strip()
         for row in rows:
             # Same freshest-signal rule as the sync engine: a stationary but
@@ -204,6 +210,8 @@ class LiveDashboardAPI(View):
                 "today_distance_km": float(distance_by_employee.get(employee.pk, 0)),
                 "today_stops": stops_by_employee.get(employee.pk, 0),
                 "today_visits": visits_by_employee.get(employee.pk, 0),
+                # Only people the app records have these; see AppPhoneStatus.
+                "phone": phones.get(employee.pk),
             })
 
         return JsonResponse({

@@ -106,6 +106,18 @@ class LiveDashboardAPITests(ApiTestCase):
         self.assertEqual(by_name["Stale Fielder"]["today_distance_km"], 0)
         self.assertEqual(by_name["Stale Fielder"]["today_stops"], 0)
 
+    def test_the_phones_own_warnings_come_with_the_row(self):
+        from tracking.models import AppPhoneStatus
+
+        AppPhoneStatus.objects.create(
+            employee=self.fresh_employee, reported_at=timezone.now(),
+            motion_allowed=False, battery_restricted=True)
+        _response, data = self.get_json(reverse("api_tracking_live"))
+        by_name = {e["name"]: e for e in data["employees"]}
+        self.assertFalse(by_name["Fresh Fielder"]["phone"]["motion_allowed"])
+        self.assertTrue(by_name["Fresh Fielder"]["phone"]["battery_restricted"])
+        self.assertIsNone(by_name["Stale Fielder"]["phone"])
+
     def test_filters(self):
         _response, data = self.get_json(
             reverse("api_tracking_live"), warehouse=self.warehouse.pk
