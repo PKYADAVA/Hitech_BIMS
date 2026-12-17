@@ -1,9 +1,8 @@
 """HR detectors — attendance gaps, pending leave and payroll timing.
 
-These alerts carry no branch: ``Employee.branch_name`` is free text rather than
-a foreign key to ``broiler.Branch``, so there is nothing to scope against
-without guessing at a string match. They reach whoever the rule's groups name,
-which for HR is the right audience anyway.
+A leave request carries the employee's office, which is what the HR screens are
+limited by, and the branch follows from the office. The other two are about the
+whole company and carry no place: they reach whoever the rule's groups name.
 """
 from __future__ import annotations
 
@@ -88,14 +87,15 @@ def leave_approval_pending(rule):
     today = timezone.localdate()
     rows = (
         EmployeeLeave.objects.filter(status="Pending", created_date__isnull=False)
-        .select_related("employee")
+        .select_related("employee", "employee__warehouse")
     )
 
     for leave in rows:
         waiting = Decimal((today - timezone.localdate(leave.created_date)).days)
         if not compare(waiting, rule.operator, rule.threshold):
             continue
-        if not rule_applies_to(rule):
+        scope = {"warehouse": getattr(leave.employee, "warehouse", None)}
+        if not rule_applies_to(rule, **scope):
             continue
 
         who = getattr(leave.employee, "full_name", None) or "An employee"
@@ -115,6 +115,7 @@ def leave_approval_pending(rule):
             object_display=f"{who} · {leave.leave_type}",
             action_url=safe_url("leave_employee"),
             metadata={"reason": (leave.reason or "")[:200]},
+            **scope,
         )
 
 

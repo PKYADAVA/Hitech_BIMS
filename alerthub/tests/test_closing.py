@@ -136,6 +136,15 @@ class ClosingTests(ClosingBase):
         # Somebody has that one in hand and the batch is still silent.
         self.assertEqual(self.status("1:entry_missing:8:2026-12-16"), AlertStatus.ACKNOWLEDGED)
 
+    def test_one_the_rule_stopped_covering_does_not_claim_to_be_solved(self):
+        self.found = ["a"]
+        self.scan()
+        self.later()
+        self.rule.notify_branches.set([self.branch_b])
+        self.found = []
+        self.scan()
+        self.assertEqual(AlertAction.objects.get().note, closing.NOTE_NOT_WATCHED)
+
     def test_every_listed_rule_has_a_check(self):
         self.assertEqual(closing.CLOSES_ITSELF - set(detectors.REGISTRY), set())
         self.assertEqual(closing.DATED - closing.CLOSES_ITSELF, set())

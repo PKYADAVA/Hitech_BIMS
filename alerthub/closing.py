@@ -44,6 +44,8 @@ DATED = frozenset({
 })
 
 NOTE = "Closed by itself: the check no longer finds this problem."
+#: The rule was narrowed since, so nothing is known about the problem itself.
+NOTE_NOT_WATCHED = "Closed by itself: the rule no longer covers this branch or place."
 
 
 class Run:
@@ -86,6 +88,17 @@ def open_alerts(rule):
     return Notification.objects.filter(rule=rule, status__in=OPEN_STATUSES).exclude(dedupe_key="")
 
 
+def _not_watched(rule, ids) -> set:
+    """Those of these alerts that are about a place the rule no longer covers."""
+    from .scoping import rule_applies_to
+
+    return {
+        n.pk for n in Notification.objects.filter(pk__in=ids).select_related("farm")
+        if not rule_applies_to(rule, branch=n.branch_id, farm=n.farm,
+                               warehouse=n.warehouse_id, org_centre=n.org_centre_id)
+    }
+
+
 def close_solved(rule, run: Run) -> int:
     """Resolve this rule's open alerts that the run no longer reports."""
     if rule.rule_key not in CLOSES_ITSELF or run.unsure:
@@ -107,8 +120,10 @@ def close_solved(rule, run: Run) -> int:
 
     now = timezone.now()
     ids = [pk for pk, _status in gone]
+    unwatched = _not_watched(rule, ids)
     AlertAction.objects.bulk_create([
-        AlertAction(notification_id=pk, action=AlertAction.RESOLVED, note=NOTE,
+        AlertAction(notification_id=pk, action=AlertAction.RESOLVED,
+                    note=NOTE_NOT_WATCHED if pk in unwatched else NOTE,
                     from_status=status, to_status=AlertStatus.RESOLVED)
         for pk, status in gone
     ])

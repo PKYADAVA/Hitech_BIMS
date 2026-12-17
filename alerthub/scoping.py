@@ -65,6 +65,27 @@ def _org_centre_limit(user):
     )
 
 
+def _other_branch_offices(user):
+    """Offices (warehouses) that belong to a branch this user does not have.
+
+    A stock, hatchery or voucher alert records the office and no branch, so a
+    branch limit has to reach it through the Office Mapping. Without this, a
+    one-branch role with "All warehouses" read every branch's stock alerts.
+
+    Nothing is taken away where somebody named the warehouses (that list is
+    already the answer), and an office mapped to no branch stays visible.
+    """
+    branch_ids = allowed_ids(user, "branches")
+    if branch_ids is None or allowed_ids(user, "sectors") is not None:
+        return set()
+
+    from inventory.models import Mapping
+
+    rows = Mapping.objects.filter(type=Mapping.TYPE_SECTOR_BRANCH, to_id__isnull=False)
+    return (set(rows.exclude(to_id__in=branch_ids).values_list("from_id", flat=True))
+            - set(rows.filter(to_id__in=branch_ids).values_list("from_id", flat=True)))
+
+
 def scope_filter(user) -> Q:
     """The scope half of visibility, as a ``Q`` for reuse in other queries."""
     if is_unscoped(user):
@@ -77,6 +98,10 @@ def scope_filter(user) -> Q:
         if ids is None:
             continue
         condition &= Q(**{f"{field}__in": ids}) | Q(**{f"{field}__isnull": True})
+
+    offices = _other_branch_offices(user)
+    if offices:
+        condition &= ~Q(warehouse_id__in=offices)
 
     centre_ids = _org_centre_limit(user)
     if centre_ids is not None:
@@ -191,6 +216,10 @@ def _in_scope(user, notification) -> bool:
         if ids is not None and value not in ids:
             return False
 
+    if (notification.warehouse_id is not None
+            and notification.warehouse_id in _other_branch_offices(user)):
+        return False
+
     if notification.org_centre_id is not None:
         centre_ids = _org_centre_limit(user)
         if centre_ids is not None and notification.org_centre_id not in centre_ids:
@@ -211,7 +240,14 @@ def rule_applies_to(rule, *, branch=None, org_centre=None, farm=None,
     limited to two farms should still fire on a warehouse-level subject it
     happens to match on every other dimension, and silently dropping those made
     rules look broken.
+
+    The branch is the exception: a farm or an office has one even when the
+    alert names none, so a rule limited to branches reads it from there.
     """
+    if (branch is None and (farm is not None or warehouse is not None)
+            and rule.notify_branches.exists()):
+        branch = _branch_of(farm, warehouse)
+
     checks = (
         (rule.notify_branches, branch),
         (rule.notify_org_centres, org_centre),
@@ -229,3 +265,13 @@ def rule_applies_to(rule, *, branch=None, org_centre=None, farm=None,
 
 def _pk(value):
     return value if isinstance(value, int) else getattr(value, "pk", None)
+
+
+def _branch_of(farm, warehouse):
+    """The branch id of a farm, else of an office, or None when it has none."""
+    if farm is not None:
+        return getattr(farm, "branch_id", None)
+
+    from inventory.services.offices import branch_of_office
+
+    return branch_of_office(_pk(warehouse))

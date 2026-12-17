@@ -9,10 +9,10 @@ from __future__ import annotations
 from django.contrib.auth.models import Group, User
 from django.test import TestCase
 
-from alerthub.constants import Priority
+from alerthub.constants import Operator, Priority
 from alerthub.engine import raise_alert, unread_count
 from alerthub.models import AlertRule, Notification, NotificationRecipient
-from alerthub.scoping import audience_for, visible_notifications
+from alerthub.scoping import audience_for, rule_applies_to, visible_notifications
 from broiler.models import Branch, BroilerFarm, BroilerLine, Farmer, Region, Supervisor
 from user.models import GroupAccessProfile
 
@@ -301,6 +301,85 @@ class FanOutMatchesReadTests(ScopeTestCase):
         self.role_user("dee", all_lines=False, lines=[off_it])
         self.assertEqual(self.told(branch=self.branch_a, farm=self.farm_a),
                          {"ann", "cal", "hq"})
+
+
+class OfficeBranchTests(ScopeTestCase):
+    """An alert that names only an office belongs to that office's branch."""
+
+    def setUp(self):
+        from inventory.models import Mapping, Warehouse
+
+        self.office_a = Warehouse.objects.create(name="Akbarpur store")
+        self.office_b = Warehouse.objects.create(name="Basti store")
+        self.unmapped = Warehouse.objects.create(name="Head office store")
+        for office, branch in ((self.office_a, self.branch_a), (self.office_b, self.branch_b)):
+            Mapping.objects.create(
+                type=Mapping.TYPE_SECTOR_BRANCH, from_id=office.pk, to_id=branch.pk)
+        self.rule = self.make_rule()
+
+    def raise_for(self, office):
+        return raise_alert(self.rule, title=office.name, dedupe_key=office.name,
+                           warehouse=office)
+
+    def seen(self, user):
+        return set(Notification.objects.for_user(user).values_list("title", flat=True))
+
+    def test_another_branchs_office_is_neither_sent_nor_shown(self):
+        notification = self.raise_for(self.office_b)
+        self.assertEqual(
+            set(notification.recipients.values_list("user__username", flat=True)),
+            {"bob", "hq"})
+        self.assertEqual(self.seen(self.user_a), set())
+        self.assertEqual(unread_count(self.user_a), 0)
+
+    def test_own_office_and_one_with_no_branch_are_shown(self):
+        self.raise_for(self.office_a)
+        self.raise_for(self.unmapped)
+        self.assertEqual(self.seen(self.user_a), {"Akbarpur store", "Head office store"})
+
+    def test_one_already_sent_is_hidden_too(self):
+        notification = self.raise_for(self.office_b)
+        NotificationRecipient.objects.create(notification=notification, user=self.user_a)
+        self.assertEqual(self.seen(self.user_a), set())
+        self.assertEqual(unread_count(self.user_a), 0)
+
+    def test_a_warehouse_somebody_named_is_theirs(self):
+        profile = GroupAccessProfile.objects.get(group=self.group_a)
+        profile.all_sectors = False
+        profile.save()
+        profile.sectors.set([self.office_b])
+        self.raise_for(self.office_b)
+        self.assertEqual(self.seen(self.user_a), {"Basti store"})
+
+
+    def test_a_rule_for_one_branch_leaves_the_other_branchs_offices_alone(self):
+        self.rule.notify_branches.set([self.branch_a])
+        self.assertTrue(rule_applies_to(self.rule, warehouse=self.office_a))
+        self.assertTrue(rule_applies_to(self.rule, warehouse=self.unmapped))
+        self.assertFalse(rule_applies_to(self.rule, warehouse=self.office_b))
+        # A purchase line can name the farm and no branch.
+        self.assertTrue(rule_applies_to(self.rule, farm=self.farm_a, warehouse=None))
+        self.assertFalse(rule_applies_to(self.rule, farm=self.farm_b, warehouse=None))
+
+    def test_a_rule_for_every_branch_takes_every_office(self):
+        self.assertTrue(rule_applies_to(self.rule, warehouse=self.office_b))
+        self.assertTrue(rule_applies_to(self.rule, farm=self.farm_b))
+
+    def test_a_leave_request_goes_to_the_branch_of_the_employees_office(self):
+        from alerthub import detectors
+        from alerthub.services import scan
+        from hr.models import Employee, EmployeeLeave
+
+        employee = Employee.objects.create(full_name="Rahul Singh", warehouse=self.office_b)
+        EmployeeLeave.objects.create(employee=employee, status="Pending",
+                                     leave_type="Full Day")
+        detectors.autodiscover()
+        rule = self.make_rule(rule_key="hr.leave_approval_pending", name="leave",
+                              threshold=0, operator=Operator.GTE)
+        scan(rule_id=rule.pk)
+
+        self.assertEqual(len(self.seen(self.user_b)), 1)
+        self.assertEqual(self.seen(self.user_a), set())
 
 
 class UnreadCountTests(ScopeTestCase):
