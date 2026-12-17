@@ -41,6 +41,11 @@ export function alertRecord(
   return { resourceKey, id };
 }
 
+/** A push asking the person to punch in (the website was refused their location). */
+export function isPunchInPush(data: unknown): boolean {
+  return (data as { type?: unknown } | null | undefined)?.type === "punch_in";
+}
+
 /** The alert a tapped push was about, from the data the server sent with it. */
 export function pushedAlertId(data: unknown): number | null {
   const payload = data as { type?: unknown; notification_id?: unknown } | null | undefined;
