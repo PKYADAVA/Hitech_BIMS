@@ -1,19 +1,23 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
-import React, { useLayoutEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useState } from "react";
 import { FlatList, Linking, Pressable, RefreshControl, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
-  AlertNotification, dismissAlert, listAlerts, markAlertRead, markAllAlertsRead,
+  AlertNotification, dismissAlert, dismissAllAlerts, listAlerts, markAlertRead, markAllAlertsRead,
+  restoreAlert,
 } from "@/api/alerts";
 import { HeaderEnd } from "@/components/headerBack";
 import { AppIcon, IconName } from "@/components/AppIcon";
 import { UNREAD_ALERTS_KEY } from "@/components/AlertBell";
+import { SwipeToClear } from "@/components/SwipeToClear";
 import { EmptyOrError, Loading } from "@/components/ui";
 import { alertPage } from "@/domain/alertTarget";
 import { openAlert } from "@/navigation/openAlert";
 import { usePages } from "@/navigation/usePages";
 import { queryClient } from "@/query/queryClient";
+import { confirm } from "@/ui/confirm";
 import { makeStyles, radius, shadow, spacing, type, useTheme } from "@/theme";
 import { formatDateTime } from "@/utils/format";
 
@@ -57,6 +61,7 @@ const TONE_ICON: Record<string, IconName> = {
 export function NotificationsScreen({ navigation }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const [unreadOnly, setUnreadOnly] = useState(false);
 
   const query = useInfiniteQuery({
@@ -83,13 +88,56 @@ export function NotificationsScreen({ navigation }: Props) {
 
   // Clear takes it off this user's list whether it was read or not — "I am
   // done with it" is a different answer from "I have seen it".
+  // The one just cleared, offered back for a few seconds: a swipe is easy to
+  // make by accident.
+  const [cleared, setCleared] = useState<number | null>(null);
+  useEffect(() => {
+    if (cleared === null) return undefined;
+    const timer = setTimeout(() => setCleared(null), 6000);
+    return () => clearTimeout(timer);
+  }, [cleared]);
+
   const clearOne = useMutation({
     mutationFn: dismissAlert,
-    onSuccess: (unread) => {
+    onSuccess: (unread, id) => {
+      setCleared(id);
       refreshBadge(unread);
       queryClient.invalidateQueries({ queryKey: ["alerts", "list"] });
     },
   });
+
+  const undo = useMutation({
+    mutationFn: restoreAlert,
+    onSuccess: (unread) => {
+      setCleared(null);
+      refreshBadge(unread);
+      queryClient.invalidateQueries({ queryKey: ["alerts"] });
+    },
+  });
+
+  const clearAll = useMutation({
+    mutationFn: dismissAllAlerts,
+    onSuccess: (unread) => {
+      setCleared(null);
+      refreshBadge(unread);
+      queryClient.invalidateQueries({ queryKey: ["alerts"] });
+    },
+  });
+
+  const askClearAll = async () => {
+    if (await confirm({
+      title: "Clear all alerts?",
+      message: "They leave your list here and on the website. Nothing is deleted.",
+      confirmLabel: "Clear all",
+      destructive: true,
+    })) clearAll.mutate();
+  };
+
+  // Loading the list is what the server takes as looking, so ask for the
+  // bell's number again once it has.
+  useEffect(() => {
+    if (query.dataUpdatedAt) void queryClient.invalidateQueries({ queryKey: UNREAD_ALERTS_KEY });
+  }, [query.dataUpdatedAt]);
 
   const readAll = useMutation({
     mutationFn: markAllAlertsRead,
@@ -150,6 +198,17 @@ export function NotificationsScreen({ navigation }: Props) {
             </Text>
           </Pressable>
         ))}
+        {items.length ? (
+          <Pressable
+            onPress={askClearAll}
+            disabled={clearAll.isPending}
+            hitSlop={8}
+            accessibilityRole="button"
+            style={styles.clearAll}
+          >
+            <Text style={styles.clearAllText}>{clearAll.isPending ? "Clearing…" : "Clear all"}</Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <FlatList
@@ -179,17 +238,33 @@ export function NotificationsScreen({ navigation }: Props) {
           />
         }
         renderItem={({ item }) => (
-          <AlertRow
-            alert={item}
-            onClear={() => clearOne.mutate(item.id)}
-            opens={!!alertPage(item, pages)}
-            onPress={() => {
-              if (!item.is_read) readOne.mutate(item.id);
-              void openAlert(navigation, item, pages);
-            }}
-          />
+          <SwipeToClear onClear={() => clearOne.mutateAsync(item.id)}>
+            <AlertRow
+              alert={item}
+              onClear={() => clearOne.mutate(item.id)}
+              opens={!!alertPage(item, pages)}
+              onPress={() => {
+                if (!item.is_read) readOne.mutate(item.id);
+                void openAlert(navigation, item, pages);
+              }}
+            />
+          </SwipeToClear>
         )}
       />
+
+      {cleared !== null ? (
+        <View style={[styles.undoBar, { bottom: insets.bottom + spacing.lg }]} accessibilityLiveRegion="polite">
+          <Text style={styles.undoText}>Alert cleared</Text>
+          <Pressable
+            onPress={() => undo.mutate(cleared)}
+            disabled={undo.isPending}
+            hitSlop={12}
+            accessibilityRole="button"
+          >
+            <Text style={styles.undoButton}>{undo.isPending ? "Restoring…" : "Undo"}</Text>
+          </Pressable>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -301,6 +376,25 @@ const useStyles = makeStyles((colors) => ({
   chipTextOn: { color: colors.onDark },
 
   list: { padding: spacing.md, gap: spacing.md, flexGrow: 1 },
+
+  clearAll: { marginLeft: "auto", justifyContent: "center" },
+  clearAllText: { ...type.label, color: colors.tint },
+
+  undoBar: {
+    position: "absolute",
+    left: spacing.md,
+    right: spacing.md,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.text,
+    ...shadow(2),
+  },
+  undoText: { ...type.label, color: colors.surface },
+  undoButton: { ...type.label, fontWeight: "800", color: colors.surface, textDecorationLine: "underline" },
 
   card: {
     flexDirection: "row",

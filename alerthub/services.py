@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 
+from . import closing
 from .catalog import BY_KEY
 from .models import AlertRule, Notification
 from . import detectors
@@ -32,6 +33,7 @@ class ScanResult:
     """What one scan did, in enough detail to explain a quiet feed."""
 
     raised: int = 0
+    closed: int = 0
     rules_run: int = 0
     skipped_unsupported: list = field(default_factory=list)
     skipped_no_detector: list = field(default_factory=list)
@@ -39,6 +41,8 @@ class ScanResult:
 
     def summary(self) -> str:
         parts = [f"{self.raised} alert(s) from {self.rules_run} rule(s)"]
+        if self.closed:
+            parts.append(f"{self.closed} solved and closed")
         if self.skipped_unsupported:
             parts.append(f"{len(self.skipped_unsupported)} awaiting a data source")
         if self.skipped_no_detector:
@@ -95,7 +99,10 @@ def scan(*, rule_key=None, rule_id=None, dry_run=False) -> ScanResult:
 
         before = Notification.objects.count()
         try:
-            run(rule)
+            with closing.watching() as seen:
+                run(rule)
+            # Only after a run that finished: half a list is not a list.
+            result.closed += closing.close_solved(rule, seen)
         except Exception:
             logger.exception("alerthub: detector %r failed for rule %s",
                              rule.rule_key, rule.pk)

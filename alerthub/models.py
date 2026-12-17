@@ -29,6 +29,8 @@ than deleting a piece of history — the same reasoning
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -37,8 +39,8 @@ from django.utils import timezone
 
 from .catalog import BY_KEY, rule_key_choices
 from .constants import (
-    AlertStatus, Category, Channel, Module, NotificationType, OPEN_STATUSES,
-    Operator, Priority, defaults_for_type,
+    KEEP_READ_DAYS, KEEP_UNREAD_DAYS, OPEN_STATUSES, AlertStatus, Category, Channel,
+    Module, NotificationType, Operator, Priority, defaults_for_type,
 )
 
 
@@ -187,6 +189,17 @@ class NotificationQuerySet(models.QuerySet):
         from .scoping import visible_notifications
 
         return visible_notifications(self, user)
+
+    def current_for(self, user):
+        """Without what has aged off this user's bell (see KEEP_READ_DAYS)."""
+        now = timezone.now()
+        aged = self.model.objects.filter(
+            models.Q(recipients__is_read=True,
+                     recipients__read_at__lt=now - timedelta(days=KEEP_READ_DAYS))
+            | models.Q(recipients__created_at__lt=now - timedelta(days=KEEP_UNREAD_DAYS)),
+            recipients__user=user,
+        ).exclude(priority__in=(Priority.CRITICAL, Priority.HIGH), status__in=OPEN_STATUSES)
+        return self.exclude(pk__in=aged.values("pk"))
 
     def needing_action(self):
         """Still open, in whatever sense — untouched, acknowledged or in hand.
@@ -613,6 +626,10 @@ class NotificationPreference(models.Model):
         default=True, verbose_name="Desktop Notification",
         help_text="Use the browser's notification popup. Needs permission.",
     )
+    #: When the bell or the alert list was last opened. The bell's number is
+    #: what has arrived since, so looking clears it without marking anything
+    #: read.
+    seen_at = models.DateTimeField(null=True, blank=True, editable=False)
     auto_mark_read = models.BooleanField(
         default=False, verbose_name="Auto Mark Read",
         help_text="Mark alerts read as soon as they are shown in the bell.",

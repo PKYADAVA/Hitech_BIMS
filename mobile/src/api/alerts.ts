@@ -149,6 +149,22 @@ export async function dismissAlert(id: number): Promise<number> {
   return resp.data.unread ?? 0;
 }
 
+/** Undo a Clear. Returns the new unread total. */
+export async function restoreAlert(id: number): Promise<number> {
+  const resp = await http.post<{ ok: boolean; unread: number }>(
+    `${ALERTS_BASE}/notifications/${id}/restore/`
+  );
+  return resp.data.unread ?? 0;
+}
+
+/** Clear the whole list off this user's view. Nothing is deleted. */
+export async function dismissAllAlerts(): Promise<number> {
+  const resp = await http.post<{ cleared: number; unread: number }>(
+    `${ALERTS_BASE}/notifications/dismiss_all/`
+  );
+  return resp.data.unread ?? 0;
+}
+
 export async function markAllAlertsRead(): Promise<number> {
   const resp = await http.post<{ marked_read: number; unread: number }>(
     `${ALERTS_BASE}/notifications/mark_all_read/`

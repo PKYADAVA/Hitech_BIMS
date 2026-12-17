@@ -102,7 +102,7 @@ scoping, different shape — so the two can never disagree about what exists.
   };
 
   function query(pageSize) {
-    var params = new URLSearchParams({ page: page, page_size: pageSize || 50 });
+    var params = new URLSearchParams({ page: page, page_size: pageSize || 50, all: 1 });
     Object.keys(controls).forEach(function (key) {
       var value = (controls[key].value || "").trim();
       if (value) params.set(key, value);

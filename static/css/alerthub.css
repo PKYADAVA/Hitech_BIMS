@@ -1613,5 +1613,9 @@ label.ah-check.disabled { opacity: .6; cursor: not-allowed; }
 /* On a touch screen there is no hover to reveal it, so it is always visible. */
 @media (hover: none) { .ah-item-x { opacity: .8; } }
 .ah-item-wrap.going { opacity: .45; pointer-events: none; }
+.ah-undo {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  padding: .7rem .95rem; font-size: .85rem; background: var(--ah-canvas); color: var(--ah-muted);
+}
 
 .ah-head-actions { display: inline-flex; align-items: center; gap: .75rem; }

@@ -15,6 +15,7 @@ from django.conf import settings
 from django.db.models import Count
 from django.utils import timezone
 
+from alerthub import closing
 from alerthub.constants import compare
 from alerthub.engine import raise_alert
 from alerthub.measures import safe_url
@@ -58,6 +59,7 @@ def storage_low(rule):
     try:
         usage = shutil.disk_usage(str(settings.BASE_DIR))
     except OSError:
+        closing.cannot_judge()
         return                             # unreadable path is not an alert
 
     free_pct = Decimal(usage.free) / Decimal(usage.total) * 100

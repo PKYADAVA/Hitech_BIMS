@@ -140,7 +140,7 @@ permission.
   var ruleKey = "";
 
   function query() {
-    var params = new URLSearchParams({ page: page, page_size: 25 });
+    var params = new URLSearchParams({ page: page, page_size: 25, all: 1 });
     Object.keys(controls).forEach(function (key) {
       var value = (controls[key].value || "").trim();
       if (!value) return;
@@ -220,9 +220,10 @@ permission.
         wrap.classList.add("going");
         AlertHub.post(AlertHub.API + button.dataset.clear + "/dismiss/", CSRF)
           .then(function () {
-            wrap.remove();
             refreshCounts();
-            if (!list.querySelector(".ah-item")) load();
+            AlertHub.offerUndo(wrap, button.dataset.clear, CSRF, refreshCounts, function () {
+              if (!list.querySelector(".ah-item")) load();
+            });
           })
           .catch(function () { wrap.classList.remove("going"); });
       });

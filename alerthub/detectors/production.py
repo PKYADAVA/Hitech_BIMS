@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from django.utils import timezone
 
+from alerthub import closing
 from alerthub.constants import compare
 from alerthub.engine import raise_alert
 from alerthub.measures import (
@@ -339,6 +340,7 @@ def placement_pending(rule):
 
     chick_ids = chick_item_ids()
     if not chick_ids:
+        closing.cannot_judge()
         return
 
     today = timezone.localdate()

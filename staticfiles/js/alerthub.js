@@ -237,12 +237,17 @@
           wrap.classList.add("going");
           post(API + button.dataset.clear + "/dismiss/", csrf)
             .then(function (data) {
-              wrap.remove();
               if (data && typeof data.unread === "number") setBadge(data.unread);
-              if (!list.querySelector(".ah-item")) {
-                list.innerHTML = emptyHTML("Nothing to show",
-                                           "fa-regular fa-bell");
-              }
+              offerUndo(wrap, button.dataset.clear, csrf,
+                function (back) {
+                  if (back && typeof back.unread === "number") setBadge(back.unread);
+                },
+                function () {
+                  if (!list.querySelector(".ah-item")) {
+                    list.innerHTML = emptyHTML("Nothing to show",
+                                               "fa-regular fa-bell");
+                  }
+                });
             })
             .catch(function () { wrap.classList.remove("going"); });
         });
@@ -255,7 +260,12 @@
 
     button.addEventListener("show.bs.dropdown", function () {
       positionMenu();
-      loadList();
+      // Looking is enough to clear the number; nothing is marked read by it.
+      // The list loads after, so it cannot bring the old number back.
+      post(API + "seen/", csrf)
+        .then(function (data) { setBadge((data && data.unread) || 0); })
+        .catch(function () {})
+        .then(loadList);
     });
     window.addEventListener("resize", function () {
       if (menu.classList.contains("show")) positionMenu();
@@ -292,7 +302,40 @@
 
   /* ------------------------------------------------------------- exports */
 
+  /* A cross is easy to press by mistake, so the row's place offers the way
+     back for a few seconds. `gone` runs once the offer has lapsed. */
+  function offerUndo(wrap, id, csrf, restored, gone) {
+    var bar = document.createElement("div");
+    bar.className = "ah-undo";
+    bar.setAttribute("role", "status");
+    bar.innerHTML = "<span>Alert cleared</span>" +
+                    '<button type="button" class="btn btn-link btn-sm p-0">Undo</button>';
+    wrap.classList.remove("going");
+    wrap.style.display = "none";
+    wrap.parentNode.insertBefore(bar, wrap);
+    var timer = setTimeout(function () {
+      bar.remove();
+      wrap.remove();
+      if (gone) gone();
+    }, 6000);
+    var button = bar.querySelector("button");
+    button.addEventListener("click", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      clearTimeout(timer);
+      button.disabled = true;
+      post(API + id + "/restore/", csrf)
+        .then(function (data) {
+          bar.remove();
+          wrap.style.display = "";
+          if (restored) restored(data);
+        })
+        .catch(function () { button.disabled = false; });
+    });
+  }
+
   window.AlertHub = {
+    offerUndo: offerUndo,
     API: API,
     esc: esc,
     request: request,

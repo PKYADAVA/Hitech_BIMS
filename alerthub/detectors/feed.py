@@ -6,10 +6,11 @@ from decimal import Decimal
 
 from django.utils import timezone
 
+from alerthub import closing
 from alerthub.constants import compare
 from alerthub.engine import raise_alert
 from alerthub.measures import (batch_entry_url, birds_alive, breed_standard,
-                              pct, safe_url)
+                              live_batches, pct, safe_url)
 from alerthub.scoping import rule_applies_to
 
 from . import detector
@@ -43,6 +44,16 @@ def _latest_entries(limit_days=LOOKBACK_DAYS):
     return latest
 
 
+def _hold_unread_flocks(rule, entries):
+    """A live flock with no recent entry has not been found to have feed: a
+    farm that stopped entering must not have its shortage closed for it."""
+    read = {str(entry.batch_id) for entry in entries}
+    live = {str(batch.pk) for batch in live_batches()}
+    for alert in closing.open_alerts(rule).filter(object_label="broiler.BroilerBatch"):
+        if alert.object_id in live and alert.object_id not in read:
+            closing.hold(alert.dedupe_key)
+
+
 @detector("feed.low_feed_stock")
 def low_feed_stock(rule):
     """Closing feed stock at a farm, from the daily entry's running balance.
@@ -51,7 +62,9 @@ def low_feed_stock(rule):
     and no finisher is out of feed for the birds that need finisher, and summing
     the two would hide exactly that.
     """
-    for entry in _latest_entries():
+    entries = _latest_entries()
+    _hold_unread_flocks(rule, entries)
+    for entry in entries:
         batch = entry.batch
         farm = batch.broiler_farm
         scope = {"farm": farm, "branch": getattr(farm, "branch", None)}
@@ -205,6 +218,7 @@ def stock_coverage_days(rule):
     put a number on the screen that nothing measured.
     """
     entries = list(_latest_entries())
+    _hold_unread_flocks(rule, entries)
     if not entries:
         return
 
@@ -226,6 +240,8 @@ def stock_coverage_days(rule):
                 continue
             rate = consumption.get((entry.batch_id, slot))
             if not rate or Decimal(str(rate)) <= 0:
+                # No rate to judge by: whatever was said before still stands.
+                closing.hold(f"{rule.pk}:feed_cover:{batch.pk}:{item.pk}")
                 continue
 
             stock = Decimal(str(stock or 0))

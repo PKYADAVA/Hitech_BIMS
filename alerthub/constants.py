@@ -70,6 +70,13 @@ class AlertStatus(models.TextChoices):
 OPEN_STATUSES = (AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED,
                  AlertStatus.IN_PROGRESS)
 
+#: How long an alert stays on a person's bell and phone list: this long after
+#: they read it, or this long unread. Open Critical and High alerts stay until
+#: somebody resolves them. Nothing is deleted; the Notification Centre and the
+#: history keep everything.
+KEEP_READ_DAYS = 7
+KEEP_UNREAD_DAYS = 30
+
 #: Status -> hex. Green appears here and nowhere else.
 STATUS_COLOR = {
     AlertStatus.OPEN: "#64748b",

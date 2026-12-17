@@ -25,11 +25,12 @@ from decimal import Decimal, InvalidOperation
 from django.db import transaction
 from django.utils import timezone
 
+from . import closing
 from .constants import (Channel, LIVE_CHANNELS, Module, OPEN_STATUSES,
                         AlertStatus, Operator, Priority)
 from .push import push_recipients, send_alert_push
 from .sms import send_alert_sms, sms_recipients
-from .models import Notification, NotificationRecipient
+from .models import Notification, NotificationPreference, NotificationRecipient
 from .scoping import audience_for
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,7 @@ def raise_alert(
     read is not a record of anything — it would inflate the history and every
     "unread" count computed from it while telling no one.
     """
+    closing.hold(dedupe_key)  # reported, whether or not it is raised again
     try:
         if (_still_unanswered(rule, dedupe_key)
                 or _waved_off_and_no_worse(rule, dedupe_key, measured_value)
@@ -300,22 +302,33 @@ def mark_read(user, notification_ids=None) -> int:
     return rows.update(is_read=True, read_at=timezone.now())
 
 
+def mark_seen(user) -> None:
+    """The user has looked at their alerts: the bell's number starts again."""
+    # update() on purpose: a save() would put an entry in the audit trail every
+    # time somebody opened the bell.
+    mine = NotificationPreference.objects.filter(user=user)
+    if not mine.update(seen_at=timezone.now()):
+        NotificationPreference.for_user(user)
+        mine.update(seen_at=timezone.now())
+
+
 def unread_count(user) -> int:
-    """Unread notifications this user may currently see.
+    """The bell's number: unread alerts that arrived since the user last looked.
 
     Goes through the scoped queryset rather than counting recipient rows
     directly, so the badge can never claim a number larger than the list the
     user is able to open.
     """
-    return (
-        Notification.objects.for_user(user)
-        # Cleared ones are off this user's list, so they must not keep the
-        # badge lit — a count you cannot reach by opening the list is a badge
-        # nobody can ever clear.
-        .filter(recipients__user=user, recipients__is_read=False,
-                recipients__is_dismissed=False)
-        .count()
-    )
+    # Cleared ones are off this user's list, so they must not keep the badge
+    # lit — a count you cannot reach by opening the list is a badge nobody can
+    # ever clear. All in one filter(): these are one recipient row's facts.
+    mine = {"recipients__user": user, "recipients__is_read": False,
+            "recipients__is_dismissed": False}
+    seen_at = (NotificationPreference.objects.filter(user=user)
+               .values_list("seen_at", flat=True).first())
+    if seen_at:
+        mine["recipients__created_at__gt"] = seen_at
+    return Notification.objects.for_user(user).filter(**mine).current_for(user).count()
 
 
 #: Rule key stamped on notifications a person sent by hand. It is not a rule —

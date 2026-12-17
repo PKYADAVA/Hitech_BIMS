@@ -17,7 +17,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .constants import Priority
-from .engine import mark_read, unread_count
+from .engine import mark_read, mark_seen, unread_count
 from .models import Notification, NotificationPreference, NotificationRecipient
 from .serializers import NotificationSerializer, PreferenceSerializer
 
@@ -89,12 +89,23 @@ class NotificationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
                 recipients__user=user, recipients__is_read=(read == "true")
             )
 
+        # The list is the bell's and the phone's, so old alerts drop off it.
+        # The Notification Centre and history ask for all=1.
+        if self.action == "list" and params.get("all") != "1":
+            qs = qs.current_for(user)
+
         if params.get("ordering") == "urgency":
             return qs.by_urgency()
         return qs.order_by("-created_at")
 
     def get_serializer_context(self):
         return {**super().get_serializer_context(), "request": self.request}
+
+    def list(self, request, *args, **kwargs):
+        response = super().list(request, *args, **kwargs)
+        if not request.query_params.get("page"):
+            mark_seen(request.user)  # opening the list is looking at it
+        return response
 
     def paginate_queryset(self, queryset):
         page = super().paginate_queryset(queryset)
@@ -151,6 +162,28 @@ class NotificationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         return Response({
             "ok": bool(updated), "unread": unread_count(request.user),
         })
+
+    @action(detail=True, methods=["post"])
+    def restore(self, request, pk=None):
+        """Undo a Clear. Only ever this user's own row, which is why it needs
+        no lookup through the visible list — a cleared alert is not on it."""
+        mine = NotificationRecipient.objects.filter(
+            notification_id=pk if str(pk).isdigit() else None, user=request.user,
+            is_dismissed=True,
+        )
+        back = {"is_dismissed": False, "dismissed_at": None}
+        # Clearing an unread one stamps both with the same moment, which is how
+        # it is known to go back unread.
+        restored = mine.filter(read_at=models.F("dismissed_at")).update(
+            is_read=False, read_at=None, **back)
+        restored += mine.update(**back)
+        return Response({"ok": bool(restored), "unread": unread_count(request.user)})
+
+    @action(detail=False, methods=["post"])
+    def seen(self, request):
+        """The bell was opened: its number starts again from nothing."""
+        mark_seen(request.user)
+        return Response({"unread": unread_count(request.user)})
 
     @action(detail=False, methods=["post"])
     def dismiss_all(self, request):
@@ -272,7 +305,8 @@ class NotificationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         )
         qs = Notification.objects.for_user(user).not_dismissed_by(user)
         qs = (qs.needing_action() if wants_open
-              else qs.filter(recipients__user=user, recipients__is_read=False))
+              else qs.filter(recipients__user=user, recipients__is_read=False)
+              .current_for(user))
         rows = list(
             qs.select_related("branch", "farm", "warehouse", "org_centre")
             .prefetch_related(mine)

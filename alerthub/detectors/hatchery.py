@@ -13,6 +13,7 @@ from decimal import Decimal
 from django.db.models import Sum
 from django.utils import timezone
 
+from alerthub import closing
 from alerthub.constants import compare
 from alerthub.engine import raise_alert
 from alerthub.measures import pct, safe_url
@@ -32,6 +33,11 @@ def egg_setting_due(rule):
     from hatchery.models import EggGrading
 
     today = timezone.localdate()
+    # Older than the window and still not set is not solved.
+    for pk in EggGrading.objects.filter(
+            date__lt=today - timedelta(days=WINDOW_DAYS), tray_settings__isnull=True,
+    ).values_list("pk", flat=True):
+        closing.hold(f"{rule.pk}:setting_due:{pk}")
     rows = (
         EggGrading.objects.filter(
             date__gte=today - timedelta(days=WINDOW_DAYS), tray_settings__isnull=True
@@ -88,7 +94,14 @@ def _timing_rule(rule, title, date_field, describe):
     Both ask the same question of a different stored date: has this setting
     reached a stage it has not been recorded as passing?
     """
+    from hatchery.models import TraySetting
+
     today = timezone.localdate()
+    # Older than the window and still no hatch entry is not solved.
+    for pk in TraySetting.objects.filter(
+            setting_date__lt=today - timedelta(days=WINDOW_DAYS), hatch_entry__isnull=True,
+    ).values_list("pk", flat=True):
+        closing.hold(f"{rule.pk}:{date_field}:{pk}")
     for setting in _open_settings():
         due = getattr(setting, date_field, None)
         if not due or due > today:
