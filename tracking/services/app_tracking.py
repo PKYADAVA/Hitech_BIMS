@@ -122,6 +122,14 @@ def must_punch_in_on_phone(employee):
     return not AppTrackingSettings.get_solo().web_punch_employees.filter(pk=employee.pk).exists()
 
 
+def must_punch_out_on_phone(employee):
+    """True when this person punches out on the phone, not the website, unless
+    HR has allowed this person (Website Punch-Out)."""
+    if employee is None or not eligibility(employee)[0]:
+        return False
+    return not AppTrackingSettings.get_solo().web_punch_out_employees.filter(pk=employee.pk).exists()
+
+
 def status(employee):
     """What the phone should be doing right now."""
     allowed, reason = eligibility(employee)

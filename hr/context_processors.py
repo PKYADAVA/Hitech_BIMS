@@ -49,6 +49,7 @@ def self_attendance_status(request):
 
         return {"nav_worked_ms": worked_ms, "nav_attendance": record, "nav_open_prior_day": open_prior_day, "nav_status": nav_status,
                 "nav_selfie_mode": TrackingSettings.get_solo().selfie_mode,
-                "nav_route_from_app": app_tracking.must_punch_in_on_phone(employee)}
+                "nav_route_from_app": app_tracking.must_punch_in_on_phone(employee),
+                "nav_route_out_from_app": app_tracking.must_punch_out_on_phone(employee)}
     except Exception:
         return {}

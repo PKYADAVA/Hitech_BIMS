@@ -44,7 +44,8 @@ its own light-ground styling for the same components.
          data-checked-in="{% if nav_attendance.check_in_at %}1{% else %}0{% endif %}"
          data-checked-out="{% if nav_attendance.check_out_at %}1{% else %}0{% endif %}"
          data-blocked="{% if nav_open_prior_day and not nav_attendance.check_in_at %}1{% else %}0{% endif %}"
-         data-app-only="{% if nav_route_from_app %}1{% else %}0{% endif %}">
+         data-app-only="{% if nav_route_from_app %}1{% else %}0{% endif %}"
+         data-app-out="{% if nav_route_out_from_app %}1{% else %}0{% endif %}">
       <button type="button" class="ds-attendance-btn nav-checkin-btn btn" id="navCheckInBtn"
               {% if not has_employee or nav_route_from_app or nav_attendance.check_in_at and not nav_attendance.check_out_at or nav_open_prior_day and not nav_attendance.check_in_at %}disabled{% endif %}
               title="{% if not has_employee %}Your account has no linked Employee record — contact HR{% elif nav_route_from_app and not nav_attendance.check_in_at or nav_route_from_app and nav_attendance.check_out_at %}Punch in from the BIMS phone app{% elif nav_open_prior_day and not nav_attendance.check_in_at %}You never punched out on {{ nav_open_prior_day.date|date:'M d' }} — contact HR first{% elif nav_attendance.check_in_at and not nav_attendance.check_out_at %}Already punched in{% elif nav_attendance.check_in_at %}Tap to punch in again{% else %}Tap to punch in{% endif %}">
@@ -52,8 +53,8 @@ its own light-ground styling for the same components.
         <span class="nav-attendance-label">Punch In</span>
       </button>
       <button type="button" class="ds-attendance-btn nav-checkout-btn btn" id="navCheckOutBtn"
-              {% if not has_employee or not nav_attendance.check_in_at or nav_attendance.check_out_at %}disabled{% endif %}
-              title="{% if not has_employee %}Your account has no linked Employee record — contact HR{% elif nav_attendance.check_out_at %}Already punched out{% elif not nav_attendance.check_in_at %}Punch in first{% else %}Tap to punch out{% endif %}">
+              {% if not has_employee or nav_route_out_from_app or not nav_attendance.check_in_at or nav_attendance.check_out_at %}disabled{% endif %}
+              title="{% if not has_employee %}Your account has no linked Employee record — contact HR{% elif nav_attendance.check_out_at %}Already punched out{% elif not nav_attendance.check_in_at %}Punch in first{% elif nav_route_out_from_app %}Punch out from the phone app{% else %}Tap to punch out{% endif %}">
         <i class="fas fa-right-from-bracket" aria-hidden="true"></i>
         <span class="nav-attendance-label">Punch Out</span>
       </button>

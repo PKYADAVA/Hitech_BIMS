@@ -2103,6 +2103,7 @@ def self_attendance(request):
         "attendance_type_choices": EmployeeGpsAttendance.ATTENDANCE_TYPE_CHOICES,
         "selfie_mode": TrackingSettings.get_solo().selfie_mode,
         "route_from_app": app_tracking.must_punch_in_on_phone(employee),
+        "route_out_from_app": app_tracking.must_punch_out_on_phone(employee),
         "punch_gate": punch_gate.must_punch_in(request.user),
         "auto_punch_out": auto_punch_out_notice(employee),
     })
@@ -2383,15 +2384,18 @@ def _self_attendance_punch(request, event_type):
 
 def _website_punch(request, event_type):
     """The website's own Punch In / Out (the phone's API calls the shared
-    function directly). A person who punches in on the phone app (see
+    function directly). A person who punches in and out on the phone app (see
     app_tracking.must_punch_in_on_phone) is turned away here."""
-    if event_type == "check_in":
-        employee = getattr(request.user, "employee", None)
-        if employee is not None:
-            from tracking.services import app_tracking
+    employee = getattr(request.user, "employee", None)
+    if employee is not None:
+        from tracking.services import app_tracking
 
-            if app_tracking.must_punch_in_on_phone(employee):
-                return JsonResponse({"error": "Punch in from the BIMS phone app."}, status=400)
+        # Both ways: a day with no route recorded, or a Punch Out the phone never
+        # saw, is what keeping the person on the phone is meant to avoid.
+        if event_type == "check_in" and app_tracking.must_punch_in_on_phone(employee):
+            return JsonResponse({"error": "Punch in from the BIMS phone app."}, status=400)
+        if event_type == "check_out" and app_tracking.must_punch_out_on_phone(employee):
+            return JsonResponse({"error": "Punch out from the BIMS phone app."}, status=400)
     return _self_attendance_punch(request, event_type)
 
 

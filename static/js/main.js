@@ -1431,6 +1431,7 @@ window.loadOptions = function (select, url, data, options) {
   const blocked = wrap.dataset.blocked === '1';
   // Their route is recorded from the phone app, so Punch In is made there.
   const appOnly = wrap.dataset.appOnly === '1';
+  const appOut = wrap.dataset.appOut === '1';
   // 'off': no selfie step. 'mandatory': no skipping it.
   const selfieMode = wrap.dataset.selfie || 'optional';
   if (selfieMode === 'off') {
@@ -1456,7 +1457,7 @@ window.loadOptions = function (select, url, data, options) {
   function applyButtons() {
     const onDuty = checkedIn && !checkedOut;
     checkInBtn.disabled = onDuty || blocked || appOnly;
-    checkOutBtn.disabled = !onDuty;
+    checkOutBtn.disabled = !onDuty || appOut;
   }
   applyButtons();
 

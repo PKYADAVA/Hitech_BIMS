@@ -29,8 +29,8 @@
     </div>
     <p class="text-muted small mb-3">
       Tick the employees to record. A recorded person punches in on the phone app, and the website turns
-      that Punch In away; tick <em>Website punch-in</em> to let one person use the website too (a lost or
-      broken phone, for example). Anyone mapped to a tracking provider stays with that provider
+      that Punch In away; tick <em>Website punch-in</em> and <em>Website punch-out</em> to let one person use the website
+      for that too (a lost or broken phone, for example). Anyone mapped to a tracking provider stays with that provider
       and is not recorded by the app. Each person needs a login linked to their employee record,
       and sees a notification on their phone while their route is being recorded.
     </p>
@@ -49,8 +49,8 @@
     <input type="search" class="form-control mb-2" id="app-search" placeholder="Search employee name or code">
     <div class="table-responsive" style="max-height: 60vh; overflow: auto;">
       <table class="table table-sm align-middle text-nowrap">
-        <thead><tr><th style="width:3rem">Track</th><th style="width:4rem" title="Lets a tracked person punch in on the website as well as on the phone">Website punch-in</th><th style="width:4rem" title="Keeps the person out of BIMS until they punch in">Punch in first</th><th title="Checks where the person punches from">Punch places</th><th>Employee</th><th>Code</th><th>Note</th><th>Last point from app</th><th title="What the phone last said about itself">Phone</th><th>Location off (today's shift)</th></tr></thead>
-        <tbody id="app-rows"><tr><td colspan="10" class="text-muted">Loading…</td></tr></tbody>
+        <thead><tr><th style="width:3rem">Track</th><th style="width:4rem" title="Lets a tracked person punch in on the website as well as on the phone">Website punch-in</th><th style="width:4rem" title="Lets a tracked person punch out on the website as well as on the phone">Website punch-out</th><th style="width:4rem" title="Keeps the person out of BIMS until they punch in">Punch in first</th><th title="Checks where the person punches from">Punch places</th><th>Employee</th><th>Code</th><th>Note</th><th>Last point from app</th><th title="What the phone last said about itself">Phone</th><th>Location off (today's shift)</th></tr></thead>
+        <tbody id="app-rows"><tr><td colspan="11" class="text-muted">Loading…</td></tr></tbody>
       </table>
     </div>
     <button type="button" class="btn btn-primary" id="app-save">Save</button>
@@ -106,6 +106,7 @@
   const byId = (id) => document.getElementById(id);
   const chosen = new Set();
   const webOk = new Set();
+  const webOutOk = new Set();
   const gated = new Set();
   const rules = new Map();  // employee id → their punch places settings
   let places = [];
@@ -291,6 +292,13 @@
       web.setAttribute("aria-label", `Allow ${p.name} to punch in on the website`);
       web.addEventListener("change", () => (web.checked ? webOk.add(p.id) : webOk.delete(p.id)));
       cell(row, "").appendChild(web);
+      const webOut = document.createElement("input");
+      webOut.type = "checkbox";
+      webOut.className = "form-check-input";
+      webOut.checked = webOutOk.has(p.id);
+      webOut.setAttribute("aria-label", `Allow ${p.name} to punch out on the website`);
+      webOut.addEventListener("change", () => (webOut.checked ? webOutOk.add(p.id) : webOutOk.delete(p.id)));
+      cell(row, "").appendChild(webOut);
       const first = document.createElement("input");
       first.type = "checkbox";
       first.className = "form-check-input";
@@ -307,7 +315,7 @@
       showGaps(cell(row, ""), p.location_gaps);
       body.appendChild(row);
     });
-    if (!shown.length) cell(body.appendChild(document.createElement("tr")), "No employees.").colSpan = 10;
+    if (!shown.length) cell(body.appendChild(document.createElement("tr")), "No employees.").colSpan = 11;
   }
 
   function show(data) {
@@ -316,6 +324,8 @@
     people.filter((p) => p.selected).forEach((p) => chosen.add(p.id));
     webOk.clear();
     people.filter((p) => p.web_punch).forEach((p) => webOk.add(p.id));
+    webOutOk.clear();
+    people.filter((p) => p.web_punch_out).forEach((p) => webOutOk.add(p.id));
     gated.clear();
     people.filter((p) => p.punch_gate).forEach((p) => gated.add(p.id));
     places = data.places;
@@ -348,7 +358,7 @@
       show(await call({
         method: "POST",
         headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
-        body: JSON.stringify({ enabled: byId("app-enabled").checked, employee_ids: [...chosen], web_punch_ids: [...webOk], gate_ids: [...gated],
+        body: JSON.stringify({ enabled: byId("app-enabled").checked, employee_ids: [...chosen], web_punch_ids: [...webOk], web_punch_out_ids: [...webOutOk], gate_ids: [...gated],
           punch_places: [...rules].map(([id, rule]) => Object.assign({ employee_id: id }, rule)) }),
       }));
       byId("app-status").textContent = "Saved.";

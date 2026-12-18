@@ -1456,6 +1456,7 @@ class AppTrackingAPI(View):
         config = AppTrackingSettings.get_solo()
         chosen = set(config.employees.values_list("pk", flat=True))
         web_ok = set(config.web_punch_employees.values_list("pk", flat=True))
+        web_out_ok = set(config.web_punch_out_employees.values_list("pk", flat=True))
         gated = set(config.gate_employees.values_list("pk", flat=True))
         held = app_tracking.vendor_held_ids()
         phones = {
@@ -1491,6 +1492,7 @@ class AppTrackingAPI(View):
                 "code": row["employee_id"],
                 "selected": row["id"] in chosen,
                 "web_punch": row["id"] in web_ok,
+                "web_punch_out": row["id"] in web_out_ok,
                 "punch_gate": row["id"] in gated,
                 "punch_places": rules.get(row["id"]),
                 "has_login": row["user_id"] is not None,
@@ -1545,6 +1547,11 @@ class AppTrackingAPI(View):
             if not isinstance(web_ids, list) or not all(isinstance(i, int) for i in web_ids):
                 return JsonResponse({"error": "web_punch_ids must be a list of ids."}, status=400)
             config.web_punch_employees.set(Employee.objects.filter(pk__in=web_ids))
+        web_out_ids = body.get("web_punch_out_ids")
+        if web_out_ids is not None:
+            if not isinstance(web_out_ids, list) or not all(isinstance(i, int) for i in web_out_ids):
+                return JsonResponse({"error": "web_punch_out_ids must be a list of ids."}, status=400)
+            config.web_punch_out_employees.set(Employee.objects.filter(pk__in=web_out_ids))
         gate_ids = body.get("gate_ids")
         if gate_ids is not None:
             if not isinstance(gate_ids, list) or not all(isinstance(i, int) for i in gate_ids):

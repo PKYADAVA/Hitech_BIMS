@@ -77,11 +77,33 @@ class WhereToPunchInTests(Base):
         self.assertEqual(self.on_phone("check_in").status_code, 200)
         self.assertTrue(self.tracking()["track"])
 
-    def test_a_recorded_person_may_still_punch_out_on_the_website(self):
+    def test_a_recorded_person_punches_out_on_the_phone_too(self):
         self.record_route()
         self.on_phone("check_in")
-        self.assertEqual(self.web("self_attendance_check_out").status_code, 200)
+        answer = self.web("self_attendance_check_out")
+        self.assertEqual(answer.status_code, 400)
+        self.assertEqual(answer.json()["error"], "Punch out from the BIMS phone app.")
+        self.assertTrue(self.tracking()["track"])
+        self.assertEqual(self.on_phone("check_out").status_code, 200)
         self.assertFalse(self.tracking()["track"])
+
+    def test_someone_allowed_to_punch_out_on_the_website_does_so_there(self):
+        self.record_route()
+        AppTrackingSettings.get_solo().web_punch_out_employees.set([self.employee])
+        self.on_phone("check_in")
+        self.assertEqual(self.web("self_attendance_check_out").status_code, 200)
+
+    def test_punch_in_and_punch_out_are_allowed_separately(self):
+        self.record_route()
+        settings = AppTrackingSettings.get_solo()
+        settings.web_punch_employees.set([self.employee])  # in on the website, out on the phone
+        self.assertEqual(self.web("self_attendance_check_in").status_code, 200)
+        answer = self.web("self_attendance_check_out")
+        self.assertEqual((answer.status_code, answer.json()["error"]),
+                         (400, "Punch out from the BIMS phone app."))
+        settings.web_punch_employees.set([])
+        settings.web_punch_out_employees.set([self.employee])  # in on the phone, out on the website
+        self.assertEqual(self.web("self_attendance_check_out").status_code, 200)
 
     def test_anyone_not_recorded_punches_in_on_the_website(self):
         self.record_route(on=False)
@@ -100,6 +122,13 @@ class PageTests(Base):
         page = self.client.get(reverse("self_attendance")).content.decode()
         self.assertIn("Punch in from the BIMS phone app", page)
         self.assertRegex(page, r'id="sa-checkin-btn"[^>]*disabled')
+
+    def test_my_attendance_says_where_to_punch_out(self):
+        self.record_route()
+        self.on_phone("check_in")
+        page = self.client.get(reverse("self_attendance")).content.decode()
+        self.assertIn("Punch out from the BIMS phone app", page)
+        self.assertRegex(page, r'id="sa-checkout-btn"[^>]*disabled')
 
     def test_my_attendance_is_unchanged_for_everyone_else(self):
         self.record_route(on=False)
@@ -177,3 +206,18 @@ class HrAllowanceTests(Base):
         del body["web_punch_ids"]
         self.client.post(url, json.dumps(body), content_type="application/json")
         self.assertEqual(AppTrackingSettings.get_solo().web_punch_employees.count(), 1)
+
+    def test_hr_sets_the_punch_out_allowance_on_its_own(self):
+        import json
+
+        self.record_route()
+        User.objects.filter(pk=self.user.pk).update(is_superuser=True)
+        self.client.force_login(User.objects.get(pk=self.user.pk))
+        url = reverse("api_tracking_app_tracking")
+        body = {"enabled": True, "employee_ids": [self.employee.pk], "web_punch_out_ids": [self.employee.pk]}
+        answer = self.client.post(url, json.dumps(body), content_type="application/json")
+        self.assertEqual(answer.status_code, 200, answer.content)
+        row = next(r for r in answer.json()["employees"] if r["id"] == self.employee.pk)
+        self.assertTrue(row["web_punch_out"])
+        self.assertFalse(row["web_punch"])
+        self.assertEqual(AppTrackingSettings.get_solo().web_punch_employees.count(), 0)

@@ -121,6 +121,10 @@
         <div class="alert alert-light border d-flex align-items-center gap-2 mb-1">
           <i class="fas fa-mobile-alt fa-lg text-success"></i><span>Punch in from the BIMS phone app{% if punch_gate %} to use BIMS{% endif %}.</span>
         </div>
+      </div>{% elif route_out_from_app and todays_record.check_in_at and not todays_record.check_out_at %}<div class="col-12">
+        <div class="alert alert-light border d-flex align-items-center gap-2 mb-1">
+          <i class="fas fa-mobile-alt fa-lg text-success"></i><span>Punch out from the BIMS phone app.</span>
+        </div>
       </div>{% elif punch_gate %}<div class="col-12">
         <div class="alert alert-light border d-flex align-items-center gap-2 mb-1">
           <i class="fas fa-lock fa-lg text-success"></i><span>Punch in to use BIMS.</span>
@@ -139,7 +143,7 @@
         </button>
       </div>
       <div class="col-auto">
-        <button class="btn btn-outline-secondary" id="sa-checkout-btn" {% if not todays_record.check_in_at or todays_record.check_out_at %}disabled{% endif %}>
+        <button class="btn btn-outline-secondary" id="sa-checkout-btn" {% if route_out_from_app or not todays_record.check_in_at or todays_record.check_out_at %}disabled{% endif %}{% if route_out_from_app %} title="Punch out from the phone app"{% endif %}>
           <i class="fas fa-right-from-bracket me-1"></i>Punch Out
         </button>
       </div>
