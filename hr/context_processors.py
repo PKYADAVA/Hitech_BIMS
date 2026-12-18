@@ -27,15 +27,15 @@ def self_attendance_status(request):
 
         from tracking.models import EmployeeGpsAttendance, TrackingSettings
 
-        from hr.views import forgotten_attendance, running_attendance
+        from hr.views import blocking_forgotten_attendance, running_attendance
 
         today = timezone.localdate()
         running = running_attendance(employee)
         record = running or EmployeeGpsAttendance.objects.filter(employee=employee, date=today).first()
-        # A prior day with no checkout blocks today's check-in (see
+        # With the setting on, a prior day with no checkout blocks today's check-in (see
         # hr.views._self_attendance_punch) — the badge needs to know so it
         # can point at the problem instead of just refusing the click.
-        open_prior_day = forgotten_attendance(employee, running)
+        open_prior_day = blocking_forgotten_attendance(employee, running)
 
         nav_status = None
         if record:

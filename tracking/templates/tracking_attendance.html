@@ -156,6 +156,10 @@
     Toastify({ text: message, duration: 4000, gravity: "top", position: "right",
                style: { background: ok ? "#198754" : "#dc3545" } }).showToast();
   }
+  function todayLocal() {
+    const d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
   function hhmm(iso) {
     return iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "–";
   }
@@ -209,7 +213,8 @@
             "<td><strong>" + esc(record.name) + "</strong><br><small class='text-muted'>#" + esc(record.employee_code) + " " + esc(record.designation) + "</small></td>" +
             "<td>" + esc(record.warehouse) + "</td>" +
             "<td>" + hhmm(record.check_in_at) + "<br><small class='text-muted'>" + esc(record.check_in_address || "") + "</small></td>" +
-            "<td>" + hhmm(record.check_out_at) + "</td>" +
+            "<td>" + hhmm(record.check_out_at) + (!record.check_out_at && record.check_in_at && document.getElementById("att-date").value < todayLocal() ?
+              "<br><span class='badge bg-danger' title='Never punched out. Set the Punch Out time in GPS Attendance (admin).'>No Punch Out</span>" : "") + "</td>" +
             "<td>" + fenceIconHtml(record.check_in_inside_fence) +
               (record.geofence ? " <small>" + esc(record.geofence) + "</small>" : "") +
               (record.punch_outside ? record.punch_outside.split("\n").map(line =>

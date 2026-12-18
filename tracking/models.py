@@ -1044,6 +1044,12 @@ class TrackingSettings(models.Model):
         default=False,
         help_text="Mirror GPS attendance into HR immediately, without manual approval.",
     )
+    block_punch_in_after_missed_out = models.BooleanField(
+        default=False,
+        help_text="Refuse a person's next Punch In while an earlier day was never "
+                  "punched out, until HR fixes that day. Off lets them punch in and "
+                  "marks the old day for HR on the Attendance Map.",
+    )
     SELFIE_OFF, SELFIE_OPTIONAL, SELFIE_MANDATORY = "off", "optional", "mandatory"
     SELFIE_CHOICES = (
         (SELFIE_OFF, "Off - no selfie"),

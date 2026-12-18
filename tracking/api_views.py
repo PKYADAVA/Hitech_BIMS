@@ -81,11 +81,12 @@ _SETTINGS_FIELDS = (
     "default_geofence_radius_m", "distance_unit", "history_retention_days",
     "alerts_enabled", "sms_alerts_enabled",
     "attendance_sync_enabled", "attendance_auto_approve",
-    "selfie_mode",
+    "selfie_mode", "block_punch_in_after_missed_out",
 )
 #: Settings fields that are booleans (re-asserted after the ""->None pass).
 _SETTINGS_BOOLS = ("enabled", "alerts_enabled", "sms_alerts_enabled",
-                   "attendance_sync_enabled", "attendance_auto_approve")
+                   "attendance_sync_enabled", "attendance_auto_approve",
+                   "block_punch_in_after_missed_out")
 
 
 # ------------------------------------------------------------------- helpers
@@ -415,6 +416,7 @@ class TrackingSettingsAPI(View):
             "attendance_sync_enabled": settings_row.attendance_sync_enabled,
             "attendance_auto_approve": settings_row.attendance_auto_approve,
             "selfie_mode": settings_row.selfie_mode,
+            "block_punch_in_after_missed_out": settings_row.block_punch_in_after_missed_out,
         }
 
 

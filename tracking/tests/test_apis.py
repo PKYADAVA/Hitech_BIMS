@@ -165,6 +165,16 @@ class LiveDashboardAPITests(ApiTestCase):
 
 
 class SettingsAPITests(ApiTestCase):
+    def test_missed_punch_out_rule_is_saved(self):
+        url = reverse("api_tracking_settings")
+        _response, data = self.get_json(url)
+        self.assertIs(data["block_punch_in_after_missed_out"], False)
+        response, data = self.post_json(url, {"block_punch_in_after_missed_out": True})
+        self.assertEqual(response.status_code, 200)
+        self.assertIs(data["block_punch_in_after_missed_out"], True)
+        _response, data = self.post_json(url, {"block_punch_in_after_missed_out": False})
+        self.assertIs(data["block_punch_in_after_missed_out"], False)
+
     def test_round_trip_and_secret_handling(self):
         url = reverse("api_tracking_settings")
         _response, data = self.get_json(url)

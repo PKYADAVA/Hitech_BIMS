@@ -2009,6 +2009,16 @@ def forgotten_attendance(employee, running):
             .first())
 
 
+def blocking_forgotten_attendance(employee, running):
+    """The forgotten day that stops a Punch In, only while Tracking Settings
+    says a missed Punch Out blocks the next Punch In."""
+    from tracking.models import TrackingSettings
+
+    if not TrackingSettings.get_solo().block_punch_in_after_missed_out:
+        return None
+    return forgotten_attendance(employee, running)
+
+
 def self_attendance_data(employee):
     """Today, this month and the last seven days for one employee. Shared by
     the web page and the phone."""
@@ -2023,7 +2033,7 @@ def self_attendance_data(employee):
         employee=employee, date=today).first()
     # Surfaced so Check In can be disabled with a reason rather than just
     # bouncing the request — see the matching refusal in _self_attendance_punch.
-    open_prior_day = forgotten_attendance(employee, running)
+    open_prior_day = blocking_forgotten_attendance(employee, running)
     month_records = list(EmployeeGpsAttendance.objects.filter(
         employee=employee, date__gte=month_start, date__lte=today).prefetch_related("breaks"))
     week_records = (EmployeeGpsAttendance.objects.filter(
@@ -2262,12 +2272,11 @@ def _self_attendance_punch(request, event_type):
         if running:
             return JsonResponse({"error": "Already checked in today." if running.date == today
                                  else f"Punch Out of your {running.date:%b %d} shift first."}, status=400)
-        # A day with no checkout is left exactly as it happened rather than
-        # silently carried forward or auto-closed — HR fixes it (the GPS
-        # Attendance admin lets check_out_at be edited), and until then the
-        # next day's check-in is refused rather than let a second open day
-        # pile up on top of the first.
-        open_prior = forgotten_attendance(employee, None)
+        # A day with no checkout is left exactly as it happened, never carried
+        # forward or auto-closed; HR sets the missing Punch Out. Whether it also
+        # stops the next Punch In is a Tracking Setting: when on, a second open
+        # day is refused rather than piled on top of the first.
+        open_prior = blocking_forgotten_attendance(employee, None)
         if open_prior:
             return JsonResponse({
                 "error": f"You never checked out on {open_prior.date.strftime('%b %d')}. "

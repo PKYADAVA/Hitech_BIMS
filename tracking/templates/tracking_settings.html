@@ -130,6 +130,13 @@
             <option value="mandatory">Mandatory</option>
           </select>
         </div>
+        <div class="col-md-3">
+          <label class="form-label">Missed Punch Out</label>
+          <select class="form-select" name="block_punch_in_after_missed_out">
+            <option value="false">Allow next Punch In</option>
+            <option value="true">Block Punch In until HR fixes</option>
+          </select>
+        </div>
         <div class="col-md-4 d-flex align-items-end justify-content-end">
           {% if page_perms.save or page_perms.edit %}
           <button class="btn btn-primary" id="trk-settings-save"><i class="fas fa-save"></i> Save Settings</button>
@@ -345,10 +352,12 @@
     setSelect(settingsForm, "sms_alerts_enabled", data.sms_alerts_enabled);
     setSelect(settingsForm, "attendance_sync_enabled", data.attendance_sync_enabled);
     setSelect(settingsForm, "attendance_auto_approve", data.attendance_auto_approve);
+    setSelect(settingsForm, "block_punch_in_after_missed_out", data.block_punch_in_after_missed_out);
     document.getElementById("trk-google-key-hint").textContent =
       data.has_google_maps_api_key ? "A key is stored — leave blank to keep it." : "";
     ["map_provider","enabled","alerts_enabled","sms_alerts_enabled","distance_unit",
-     "attendance_sync_enabled","attendance_auto_approve","selfie_mode"].forEach(name => {
+     "attendance_sync_enabled","attendance_auto_approve","selfie_mode",
+     "block_punch_in_after_missed_out"].forEach(name => {
       const el = settingsForm.querySelector('[name="' + name + '"]');
       el.dispatchEvent(new Event("change", { bubbles: true }));
     });
@@ -363,7 +372,8 @@
     settingsForm.querySelectorAll("[name]").forEach(input => {
       let value = input.value;
       if (["enabled","alerts_enabled","sms_alerts_enabled",
-           "attendance_sync_enabled","attendance_auto_approve"].includes(input.name)) value = value === "true";
+           "attendance_sync_enabled","attendance_auto_approve",
+           "block_punch_in_after_missed_out"].includes(input.name)) value = value === "true";
       payload[input.name] = value;
     });
     post(URLS.settings, payload).then(({ ok, data }) => {

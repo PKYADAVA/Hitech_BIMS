@@ -86,14 +86,37 @@ class NightShiftTests(TestCase):
             self.assertEqual(answer.status_code, 400)
             self.assertIn(b"Punch Out of your Mar 10 shift first", answer.content)
 
-    def test_past_sixteen_hours_it_is_a_forgotten_punch_out(self):
+    def test_past_sixteen_hours_a_forgotten_punch_out_does_not_lock_the_next_day(self):
+        with self.at(EVENING, 9):
+            self.punch("check_in")
+        with self.at(NEXT, 9):
+            data = self.screen()
+            self.assertEqual((data["can_check_out"], data["can_check_in"], data["blocked"]),
+                             (False, True, ""))
+            # The old shift is too old to close from the phone; HR sets it.
+            self.assertEqual(self.punch("check_out").status_code, 400)
+            self.assertEqual(self.punch("check_in").status_code, 200)
+        self.assertEqual(EmployeeGpsAttendance.objects.filter(check_out_at__isnull=True).count(), 2)
+        self.assertEqual(EmployeeGpsAttendance.objects.get(date=NEXT).check_out_at, None)
+
+    def test_the_setting_can_keep_the_old_block(self):
+        settings = TrackingSettings.get_solo()
+        settings.block_punch_in_after_missed_out = True
+        settings.save()
         with self.at(EVENING, 9):
             self.punch("check_in")
         with self.at(NEXT, 9):
             data = self.screen()
             self.assertEqual((data["can_check_out"], data["can_check_in"]), (False, False))
             self.assertIn("You never checked out on Mar 10", data["blocked"])
-            self.assertEqual(self.punch("check_out").status_code, 400)
+            answer = self.punch("check_in")
+            self.assertEqual(answer.status_code, 400)
+            self.assertIn(b"You never checked out on Mar 10", answer.content)
+            self.client.force_login(self.user)
+            self.assertContains(self.client.get("/self-attendance/"), "Punch Out missed")
+
+    def test_the_setting_is_in_the_tracking_settings_answer(self):
+        self.assertIs(TrackingSettings.get_solo().block_punch_in_after_missed_out, False)
 
     def test_the_web_page_offers_the_punch_out(self):
         with self.at(EVENING, 22, 30):
