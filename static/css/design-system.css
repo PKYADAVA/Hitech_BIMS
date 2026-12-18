@@ -1779,3 +1779,11 @@ body:has(.impersonation-bar) .toastify.on.toastify-top { top: 57px !important; }
 }
 :root:not([data-theme="light"]) .lf-active::after,
 :root[data-theme="dark"] .lf-active::after { color: #fbbf24; }
+
+/* Time worked today, beside the attendance status. */
+.ds-topbar .nav-worked {
+  align-items: center; gap: .3rem; margin-left: .4rem;
+  font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums;
+  color: var(--text-secondary, #475569); white-space: nowrap;
+}
+.ds-topbar .nav-worked i { font-size: .72rem; opacity: .7; }

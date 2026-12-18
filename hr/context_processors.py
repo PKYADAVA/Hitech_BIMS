@@ -44,7 +44,10 @@ def self_attendance_status(request):
 
         from tracking.services import app_tracking
 
-        return {"nav_attendance": record, "nav_open_prior_day": open_prior_day, "nav_status": nav_status,
+        # Time worked so far today with breaks left out, for the bar's live clock.
+        worked_ms = int(record.worked(timezone.now()).total_seconds() * 1000) if record else 0
+
+        return {"nav_worked_ms": worked_ms, "nav_attendance": record, "nav_open_prior_day": open_prior_day, "nav_status": nav_status,
                 "nav_selfie_mode": TrackingSettings.get_solo().selfie_mode,
                 "nav_route_from_app": app_tracking.must_punch_in_on_phone(employee)}
     except Exception:

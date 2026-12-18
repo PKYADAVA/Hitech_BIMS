@@ -1385,6 +1385,25 @@ window.loadOptions = function (select, url, data, options) {
 // a trip to My Attendance. Reading its own status, so it is correct from the
 // very first click even if the page was left open since before midnight.
 // ---------------------------------------------------------------------------
+// The time worked today on the top bar: counted from what the server said when
+// the page loaded (breaks already left out), so the computer's own clock never
+// decides it. Stands still once punched out.
+(function () {
+  const box = document.getElementById('navWorked');
+  if (!box) return;
+  const text = box.querySelector('.nav-worked-time');
+  const base = Number(box.dataset.ms) || 0;
+  const running = box.dataset.running === '1';
+  const loaded = Date.now();
+  function show() {
+    const total = Math.max(Math.floor((base + (running ? Date.now() - loaded : 0)) / 1000), 0);
+    const pad = (n) => String(n).padStart(2, '0');
+    text.textContent = pad(Math.floor(total / 3600)) + ':' + pad(Math.floor(total / 60) % 60) + ':' + pad(total % 60);
+  }
+  show();
+  if (running) setInterval(show, 1000);
+})();
+
 (function () {
   const wrap = document.getElementById('navAttendanceWrap');
   if (!wrap) return;

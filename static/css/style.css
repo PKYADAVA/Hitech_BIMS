@@ -2795,3 +2795,11 @@ i.fa-sign-out-alt    { --nav-icon: #dc2626; }
 .bims-dt-scroll { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .table-responsive.bims-dt-host { overflow: visible; }
 @media print { .bims-dt-scroll { overflow: visible; } }
+
+/* Time worked today, beside the attendance status. */
+.bims-navbar .nav-worked {
+  align-items: center; gap: .3rem; margin-left: .4rem;
+  font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums;
+  color: rgba(255,255,255,0.9); white-space: nowrap;
+}
+.bims-navbar .nav-worked i { font-size: .72rem; opacity: .7; }
