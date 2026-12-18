@@ -137,6 +137,29 @@
             <option value="true">Block Punch In until HR fixes</option>
           </select>
         </div>
+        <div class="col-md-2">
+          <label class="form-label">Auto Punch Out</label>
+          <select class="form-select" name="auto_punch_out_enabled">
+            <option value="false">Off</option>
+            <option value="true">On</option>
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label">Close after (hours)</label>
+          <input type="number" class="form-control" name="auto_punch_out_after_hours" min="4" max="48" step="1">
+        </div>
+        <div class="col-md-2">
+          <label class="form-label">Warn before (minutes)</label>
+          <input type="number" class="form-control" name="auto_punch_out_warn_minutes" min="0" max="240" step="5"
+                 title="Tell the person this long before, and ask if they are still working. 0 closes without asking.">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label">Punch Out time written</label>
+          <select class="form-select" name="auto_punch_out_time">
+            <option value="shift_end">Shift end (hours after Punch In if no shift)</option>
+            <option value="after_hours">Hours after Punch In</option>
+          </select>
+        </div>
         <div class="col-md-4 d-flex align-items-end justify-content-end">
           {% if page_perms.save or page_perms.edit %}
           <button class="btn btn-primary" id="trk-settings-save"><i class="fas fa-save"></i> Save Settings</button>
@@ -343,7 +366,7 @@
     ["map_provider","dashboard_refresh_seconds","offline_after_minutes","idle_after_minutes",
      "late_check_in_time","early_check_out_time","working_start","working_end",
      "default_geofence_radius_m","distance_unit","history_retention_days",
-     "selfie_mode"].forEach(name => {
+     "selfie_mode","auto_punch_out_after_hours","auto_punch_out_time","auto_punch_out_warn_minutes"].forEach(name => {
       const input = settingsForm.querySelector('[name="' + name + '"]');
       if (input) input.value = data[name] == null ? "" : data[name];
     });
@@ -353,11 +376,12 @@
     setSelect(settingsForm, "attendance_sync_enabled", data.attendance_sync_enabled);
     setSelect(settingsForm, "attendance_auto_approve", data.attendance_auto_approve);
     setSelect(settingsForm, "block_punch_in_after_missed_out", data.block_punch_in_after_missed_out);
+    setSelect(settingsForm, "auto_punch_out_enabled", data.auto_punch_out_enabled);
     document.getElementById("trk-google-key-hint").textContent =
       data.has_google_maps_api_key ? "A key is stored — leave blank to keep it." : "";
     ["map_provider","enabled","alerts_enabled","sms_alerts_enabled","distance_unit",
      "attendance_sync_enabled","attendance_auto_approve","selfie_mode",
-     "block_punch_in_after_missed_out"].forEach(name => {
+     "block_punch_in_after_missed_out","auto_punch_out_enabled","auto_punch_out_time"].forEach(name => {
       const el = settingsForm.querySelector('[name="' + name + '"]');
       el.dispatchEvent(new Event("change", { bubbles: true }));
     });
@@ -373,7 +397,7 @@
       let value = input.value;
       if (["enabled","alerts_enabled","sms_alerts_enabled",
            "attendance_sync_enabled","attendance_auto_approve",
-           "block_punch_in_after_missed_out"].includes(input.name)) value = value === "true";
+           "block_punch_in_after_missed_out","auto_punch_out_enabled"].includes(input.name)) value = value === "true";
       payload[input.name] = value;
     });
     post(URLS.settings, payload).then(({ ok, data }) => {

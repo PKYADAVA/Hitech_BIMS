@@ -7,6 +7,7 @@ import { offlineLine, useAttendance, useOnline } from "@/attendance/useAttendanc
 import { PUNCH_IN_COLOUR, PUNCH_NAMES, punchWords, usePunch } from "@/attendance/usePunch";
 import { WorkedTime } from "@/attendance/WorkedTime";
 import { AppIcon } from "@/components/AppIcon";
+import { StillWorkingNotice } from "@/components/StillWorkingNotice";
 import { Card, SectionHeader, withAlpha } from "@/components/ui";
 import { attendanceTone, attendanceWords } from "@/domain/attendanceWords";
 import { makeStyles, radius, spacing, type, useTheme } from "@/theme";
@@ -106,6 +107,8 @@ export function AttendanceCard({ onOpen }: { onOpen: () => void }) {
             <WorkedTime data={data} fetchedAt={query.dataUpdatedAt} style={styles.value} />
           </View>
         </View>
+
+        <StillWorkingNotice data={data} onDone={() => { void refetch(); }} />
 
         {offline ? (
           <View style={styles.route}>

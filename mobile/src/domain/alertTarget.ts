@@ -46,6 +46,11 @@ export function isPunchInPush(data: unknown): boolean {
   return (data as { type?: unknown } | null | undefined)?.type === "punch_in";
 }
 
+/** A push telling the person their open day is about to be closed by itself. */
+export function isStillWorkingPush(data: unknown): boolean {
+  return (data as { type?: unknown } | null | undefined)?.type === "still_working";
+}
+
 /** The alert a tapped push was about, from the data the server sent with it. */
 export function pushedAlertId(data: unknown): number | null {
   const payload = data as { type?: unknown; notification_id?: unknown } | null | undefined;

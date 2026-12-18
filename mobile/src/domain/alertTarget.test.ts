@@ -1,4 +1,4 @@
-import { alertPage, alertRecord, isPunchInPush, pushedAlertId } from "./alertTarget";
+import { alertPage, alertRecord, isPunchInPush, isStillWorkingPush, pushedAlertId } from "./alertTarget";
 import { SearchPage } from "./globalSearch";
 
 const page = (tab: string): SearchPage => ({
@@ -44,4 +44,10 @@ it("knows the notification asking for a punch in", () => {
   expect(isPunchInPush({ type: "punch_in" })).toBe(true);
   expect(isPunchInPush({ type: "alert", notification_id: 3 })).toBe(false);
   expect(isPunchInPush(undefined)).toBe(false);
+});
+
+it("knows the notification asking if the person is still working", () => {
+  expect(isStillWorkingPush({ type: "still_working" })).toBe(true);
+  expect(isStillWorkingPush({ type: "punch_in" })).toBe(false);
+  expect(isStillWorkingPush(null)).toBe(false);
 });

@@ -82,11 +82,13 @@ _SETTINGS_FIELDS = (
     "alerts_enabled", "sms_alerts_enabled",
     "attendance_sync_enabled", "attendance_auto_approve",
     "selfie_mode", "block_punch_in_after_missed_out",
+    "auto_punch_out_enabled", "auto_punch_out_after_hours", "auto_punch_out_time",
+    "auto_punch_out_warn_minutes",
 )
 #: Settings fields that are booleans (re-asserted after the ""->None pass).
 _SETTINGS_BOOLS = ("enabled", "alerts_enabled", "sms_alerts_enabled",
                    "attendance_sync_enabled", "attendance_auto_approve",
-                   "block_punch_in_after_missed_out")
+                   "block_punch_in_after_missed_out", "auto_punch_out_enabled")
 
 
 # ------------------------------------------------------------------- helpers
@@ -417,6 +419,10 @@ class TrackingSettingsAPI(View):
             "attendance_auto_approve": settings_row.attendance_auto_approve,
             "selfie_mode": settings_row.selfie_mode,
             "block_punch_in_after_missed_out": settings_row.block_punch_in_after_missed_out,
+            "auto_punch_out_enabled": settings_row.auto_punch_out_enabled,
+            "auto_punch_out_after_hours": settings_row.auto_punch_out_after_hours,
+            "auto_punch_out_time": settings_row.auto_punch_out_time,
+            "auto_punch_out_warn_minutes": settings_row.auto_punch_out_warn_minutes,
         }
 
 

@@ -8,6 +8,7 @@ import { offlineLine, useAttendance, useOnline } from "@/attendance/useAttendanc
 import { PUNCH_IN_COLOUR, PUNCH_NAMES, punchWords, usePunch } from "@/attendance/usePunch";
 import { WorkedTime } from "@/attendance/WorkedTime";
 import { AppIcon } from "@/components/AppIcon";
+import { StillWorkingNotice } from "@/components/StillWorkingNotice";
 import { describeDay } from "@/components/AttendanceCard";
 import { FormControl } from "@/components/form";
 import { PictureViewer } from "@/components/PictureViewer";
@@ -187,6 +188,7 @@ export function MyAttendanceScreen() {
         ) : null}
       </View>
 
+      <StillWorkingNotice data={data} onDone={() => query.refetch()} />
       {data.blocked ?<Text style={styles.warning}>{punchWords(data.blocked)}</Text> : null}
       {waiting ? (
         <Text style={styles.warning}>

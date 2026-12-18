@@ -131,8 +131,17 @@ def _run() -> dict:
         layer_summary = send_due()
     except Exception:
         logger.exception("layer daily summary via trigger failed")
+    # Forgotten Punch Ins are closed when Tracking Settings says so; off by default.
+    auto_punch_out = None
+    try:
+        from tracking.services.auto_punch_out import close_forgotten
+
+        auto_punch_out = close_forgotten()
+    except Exception:
+        logger.exception("auto punch out via trigger failed")
     return {
         "ok": True,
+        "auto_punch_out": auto_punch_out,
         "layer_summary": layer_summary,
         "scheduled_sent": scheduled,
         "push_receipts": receipts,

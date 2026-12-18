@@ -91,6 +91,8 @@ class MyAttendanceView(V1ViewMixin, APIView):
             },
             "can_check_in": not punched_in and open_day is None,
             "can_check_out": punched_in,
+            # Set when the day is about to be closed by itself; the app asks "still working?".
+            "auto_punch_out": web.auto_punch_out_notice(employee),
             "blocked": (f"You never checked out on {open_day.date.strftime('%b %d')}. "
                         "Contact HR to fix that day before checking in again.") if open_day else "",
             "month": {
@@ -116,11 +118,14 @@ class MyAttendancePunchView(V1ViewMixin, APIView):
     permission_classes = [IsAuthenticated, OwnAttendancePermission]
 
     def post(self, request, event: str):
-        if event not in ("check_in", "check_out"):
+        if event not in ("check_in", "check_out", "still-working"):
             raise NotFound("Unknown action.")
         django_request = request._request
         django_request.user = request.user
-        response = web._self_attendance_punch(django_request, event)
+        if event == "still-working":
+            response = web._still_working(django_request)
+        else:
+            response = web._self_attendance_punch(django_request, event)
         payload = json.loads(response.content or b"{}")
         if response.status_code >= 400:
             raise ValidationError(payload.get("error") or "Could not record your attendance.")

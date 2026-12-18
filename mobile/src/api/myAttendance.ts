@@ -35,6 +35,8 @@ export interface MyAttendance {
   };
   can_check_in: boolean;
   can_check_out: boolean;
+  /** Set when the day is about to be closed by itself; absent from an older server. */
+  auto_punch_out?: { closes_at?: string; closes_display?: string };
   /** Why checking in is refused: a day never checked out. */
   blocked: string;
   month: {
@@ -89,5 +91,12 @@ export async function punch(event: PunchEvent, { photo, ...fields }: Punch) {
   const resp = await http.post<Envelope<{ message: string; time: string; date: string }>>(
     `/hr/my-attendance/${event}`, form,
     { headers: { "Content-Type": Platform.OS === "web" ? undefined : "multipart/form-data" } });
+  return resp.data.data;
+}
+
+/** "I am still working": the automatic Punch Out starts counting again. */
+export async function confirmStillWorking() {
+  const resp = await http.post<Envelope<{ message: string; next_check: string }>>(
+    "/hr/my-attendance/still-working");
   return resp.data.data;
 }

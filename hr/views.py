@@ -2104,6 +2104,7 @@ def self_attendance(request):
         "selfie_mode": TrackingSettings.get_solo().selfie_mode,
         "route_from_app": app_tracking.must_punch_in_on_phone(employee),
         "punch_gate": punch_gate.must_punch_in(request.user),
+        "auto_punch_out": auto_punch_out_notice(employee),
     })
 
 
@@ -2215,6 +2216,48 @@ def _save_punch_photo(employee, event_type, photo_file):
         photo_file,
     )
     return default_storage.url(path)
+
+
+def auto_punch_out_notice(employee):
+    """What the Punch In screen shows when the day is about to be closed by itself.
+    Empty unless Auto Punch Out is on and the person has been told."""
+    from tracking.models import TrackingSettings
+    from tracking.services import auto_punch_out
+
+    rules = TrackingSettings.get_solo()
+    running = running_attendance(employee)
+    if not rules.auto_punch_out_enabled or running is None:
+        return {}
+    at = auto_punch_out.closes_at(running, rules)
+    if at is None:
+        return {}
+    local = timezone.localtime(at)
+    return {"closes_at": at.isoformat(), "closes_display": local.strftime("%I:%M %p")}
+
+
+def _still_working(request):
+    """The person says they are on duty: the automatic Punch Out starts counting again."""
+    from tracking.models import TrackingSettings
+    from tracking.services import auto_punch_out
+
+    if request.method != "POST":
+        return JsonResponse({"error": "POST required."}, status=405)
+    employee = getattr(request.user, "employee", None)
+    if employee is None:
+        return JsonResponse({"error": "Your account has no linked Employee record."}, status=400)
+    running = running_attendance(employee)
+    if running is None:
+        return JsonResponse({"error": "You are not punched in."}, status=400)
+    auto_punch_out.still_working(running)
+    rules = TrackingSettings.get_solo()
+    at = auto_punch_out.due_at(running, rules)
+    return JsonResponse({"message": "Noted. Your day stays open.",
+                         "next_check": timezone.localtime(at).strftime("%I:%M %p")})
+
+
+@login_required
+def self_attendance_still_working(request):
+    return _still_working(request)
 
 
 def _self_attendance_punch(request, event_type):

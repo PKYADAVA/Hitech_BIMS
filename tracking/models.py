@@ -840,6 +840,15 @@ class EmployeeGpsAttendance(models.Model):
         blank=True,
         help_text="One line per punch made away from the person's Punch In places.",
     )
+    auto_close_warned_at = models.DateTimeField(
+        null=True, blank=True,
+        help_text="When the person was told this open day would be closed automatically.",
+    )
+    still_working_at = models.DateTimeField(
+        null=True, blank=True,
+        help_text="When the person last confirmed they were still working; the hours "
+                  "before an automatic Punch Out count from here.",
+    )
     is_late = models.BooleanField(default=False)
     late_by = models.DurationField(null=True, blank=True)
     is_early_exit = models.BooleanField(default=False)
@@ -1049,6 +1058,28 @@ class TrackingSettings(models.Model):
         help_text="Refuse a person's next Punch In while an earlier day was never "
                   "punched out, until HR fixes that day. Off lets them punch in and "
                   "marks the old day for HR on the Attendance Map.",
+    )
+    auto_punch_out_enabled = models.BooleanField(
+        default=False,
+        help_text="Close a Punch In nobody punched out, so a forgotten day never stays open.",
+    )
+    auto_punch_out_after_hours = models.PositiveSmallIntegerField(
+        default=16, validators=[MinValueValidator(4), MaxValueValidator(48)],
+        help_text="How long after a Punch In, with no Punch Out, the day is closed.",
+    )
+    auto_punch_out_warn_minutes = models.PositiveSmallIntegerField(
+        default=30, validators=[MaxValueValidator(240)],
+        help_text="Minutes before the day is closed that the person is told and asked to "
+                  "confirm they are still working. 0 closes it without asking.",
+    )
+    AUTO_AT_SHIFT_END, AUTO_AT_HOURS = "shift_end", "after_hours"
+    AUTO_TIME_CHOICES = (
+        (AUTO_AT_SHIFT_END, "The person's shift end (the hours above if no shift)"),
+        (AUTO_AT_HOURS, "The hours above after Punch In"),
+    )
+    auto_punch_out_time = models.CharField(
+        max_length=12, choices=AUTO_TIME_CHOICES, default=AUTO_AT_SHIFT_END,
+        help_text="The Punch Out time written on the closed day.",
     )
     SELFIE_OFF, SELFIE_OPTIONAL, SELFIE_MANDATORY = "off", "optional", "mandatory"
     SELFIE_CHOICES = (

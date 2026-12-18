@@ -7,7 +7,7 @@ import { fetchAlert, markAlertRead } from "@/api/alerts";
 import { fetchMyAttendance } from "@/api/myAttendance";
 import { isPunchedIn } from "@/attendance/tripGate";
 import { UNREAD_ALERTS_KEY } from "@/components/AlertBell";
-import { isPunchInPush, pushedAlertId } from "@/domain/alertTarget";
+import { isPunchInPush, isStillWorkingPush, pushedAlertId } from "@/domain/alertTarget";
 import { openAlert } from "@/navigation/openAlert";
 import { usePages } from "@/navigation/usePages";
 import { queryClient } from "@/query/queryClient";
@@ -42,7 +42,8 @@ export function PushTapHandler() {
     const request = response?.notification.request;
     const id = pushedAlertId(request?.content.data);
     const punch = isPunchInPush(request?.content.data);
-    if (!request || (!id && !punch) || !ready) return;
+    const stillWorking = isStillWorkingPush(request?.content.data);
+    if (!request || (!id && !punch && !stillWorking) || !ready) return;
     const tap = `${request.identifier}:${id ?? "punch"}`;
     if (handled.current === tap) return;
     handled.current = tap;
@@ -50,6 +51,11 @@ export function PushTapHandler() {
     void Notifications.clearLastNotificationResponseAsync();
 
     void (async () => {
+      if (stillWorking) {
+        // The day is still open, so the screen with the "Still working" button is the answer.
+        navigation.navigate("HrModule", { screen: "MyAttendance" });
+        return;
+      }
       if (!id) {
         // With no signal nothing is known, and the screen itself says what is possible.
         const today = await fetchMyAttendance().catch(() => undefined);
