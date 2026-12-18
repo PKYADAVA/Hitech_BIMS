@@ -114,7 +114,7 @@ class WebScreenAccessTests(TestCase):
         self.assertEqual(row["url_name"], "tracking_reports")
         self.assertEqual(row["module"], "hr")
         self.assertEqual(row["section"], "Employee Trip And Route")
-        self.assertEqual(row["title"], "Tracking Reports")
+        self.assertEqual(row["title"], "Travelling/Route Reports")
 
     def test_a_member_gets_only_the_pages_the_matrix_lets_them_view(self):
         self.grant("tracking_reports", "daily_entry_list")

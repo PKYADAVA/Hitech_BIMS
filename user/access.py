@@ -580,7 +580,7 @@ MODULE_REGISTRY = [
                     ("tracking_routes", "Route History", (
                         "api_tracking_route",
                     )),
-                    ("tracking_reports", "Tracking Reports", (
+                    ("tracking_reports", "Travelling/Route Reports", (
                         "api_tracking_reports",
                     )),
                     ("tracking_geofences", "Geofences", (

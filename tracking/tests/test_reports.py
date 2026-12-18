@@ -197,5 +197,5 @@ class ReportsApiTests(TestCase):
 
     def test_page_renders(self):
         response = self.client.get(reverse("tracking_reports"))
-        self.assertContains(response, "Tracking Reports")
+        self.assertContains(response, "Travelling/Route Reports")
         self.assertContains(response, "Monthly Summary")
