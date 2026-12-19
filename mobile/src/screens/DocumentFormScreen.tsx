@@ -619,7 +619,13 @@ export function DocumentFormScreen({ route, navigation }: Props) {
     });
   const removeItem = (idx: number) => setItems((prev) => prev.filter((_, i) => i !== idx));
 
+  // Set the instant Save is pressed, before React has drawn the greyed-out
+  // button. A second tap in that gap used to start a second save with a fresh
+  // idempotency key, and the server filed the entry twice.
+  const saveLock = React.useRef(false);
+
   const onSave = async () => {
+    if (saveLock.current) return;
     setFormError(null);
     // Header required checks.
     for (const f of doc.header) {
@@ -644,6 +650,8 @@ export function DocumentFormScreen({ route, navigation }: Props) {
       }
     }
 
+    saveLock.current = true;
+    let keepLocked = false;
     setSaving(true);
     try {
       // The payload above is exactly what the module's own save replays when
@@ -663,6 +671,10 @@ export function DocumentFormScreen({ route, navigation }: Props) {
           : { label: doc.title, method: "POST",
               path: doc.savePath, body: { fields: payload } });
       queryClient.invalidateQueries({ queryKey: ["list", config.path] });
+      // Saved: the button stays dead while the screen closes, so a late tap
+      // cannot file it again. Released after a moment in case it stays open.
+      keepLocked = true;
+      setTimeout(() => { saveLock.current = false; }, 3000);
       if (written.queued) {
         await notify("Saved on this phone",
           `No signal — this ${doc.title.toLowerCase()} is waiting to send, ` +
@@ -673,6 +685,7 @@ export function DocumentFormScreen({ route, navigation }: Props) {
       if (e instanceof ApiError) setFormError(e.message || "Could not save.");
       else setFormError((e as Error)?.message ?? "Something went wrong.");
     } finally {
+      if (!keepLocked) saveLock.current = false;
       setSaving(false);
     }
   };

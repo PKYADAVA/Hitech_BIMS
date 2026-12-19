@@ -29,6 +29,7 @@ jest.mock("./files", () => ({
 import { onlineManager } from "@tanstack/react-query";
 
 import { http } from "@/api/client";
+import { clearHeld } from "@/api/singleFlight";
 import { resetDatabase } from "./db";
 import { runSync, retryEntry, resolveConflict, discardEntry, humanError } from "./engine";
 import { nextOfflineNumber } from "./identity";
@@ -42,13 +43,17 @@ const post = http.post as jest.Mock;
 const failure = (status?: number, extra: Record<string, unknown> = {}) =>
   Object.assign(new Error("failed"), { status, ...extra });
 
+// Each call is a different entry: saving the same thing twice in a row is one
+// entry (see api/singleFlight.ts), and these tests are about several.
+let entryNo = 0;
 const save = (over: Partial<Parameters<typeof saveOffline>[0]> = {}) =>
   saveOffline({
     type: "mortality", label: "Mortality", method: "POST",
-    path: "/broiler/daily-entries/", body: { fields: { mortality: 3 } }, ...over,
+    path: "/broiler/daily-entries/", body: { fields: { mortality: 3, entry: (entryNo += 1) } }, ...over,
   });
 
 beforeEach(async () => {
+  clearHeld();
   jest.clearAllMocks();
   await resetDatabase();
   onlineManager.setOnline(true);
@@ -61,6 +66,20 @@ describe("saving", () => {
     const result = await save();
     expect(result).toEqual({ queued: false, data: { id: 42 } });
     expect(await listEntries()).toHaveLength(0);
+  });
+
+  it("files a double tap once, online or off", async () => {
+    // The button greys out only after it is redrawn; a second tap in between
+    // used to be a second entry under a second key.
+    const entry = { type: "stock_transfer", label: "Stock Transfer", method: "POST" as const,
+      path: "/inventory/stock-transfers/save", body: { fields: { rows: [{ qty: 5 }] } } };
+    await Promise.all([saveOffline(entry), saveOffline(entry)]);
+    expect(post).toHaveBeenCalledTimes(1);
+
+    onlineManager.setOnline(false);
+    const again = { ...entry, body: { fields: { rows: [{ qty: 6 }] } } };
+    await Promise.all([saveOffline(again), saveOffline(again)]);
+    expect(await listEntries()).toHaveLength(1);
   });
 
   it("keeps it when there is none", async () => {

@@ -2,6 +2,7 @@ import { onlineManager } from "@tanstack/react-query";
 import { Platform } from "react-native";
 
 import { http } from "@/api/client";
+import { shareOnce } from "@/api/singleFlight";
 import { EVIDENCE_HEADER, FileEvidence, buildEvidenceHeader } from "./evidence";
 import { fingerprint, persistForOffline } from "./files";
 import { currentDeviceId, newLocalId, nextOfflineNumber } from "./identity";
@@ -108,7 +109,16 @@ function isUnreachable(error: unknown): boolean {
  * still looking at the form; filing an invalid entry for later would tell them
  * it worked and surface the failure hours afterwards, out of context.
  */
-export async function saveOffline(spec: SaveSpec): Promise<SaveResult> {
+export function saveOffline(spec: SaveSpec): Promise<SaveResult> {
+  // The same entry pressed twice is one entry — see api/singleFlight.ts. Keyed
+  // here as well as under the http client because a save with photos is a form
+  // upload, whose body cannot be compared down there.
+  const key = JSON.stringify([spec.method, spec.path, spec.body?.fields ?? null,
+    (spec.body?.files ?? []).map((f) => f.uri)]);
+  return shareOnce(`save ${key}`, () => saveOnce(spec));
+}
+
+async function saveOnce(spec: SaveSpec): Promise<SaveResult> {
   const localId = await newLocalId();
   const ref = `tmp:${localId}`;
 

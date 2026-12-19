@@ -9,6 +9,7 @@ import { API_BASE_URL, REQUEST_TIMEOUT_MS } from "@/config";
 import { reportApiFailure, reportSlowRequest } from "@/monitoring";
 import { phoneHeaders } from "./phone";
 import { sessionRejected } from "./session";
+import { defaultAdapter, singleFlight } from "./singleFlight";
 import { tokenStore } from "./tokenStore";
 import { ApiError, ApiErrorBody, Envelope, LoginResult } from "./types";
 
@@ -27,6 +28,8 @@ export const http: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
   timeout: REQUEST_TIMEOUT_MS,
   headers: { "Content-Type": "application/json" },
+  // Identical writes go out once: see singleFlight.ts.
+  adapter: singleFlight(defaultAdapter()),
 });
 
 // --- session-expiry callback (registered by the auth store) --------------- //
