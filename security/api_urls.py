@@ -19,6 +19,7 @@ urlpatterns = [
     path("sessions", api.SessionListView.as_view(), name="sessions"),
     path("sessions/export", api.SessionExportView.as_view(), name="session-export"),
     path("sessions/revoke", api.SessionRevokeView.as_view(), name="session-revoke"),
+    path("sessions/punch-out", api.SessionPunchOutView.as_view(), name="session-punch-out"),
     path("sessions/revoke-all", api.SessionRevokeAllView.as_view(), name="session-revoke-all"),
     path("signin-rules", api.RuleListView.as_view(), name="rules"),
     path("signin-rules/<int:user_id>", api.RuleDetailView.as_view(), name="rule"),

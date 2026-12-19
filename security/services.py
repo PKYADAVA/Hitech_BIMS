@@ -41,6 +41,7 @@ MESSAGES = {
     "pending": "This device is waiting for an administrator to approve it.",
     "blocked": "This device is blocked. Ask your administrator.",
     "revoked": "Access from this device was removed. Ask your administrator.",
+    "revoked_retry": "Access from this device was removed. Sign in again to ask for approval.",
     "untrusted": "Only trusted devices may sign in. Ask your administrator to trust this one.",
     "limit": "You are already signed up on the most phones allowed. Ask your administrator.",
     "signed_out": "You were signed out by the administrator.",
@@ -301,6 +302,12 @@ def _attach(session, client: Client, rules) -> str:
     return code
 
 
+def _removed(rules) -> str:
+    """What a phone is told when its registration was taken away while it was signed in: to ask again
+    when policy lets it, otherwise to ask the administrator."""
+    return "revoked_retry" if rules.allow_device_reregistration else "revoked"
+
+
 def check(session, client: Client | None = None) -> str:
     """"" while the session is good, else the code for why not. Also notes that it was used."""
     if session.session_status == Session.Status.EXPIRED:
@@ -309,7 +316,7 @@ def check(session, client: Client | None = None) -> str:
         # Say why when it was the device that was shut out, not only that it was signed out.
         shut = session.device.device_status if session.device else ""
         if session.session_status == Session.Status.REVOKED:
-            return {"blocked": "blocked", "revoked": "revoked"}.get(shut, "signed_out")
+            return {"blocked": "blocked", "revoked": _removed(policies.load())}.get(shut, "signed_out")
         return "signed_out"
 
     rules = policies.load()
@@ -332,7 +339,7 @@ def check(session, client: Client | None = None) -> str:
     if device is not None and device.device_status != Device.Status.APPROVED:
         status = device.device_status
         if not (status == Device.Status.PENDING and _exempt(session.user, rules)):
-            return {"pending": "pending", "blocked": "blocked"}.get(status, "revoked")
+            return {"pending": "pending", "blocked": "blocked"}.get(status, _removed(rules))
 
     rule = getattr(session.user, "security_rule", None)
     if rule is not None and not rule.is_enabled:

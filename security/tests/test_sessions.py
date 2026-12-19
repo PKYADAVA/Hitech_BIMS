@@ -304,6 +304,10 @@ class ShutOutReasonTests(Base):
         phone.sign_in()
         self.data(self.admin().post("security/devices/revoke", {"device_id": self.device().pk}))
         refused = phone.renew()
+        # Re-registration is on unless policy turns it off: told to ask again.
+        self.assertEqual((refused.status_code, why(refused)), (403, MESSAGES["revoked_retry"]))
+        self.policy(allow_device_reregistration=False)
+        refused = phone.renew()
         self.assertEqual((refused.status_code, why(refused)), (403, MESSAGES["revoked"]))
 
     def test_the_phone_being_used_is_marked(self):

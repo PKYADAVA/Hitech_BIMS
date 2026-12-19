@@ -256,13 +256,23 @@ def _int(value):
 # ---------------------------------------------------------------- sessions
 
 
+def _on_duty(employees, sessions):
+    """The user ids, among these sessions' people, who are punched in right now."""
+    from hr.views import running_attendance
+
+    return {s.user_id for s in sessions
+            if s.session_status == Session.Status.ACTIVE and s.user_id in employees
+            and running_attendance(employees[s.user_id]) is not None}
+
+
 def session_rows(sessions, current=None):
     employees = _employees([s.user_id for s in sessions])
+    on_duty = _on_duty(employees, sessions)
     rows = []
     for s in sessions:
         d = s.device
         rows.append({
-            "id": s.pk, **_who(s.user, employees),
+            "id": s.pk, **_who(s.user, employees), "on_duty": s.user_id in on_duty,
             "device_id": s.device_id,
             "device_name": d.device_name if d else "", "device_model": d.device_model if d else "",
             "device_uuid": d.device_uuid if d else "",
@@ -388,6 +398,40 @@ class SessionRevokeView(SecurityView):
             sessions, by=request.user, ip=self.ip,
             reason="Signed out by an administrator" if others else "Signed out from another device")
         return Response({"revoked": ended})
+
+
+class SessionPunchOutView(SecurityView):
+    """Punch a person out from Signed-in Devices, beside signing them out.
+
+    For the person who left a session open and went home without the Punch Out
+    button. Held to the same right as signing a session out. The attendance day
+    carries no note; the security audit log records who did it."""
+
+    needs = {"POST": ["sessions.logout"]}
+
+    def post(self, request):
+        from hr.views import running_attendance
+        from tracking.dtos import AttendanceEvent
+        from tracking.services.attendance_service import AttendanceIntegrationService
+
+        target = User.objects.filter(pk=_int(self.body().get("user_id"))).first()
+        if target is None:
+            raise NotFound("No such user.")
+        _guard(request, target)
+        employee = getattr(target, "employee", None)
+        if employee is None:
+            raise ValidationError({"user_id": ["This account has no Employee record."]})
+        running = running_attendance(employee)
+        if running is None:
+            raise ValidationError({"user_id": ["This person is not punched in."]})
+        AttendanceIntegrationService().apply_event(
+            employee, None,
+            AttendanceEvent(external_employee_id=str(employee.pk), event="check_out",
+                            occurred_at=timezone.now()),
+            own_punch=True, day=running.date)
+        services.audit("punch_out", by=request.user, user=target, old=f"Punched in {running.date:%d-%m-%Y}",
+                       new="Punched out", ip=self.ip)
+        return Response({"punched_out": True})
 
 
 class SessionRevokeAllView(SecurityView):

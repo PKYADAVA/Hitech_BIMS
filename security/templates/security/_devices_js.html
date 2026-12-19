@@ -44,6 +44,10 @@
     if (r.status === 'active' && can('sessions.logout') && !r.current) {
       items.unshift(`<li><button type="button" class="dropdown-item text-danger" data-act="signout" data-session="${r.id}">Sign Out</button></li>`);
     }
+    // Beside Sign Out: for the person who is still punched in and has left.
+    if (r.on_duty && can('sessions.logout') && !r.current) {
+      items.unshift(`<li><button type="button" class="dropdown-item text-danger" data-act="punchout" data-user="${r.user_id}" data-name="${esc(r.employee || r.username)}">Punch Out</button></li>`);
+    }
     const check = r.status === 'active' && !r.current && can('sessions.logout')
       ? `<input type="checkbox" class="form-check-input sel" value="${r.id}" aria-label="Select ${esc(r.username)}">` : '';
     return `<tr>${td('Select', check)}
@@ -145,6 +149,12 @@
     if (action === 'signout') {
       if (await Sec.confirm('Sign out', 'This person will have to sign in again on that device.')) {
         run(Sec.call('sessions/revoke', 'POST', {session_ids: [Number(button.dataset.session)]}), 'Signed out.');
+      }
+      return;
+    }
+    if (action === 'punchout') {
+      if (await Sec.confirm('Punch Out', `Punch ${button.dataset.name} out now? Their day is closed at this moment.`)) {
+        run(Sec.call('sessions/punch-out', 'POST', {user_id: Number(button.dataset.user)}), 'Punched out.');
       }
       return;
     }
