@@ -17,6 +17,23 @@ import { makeStyles, spacing, type } from "@/theme";
  * build cannot take a push). It is a notice, not a gate: the cross hides it for
  * this run of the app, and it clears by itself once notifications are allowed.
  */
+/** The phone's notification page for this app, not the long general app page: one screen to the switch. */
+async function openNotificationSettings(): Promise<void> {
+  if (Platform.OS === "android") {
+    try {
+      const Application = await import("expo-application");
+      const IntentLauncher = await import("expo-intent-launcher");
+      await IntentLauncher.startActivityAsync("android.settings.APP_NOTIFICATION_SETTINGS", {
+        extra: { "android.provider.extra.APP_PACKAGE": Application.applicationId },
+      });
+      return;
+    } catch {
+      // An older phone without that page: the app's general settings still reach it.
+    }
+  }
+  await Linking.openSettings();
+}
+
 export function NotificationNotice() {
   const signedIn = useAuthStore((s) => s.status === "signedIn");
   const active = signedIn && Device.isDevice && Platform.OS !== "web";
@@ -60,7 +77,7 @@ export function NotificationNotice() {
       // as the app being put away and trip the App Lock.
       await withPrivilegedUI(async () => {
         if (need === "ask") await Notifications.requestPermissionsAsync();
-        else await Linking.openSettings();
+        else await openNotificationSettings();
       });
     } catch {
       // Declined or cancelled: the notice stays.

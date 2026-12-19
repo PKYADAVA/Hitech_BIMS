@@ -68,6 +68,9 @@ import { SecurityPolicyScreen } from "@/screens/SecurityPolicyScreen";
 import { SecurityRulesScreen } from "@/screens/SecurityRulesScreen";
 import { FarmPlannerScreen } from "@/screens/FarmPlannerScreen";
 import { FarmRouteScreen } from "@/screens/FarmRouteScreen";
+import { RouteHistoryScreen } from "@/screens/RouteHistoryScreen";
+import { RouteReportsScreen } from "@/screens/RouteReportsScreen";
+import { VisitAnalyticsScreen } from "@/screens/VisitAnalyticsScreen";
 import { NotificationsScreen } from "@/screens/NotificationsScreen";
 import { ReportScreen } from "@/screens/ReportScreen";
 import { ReportWebViewScreen } from "@/screens/ReportWebViewScreen";
@@ -172,6 +175,9 @@ const TabbedMarkAttendanceScreen = withSectionTabs(MarkAttendanceScreen);
 const TabbedPettyExpenseListScreen = withSectionTabs(PettyExpenseListScreen);
 const TabbedVoucherListScreen = withSectionTabs(VoucherListScreen);
 const TabbedFarmPlannerScreen = withSectionTabs(FarmPlannerScreen);
+const TabbedRouteHistoryScreen = withSectionTabs(RouteHistoryScreen);
+const TabbedRouteReportsScreen = withSectionTabs(RouteReportsScreen);
+const TabbedVisitAnalyticsScreen = withSectionTabs(VisitAnalyticsScreen);
 const TabbedTransferChargeListScreen = withSectionTabs(TransferChargeListScreen);
 const TabbedSmsTransactionScreen = withSectionTabs(SmsTransactionScreen);
 const TabbedSmsHistoryScreen = withSectionTabs(SmsHistoryScreen);
@@ -276,6 +282,12 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
         options={{ title: "Petty Expenses" }} />
       <ModuleStack.Screen name="FarmPlanner" component={TabbedFarmPlannerScreen}
         options={{ title: "Map & Route Planner" }} />
+      <ModuleStack.Screen name="RouteHistory" component={TabbedRouteHistoryScreen}
+        options={{ title: "Route History" }} />
+      <ModuleStack.Screen name="RouteReports" component={TabbedRouteReportsScreen}
+        options={{ title: "Route & Visit Reports" }} />
+      <ModuleStack.Screen name="VisitAnalytics" component={TabbedVisitAnalyticsScreen}
+        options={{ title: "Visit Analytics" }} />
       <ModuleStack.Screen name="VoucherList" component={TabbedVoucherListScreen}
         options={{ title: "Journal Vouchers" }} />
       <ModuleStack.Screen name="VoucherDetail" component={VoucherDetailScreen}

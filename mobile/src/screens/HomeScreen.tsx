@@ -31,6 +31,7 @@ import { describeTodayTrip } from "@/domain/todayTrip";
 import { useAuthStore } from "@/store/authStore";
 import { RESOURCE_TABS } from "@/api/permissions";
 import { usePermissionsStore } from "@/store/permissionsStore";
+import { NotificationNotice } from "@/components/NotificationNotice";
 
 /** The Mobile Access tab behind the trip register, taken from the one map that
  *  already pairs screens with tabs rather than spelled out a second time. */
@@ -442,6 +443,9 @@ function HomeContent({ navigation }: Props) {
         user={user}
         onProfile={() => navigation.navigate("Profile" as any)}
       />
+      {/* Under the top bar, not above the navigator: with the app drawn edge to edge, a bar at the
+          very top of the window sits under the phone's status bar. */}
+      <NotificationNotice />
       <ScrollView
         {...scrollProps}
         // With the Field Team search open, the first tap on Clear or a name must reach it

@@ -192,6 +192,7 @@ export const REPORT_TABS: Record<string, string> = {
   "transfer-charges": "transfer_charges_report",
   "petty-expense": "petty_expense_report",
   "petty-cash": "petty_cash_statement",
+  "farm-visit-analytics": "visit_analytics",
   "team-attendance": "team_attendance",
   "daily-attendance": "daily_attendance",
   "attendance-register": "hr_attendance_report",

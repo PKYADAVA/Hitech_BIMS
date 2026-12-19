@@ -9,7 +9,6 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { LocationGate } from "@/components/LocationGate";
 import { SelfieCamera } from "@/components/SelfieCamera";
 import { LockGate } from "@/components/LockGate";
-import { NotificationNotice } from "@/components/NotificationNotice";
 import { OfflineBar } from "@/components/OfflineBar";
 import { OtaGate } from "@/components/OtaGate";
 import { UpdateGate } from "@/components/UpdateGate";
@@ -125,7 +124,6 @@ export default function App() {
             {/* Above the navigator, so it is on every screen: cached data
                 looks exactly like live data, and that is worth saying. */}
             <OfflineBar />
-            <NotificationNotice />
             <UpdateGate />
             <OtaGate />
             <LocationGate />

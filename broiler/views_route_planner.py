@@ -405,24 +405,27 @@ def _route_for(user, route_id):
     return route
 
 
-@login_required
-def route_history(request):
-    """Broiler > Utilities > Route History — the rounds that have been saved."""
+def history_routes(user, params):
+    """Saved rounds this user may see, narrowed by Route History's filters.
+
+    One query for the web page and the phone's screen, so the two cannot list
+    different rounds. Returns ``(routes, branch_id, supervisor_id, status,
+    from_date, to_date)``; the ids are 0 when not asked for."""
     routes = (FarmRoute.objects.select_related("branch", "supervisor", "trip",
                                                "created_by")
               .prefetch_related("stops"))
-    allowed = set(branches_for(request.user, Branch.objects.all())
+    allowed = set(branches_for(user, Branch.objects.all())
                   .values_list("id", flat=True))
     routes = routes.filter(Q(branch__isnull=True) | Q(branch_id__in=allowed))
     # And by the farms on the round, which a farm limit is about.
-    routes = records_in_reach(request.user, routes)
+    routes = records_in_reach(user, routes)
     routes = routes.filter(is_template=False)
 
-    branch_id = _int(request.GET.get("branch"))
-    supervisor_id = _int(request.GET.get("supervisor"))
-    status = (request.GET.get("status") or "").strip()
-    from_date = (request.GET.get("from_date") or "").strip()
-    to_date = (request.GET.get("to_date") or "").strip()
+    branch_id = _int(params.get("branch"))
+    supervisor_id = _int(params.get("supervisor"))
+    status = (params.get("status") or "").strip()
+    from_date = (params.get("from_date") or "").strip()
+    to_date = (params.get("to_date") or "").strip()
     if branch_id:
         routes = routes.filter(branch_id=branch_id)
     if supervisor_id:
@@ -433,6 +436,14 @@ def route_history(request):
         routes = routes.filter(date__gte=date_from_query(from_date))
     if to_date:
         routes = routes.filter(date__lte=date_from_query(to_date))
+    return routes, branch_id, supervisor_id, status, from_date, to_date
+
+
+@login_required
+def route_history(request):
+    """Broiler > Utilities > Route History — the rounds that have been saved."""
+    routes, branch_id, supervisor_id, status, from_date, to_date = history_routes(
+        request.user, request.GET)
 
     return render(request, "farm_route_history.html", {
         "active_tab": "route_history",

@@ -48,7 +48,7 @@ export function FarmPlannerScreen() {
   const queryClient = useQueryClient();
 
   const [filters, setFilters] = useState<PlannerFilters>(NO_FILTERS);
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(true);
   const [mode, setMode] = useState("distance");
   const [picking, setPicking] = useState<Picking | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
