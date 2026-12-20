@@ -95,6 +95,17 @@ const touch = (d: LiftingDraft, now: string, over: Partial<LiftingDraft>): Lifti
 export const isLocked = (d: LiftingDraft): boolean =>
   d.queued || d.status === "posted" || d.status === "cancelled";
 
+/**
+ * Whether the phone's saved copy of a challan should be replaced by the server's when it is opened.
+ *
+ * Only for one that is finished (posted or cancelled) and not waiting in the sync queue: nothing on
+ * the phone can still be newer than the server's copy of it, and an older copy of the app saved it
+ * without the checklist, signatures and remarks. An open lifting is never replaced — the phone's copy
+ * may hold weighments the server has not seen.
+ */
+export const staleFinishedCopy = (d: LiftingDraft): boolean =>
+  !d.queued && (d.status === "posted" || d.status === "cancelled") && d.serverId != null;
+
 /** The supervisor's display name, whichever way they were chosen. */
 export const supervisorName = (d: LiftingDraft): string =>
   d.header.supervisor === OTHER ? d.header.supervisorOther.trim() : d.labels.supervisor;

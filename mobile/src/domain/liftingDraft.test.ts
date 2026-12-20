@@ -1,7 +1,7 @@
 import { CHECKLIST } from "./lifting";
 import {
   addWeighment, canConfirm, deleteWeighment, draftTotals, editWeighment, hasPendingWork, isLocked,
-  newDraft, patchDraft, unsyncedRows,
+  newDraft, patchDraft, staleFinishedCopy, unsyncedRows,
 } from "./liftingDraft";
 
 const T0 = "2026-12-20T05:00:00.000Z";
@@ -77,5 +77,21 @@ describe("a lifting on the phone", () => {
     expect(isLocked(fresh())).toBe(false);
     expect(isLocked(patchDraft(fresh(), { queued: true }, T1))).toBe(true);
     expect(isLocked(patchDraft(fresh(), { status: "posted" }, T1))).toBe(true);
+  });
+});
+
+describe("staleFinishedCopy", () => {
+  const base = newDraft("u-1", "2026-12-20", "2026-12-20T10:00:00Z");
+  it("is true for a posted or cancelled copy the server holds", () => {
+    expect(staleFinishedCopy({ ...base, status: "posted", serverId: 5 })).toBe(true);
+    expect(staleFinishedCopy({ ...base, status: "cancelled", serverId: 5 })).toBe(true);
+  });
+  it("is false for an open lifting, whatever else is true — it may hold rows the server has not seen", () => {
+    expect(staleFinishedCopy({ ...base, status: "in_progress", serverId: 5 })).toBe(false);
+    expect(staleFinishedCopy({ ...base, status: "draft", serverId: 5 })).toBe(false);
+  });
+  it("is false for one waiting in the sync queue, or one the server never heard of", () => {
+    expect(staleFinishedCopy({ ...base, status: "posted", serverId: 5, queued: true })).toBe(false);
+    expect(staleFinishedCopy({ ...base, status: "posted", serverId: null })).toBe(false);
   });
 });

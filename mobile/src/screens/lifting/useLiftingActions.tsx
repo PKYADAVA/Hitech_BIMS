@@ -33,7 +33,8 @@ export function useLiftingActions(navigation: Nav, refresh: () => Promise<void> 
     delete: can("ready-bird-lifting", "broiler", "delete"),
   };
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [reopening, setReopening] = useState<LiftItem | null>(null);
+  // The lifting a written reason is being asked for, and what for.
+  const [asking, setAsking] = useState<{ item: LiftItem; what: "reopen" | "cancel" } | null>(null);
 
   const open = (item: LiftItem) => {
     if (item.waiting) return navigation.navigate("LiftingWizard", { uuid: item.uuid });
@@ -52,14 +53,8 @@ export function useLiftingActions(navigation: Nav, refresh: () => Promise<void> 
     });
   };
 
-  const cancelIt = async (item: LiftItem) => {
-    const yes = await confirm({
-      title: "Cancel this lifting?",
-      message: `${item.challanNo} is closed with no birds taken off the batch, and cannot be reopened.`,
-      confirmLabel: "Cancel Lifting", cancelLabel: "Keep it", destructive: true,
-    });
-    if (!yes) return;
-    if (item.serverId) await cancelOnServer(item.serverId, "Cancelled from the phone");
+  const cancelIt = async (item: LiftItem, reason: string) => {
+    if (item.serverId) await cancelOnServer(item.serverId, reason);
     const mine = item.uuid ? await loadDraft(item.uuid) : null;
     if (mine) await saveDraft(patchDraft(mine, { status: "cancelled" }, new Date().toISOString()));
   };
@@ -112,29 +107,34 @@ export function useLiftingActions(navigation: Nav, refresh: () => Promise<void> 
                  onPress: () => void run(item, "print", () => printIt(item)) };
       case "reopen":
         return { key: a.key, label: a.label, icon: "lock-open-variant-outline", tone: "warning", busy,
-                 onPress: () => setReopening(item) };
+                 onPress: () => setAsking({ item, what: "reopen" }) };
       case "cancel":
         return { key: a.key, label: a.label, icon: "cancel", tone: "warning", busy,
-                 onPress: () => void run(item, "cancel", () => cancelIt(item)) };
+                 onPress: () => setAsking({ item, what: "cancel" }) };
       default:
         return { key: a.key, label: a.label, icon: "trash-can-outline", tone: "danger", busy,
                  onPress: () => void run(item, "delete", () => deleteIt(item)) };
     }
   });
 
+  const item = asking?.item;
+  const cancelling = asking?.what === "cancel";
   const modal = (
     <ReasonModal
-      open={!!reopening}
-      title="Reopen posted challan"
-      message={reopening
-        ? `${reopening.challanNo}: its ${reopening.birds.toLocaleString("en-IN")} birds go back to the flock until it is posted again.`
-        : undefined}
-      confirmLabel="Reopen"
-      onClose={() => setReopening(null)}
+      open={!!asking}
+      title={cancelling ? "Cancel this lifting" : "Reopen posted challan"}
+      message={!item ? undefined : cancelling
+        ? `${item.challanNo} is closed with no birds taken off the batch, and cannot be reopened.`
+        : `${item.challanNo}: its ${item.birds.toLocaleString("en-IN")} birds go back to the flock until it is posted again.`}
+      confirmLabel={cancelling ? "Cancel Lifting" : "Reopen"}
+      danger={cancelling}
+      onClose={() => setAsking(null)}
       onSubmit={(reason) => {
-        const item = reopening;
-        setReopening(null);
-        if (item) void run(item, "reopen", () => reopenIt(item, reason));
+        const picked = asking;
+        setAsking(null);
+        if (!picked) return;
+        if (picked.what === "cancel") void run(picked.item, "cancel", () => cancelIt(picked.item, reason));
+        else void run(picked.item, "reopen", () => reopenIt(picked.item, reason));
       }}
     />
   );

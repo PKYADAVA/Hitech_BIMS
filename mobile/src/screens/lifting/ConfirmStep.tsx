@@ -11,6 +11,7 @@ import {
 import { isLocked, LiftingDraft, patchDraft, supervisorName } from "@/domain/liftingDraft";
 import { makeStyles, radius, shadow, spacing, type, useTheme } from "@/theme";
 import { formatDateTime } from "@/utils/format";
+import { ChallanRecord } from "./ChallanRecord";
 import { Fact, Figure, GREEN, GREEN_LIGHT, LiftSection, Pair } from "./LiftingUi";
 
 type Update = (f: (d: LiftingDraft) => LiftingDraft) => Promise<LiftingDraft | null>;
@@ -173,6 +174,8 @@ export function ConfirmStep({ draft, update, posting, problem, onPost }: {
                      editable={!locked} multiline placeholder="Anything the office should know"
                      placeholderTextColor={colors.textFaint} style={styles.remarks} />
         </LiftSection>
+
+        <ChallanRecord serverId={draft.serverId} />
 
         {problem ? <Text style={styles.problem}>{problem}</Text> : null}
       </ScrollView>

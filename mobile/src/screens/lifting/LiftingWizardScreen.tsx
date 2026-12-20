@@ -68,16 +68,12 @@ export function LiftingWizardScreen({ route, navigation }: Props) {
   }, [draft]);
 
   /** Close the lifting for good: no birds leave the flock, and it can no longer be changed or posted. */
-  const cancelLift = async () => {
+  const [cancelAsk, setCancelAsk] = useState(false);
+  const cancelLift = async (reason: string) => {
     if (!draft || isLocked(draft)) return;
-    const yes = await confirm({
-      title: "Cancel this lifting?",
-      message: "It is closed with no birds taken off the batch, and cannot be reopened.",
-      confirmLabel: "Cancel Lifting", cancelLabel: "Keep it", destructive: true,
-    });
-    if (!yes) return;
+    setCancelAsk(false);
     try {
-      await cancelLifting(draft, "Cancelled from the phone");
+      await cancelLifting(draft, reason);
       await update((d) => patchDraft(d, { status: "cancelled" }, new Date().toISOString()));
       queryClient.invalidateQueries({ queryKey: ["lifting"] });
       navigation.goBack();
@@ -85,6 +81,8 @@ export function LiftingWizardScreen({ route, navigation }: Props) {
       notify("Could not cancel", errorText(e));
     }
   };
+  const cancelRef = useRef(() => setCancelAsk(true));
+  cancelRef.current = () => setCancelAsk(true);
   /** Take a posted challan back for correction: the server puts its birds back, and this reopens from the server's copy. */
   const reopenLift = async (reason: string) => {
     if (!draft?.serverId) return;
@@ -98,8 +96,6 @@ export function LiftingWizardScreen({ route, navigation }: Props) {
       notify("Could not reopen", errorText(e));
     }
   };
-  const cancelRef = useRef(cancelLift);
-  cancelRef.current = cancelLift;
   const canCancel = !!draft && !isLocked(draft)
     && !!(draft.serverId || draft.weighments.length || draft.header.farm);
 
@@ -196,6 +192,9 @@ export function LiftingWizardScreen({ route, navigation }: Props) {
       <ReasonModal open={asking} title="Reopen posted challan" confirmLabel="Reopen"
                    message="Its birds go back to the flock until it is posted again. Refused once a Bird Sale has been raised from it."
                    onClose={() => setAsking(false)} onSubmit={(r) => void reopenLift(r)} />
+      <ReasonModal open={cancelAsk} title="Cancel this lifting" confirmLabel="Cancel Lifting" danger
+                   message="It is closed with no birds taken off the batch, and cannot be reopened."
+                   onClose={() => setCancelAsk(false)} onSubmit={(r) => void cancelLift(r)} />
       <StepBar step={step} onPick={goStep}
                reachable={(s) => s === 1 || (s === 2 && (headerOk || draft.weighments.length > 0 || locked))
                  || (s === 3 && (t.rows > 0))} />

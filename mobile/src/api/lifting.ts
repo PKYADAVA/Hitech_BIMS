@@ -4,7 +4,7 @@ import { ApiError, Envelope, Row } from "@/api/types";
 import { createResource, getResource, listResource } from "@/api/resources";
 import { http } from "@/api/client";
 import {
-  confirmFields, createFields, cleanStrokes, totals, weighmentFields,
+  confirmFields, createFields, cleanStrokes, emptyChecklist, Stroke, totals, weighmentFields,
 } from "@/domain/lifting";
 import { LiftingDraft, Stock, newDraft, patchDraft } from "@/domain/liftingDraft";
 import { writeThrough } from "@/net/writeThrough";
@@ -56,6 +56,18 @@ export async function fetchSummary(): Promise<Summary> {
 export const listChallans = (params?: Record<string, string | number | undefined>) =>
   listResource<Row>(CHALLANS, params);
 
+/** Every challan the filters match, page after page, for a printout. Stops at a thousand. */
+export async function fetchAllChallans(params?: Record<string, string | number | undefined>): Promise<Row[]> {
+  const out: Row[] = [];
+  let page = await listChallans({ page_size: 100, ...params });
+  for (;;) {
+    out.push(...page.items);
+    const next = page.pagination?.next;
+    if (!next || out.length >= 1000) return out;
+    page = await listResource<Row>(next);
+  }
+}
+
 export const getChallan = (id: number | string) => getResource<Row>(CHALLANS, id);
 
 export const stockOf = (s: StockPanel): Stock => ({
@@ -93,6 +105,11 @@ export async function draftFromServer(row: Row, now: string): Promise<LiftingDra
     weighments, syncedUuids: weighments.map((w) => w.uuid),
     liftStart: (full.lift_start as string) ?? null, liftEnd: (full.lift_end as string) ?? null,
     vehicleOut: (full.vehicle_out as string) ?? null,
+    // What was verified and signed at the farm, so a challan opened from the server reads as it was left.
+    checklist: { ...emptyChecklist(), ...((full.checklist as Record<string, boolean> | null) ?? {}) },
+    supervisorSignature: (full.supervisor_signature as Stroke[] | null)?.length ? (full.supervisor_signature as Stroke[]) : null,
+    buyerSignature: (full.buyer_signature as Stroke[] | null)?.length ? (full.buyer_signature as Stroke[]) : null,
+    remarks: text(full.remarks),
     latitude: text(full.lift_latitude), longitude: text(full.lift_longitude), place: text(full.lift_place),
     step: weighments.length ? 2 : 1,
   }, now);

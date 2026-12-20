@@ -7,11 +7,13 @@ import { makeStyles, radius, spacing, type, useTheme } from "@/theme";
  * A reason that must be written before something is done — the website's Reopen box. Confirm stays
  * greyed until there is something typed; Cancel and the back button close it with no answer.
  */
-export function ReasonModal({ open, title, message, confirmLabel, onSubmit, onClose }: {
+export function ReasonModal({ open, title, message, confirmLabel, danger, onSubmit, onClose }: {
   open: boolean;
   title: string;
   message?: string;
   confirmLabel: string;
+  /** A destructive action reads in red rather than amber. */
+  danger?: boolean;
   onSubmit: (reason: string) => void;
   onClose: () => void;
 }) {
@@ -34,9 +36,9 @@ export function ReasonModal({ open, title, message, confirmLabel, onSubmit, onCl
           />
           <View style={styles.buttons}>
             <Pressable style={[styles.button, styles.secondary]} onPress={onClose} accessibilityRole="button">
-              <Text style={styles.secondaryText}>Cancel</Text>
+              <Text style={styles.secondaryText}>Close</Text>
             </Pressable>
-            <Pressable style={[styles.button, styles.primary, !reason && { opacity: 0.4 }]} disabled={!reason}
+            <Pressable style={[styles.button, styles.primary, danger && { backgroundColor: colors.danger }, !reason && { opacity: 0.4 }]} disabled={!reason}
                        onPress={() => onSubmit(reason)} accessibilityRole="button" accessibilityLabel={confirmLabel}>
               <Text style={styles.primaryText}>{confirmLabel}</Text>
             </Pressable>

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { draftFromServer, pushDraft } from "@/api/lifting";
 import { Row } from "@/api/types";
-import { LiftingDraft, newDraft } from "@/domain/liftingDraft";
+import { onlineManager } from "@tanstack/react-query";
+import { LiftingDraft, newDraft, staleFinishedCopy } from "@/domain/liftingDraft";
 import { newLocalId } from "@/offline/identity";
 import { loadDraft, saveDraft } from "@/offline/liftingDraft";
 import { localDay } from "@/utils/format";
@@ -39,6 +40,11 @@ export function useLiftingDraft(args: { uuid?: string; serverRow?: Row }) {
           // The phone's own copy wins when there is one: it may hold rows the server has not seen.
           const uuid = String(args.serverRow.client_uuid ?? "");
           d = uuid ? await loadDraft(uuid) : null;
+          // A finished challan is read from the server again when there is a signal, so a copy saved
+          // before the phone kept signatures and the checklist is made whole; offline, the saved one stands.
+          if (d && staleFinishedCopy(d) && onlineManager.isOnline()) {
+            d = await draftFromServer(args.serverRow, now).catch(() => d);
+          }
           if (!d) d = await draftFromServer(args.serverRow, now);
           await saveDraft(d);
         }

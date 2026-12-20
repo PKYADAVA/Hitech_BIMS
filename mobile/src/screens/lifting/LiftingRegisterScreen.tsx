@@ -5,7 +5,7 @@ import React, { useCallback, useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { listChallans } from "@/api/lifting";
+import { errorText, fetchAllChallans, listChallans } from "@/api/lifting";
 import { listResource } from "@/api/resources";
 import { Row } from "@/api/types";
 import { toISODate } from "@/components/DatePicker";
@@ -14,9 +14,13 @@ import { ListFilterBar } from "@/components/ListFilterBar";
 import { EmptyOrError, Loading, SearchBar } from "@/components/ui";
 import { kg, REGISTER_TABS } from "@/domain/lifting";
 import { LiftingDraft } from "@/domain/liftingDraft";
+import { registerCsv, registerHtml } from "@/domain/liftingRegisterExport";
 import { ModuleStackParams } from "@/navigation/types";
 import { listDrafts, removeDraft } from "@/offline/liftingDraft";
 import { makeStyles, radius, spacing, type } from "@/theme";
+import { notify } from "@/ui/confirm";
+import { printSheet, sharePdf, shareCsv } from "@/utils/printing";
+import { formatDate } from "@/utils/format";
 import { changeFilters, ListFilterValues, serverParams } from "@/utils/listFilters";
 import { GREEN } from "./LiftingUi";
 import { itemFromDraft, itemFromServer, LiftingRowCard, LiftItem } from "./LiftingRowCard";
@@ -98,6 +102,28 @@ export function LiftingRegisterScreen({ navigation, route }: Props) {
     await loadDrafts();
   });
 
+  /** The register as the website's Print, PDF and CSV buttons give it: every challan the filters match, not just the page held. */
+  const [exporting, setExporting] = useState<string | null>(null);
+  const exportIt = async (how: "print" | "pdf" | "csv") => {
+    setExporting(how);
+    try {
+      const rows = (await fetchAllChallans(params)).map(itemFromServer)
+        .filter((i) => !statuses || (statuses as string[]).includes(i.status));
+      if (!rows.length) return notify("Nothing to export", "No challans match these filters.");
+      const range = filters.from || filters.to
+        ? `${filters.from ? formatDate(filters.from) : "start"} to ${filters.to ? formatDate(filters.to) : "today"}` : "All dates";
+      const tabName = REGISTER_TABS.find((t) => t.key === tab)?.label ?? "All";
+      const name = `Lifting-Register-${filters.from || "all"}-${filters.to || "all"}`;
+      if (how === "csv") await shareCsv(registerCsv(rows), name);
+      else if (how === "pdf") await sharePdf(registerHtml(rows, `${range} · ${tabName}`), name);
+      else await printSheet(registerHtml(rows, `${range} · ${tabName}`));
+    } catch (e) {
+      notify("Could not export", errorText(e));
+    } finally {
+      setExporting(null);
+    }
+  };
+
   // What the list on screen adds up to, as the website's register shows under its table.
   const sums = useMemo(() => {
     // Cancelled challans took no birds, so they stay out of the figures — except on their own tab.
@@ -135,6 +161,19 @@ export function LiftingRegisterScreen({ navigation, route }: Props) {
             <Text style={styles.sumsText}>{sums.count} challan{sums.count === 1 ? "" : "s"}</Text>
             <Text style={styles.sumsText}>{sums.birds.toLocaleString("en-IN")} birds</Text>
             <Text style={styles.sumsText}>{kg(sums.weight)} kg</Text>
+          </View>
+        ) : null}
+        {items.length ? (
+          <View style={styles.exports}>
+            {([["print", "Print", "printer-outline"], ["pdf", "PDF", "file-pdf-box"], ["csv", "CSV", "file-delimited-outline"]] as const).map(
+              ([how, text, icon]) => (
+                <Pressable key={how} onPress={() => void exportIt(how)} disabled={!!exporting} hitSlop={6}
+                           accessibilityRole="button" accessibilityLabel={`${text} the register`}
+                           style={[styles.exportBtn, exporting === how && { opacity: 0.5 }]}>
+                  <AppIcon name={icon} size={15} color={GREEN} />
+                  <Text style={styles.exportText}>{exporting === how ? "…" : text}</Text>
+                </Pressable>
+              ))}
           </View>
         ) : null}
       </View>
@@ -184,6 +223,12 @@ const useStyles = makeStyles((colors) => ({
   tabOn: { backgroundColor: GREEN },
   tabText: { ...type.label, color: colors.textMuted },
   sums: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: spacing.xs },
+  exports: { flexDirection: "row", justifyContent: "flex-end", gap: spacing.sm },
+  exportBtn: {
+    flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: spacing.sm, paddingVertical: 4,
+    borderRadius: radius.pill, borderWidth: 1, borderColor: GREEN,
+  },
+  exportText: { ...type.caption, color: GREEN, fontWeight: "700" },
   sumsText: { ...type.caption, color: colors.textMuted, fontWeight: "700" },
   tabTextOn: { color: "#fff" },
   list: { padding: spacing.lg },
