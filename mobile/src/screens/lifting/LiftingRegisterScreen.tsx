@@ -5,26 +5,33 @@ import React, { useCallback, useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import {
-  cancelOnServer, deleteOnServer, draftFromServer, errorText, listChallans,
-} from "@/api/lifting";
+import { listChallans } from "@/api/lifting";
 import { listResource } from "@/api/resources";
 import { Row } from "@/api/types";
+import { toISODate } from "@/components/DatePicker";
 import { AppIcon } from "@/components/AppIcon";
+import { ListFilterBar } from "@/components/ListFilterBar";
 import { EmptyOrError, Loading, SearchBar } from "@/components/ui";
 import { kg, REGISTER_TABS } from "@/domain/lifting";
-import { challanHtml } from "@/domain/liftingChallanHtml";
-import { liftActions } from "@/domain/liftingActions";
-import { LiftingDraft, patchDraft } from "@/domain/liftingDraft";
+import { LiftingDraft } from "@/domain/liftingDraft";
 import { ModuleStackParams } from "@/navigation/types";
-import { listDrafts, loadDraft, removeDraft, saveDraft } from "@/offline/liftingDraft";
-import { queryClient } from "@/query/queryClient";
-import { usePermissionsStore } from "@/store/permissionsStore";
+import { listDrafts, removeDraft } from "@/offline/liftingDraft";
 import { makeStyles, radius, spacing, type } from "@/theme";
-import { confirm, notify } from "@/ui/confirm";
-import { docFromDraft } from "./doc";
+import { changeFilters, ListFilterValues, serverParams } from "@/utils/listFilters";
 import { GREEN } from "./LiftingUi";
-import { CardAction, itemFromDraft, itemFromServer, LiftingRowCard, LiftItem } from "./LiftingRowCard";
+import { itemFromDraft, itemFromServer, LiftingRowCard, LiftItem } from "./LiftingRowCard";
+import { useLiftingActions } from "./useLiftingActions";
+
+/** The website's filter bar: dates, month, year and branch, answered over every challan. */
+const FILTERS = { filterOptionsPath: "/broiler/lifting-filters", placeFilters: [{ param: "branch" }] };
+const PLACES = [{ param: "branch", label: "Branch", all: "All Branches" }];
+
+/** Opens on the last 7 days, as the website's register does. */
+function opening(): ListFilterValues {
+  const from = new Date();
+  from.setDate(from.getDate() - 6);
+  return { from: toISODate(from), to: toISODate(new Date()), month: "", year: "", places: {} };
+}
 
 type Props = NativeStackScreenProps<ModuleStackParams, "LiftingRegister">;
 
@@ -41,18 +48,16 @@ export function LiftingRegisterScreen({ navigation, route }: Props) {
   const [tab, setTab] = useState(route.params?.tab ?? "all");
   const [search, setSearch] = useState("");
   const [drafts, setDrafts] = useState<LiftingDraft[]>([]);
-  const can = usePermissionsStore((s) => s.canResource);
-  const canAdd = can("ready-bird-lifting", "broiler", "add");
-  const canEdit = can("ready-bird-lifting", "broiler", "edit");
-  const canDelete = can("ready-bird-lifting", "broiler", "delete");
+  const [filters, setFilters] = useState(opening);
   const statuses = REGISTER_TABS.find((t) => t.key === tab)?.statuses ?? null;
+  const params = serverParams(FILTERS, filters, search.trim());
 
   const q = useInfiniteQuery({
-    queryKey: ["lifting", "register", tab, search],
+    queryKey: ["lifting", "register", search, params],
     initialPageParam: "" as string,
     queryFn: async ({ pageParam }) => {
       if (pageParam) return listResource<Row>(pageParam);
-      return listChallans({ page_size: 30, search: search.trim() || undefined });
+      return listChallans({ page_size: 30, ...params });
     },
     getNextPageParam: (last) => last.pagination?.next ?? undefined,
   });
@@ -88,83 +93,9 @@ export function LiftingRegisterScreen({ navigation, route }: Props) {
       .filter((i) => !statuses || (statuses as string[]).includes(i.status));
   }, [serverRows, drafts, statuses, search]);
 
-  const open = (item: LiftItem) => {
-    if (item.waiting) return navigation.navigate("LiftingWizard", { uuid: item.uuid });
-    // Open on the server: resume it while it is being worked on, read it once posted or cancelled.
-    navigation.navigate("LiftingWizard", { serverRow: item.serverRow, uuid: item.uuid || undefined });
-  };
-
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const perms = { add: canAdd, edit: canEdit, delete: canDelete };
-
-  /** The challan as the printed sheet: this phone's copy if it has one (it holds the signatures), else the server's. */
-  const printIt = async (item: LiftItem) => {
-    const now = new Date().toISOString();
-    const mine = item.uuid ? await loadDraft(item.uuid) : null;
-    const draft = mine ?? (item.serverRow ? await draftFromServer(item.serverRow, now) : null);
-    if (!draft) throw new Error("This lifting is no longer on this phone.");
-    navigation.navigate("DocumentPrint", {
-      html: challanHtml(docFromDraft(draft, item.serverRow)), title: item.challanNo, action: "print",
-    });
-  };
-
-  const cancelIt = async (item: LiftItem) => {
-    const yes = await confirm({
-      title: "Cancel this lifting?",
-      message: `${item.challanNo} is closed with no birds taken off the batch, and cannot be reopened.`,
-      confirmLabel: "Cancel Lifting", cancelLabel: "Keep it", destructive: true,
-    });
-    if (!yes) return;
-    if (item.serverId) await cancelOnServer(item.serverId, "Cancelled from the phone");
-    const mine = item.uuid ? await loadDraft(item.uuid) : null;
-    if (mine) await saveDraft(patchDraft(mine, { status: "cancelled" }, new Date().toISOString()));
-  };
-
-  const deleteIt = async (item: LiftItem) => {
-    const yes = await confirm({
-      title: "Delete this lifting?",
-      message: item.serverId
-        ? `${item.challanNo} and its weighments are removed from the server.`
-        : "It was never sent to the server; it is removed from this phone.",
-      confirmLabel: "Delete", cancelLabel: "Keep it", destructive: true,
-    });
-    if (!yes) return;
-    if (item.serverId) await deleteOnServer(item.serverId);
-    if (item.uuid) await removeDraft(item.uuid);
-  };
-
-  const run = async (item: LiftItem, key: string, work: () => Promise<void>) => {
-    setBusyKey(`${item.key}:${key}`);
-    try {
-      await work();
-      if (key !== "print") {
-        queryClient.invalidateQueries({ queryKey: ["lifting"] });
-        await q.refetch().catch(() => undefined);
-        await loadDrafts();
-      }
-    } catch (e) {
-      notify(key === "print" ? "Could not print" : key === "cancel" ? "Could not cancel" : "Could not delete", errorText(e));
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const actionsFor = (item: LiftItem): CardAction[] => liftActions(item, perms).map((a): CardAction => {
-    const busy = busyKey === `${item.key}:${a.key}`;
-    switch (a.key) {
-      case "open":
-        return { key: a.key, label: a.label, icon: a.label === "Edit" ? "pencil-outline" : "eye-outline",
-                 tone: a.label === "Edit" ? "tint" : "info", onPress: () => open(item) };
-      case "print":
-        return { key: a.key, label: a.label, icon: "printer-outline", tone: "textMuted", busy,
-                 onPress: () => void run(item, "print", () => printIt(item)) };
-      case "cancel":
-        return { key: a.key, label: a.label, icon: "cancel", tone: "warning", busy,
-                 onPress: () => void run(item, "cancel", () => cancelIt(item)) };
-      default:
-        return { key: a.key, label: a.label, icon: "trash-can-outline", tone: "danger", busy,
-                 onPress: () => void run(item, "delete", () => deleteIt(item)) };
-    }
+  const { actionsFor, modal, open, canAdd } = useLiftingActions(navigation, async () => {
+    await q.refetch().catch(() => undefined);
+    await loadDrafts();
   });
 
   // What the list on screen adds up to, as the website's register shows under its table.
@@ -180,7 +111,16 @@ export function LiftingRegisterScreen({ navigation, route }: Props) {
 
   return (
     <View style={styles.screen}>
+      {modal}
       <View style={styles.top}>
+        <ListFilterBar
+          values={filters}
+          optionsPath={FILTERS.filterOptionsPath}
+          places={PLACES}
+          changed={JSON.stringify(filters) !== JSON.stringify(opening())}
+          onChange={(patch) => setFilters((f) => changeFilters(f, patch))}
+          onReset={() => setFilters(opening())}
+        />
         <SearchBar value={search} onChangeText={setSearch} placeholder="Search challan / farm / vehicle / buyer" />
         <View style={styles.tabs}>
           {REGISTER_TABS.map((t) => (

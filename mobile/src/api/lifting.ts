@@ -154,6 +154,14 @@ export async function cancelOnServer(id: number, reason: string): Promise<void> 
   await http.post(`${CHALLANS}${id}/cancel/`, { reason });
 }
 
+/** Take a posted challan back for correction: its birds go back to the flock. Needs a signal and a reason. */
+export async function reopenOnServer(id: number, reason: string): Promise<void> {
+  if (!onlineManager.isOnline()) {
+    throw new Error("Reopening a posted challan needs a signal. Try again when you are online.");
+  }
+  await http.post(`${CHALLANS}${id}/reopen/`, { reason });
+}
+
 /** Delete a draft or cancelled challan the server holds. Needs a signal, and says so when there is none. */
 export async function deleteOnServer(id: number): Promise<void> {
   if (!onlineManager.isOnline()) {

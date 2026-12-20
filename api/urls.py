@@ -18,7 +18,7 @@ from account.models import ChartOfAccount
 from api.serializers import serializer_factory
 from inventory.api import (AdjustmentStockLookupView, FarmBatchListView, StockTransferHistoryView,
                            StockTransferItemLookupView, StockTransferStockLookupView)
-from broiler.api import BirdReceiptFilesView, BirdReceiptFiltersView, BirdSaleFiltersView
+from broiler.api import BirdReceiptFilesView, BirdReceiptFiltersView, BirdSaleFiltersView, LiftingFiltersView
 from broiler.api import ChicksPlacementFilesView, ChicksPlacementFiltersView
 from hatchery.api import FILE_VIEWS as HATCHERY_FILE_VIEWS
 from inventory.api import FILE_VIEWS as INVENTORY_FILE_VIEWS
@@ -324,6 +324,7 @@ urlpatterns = [
     path("reports/petty-expense", PettyExpenseReportView.as_view(), name="report-petty-expense"),
     path("reports/petty-cash", PettyCashStatementReportView.as_view(), name="report-petty-cash"),
     path("broiler/bird-sale-filters", BirdSaleFiltersView.as_view(), name="bird-sale-filters"),
+    path("broiler/lifting-filters", LiftingFiltersView.as_view(), name="lifting-filters"),
     *[path(f"hatchery/{register}/<int:pk>/attachments", view.as_view(),
            name=f"hatchery-{register}-files")
       for register, view in HATCHERY_FILE_VIEWS.items()],

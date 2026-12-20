@@ -264,6 +264,30 @@ class LiftingTests(TestCase):
         self.assertEqual(self.act(c, "cancel").status_code, 200)
         self.assertEqual(self.act(c, "post").status_code, 400)
 
+    # -- the register's filter bar, as the phone and the website both use it -----------------
+
+    def test_the_register_filters_by_date_and_branch_over_every_challan(self):
+        old = self.make()
+        LiftingChallan.objects.filter(pk=old.pk).update(date=self.today - timedelta(days=30))
+        recent = self.make()
+
+        def ids(query):
+            r = self.client.get(f"{CH}?page_size=50&{query}")
+            self.assertEqual(r.status_code, 200, r.content)
+            return {row["id"] for row in body(r)}
+
+        self.assertEqual(ids(""), {old.id, recent.id})
+        self.assertEqual(ids(f"from_date={(self.today - timedelta(days=6)).isoformat()}"), {recent.id})
+        self.assertEqual(ids(f"to_date={(self.today - timedelta(days=7)).isoformat()}"), {old.id})
+        self.assertEqual(ids(f"branch={self.farm.branch_id}"), {old.id, recent.id})
+        self.assertEqual(ids(f"branch={self.farm.branch_id + 999}"), set())
+
+    def test_the_filter_options_name_the_branches(self):
+        r = self.client.get("/api/v1/broiler/lifting-filters")
+        self.assertEqual(r.status_code, 200, r.content)
+        places = body(r)["places"]
+        self.assertEqual([b["name"] for b in places["branch"]], ["Akbarpur"])
+
     # -- the Bird Sale hand-off --------------------------------------------------------
 
     def test_the_bird_sale_raised_from_a_challan_carries_the_birds_once(self):

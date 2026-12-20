@@ -14,6 +14,7 @@ import { usePermissionsStore } from "@/store/permissionsStore";
 import { makeStyles, radius, shadow, spacing, type } from "@/theme";
 import { GREEN, GREEN_LIGHT } from "./LiftingUi";
 import { itemFromDraft, itemFromServer, LiftingRowCard } from "./LiftingRowCard";
+import { useLiftingActions } from "./useLiftingActions";
 
 type Props = NativeStackScreenProps<ModuleStackParams, "LiftingDashboard">;
 
@@ -26,6 +27,10 @@ export function LiftingDashboardScreen({ navigation }: Props) {
   const styles = useStyles();
   const [drafts, setDrafts] = useState<LiftingDraft[]>([]);
   const canAdd = usePermissionsStore((s) => s.canResource)("ready-bird-lifting", "broiler", "add");
+
+  const { actionsFor, modal, open } = useLiftingActions(navigation, async () => {
+    await Promise.all([summary.refetch(), recent.refetch(), listDrafts().then(setDrafts)]);
+  });
 
   const summary = useQuery({ queryKey: ["lifting", "summary"], queryFn: fetchSummary, staleTime: 30_000, retry: 1 });
   const recent = useQuery({
@@ -71,6 +76,7 @@ export function LiftingDashboardScreen({ navigation }: Props) {
     <ScrollView style={styles.screen} contentContainerStyle={styles.body}
                 refreshControl={<RefreshControl refreshing={summary.isRefetching}
                   onRefresh={() => { void summary.refetch(); void recent.refetch(); void listDrafts().then(setDrafts); }} />}>
+      {modal}
       <View style={styles.tiles}>
         {tiles.map((t) => (
           <View key={t.label} style={[styles.tile, shadow(1)]}>
@@ -110,8 +116,7 @@ export function LiftingDashboardScreen({ navigation }: Props) {
         </Pressable>
       </View>
       {recentItems.length ? recentItems.map((item) => (
-        <LiftingRowCard key={item.key} item={item} onPress={() => navigation.navigate("LiftingWizard",
-          item.waiting ? { uuid: item.uuid } : { serverRow: item.serverRow, uuid: item.uuid || undefined })} />
+        <LiftingRowCard key={item.key} item={item} onPress={() => open(item)} actions={actionsFor(item)} />
       )) : (
         <Text style={styles.note}>{recent.isLoading ? "Loading…" : "No liftings yet."}</Text>
       )}

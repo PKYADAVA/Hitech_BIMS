@@ -3,20 +3,23 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { cancelLifting, errorText, submitLifting } from "@/api/lifting";
+import { cancelLifting, errorText, reopenOnServer, submitLifting } from "@/api/lifting";
 import { requireLocation } from "@/capture";
 import { Loading } from "@/components/ui";
 import { AppIcon } from "@/components/AppIcon";
 import { checkHeader, HeaderErrors, totals } from "@/domain/lifting";
 import { isLocked, patchDraft } from "@/domain/liftingDraft";
 import { ModuleStackParams } from "@/navigation/types";
+import { removeDraft } from "@/offline/liftingDraft";
 import { queryClient } from "@/query/queryClient";
+import { usePermissionsStore } from "@/store/permissionsStore";
 import { reverseGeocode } from "@/domain/reverseGeocode";
 import { makeStyles, radius, spacing, type } from "@/theme";
 import { confirm, notify } from "@/ui/confirm";
 import { ConfirmStep } from "./ConfirmStep";
 import { DetailsStep } from "./DetailsStep";
 import { GREEN, StepBar } from "./LiftingUi";
+import { ReasonModal } from "./ReasonModal";
 import { useLiftingDraft } from "./useLiftingDraft";
 import { WeighStep } from "./WeighStep";
 
@@ -51,6 +54,8 @@ export function LiftingWizardScreen({ route, navigation }: Props) {
   const [posting, setPosting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const canEdit = usePermissionsStore((s) => s.canResource)("ready-bird-lifting", "broiler", "edit");
   // Open batches the chosen farm has; -1 when the phone could not ask.
   const batchCount = useRef(-1);
   const seeded = useRef(false);
@@ -78,6 +83,19 @@ export function LiftingWizardScreen({ route, navigation }: Props) {
       navigation.goBack();
     } catch (e) {
       notify("Could not cancel", errorText(e));
+    }
+  };
+  /** Take a posted challan back for correction: the server puts its birds back, and this reopens from the server's copy. */
+  const reopenLift = async (reason: string) => {
+    if (!draft?.serverId) return;
+    setAsking(false);
+    try {
+      await reopenOnServer(draft.serverId, reason);
+      await removeDraft(draft.uuid);
+      queryClient.invalidateQueries({ queryKey: ["lifting"] });
+      navigation.replace("LiftingWizard", { serverRow: { id: draft.serverId, client_uuid: draft.uuid } });
+    } catch (e) {
+      notify("Could not reopen", errorText(e));
     }
   };
   const cancelRef = useRef(cancelLift);
@@ -175,6 +193,9 @@ export function LiftingWizardScreen({ route, navigation }: Props) {
 
   return (
     <View style={styles.screen}>
+      <ReasonModal open={asking} title="Reopen posted challan" confirmLabel="Reopen"
+                   message="Its birds go back to the flock until it is posted again. Refused once a Bird Sale has been raised from it."
+                   onClose={() => setAsking(false)} onSubmit={(r) => void reopenLift(r)} />
       <StepBar step={step} onPick={goStep}
                reachable={(s) => s === 1 || (s === 2 && (headerOk || draft.weighments.length > 0 || locked))
                  || (s === 3 && (t.rows > 0))} />
@@ -184,6 +205,13 @@ export function LiftingWizardScreen({ route, navigation }: Props) {
           <Text style={styles.bannerText}>
             {draft.queued ? "Waiting to sync — it will post when the phone is back online." : "Posted — read only."}
           </Text>
+          {draft.status === "posted" && !draft.queued && draft.serverId && canEdit ? (
+            <Pressable onPress={() => setAsking(true)} hitSlop={8} accessibilityRole="button"
+                       accessibilityLabel="Reopen to edit" style={styles.reopenBtn}>
+              <AppIcon name="lock-open-variant-outline" size={14} color="#92400e" />
+              <Text style={styles.reopenText}>Reopen</Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
 
@@ -232,4 +260,9 @@ const useStyles = makeStyles((colors) => ({
     backgroundColor: colors.warningLight,
   },
   bannerText: { ...type.label, color: "#92400e", flex: 1 },
+  reopenBtn: {
+    flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: spacing.sm, paddingVertical: 5,
+    borderRadius: radius.sm, borderWidth: 1, borderColor: "#92400e",
+  },
+  reopenText: { ...type.label, color: "#92400e" },
 }));

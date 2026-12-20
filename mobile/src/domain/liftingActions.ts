@@ -4,7 +4,7 @@ import { isOpen } from "./lifting";
  * The register's Action column, as the website offers it: Edit (View when it may not be edited),
  * Print, Cancel and Delete — each shown only where the website would show it.
  */
-export type LiftActionKey = "open" | "print" | "cancel" | "delete";
+export type LiftActionKey = "open" | "print" | "reopen" | "cancel" | "delete";
 
 export interface LiftActionPerms {
   add: boolean;
@@ -20,6 +20,8 @@ export interface LiftActionFacts {
   queued: boolean;
   /** The server's id for it; null while only the phone knows it. */
   serverId: number | null;
+  /** A Bird Sale has been raised from it, so it can no longer be taken back. */
+  hasSale?: boolean;
 }
 
 export interface LiftAction {
@@ -34,6 +36,10 @@ export function liftActions(f: LiftActionFacts, perms: LiftActionPerms): LiftAct
   out.push({ key: "open", label: open && (perms.edit || perms.add) ? "Edit" : "View" });
   // The website refuses to print a cancelled challan.
   if (f.status !== "cancelled") out.push({ key: "print", label: "Print" });
+  // A posted challan is taken back for correction with a reason, until a Bird Sale has taken its birds over.
+  if (f.status === "posted" && perms.edit && !f.queued && !f.hasSale && f.serverId != null) {
+    out.push({ key: "reopen", label: "Reopen" });
+  }
   if (open && perms.edit) out.push({ key: "cancel", label: "Cancel" });
   // The server deletes only a draft or a cancelled challan. A lifting the server has never heard
   // of has nothing to refuse it, so the phone may simply throw it away.

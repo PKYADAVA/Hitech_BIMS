@@ -88,6 +88,10 @@ _BIRD_SALE_FILTERS = {
 }
 
 
+#: The lifting register's filter bar, the same as the Bird Sale register's.
+_LIFTING_FILTERS = _BIRD_SALE_FILTERS
+
+
 def _branch_choices(user):
     return [{"id": b.id, "name": b.branch_name}
             for b in place_filter_options(user)["filter_branches"]]
@@ -118,6 +122,13 @@ class _ListFiltersView(V1ViewMixin, APIView):
 
 class BirdSaleFiltersView(_ListFiltersView):
     tab_code = "bird_sale_list"
+
+    def places(self, user):
+        return {"branch": _branch_choices(user)}
+
+
+class LiftingFiltersView(_ListFiltersView):
+    tab_code = "ready_bird_lifting_list"
 
     def places(self, user):
         return {"branch": _branch_choices(user)}
@@ -1685,7 +1696,7 @@ def register(router) -> None:
                               LiftingWeighmentSerializer, _ChallanActions, _WeighmentRecompute)
     register_model(router, "broiler/lifting-challans", LiftingChallan, serializer=LiftingChallanSerializer,
                    search_fields=["challan_no", "vehicle", "driver", "farm__farm_name", "customer__name"],
-                   cursor=True, mixins=(_ChallanActions,))
+                   cursor=True, mixins=(_ChallanActions,), extra_filters=_LIFTING_FILTERS)
     register_model(router, "broiler/lifting-weighments", LiftingWeighment,
                    serializer=LiftingWeighmentSerializer, ordering=["serial"], mixins=(_WeighmentRecompute,))
     register_model(router, "broiler/lifting-photos", LiftingPhoto,

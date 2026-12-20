@@ -18,10 +18,19 @@ describe("liftActions", () => {
     expect(keys(fact({ status: "pending_confirmation" }), all)).toEqual(["open", "print", "cancel"]);
   });
 
-  it("a posted challan can only be viewed and printed", () => {
+  it("a posted challan is viewed, printed and, with the Edit tick, reopened", () => {
     const a = liftActions(fact({ status: "posted" }), all);
-    expect(a.map((x) => x.key)).toEqual(["open", "print"]);
+    expect(a.map((x) => x.key)).toEqual(["open", "print", "reopen"]);
     expect(a[0].label).toBe("View");
+    expect(keys(fact({ status: "posted" }), { ...all, edit: false })).toEqual(["open", "print"]);
+  });
+
+  it("a posted challan with a Bird Sale on it cannot be reopened", () => {
+    expect(keys(fact({ status: "posted", hasSale: true }), all)).toEqual(["open", "print"]);
+  });
+
+  it("a posted challan this phone has only queued cannot be reopened yet", () => {
+    expect(keys(fact({ status: "posted", queued: true, waiting: true, serverId: null }), all)).toEqual(["open", "print"]);
   });
 
   it("a cancelled challan is viewed or deleted, never printed", () => {

@@ -23,6 +23,8 @@ export interface LiftItem {
   status: string;
   /** Only on this phone, or waiting in the sync queue. */
   waiting: boolean;
+  /** The Bird Sale raised from it, once there is one. */
+  birdSale: string;
   /** Handed to the sync queue: read-only until the server confirms. */
   queued: boolean;
   /** The server's id for it; null while only the phone knows it. */
@@ -48,7 +50,7 @@ export function itemFromServer(r: Row): LiftItem {
     key: `s${r.id}`, challanNo: text(r.challan_no), farm: text(r.farm_label), batch: text(r.batch_label).replace(/\s*\(.*\)\s*$/, ""),
     buyer: text(r.customer_label) || text(r.farmer_label), vehicle: text(r.vehicle), date: text(r.date),
     birds: Number(r.total_birds) || 0, weight: Number(r.total_weight || 0).toFixed(3), status: text(r.status),
-    waiting: false, queued: false, serverId: Number(r.id) || null, uuid: text(r.client_uuid), serverRow: r,
+    waiting: false, birdSale: text(r.bird_sale_no), queued: false, serverId: Number(r.id) || null, uuid: text(r.client_uuid), serverRow: r,
   };
 }
 
@@ -58,7 +60,7 @@ export function itemFromDraft(d: LiftingDraft): LiftItem {
     key: `l${d.uuid}`, challanNo: d.challanNo ?? "Not synced yet", farm: d.labels.farm, batch: d.labels.batch,
     buyer: d.header.saleType === "customer" ? d.labels.customer : d.labels.farmer, vehicle: d.header.vehicle,
     date: d.header.date, birds: t.birds, weight: t.weight,
-    status: d.queued ? "pending_confirmation" : d.status, waiting: true, queued: d.queued, serverId: d.serverId,
+    status: d.queued ? "pending_confirmation" : d.status, waiting: true, birdSale: "", queued: d.queued, serverId: d.serverId,
     uuid: d.uuid,
   };
 }
@@ -81,6 +83,11 @@ export function LiftingRowCard({ item, onPress, actions }: {
         {item.farm}{item.batch ? ` / ${item.batch}` : ""}
       </Text>
       {item.buyer ? <Text style={styles.sub} numberOfLines={1}>Buyer: {item.buyer}</Text> : null}
+      {item.status === "posted" ? (
+        <Text style={[styles.sub, !item.birdSale && { fontStyle: "italic" }]} numberOfLines={1}>
+          Bird Sale: {item.birdSale || "Not invoiced"}
+        </Text>
+      ) : null}
       <View style={styles.meta}>
         <View style={styles.metaItem}>
           <AppIcon name="calendar-outline" size={13} color={styles.sub.color as string} />
