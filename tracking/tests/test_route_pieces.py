@@ -1,5 +1,5 @@
 """The route map's three states: recorded, Location off, and nothing recorded."""
-from datetime import datetime, timedelta, timezone as tz
+from datetime import datetime, time, timedelta, timezone as tz
 from types import SimpleNamespace
 
 from django.contrib.auth.models import User
@@ -77,6 +77,9 @@ class RouteMapApiTests(ShiftBase):
     """All three states through the page's own data call."""
 
     def test_recorded_off_and_unknown_stretches_each_come_back_as_what_they_are(self):
+        # A fixed mid-morning yesterday: the page reads one local day, so a start of "half an hour
+        # ago" pushed the last points past midnight whenever this ran late in the evening.
+        self.start = timezone.make_aware(datetime.combine(timezone.localdate() - timedelta(days=1), time(9, 0)))
         self.select()
         record = self.check_in(start=self.start)
         # recorded 0-2 min | Location off 4-9 | recorded 10-11 | nothing 12-90 | recorded 91-92
