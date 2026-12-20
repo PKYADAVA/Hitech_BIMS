@@ -60,6 +60,20 @@ describe("reports", () => {
       for (const rep of mod.reports ?? []) expect(keys).toContain(rep.key);
     }
   });
+
+  const tilesWithout = (tab: string) => buildSections("broiler", (t) => t !== tab, []).flatMap((s) => s.tiles.map((t) => t.key));
+
+  it("hide a report whose tab the user may not view, such as the Production P&L", () => {
+    expect(tilesWithout("production_pl_report")).not.toContain("production-pl");
+    expect(tilesWithout("production_pl_report")).toContain("farm-detailed-daily-entry");
+  });
+
+  it("hide the route screens and Ready Bird Lifting the same way", () => {
+    expect(tilesWithout("ready_bird_lifting_list")).not.toContain("ready-bird-lifting");
+    expect(tilesWithout("route_history")).not.toContain("farm-route-history");
+    expect(tilesWithout("farm_map_planner")).not.toContain("farm-map-planner");
+    expect(tilesWithout("bird_sale_list")).toContain("ready-bird-lifting");
+  });
 });
 
 describe("Messaging", () => {

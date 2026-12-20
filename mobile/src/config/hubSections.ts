@@ -114,7 +114,10 @@ export function buildSections(
   // A report sits under "Reports" unless it names another section, e.g. Daily
   // Attendance belongs with the attendance screens.
   for (const rep of mod.reports ?? []) {
-    if (REPORT_TABS[rep.key] && !canTab(REPORT_TABS[rep.key])) continue;
+    // A tile in this list can be a report or a screen of its own (Ready Bird Lifting): either way the
+    // user's permission for its tab decides, and a tile with no tab stays open to the module.
+    const tab = REPORT_TABS[rep.key] ?? RESOURCE_TABS[rep.key];
+    if (tab && !canTab(tab)) continue;
     const target = reportTarget(rep);
     if (!target) continue;
     const label = rep.section ?? "Reports";
