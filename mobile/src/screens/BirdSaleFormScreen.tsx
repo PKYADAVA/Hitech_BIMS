@@ -169,15 +169,33 @@ export function BirdSaleFormScreen({ route, navigation }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const { mode, row, propose } = route.params;
+  const { mode, row, propose, prefill } = route.params;
+  /** Raised from a posted Lifting Challan: what the lifting settled is not retyped here. */
+  const fromChallan = !!prefill && !row;
   const editing = mode === "edit";
   /** No Upload right: the server refuses every photo, so none are asked for. */
   const canUpload = usePermissionsStore((s) => s.canUpload)(RESOURCE_KEY);
 
   const [saleType, setSaleType] = useState<SaleType>(
-    (row?.sale_type as SaleType) || "customer"
+    ((row?.sale_type ?? prefill?.sale_type) as SaleType) || "customer"
   );
   const [blocks, setBlocks] = useState<SaleBlock[]>(() => {
+    if (!editing && prefill) {
+      const b = blankBlock();
+      const typed = !prefill.lifting_supervisor && str(prefill.lifting_supervisor_other);
+      b.values = {
+        ...b.values,
+        date: str(prefill.date) || today(), doc_no: str(prefill.doc_no),
+        customer: str(prefill.customer), farm: str(prefill.farm), batch: str(prefill.batch),
+        birds: str(prefill.birds), net_weight: str(prefill.net_weight),
+        lifting_supervisor: typed ? SUPERVISOR_OTHER : str(prefill.lifting_supervisor),
+        lifting_supervisor_other: typed ? str(prefill.lifting_supervisor_other) : "",
+        vehicle: str(prefill.vehicle), driver: str(prefill.driver),
+      };
+      // The challan's own batch, shown as the chosen one; the farm lookup below fills the rest.
+      if (prefill.batch) b.batches = [{ id: Number(prefill.batch), name: "Challan batch" }];
+      return [b];
+    }
     if (!editing || !row) return [blankBlock()];
     const b = blankBlock();
     b.values = {
@@ -232,6 +250,30 @@ export function BirdSaleFormScreen({ route, navigation }: Props) {
       ),
     });
   }, [navigation, editing, styles, colors.broiler]);
+
+  /** A sale raised from a challan still needs its farm's farmer and the customer's balance. */
+  React.useEffect(() => {
+    if (!fromChallan || !prefill?.farm) return;
+    (async () => {
+      try {
+        const resp = await http.get<Envelope<{
+          batches: BatchOption[]; farmer: number | null; farmer_name: string;
+        }>>("/broiler/farm-lookup", { params: { farm: String(prefill.farm), batch: prefill.batch ? String(prefill.batch) : undefined } });
+        const data = resp.data.data;
+        setBlocks((cur) => cur.map((b, i) => (i === 0 ? {
+          ...b,
+          batches: data.batches?.length ? data.batches : b.batches,
+          farmerId: data.farmer ? String(data.farmer) : "",
+          farmerName: data.farmer_name || "",
+        } : b)));
+      } catch {
+        // The sale can still be saved; the server derives the farmer from the farm.
+      }
+      if (prefill.customer) void onCustomerChange(blocks[0].key, String(prefill.customer));
+    })();
+  // Once, on opening.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /** Load an edited sale's photos, so its strips show what is already filed. */
   React.useEffect(() => {
@@ -552,6 +594,8 @@ export function BirdSaleFormScreen({ route, navigation }: Props) {
     lift_latitude: b.values.latitude || pendingPoint.current?.latitude || null,
     lift_longitude: b.values.longitude || pendingPoint.current?.longitude || null,
     lift_place: b.place || pendingPoint.current?.place || "",
+    // Raised from a posted challan: the sale takes over the birds it already took off the flock.
+    ...(fromChallan && b.key === blocks[0].key ? { challan: prefill!.challan } : {}),
     // farmer is derived from the farm server-side, exactly as on the web.
   });
 
@@ -684,7 +728,7 @@ export function BirdSaleFormScreen({ route, navigation }: Props) {
       <KeyboardAwareScrollView contentContainerStyle={styles.content} footer={footerBar}>
         {formError ? <Text style={styles.formError}>{formError}</Text> : null}
 
-        <SaleTypePicker value={saleType} onChange={setSaleType} disabled={editing} />
+        <SaleTypePicker value={saleType} onChange={setSaleType} disabled={editing || fromChallan} />
 
         {blocks.map((b, i) => (
           <SaleBlockView
@@ -699,12 +743,13 @@ export function BirdSaleFormScreen({ route, navigation }: Props) {
             onCustomer={(v) => onCustomerChange(b.key, v)}
             onLocate={() => takeLocation(b.key)}
             canAttach={canUpload}
+            fromChallan={fromChallan}
             onAddPhoto={(kind, gallery) => addPhoto(b.key, kind, gallery)}
             onDropPhoto={(kind, uri) => dropPhoto(b.key, kind, uri)}
           />
         ))}
 
-        {!editing ? (
+        {!editing && !fromChallan ? (
           <Pressable style={styles.addBlock} onPress={addBlock} accessibilityRole="button">
             <AppIcon name="plus" size={18} color={colors.broiler} />
             <Text style={styles.addBlockText}>Add Another Bird Sale</Text>
@@ -826,7 +871,7 @@ function Readonly({
 }
 
 function SaleBlockView({
-  block: b, index, total, saleType, canAttach,
+  block: b, index, total, saleType, canAttach, fromChallan,
   onRemove, onValue, onFarm, onCustomer, onLocate, onAddPhoto, onDropPhoto,
 }: {
   block: SaleBlock;
@@ -834,6 +879,8 @@ function SaleBlockView({
   total: number;
   saleType: SaleType;
   canAttach: boolean;
+  /** Farm, batch, buyer, birds and weight come from the challan and are not changed here. */
+  fromChallan?: boolean;
   onRemove: () => void;
   onValue: (name: string, v: string) => void;
   onFarm: (v: string) => void;
@@ -891,6 +938,13 @@ function SaleBlockView({
                        onChange={(v) => onValue("doc_no", v)} />
         </Pair>
 
+        {fromChallan ? (
+          <Text style={styles.hint}>
+            From Lifting Challan {b.values.doc_no}: farm, batch, buyer, birds and weight are as weighed.
+          </Text>
+        ) : null}
+
+        <View pointerEvents={fromChallan ? "none" : "auto"} style={fromChallan ? { opacity: 0.7 } : undefined}>
         {saleType === "customer" ? (
           <>
             {/* Paired as the mockup pairs them: what a customer already owes
@@ -923,14 +977,15 @@ function SaleBlockView({
           <FormControl field={batchField(b.batches, !!b.values.farm)} value={b.values.batch}
                        error={b.errors.batch} onChange={(v) => onValue("batch", v)} />
         </Pair>
+        </View>
       </Section>
 
       <Section n={2} icon="scale" title="SALE DETAILS">
         <Pair>
-          <FormControl field={F_BIRDS} value={b.values.birds} error={b.errors.birds}
-                       onChange={(v) => onValue("birds", v)} />
-          <FormControl field={F_NET} value={b.values.net_weight} error={b.errors.net_weight}
-                       onChange={(v) => onValue("net_weight", v)} />
+          <FormControl field={fromChallan ? { ...F_BIRDS, readOnly: true } : F_BIRDS} value={b.values.birds}
+                       error={b.errors.birds} onChange={(v) => onValue("birds", v)} />
+          <FormControl field={fromChallan ? { ...F_NET, readOnly: true } : F_NET} value={b.values.net_weight}
+                       error={b.errors.net_weight} onChange={(v) => onValue("net_weight", v)} />
         </Pair>
         <Pair>
           <Readonly label="Avg Weight (Kg)" value={`${avg} (Auto)`} />

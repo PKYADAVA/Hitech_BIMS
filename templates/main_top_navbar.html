@@ -305,6 +305,9 @@ layouts open it from the account menu.
               {% if 'bird_sale_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'bird_sale_list' %}">
                 <i class="fas fa-truck-loading"></i>Bird Sale
               </a></li>{% endif %}
+              {% if 'ready_bird_lifting_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'ready_bird_lifting_list' %}">
+                <i class="fas fa-weight-hanging"></i>Ready Bird Lifting
+              </a></li>{% endif %}
               {% if 'bird_sale_receipt_list' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'bird_sale_receipt_list' %}">
                 <i class="fas fa-receipt"></i>Bird Receipt
               </a></li>{% endif %}

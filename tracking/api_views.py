@@ -47,6 +47,7 @@ from .models import (
     EmployeeGeofence,
     EmployeeGpsAttendance,
     EmployeeLiveLocation,
+    EmployeeLocationHistory,
     EmployeeProviderMapping,
     EmployeeRoute,
     EmployeeShiftEvent,
@@ -60,6 +61,7 @@ from .models import (
 )
 from .providers import get_adapter
 from .services import app_tracking, nearby, shift_events
+from .services.route_pieces import route_pieces
 from .services.attendance_service import AttendanceIntegrationService
 from .services.sync_service import DEFAULT_KINDS, SyncService
 
@@ -656,9 +658,29 @@ class RouteAPI(View):
                 "start_address": route.start_address,
                 "end_address": route.end_address,
                 "polyline": route.polyline,
+                # The same points cut where nothing was recorded, so the map
+                # draws only what was: see services/route_pieces.py.
+                "segments": self._segments(employee, day),
                 "is_finalized": route.is_finalized,
             }
         return JsonResponse(payload)
+
+    @staticmethod
+    def _segments(employee, day):
+        """The day's stored points as drawn pieces: recorded route, and unrecorded stretches."""
+        start = timezone.make_aware(timezone.datetime.combine(day, timezone.datetime.min.time()))
+        pings = list(EmployeeLocationHistory.objects
+                     .filter(employee=employee, recorded_at__gte=start,
+                             recorded_at__lt=start + timedelta(days=1))
+                     .order_by("recorded_at")
+                     .only("recorded_at", "latitude", "longitude"))
+        record = EmployeeGpsAttendance.objects.filter(employee=employee, date=day).first()
+        off = [(gap["from"], gap["to"]) for gap in shift_events.shift_gaps(record)
+               if gap["channel"] == "gps"]
+        # Between a Punch Out and the next Punch In the person was not on shift.
+        spells = record.intervals() if record and record.check_in_at else []
+        outside = [(out, back) for (_a, out), (back, _b) in zip(spells, spells[1:]) if out]
+        return route_pieces(pings, off, outside)
 
     @staticmethod
     def _gaps(employee, day):

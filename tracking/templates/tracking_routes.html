@@ -88,7 +88,12 @@
 
 <div class="row g-3">
   <div class="col-lg-8">
-    <div class="card"><div class="card-body p-2"><div id="route-map"></div></div></div>
+    <div class="card"><div class="card-body p-2"><div id="route-map"></div>
+      <div class="d-flex flex-wrap gap-3 small text-muted mt-2 px-1">
+        <span><span style="display:inline-block;width:26px;border-top:4px solid #16a34a;vertical-align:middle"></span> Recorded route</span>
+        <span><span style="display:inline-block;width:26px;border-top:4px dashed #b91c1c;vertical-align:middle"></span> Location off</span>
+        <span><span style="display:inline-block;width:26px;border-top:4px dashed #6b7280;vertical-align:middle"></span> No location recorded</span>
+      </div></div></div>
   </div>
   <div class="col-lg-4">
     <div class="card mb-3">
@@ -361,7 +366,24 @@
     if (data.route && data.route.polyline) {
       const path = decodePolyline(data.route.polyline);
       bounds = path.slice();
-      L.polyline(path, { weight: 4, opacity: 0.8 }).addTo(layer);
+      // What was recorded is a solid green line; a stretch with no points is a
+      // grey dashed one and is never drawn as if it had been travelled.
+      const pieces = data.route.segments;
+      if (pieces) {
+        pieces.forEach(piece => {
+          if (piece.type === "route") {
+            L.polyline(decodePolyline(piece.polyline), { color: "#16a34a", weight: 4, opacity: 0.9 }).addTo(layer);
+          } else {
+            L.polyline([piece.before, piece.after], { color: "#6b7280", weight: 4, opacity: 0.9, dashArray: "6 10" })
+              .bindTooltip("No location recorded · " + hhmm(piece.from) + "–" + hhmm(piece.to), { sticky: true })
+              .bindPopup("<strong>No location recorded</strong><br>Last recorded " + hhmm(piece.from) +
+                         "<br>Next recorded " + hhmm(piece.to))
+              .addTo(layer);
+          }
+        });
+      } else {
+        L.polyline(path, { color: "#16a34a", weight: 4, opacity: 0.9 }).addTo(layer);
+      }
       if (path.length) {
         L.circleMarker(path[0], { radius: 7, color: "#198754", fillOpacity: 0.9 })
           .bindPopup("Start" + (data.route.start_address ? "<br><small>" + esc(data.route.start_address) + "</small>" : "") +

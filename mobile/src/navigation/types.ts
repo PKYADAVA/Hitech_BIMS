@@ -62,7 +62,17 @@ export type ModuleStackParams = {
   SecurityRules: undefined;
   SecurityPolicy: undefined;
   /** Bespoke Bird Sale form (sale-type toggle, farm-derived batch/farmer). */
-  BirdSaleForm: { mode: "create" | "edit"; row?: Row; propose?: boolean };
+  BirdSaleForm: {
+    mode: "create" | "edit"; row?: Row; propose?: boolean;
+    /** The invoice a posted Lifting Challan prefills (see LiftingChallan.invoice_prefill). */
+    prefill?: Record<string, unknown>;
+  };
+  /** Ready Bird Lifting: dashboard, register, the three-step lifting, and the success screen. */
+  LiftingDashboard: undefined;
+  LiftingRegister: { tab?: string } | undefined;
+  /** A new lifting (no params), one on this phone (`uuid`), or one only the server holds (`serverRow`). */
+  LiftingWizard: { uuid?: string; serverRow?: Row };
+  LiftingCompleted: { uuid: string; row?: Row };
   /** Add photo evidence to a lifting that is already filed — adds only. */
   BirdSalePhotos: { row: Row };
   SendWhatsapp: { module: string; row: Row };

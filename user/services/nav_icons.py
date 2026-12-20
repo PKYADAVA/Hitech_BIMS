@@ -23,6 +23,7 @@ TAB_ICONS = {
     "batch_wise_feed_scheduling_report": "fas fa-calendar-check",
     "bird_category": "fa-solid fa-crow",
     "bird_sale_list": "fas fa-truck-loading",
+    "ready_bird_lifting_list": "fas fa-weight-hanging",
     "bird_sale_receipt_list": "fas fa-receipt",
     "branch_farm": "fas fa-tractor",
     "branch_summary_report": "fas fa-code-branch",

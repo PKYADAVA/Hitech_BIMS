@@ -19,6 +19,10 @@ import { BatchFormScreen } from "@/screens/BatchFormScreen";
 import { RearingChargesFormScreen } from "@/screens/RearingChargesFormScreen";
 import { BirdSaleFormScreen } from "@/screens/BirdSaleFormScreen";
 import { BirdSalePhotosScreen } from "@/screens/BirdSalePhotosScreen";
+import { LiftingCompletedScreen } from "@/screens/lifting/LiftingCompletedScreen";
+import { LiftingDashboardScreen } from "@/screens/lifting/LiftingDashboardScreen";
+import { LiftingRegisterScreen } from "@/screens/lifting/LiftingRegisterScreen";
+import { LiftingWizardScreen } from "@/screens/lifting/LiftingWizardScreen";
 import { SendWhatsappScreen } from "@/screens/SendWhatsappScreen";
 import { ModuleKeyContext, withSectionTabs } from "@/components/SectionTabs";
 import { BirdSaleReceiptFormScreen } from "@/screens/BirdSaleReceiptFormScreen";
@@ -179,6 +183,8 @@ const TabbedRouteHistoryScreen = withSectionTabs(RouteHistoryScreen);
 const TabbedRouteReportsScreen = withSectionTabs(RouteReportsScreen);
 const TabbedVisitAnalyticsScreen = withSectionTabs(VisitAnalyticsScreen);
 const TabbedTransferChargeListScreen = withSectionTabs(TransferChargeListScreen);
+const TabbedLiftingDashboardScreen = withSectionTabs(LiftingDashboardScreen);
+const TabbedLiftingRegisterScreen = withSectionTabs(LiftingRegisterScreen);
 const TabbedSmsTransactionScreen = withSectionTabs(SmsTransactionScreen);
 const TabbedSmsHistoryScreen = withSectionTabs(SmsHistoryScreen);
 const TabbedSmsSettingsScreen = withSectionTabs(SmsSettingsScreen);
@@ -268,6 +274,13 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
       <ModuleStack.Screen name="RearingChargesForm" component={RearingChargesFormScreen} />
       <ModuleStack.Screen name="BirdSaleForm" component={BirdSaleFormScreen} />
       <ModuleStack.Screen name="BirdSalePhotos" component={BirdSalePhotosScreen} />
+      <ModuleStack.Screen name="LiftingDashboard" component={TabbedLiftingDashboardScreen}
+        options={{ title: "Ready Bird Lifting" }} />
+      <ModuleStack.Screen name="LiftingRegister" component={TabbedLiftingRegisterScreen}
+        options={{ title: "Lifting Register" }} />
+      <ModuleStack.Screen name="LiftingWizard" component={LiftingWizardScreen} options={{ title: "New Lifting" }} />
+      <ModuleStack.Screen name="LiftingCompleted" component={LiftingCompletedScreen}
+        options={{ title: "Lifting Completed", headerBackVisible: false }} />
       <ModuleStack.Screen name="SendWhatsapp" component={SendWhatsappScreen} />
       <ModuleStack.Screen name="BirdSaleReceiptForm" component={BirdSaleReceiptFormScreen} />
       <ModuleStack.Screen name="RecordFiles" component={RecordFilesScreen} />

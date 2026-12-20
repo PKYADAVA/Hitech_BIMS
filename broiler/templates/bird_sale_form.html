@@ -312,6 +312,8 @@ an id.
 <script src="{% static 'js/change_requests.js' %}"></script>
 <script>
 const INSTANCE_ID = {{ instance.id|default:"null" }};
+// Opened from a posted Ready Bird Lifting challan: its figures fill the first row and are locked.
+const CHALLAN = {{ challan_json|default:"null"|safe }};
 // Several sales on one sheet, each as its own row. Empty on a plain Add and
 // on a single Edit, so both behave exactly as before.
 const MULTI_IDS = {{ multi_ids_json|default:"[]"|safe }};
@@ -636,6 +638,7 @@ get('bird-sale-form').addEventListener('submit', function (e) {
     vehicle: tr.querySelector('.vehicle').value,
     driver: tr.querySelector('.driver').value,
     remarks: tr.querySelector('.remarks').value,
+    challan: tr.dataset.challan || "",
   }));
   if (!rows.length || rows.some(r => !r.farm)) {
     alert('Add at least one row with Farm selected.');
@@ -1133,7 +1136,57 @@ async function uploadPendingEvidence(ids) {
 })();
 {% else %}
 row();
+if (CHALLAN) prefillFromChallan(CHALLAN);
 {% endif %}
+
+/* A sale raised from a lifting challan. The challan decides who, where, how many and how
+   heavy; this form still decides the rate, the amount and everything after. The birds are
+   already off the flock, so the sale that is saved takes them over (the server links the two). */
+function prefillFromChallan(c) {
+  const tr = document.querySelector('#row-table tbody tr');
+  const radio = document.querySelector(`input[name="sale_type"][value="${c.sale_type}"]`);
+  if (radio) { radio.checked = true; applySaleTypeToAllRows(); }
+  tr.dataset.challan = c.challan;
+  tr.querySelector('.date').value = c.date || TODAY;
+  if (c.customer) { tr.querySelector('.customer').value = c.customer; refreshLedgerBalance(tr); }
+  tr.querySelector('.doc-no').value = c.challan_no || "";
+  tr.querySelector('.farm').value = c.farm || "";
+  fetch(`{% url 'bird_sale_farm_lookup' %}?farm=${c.farm}&batch=${c.batch || ''}`).then(r => r.json()).then(data => {
+    const list = (data.batches || []).filter(b => String(b.id) === String(c.batch));
+    fillBatchSelect(tr.querySelector('.batch'), list.length ? list : [{ id: c.batch, name: 'Batch ' + c.batch }]);
+    tr.querySelector('.batch').value = String(c.batch);
+    const fd = tr.querySelector('.farmer-display');
+    fd.value = data.farmer_name || ''; fd.dataset.farmerId = data.farmer || '';
+    if (window.jQuery) jQuery(tr.querySelector('.batch')).trigger('change.select2');
+  });
+  tr.querySelector('.birds').value = c.birds;
+  tr.querySelector('.net-weight').value = c.net_weight;
+  const sup = tr.querySelector('.lifting-supervisor');
+  if (c.lifting_supervisor_other) {
+    sup.value = SUPERVISOR_OTHER;
+    tr.querySelector('.lifting-supervisor-other').value = c.lifting_supervisor_other;
+  } else { sup.value = c.lifting_supervisor || ""; }
+  applyLiftingSupervisor(tr);
+  tr.querySelector('.vehicle').value = c.vehicle || "";
+  tr.querySelector('.driver').value = c.driver || "";
+  tr.querySelector('.remarks').value = "From lifting challan " + c.challan_no;
+  recalcRow(tr);
+  // Locked: change them on the challan, not here.
+  ['.farm', '.batch', '.customer', '.birds', '.net-weight', '.vehicle', '.doc-no', '.date'].forEach(sel => {
+    const el = tr.querySelector(sel);
+    if (!el) return;
+    if (el.tagName === 'SELECT') { el.style.pointerEvents = 'none'; el.classList.add('bg-light'); }
+    else el.readOnly = true;
+  });
+  document.querySelectorAll('#sale-type-customer, #sale-type-farmer').forEach(el => { if (!el.checked) el.disabled = true; });
+  tr.querySelector('.add-row-inline').classList.add('d-none');
+  tr.querySelector('.remove').disabled = true;
+  const note = document.createElement('div');
+  note.className = 'alert alert-success py-2 small';
+  note.innerHTML = '<i class="fas fa-truck-loading me-1"></i> From Ready Bird Lifting challan <strong>' +
+    escapeHtml(c.challan_no) + '</strong>: ' + c.birds + ' birds, ' + c.net_weight + ' kg. Enter the rate to invoice it.';
+  get('bird-sale-form').prepend(note);
+}
 
 // Duplicate alert: a lifting is the same one if the date, farm, party and
 // weight (or bird count) all match one already recorded.

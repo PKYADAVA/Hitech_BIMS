@@ -78,6 +78,11 @@ MODEL_TABS = {
     # Photos belong to the entry they are attached to — same tab, so a user who
     # may see the record may see its pictures and no one else can.
     "broiler.BirdSalePhoto": "bird_sale_list",
+    # Ready Bird Lifting has a tab of its own: raising a challan is a different
+    # job from raising the sale it later becomes.
+    "broiler.LiftingChallan": "ready_bird_lifting_list",
+    "broiler.LiftingWeighment": "ready_bird_lifting_list",
+    "broiler.LiftingPhoto": "ready_bird_lifting_list",
     "broiler.DailyEntryPhoto": "daily_entry_list",
     # Inventory
     "inventory.Item": "items",

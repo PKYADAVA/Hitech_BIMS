@@ -43,6 +43,9 @@ from .models import (
     BirdSale,
     BirdSalePhoto,
     BirdSaleReceipt,
+    LiftingChallan,
+    LiftingPhoto,
+    LiftingWeighment,
     Breed,
     BreedStandard,
     BroilerBatch,
@@ -85,6 +88,10 @@ _BIRD_SALE_FILTERS = {
 }
 
 
+#: The lifting register's filter bar, the same as the Bird Sale register's.
+_LIFTING_FILTERS = _BIRD_SALE_FILTERS
+
+
 def _branch_choices(user):
     return [{"id": b.id, "name": b.branch_name}
             for b in place_filter_options(user)["filter_branches"]]
@@ -115,6 +122,13 @@ class _ListFiltersView(V1ViewMixin, APIView):
 
 class BirdSaleFiltersView(_ListFiltersView):
     tab_code = "bird_sale_list"
+
+    def places(self, user):
+        return {"branch": _branch_choices(user)}
+
+
+class LiftingFiltersView(_ListFiltersView):
+    tab_code = "ready_bird_lifting_list"
 
     def places(self, user):
         return {"branch": _branch_choices(user)}
@@ -633,11 +647,28 @@ class BirdSaleSerializer(serializer_factory(BirdSale)):
             attrs["lifting_supervisor_other"] = "" if picked else typed.strip()[:100]
         return attrs
 
+    #: Set when the sale is raised from a posted Lifting Challan: the challan's birds then
+    #: count through this sale instead of directly, so the flock is reduced once.
+    challan = serializers.PrimaryKeyRelatedField(
+        queryset=LiftingChallan.objects.all(), write_only=True, required=False, allow_null=True)
+
     def create(self, validated_data):
+        from django.core.exceptions import ValidationError as DjangoValidationError
+        from django.db import transaction
+        from .services.lifting import link_bird_sale
+
+        challan = validated_data.pop("challan", None)
         request = self.context.get("request")
         if request is not None and not validated_data.get("entry_by"):
             validated_data["entry_by"] = request.user
-        return super().create(validated_data)
+        with transaction.atomic():
+            sale = super().create(validated_data)
+            if challan is not None:
+                try:
+                    link_bird_sale(challan, sale, getattr(request, "user", None))
+                except DjangoValidationError as exc:
+                    raise serializers.ValidationError({"challan": exc.messages[0]})
+        return sale
 
 
 class BirdSalePhotoSerializer(serializer_factory(BirdSalePhoto)):
@@ -1660,6 +1691,16 @@ def register(router) -> None:
     # since each photo needs the sale's id to hang off.
     register_model(router, "broiler/bird-sale-photos", BirdSalePhoto,
                    serializer=BirdSalePhotoSerializer, ordering=["kind", "id"])
+    # Ready Bird Lifting: the challan raised at the farm, its weighments and evidence.
+    from .lifting_api import (LiftingChallanSerializer, LiftingPhotoSerializer,
+                              LiftingWeighmentSerializer, _ChallanActions, _WeighmentRecompute)
+    register_model(router, "broiler/lifting-challans", LiftingChallan, serializer=LiftingChallanSerializer,
+                   search_fields=["challan_no", "vehicle", "driver", "farm__farm_name", "customer__name"],
+                   cursor=True, mixins=(_ChallanActions,), extra_filters=_LIFTING_FILTERS)
+    register_model(router, "broiler/lifting-weighments", LiftingWeighment,
+                   serializer=LiftingWeighmentSerializer, ordering=["serial"], mixins=(_WeighmentRecompute,))
+    register_model(router, "broiler/lifting-photos", LiftingPhoto,
+                   serializer=LiftingPhotoSerializer, ordering=["kind", "id"])
     register_model(router, "broiler/bird-sale-receipts", BirdSaleReceipt, cursor=True,
                    serializer=BirdSaleReceiptSerializer, mixins=(_ReceiptReach,),
                    extra_filters=_BIRD_RECEIPT_FILTERS,

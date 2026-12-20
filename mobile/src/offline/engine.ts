@@ -80,7 +80,15 @@ type Resolved = Map<string, string>;
 
 /** Replace every "tmp:…" reference with the id its parent came back with. */
 export function substitute<T>(value: T, ids: Resolved): T {
-  if (typeof value === "string") return (ids.get(value) ?? value) as unknown as T;
+  if (typeof value === "string") {
+    const whole = ids.get(value);
+    if (whole !== undefined) return whole as unknown as T;
+    // A reference can also sit inside a path ("…/challans/tmp:abc/post/").
+    if (!value.includes("tmp:")) return value;
+    let text: string = value;
+    ids.forEach((real, ref) => { if (text.includes(ref)) text = text.split(ref).join(real); });
+    return text as unknown as T;
+  }
   if (Array.isArray(value)) return value.map((v) => substitute(v, ids)) as unknown as T;
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};

@@ -2416,6 +2416,9 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
         nativeScreen: "RouteReports", section: "Utilities" },
       { key: "farm-visit-analytics", title: "Visit Analytics", icon: "chart-line",
         nativeScreen: "VisitAnalytics", section: "Utilities" },
+      // Weighing birds onto a truck, challan by challan; it ends in a Bird Sale. Sits beside Bird Sales.
+      { key: "ready-bird-lifting", title: "Ready Bird Lifting", icon: "truck-delivery",
+        nativeScreen: "LiftingDashboard", section: "Transactions" },
       { key: "live-flock", title: "Live Flock Summary", icon: "bird", path: "/reports/live-flock",
         webReportName: "live_flock_summary_report" },
       { key: "batch-summary", title: "Batch History", icon: "file-document-outline", path: "/reports/batch-summary",

@@ -21,6 +21,8 @@ export interface Option {
 
 export interface PickerOptions {
   options: Option[];
+  /** The rows behind the options, for a caller that needs another field of the chosen one. */
+  rows: Row[];
   loading: boolean;
   error: boolean;
   /**
@@ -44,7 +46,9 @@ export interface PickerOptions {
  * Sale and Receipt came to show empty drop lists offline with no explanation.
  * `unavailable` is that third state, said out loud.
  */
-export function usePickerOptions(path?: string, labelKeys: string[] = []): PickerOptions {
+export function usePickerOptions(
+  path?: string, labelKeys: string[] = [], filter?: (row: Row) => boolean,
+): PickerOptions {
   const q = useQuery({
     queryKey: ["picker", path],
     enabled: !!path,
@@ -52,7 +56,9 @@ export function usePickerOptions(path?: string, labelKeys: string[] = []): Picke
     queryFn: () => listResource<Row>(path!, { page_size: 200 }),
   });
 
-  const options: Option[] = (q.data?.items ?? []).map((row) => ({
+  const all = q.data?.items ?? [];
+  const rows = filter ? all.filter(filter) : all;
+  const options: Option[] = rows.map((row) => ({
     value: String(row.id),
     label: pick(row, labelKeys, `#${row.id}`),
   }));
@@ -69,6 +75,7 @@ export function usePickerOptions(path?: string, labelKeys: string[] = []): Picke
 
   return {
     options,
+    rows: all,
     loading: state === "loading",
     error: q.isError,
     unavailable: state === "unavailable",

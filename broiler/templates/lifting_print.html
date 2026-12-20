@@ -1,0 +1,135 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ready Bird Delivery Challan — {{ challan.challan_no }}</title>
+<style>
+  @page { size: A4 portrait; margin: 8mm; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: Arial, Helvetica, sans-serif; margin: 0; color: #3b1020; font-size: 11px; background: #eee; }
+  .toolbar { max-width: 794px; margin: 8px auto; text-align: right; }
+  .toolbar button, .toolbar a { font-size: 12px; padding: 6px 14px; border: 0; border-radius: 6px; cursor: pointer;
+    text-decoration: none; display: inline-block; }
+  .btn-print { background: #15803d; color: #fff; }
+  .btn-close { background: #e5e7eb; color: #111; }
+  /* The pink form: one sheet per sixty weighments. */
+  .sheet { position: relative; width: 794px; min-height: 1090px; margin: 0 auto 12px; padding: 14px 16px;
+    background: #fbd5e0; border: 1px solid #e8a3b8; page-break-after: always; break-after: page; }
+  .sheet:last-child { page-break-after: auto; break-after: auto; }
+  .mark { position: absolute; top: 46%; left: 0; right: 0; text-align: center; font-size: 74px; font-weight: 800;
+    color: rgba(190, 18, 60, .13); transform: rotate(-24deg); pointer-events: none; letter-spacing: 6px; }
+  .head { text-align: center; border-bottom: 2px solid #9f1239; padding-bottom: 6px; }
+  .head .co { font-size: 22px; font-weight: 800; color: #9f1239; letter-spacing: .02em; }
+  .head .addr { font-size: 10px; margin-top: 2px; }
+  .head h1 { font-size: 14px; margin: 5px 0 0; letter-spacing: .08em; text-transform: uppercase; }
+  .meta { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 5px 14px; margin: 8px 0 6px; }
+  .meta div { border-bottom: 1px dotted #9f1239; padding: 2px 0; min-height: 18px; }
+  .meta b { font-size: 9px; text-transform: uppercase; color: #7a1633; margin-right: 4px; }
+  .meta .wide { grid-column: span 2; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border: 1px solid #9f1239; padding: 0 4px; height: 19px; font-size: 11px; }
+  th { background: #f6a9bf; font-size: 10px; text-transform: uppercase; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  td.sl { text-align: center; width: 32px; color: #7a1633; }
+  .totals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0; }
+  .totals div { border: 1.5px solid #9f1239; background: #fde8ef; text-align: center; padding: 4px 2px; }
+  .totals small { display: block; font-size: 9px; text-transform: uppercase; color: #7a1633; }
+  .totals strong { font-size: 15px; }
+  .foot { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px 14px; margin: 6px 0; }
+  .foot div { border-bottom: 1px dotted #9f1239; padding: 2px 0; min-height: 19px; }
+  .foot b { font-size: 9px; text-transform: uppercase; color: #7a1633; margin-right: 4px; }
+  .sigs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 70px; }
+  .sig { border-top: 1.5px solid #3b1020; text-align: center; padding-top: 2px; font-size: 10px; height: 76px; position: relative; }
+  .sig svg { position: absolute; left: 50%; top: -58px; margin-left: -85px; }
+  .sig .paper { position: absolute; left: 0; right: 0; top: -30px; font-style: italic; color: #7a1633; }
+  .cont { text-align: right; font-size: 10px; color: #7a1633; }
+  .note { font-size: 9px; color: #7a1633; margin-top: 6px; text-align: center; }
+  @media print {
+    body { background: #fff; }
+    .toolbar { display: none; }
+    .sheet { margin: 0; border: 0; width: auto; min-height: 0; height: 281mm; }
+  }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <button class="btn-print" onclick="window.print()">Print</button>
+  <button class="btn-close" onclick="window.close()">Close</button>
+</div>
+
+{% for page in pages %}
+<div class="sheet">
+  {% if preview %}<div class="mark">PREVIEW</div>{% endif %}
+  <div class="head">
+    <div class="co">{{ company.name|default:"Hi Tech Farms" }}</div>
+    {% if company.address %}<div class="addr">{{ company.address }}{% if company.mobile %} &nbsp;|&nbsp; {{ company.mobile }}{% endif %}</div>{% endif %}
+    <h1>Ready Bird Delivery Challan</h1>
+  </div>
+  {% if page_count > 1 %}<div class="cont">Sheet {{ forloop.counter }} of {{ page_count }}{% if not forloop.first %} — continued{% endif %}</div>{% endif %}
+
+  <div class="meta">
+    <div><b>Challan No.</b> {{ challan.challan_no }}</div>
+    <div><b>Date</b> {{ challan.date|date:"d-m-Y" }}</div>
+    <div><b>Branch</b> {{ challan.farm.branch.branch_name }}</div>
+    <div><b>Farm</b> {{ challan.farm.farm_name }}{% if challan.batch %} / {{ challan.batch.batch_name }}{% endif %}</div>
+    <div><b>Farmer</b> {{ farmer.farmer_name }}{% if farmer.farmer_code %} ({{ farmer.farmer_code }}){% endif %}</div>
+    <div><b>Buyer</b> {% if challan.customer %}{{ challan.customer.name }}{% if challan.customer.code %} ({{ challan.customer.code }}){% endif %}{% else %}{{ farmer.farmer_name }}{% endif %}</div>
+    <div><b>Vehicle No.</b> {{ challan.vehicle }}</div>
+    <div><b>Driver</b> {{ challan.driver }}</div>
+    <div><b>Weighment Supervisor</b> {{ supervisor }}</div>
+  </div>
+
+  <div class="grid">
+    {% for half in "lr" %}
+    <table>
+      <thead><tr><th>Sl.</th><th>No. of Birds</th><th>Weight (Kg)</th></tr></thead>
+      <tbody>
+        {% if half == "l" %}{% for line in page.left %}
+        <tr><td class="sl">{{ line.no }}</td><td class="n">{{ line.w.birds|default_if_none:"" }}</td><td class="n">{% if line.w %}{{ line.w.weight }}{% endif %}</td></tr>
+        {% endfor %}{% else %}{% for line in page.right %}
+        <tr><td class="sl">{{ line.no }}</td><td class="n">{{ line.w.birds|default_if_none:"" }}</td><td class="n">{% if line.w %}{{ line.w.weight }}{% endif %}</td></tr>
+        {% endfor %}{% endif %}
+      </tbody>
+    </table>
+    {% endfor %}
+  </div>
+
+  {% if forloop.last %}
+  <div class="totals">
+    <div><small>Total Entries</small><strong>{{ challan.weighments.count }}</strong></div>
+    <div><small>Total Birds</small><strong>{{ challan.total_birds }}</strong></div>
+    <div><small>Total Weight (Kg)</small><strong>{{ challan.total_weight }}</strong></div>
+    <div><small>Average Weight (Kg)</small><strong>{{ challan.avg_weight }}</strong></div>
+  </div>
+  <div class="foot">
+    <div><b>Rate per Kg</b></div>
+    <div><b>Balance Birds</b> {% if balance_birds is not None %}{{ balance_birds }}{% endif %}</div>
+    <div><b>Balance Feed Stock</b> {% if feed %}{{ feed_total }} Kg{% endif %}</div>
+    <div><b>Lifting Start</b> {{ challan.lift_start|date:"d-m-Y H:i" }}</div>
+    <div><b>Lifting End</b> {{ challan.lift_end|date:"d-m-Y H:i" }}</div>
+    <div><b>Vehicle Out</b> {{ challan.vehicle_out|date:"d-m-Y H:i" }}</div>
+  </div>
+  {% if challan.remarks %}<div class="foot"><div style="grid-column: span 3"><b>Remarks</b> {{ challan.remarks }}</div></div>{% endif %}
+  <div class="sigs">
+    <div class="sig">
+      {% if sig_farmer %}<svg width="170" height="54" viewBox="0 0 170 54">{% for p in sig_farmer %}<polyline points="{{ p }}" fill="none" stroke="#1e3a8a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>{% endfor %}</svg>{% elif "farmer" in paper %}<span class="paper">Signed on paper</span>{% endif %}
+      Farmer's Signature
+    </div>
+    <div class="sig">
+      {% if sig_buyer %}<svg width="170" height="54" viewBox="0 0 170 54">{% for p in sig_buyer %}<polyline points="{{ p }}" fill="none" stroke="#1e3a8a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>{% endfor %}</svg>{% elif "buyer" in paper %}<span class="paper">Signed on paper</span>{% endif %}
+      Buyer's Signature
+    </div>
+    <div class="sig">
+      {% if sig_supervisor %}<svg width="170" height="54" viewBox="0 0 170 54">{% for p in sig_supervisor %}<polyline points="{{ p }}" fill="none" stroke="#1e3a8a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>{% endfor %}</svg>{% elif "supervisor" in paper %}<span class="paper">Signed on paper</span>{% endif %}
+      Supervisor's Signature
+    </div>
+  </div>
+  {% else %}
+  <div class="note">Continued on the next sheet.</div>
+  {% endif %}
+  <div class="note">Printed {{ printed_at|date:"d-m-Y H:i" }}</div>
+</div>
+{% endfor %}
+</body>
+</html>

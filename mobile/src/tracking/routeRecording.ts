@@ -21,6 +21,7 @@ import { batteryPercent, batteryRestricted, ROUTE_TASK, taskManager, TRACKING_SU
 import { drainEvents } from "./events";
 import { askForMotion } from "./motion";
 import { reportPhone } from "./phoneStatus";
+import { SHIFT_COMPLETED, SHIFT_TITLE, shiftActiveBody } from "./shiftNotice";
 import { addToQueue, isEvent, removeFromQueue, RoutePoint, waitingFor } from "./queue";
 
 const SESSION_KEY = "bims.route.session";
@@ -85,6 +86,25 @@ async function readSession(): Promise<Session | null> {
 async function stopUpdates(): Promise<void> {
   if (TRACKING_SUPPORTED && (await Location.hasStartedLocationUpdatesAsync(ROUTE_TASK))) {
     await Location.stopLocationUpdatesAsync(ROUTE_TASK);
+  }
+}
+
+/**
+ * "SHIFT COMPLETED – Thank you." once, when a shift that was running ends at a
+ * Punch Out. An ordinary notification with a fixed id, so a repeat replaces it.
+ * Sign-out and errors do not say it: the shift did not complete there.
+ */
+async function announceShiftCompleted(): Promise<void> {
+  if (!TRACKING_SUPPORTED) return;
+  try {
+    const Notifications = await import("expo-notifications");
+    await Notifications.scheduleNotificationAsync({
+      identifier: "shift-completed",
+      content: { title: SHIFT_COMPLETED.title, body: SHIFT_COMPLETED.body },
+      trigger: null,
+    });
+  } catch {
+    // Notifications off, or not available: the notice is a courtesy, never a reason to fail.
   }
 }
 
@@ -181,7 +201,7 @@ if (TRACKING_SUPPORTED) {
  * Android has killed the app, it stays registered but its foreground service
  * and notification are gone. Registering again brings them back.
  */
-async function startUpdates(intervalSeconds: number, cutoff: number): Promise<void> {
+async function startUpdates(intervalSeconds: number, cutoff: number, since: number): Promise<void> {
   await Location.startLocationUpdatesAsync(ROUTE_TASK, {
     // High: the GPS chip itself. Balanced left it off, and positions from masts
     // alone were about 100 m out and jumped, which added distance never
@@ -195,8 +215,10 @@ async function startUpdates(intervalSeconds: number, cutoff: number): Promise<vo
     // 20 s shortest interval and 90 s batching that Expo does not offer.
     deferredUpdatesTimeout: Math.floor(cutoff / 1000),
     foregroundService: {
-      notificationTitle: "Shift active",
-      notificationBody: "Punch Out when your shift ends.",
+      // One notification, the same one every time this is registered again, so
+      // it is replaced and never doubled. Wording lives in shiftNotice.ts.
+      notificationTitle: SHIFT_TITLE,
+      notificationBody: shiftActiveBody(since),
       notificationColor: "#15803d",
       killServiceOnDestroy: false,
     },
@@ -205,7 +227,9 @@ async function startUpdates(intervalSeconds: number, cutoff: number): Promise<vo
 
 async function apply(user: string, status: Status): Promise<void> {
   if (!status.track) {
+    const hadShift = !!(await readSession());
     await halt();
+    if (hadShift) void announceShiftCompleted();
     return;
   }
   if (!TRACKING_SUPPORTED) {
@@ -229,7 +253,7 @@ async function apply(user: string, status: Status): Promise<void> {
   // Before the service starts, so that it can tell still from moving at once.
   await askForMotion();
   await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ user, since }));
-  await startUpdates(status.interval_seconds, since + MAX_SHIFT_MS);
+  await startUpdates(status.interval_seconds, since + MAX_SHIFT_MS, since);
   setState("on");
   // Not waited for, and a failure is left to the next time.
   void reportPhone(true).catch(() => {});
@@ -242,7 +266,9 @@ export async function refreshRouteRecording(user: string): Promise<void> {
   // Punched out without signal: the server still thinks the shift is open, and
   // must not set the recording going again.
   if (await sendPendingPunch(user)) {
+    const hadShift = !!(await readSession());
     await stopRouteRecording();
+    if (hadShift) void announceShiftCompleted();
     if (TRACKING_SUPPORTED) void sendRoute(user).catch(() => {});
     return;
   }
