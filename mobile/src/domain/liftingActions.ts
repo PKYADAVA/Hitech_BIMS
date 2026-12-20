@@ -1,0 +1,44 @@
+import { isOpen } from "./lifting";
+
+/**
+ * The register's Action column, as the website offers it: Edit (View when it may not be edited),
+ * Print, Cancel and Delete — each shown only where the website would show it.
+ */
+export type LiftActionKey = "open" | "print" | "cancel" | "delete";
+
+export interface LiftActionPerms {
+  add: boolean;
+  edit: boolean;
+  delete: boolean;
+}
+
+export interface LiftActionFacts {
+  status: string;
+  /** Only on this phone, or waiting in the sync queue. */
+  waiting: boolean;
+  /** Handed to the sync queue: read-only until the server confirms. */
+  queued: boolean;
+  /** The server's id for it; null while only the phone knows it. */
+  serverId: number | null;
+}
+
+export interface LiftAction {
+  key: LiftActionKey;
+  label: string;
+}
+
+export function liftActions(f: LiftActionFacts, perms: LiftActionPerms): LiftAction[] {
+  const open = isOpen(f.status) && !f.queued;
+  const out: LiftAction[] = [];
+  // Field staff with only Add still pick their own open lifting up again, as tapping the card always did.
+  out.push({ key: "open", label: open && (perms.edit || perms.add) ? "Edit" : "View" });
+  // The website refuses to print a cancelled challan.
+  if (f.status !== "cancelled") out.push({ key: "print", label: "Print" });
+  if (open && perms.edit) out.push({ key: "cancel", label: "Cancel" });
+  // The server deletes only a draft or a cancelled challan. A lifting the server has never heard
+  // of has nothing to refuse it, so the phone may simply throw it away.
+  const onlyHere = f.serverId == null && f.waiting && !f.queued && f.status !== "posted";
+  const deletable = f.status === "draft" || f.status === "cancelled";
+  if (perms.delete && !f.queued && (onlyHere || deletable)) out.push({ key: "delete", label: "Delete" });
+  return out;
+}

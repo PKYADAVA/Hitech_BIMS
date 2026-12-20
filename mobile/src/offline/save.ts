@@ -75,6 +75,11 @@ const PRIORITY_BY_TYPE: Record<string, number> = {
   feed_transfer: PRIORITY.high,
   purchase_receipt: PRIORITY.high,
   attendance: PRIORITY.high,
+  // Ready Bird Lifting: the challan, its weighments and the posting move birds off a flock.
+  lifting_challan: PRIORITY.high,
+  lifting_weighments: PRIORITY.high,
+  lifting_confirm: PRIORITY.high,
+  lifting_post: PRIORITY.high,
 
   daily_weight: PRIORITY.medium,
   feed_consumption: PRIORITY.medium,
@@ -85,6 +90,7 @@ const PRIORITY_BY_TYPE: Record<string, number> = {
 
   note: PRIORITY.low,
   photo: PRIORITY.low,
+  lifting_photo: PRIORITY.low,
 };
 
 export function priorityFor(type: string): number {

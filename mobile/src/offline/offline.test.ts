@@ -416,3 +416,16 @@ describe("a Layer entry made with no signal", () => {
     expect(humanError({ status: 400, message: "Validation failed.", fields: {} })).toBe("Validation failed.");
   });
 });
+
+describe("a chain that builds its path from the placeholder", () => {
+  it("puts the real id into the path of the child", async () => {
+    onlineManager.setOnline(false);
+    const parent = await save({ type: "lifting_challan", label: "Challan", path: "/broiler/lifting-challans/", producesId: true });
+    if (!parent.queued) throw new Error("expected it to queue");
+    await save({ type: "lifting_weighments", label: "Weighments", path: `/broiler/lifting-challans/${parent.ref}/sync-weighments/`, dependsOn: parent.localId });
+    onlineManager.setOnline(true);
+    await runSync();
+    const paths = post.mock.calls.map((c) => c[0]);
+    expect(paths).toContain("/broiler/lifting-challans/42/sync-weighments/");
+  });
+});
