@@ -5,6 +5,7 @@ from . import geofence_views
 from . import views_route_planner as route_planner
 from . import views_gc_payment as gc_payment
 from . import views_farmer_ledger as farmer_ledger
+from . import lifting_web
 
 from .views import BranchAPI, BranchTemplateView, BroilerBatchAPI, BroilerBatchFormTemplateView, BroilerBatchTemplateView, BroilerDiseaseAPI, BroilerDiseaseTemplateView, BroilerFarmAPI, BroilerFarmShedAPI, BroilerFarmShedTemplateView, BroilerFarmTemplateView, BroilerLineAPI, BroilerLineTemplateView, FarmerAPI, FarmerGroupAPI, FarmerGroupTemplateView, RegionAPI, RegionTemplateView, SupervisorAPI, SupervisorTemplateView
 
@@ -138,6 +139,11 @@ urlpatterns = [
     path('bird-sale/next-no/', views.next_transaction_no, name='next_transaction_no'),
     path('bird-sale/farm-lookup/', views.bird_sale_farm_lookup, name='bird_sale_farm_lookup'),
     path('bird-sale/<int:id>/photos/', views.bird_sale_photos, name='bird_sale_photos'),
+
+    path('lifting/', lifting_web.lifting_list, name='ready_bird_lifting_list'),
+    path('lifting/new/', lifting_web.lifting_form, name='ready_bird_lifting_add'),
+    path('lifting/<int:id>/', lifting_web.lifting_form, name='ready_bird_lifting_detail'),
+    path('lifting/<int:id>/print/', lifting_web.lifting_print, name='ready_bird_lifting_print'),
 
     path('bird-sale-receipt/', views.BirdSaleReceiptListTemplateView.as_view(), name='bird_sale_receipt_list'),
     path('bird-sale-receipt/add/', views.BirdSaleReceiptFormTemplateView.as_view(), name='bird_sale_receipt_add'),

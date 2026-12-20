@@ -90,7 +90,7 @@ MOBILE_ACTIONS = ["view", "add", "edit", "delete", "upload"]
 #: photos are not here: logging one's own trip is field work, as on the web.
 PHONE_UPLOAD_TABS = frozenset({
     "daily_entry_list", "bird_sale_list", "bird_sale_receipt_list", "farm_location_capture_list",
-    "chicks_placement_list", "medicine_entry_list",
+    "ready_bird_lifting_list", "chicks_placement_list", "medicine_entry_list",
     "farmer_farm_setup_request_list", "general_purchase_list",
     "petty_expense_list", "transfer_charge_list", "gc_settlement", "farmer_gc_payment",
     "egg_purchase_list", "egg_grading_list", "tray_set_list", "hatch_entry_list",
@@ -140,6 +140,7 @@ PHONE_SCREENS = [
     ("broiler-farmer-farm-setup-request", "farmer_farm_setup_request_list"),
     ("hr-supervisor-trips", "supervisor_trip_report"),
     ("broiler-bird-sales", "bird_sale_list"),
+    ("ready-bird-lifting", "ready_bird_lifting_list"),
     ("broiler-sale-receipts", "bird_sale_receipt_list"),
     ("broiler-chicks-placement", "chicks_placement_list"),
     ("broiler-farms", "branch_farm"),

@@ -173,6 +173,7 @@ MODULE_REGISTRY = [
                     ("daily_entry_single_list", "Single Batch Daily Entry"),
                     ("bird_sale_list", "Bird Sale",
                      ("bird_sale_api_list", "bird_sale_api")),
+                    ("ready_bird_lifting_list", "Ready Bird Lifting"),
                     ("bird_sale_receipt_list", "Bird Receipt"),
                     ("chicks_placement_list", "Chicks Placement"),
                     ("farm_location_capture_list", "Farm Geo Positioning & Photos",
@@ -937,6 +938,7 @@ MASTER_REFERENCE_URLS = {
 PICKER_MASTERS = {
     "customer": {
         "bird_sale_list", "sales_invoice_list", "sales_receipt_list",
+        "ready_bird_lifting_list",
     },
     "supplier": {
         "egg_purchase_list", "general_purchase_list", "chicks_purchase_list",
@@ -945,7 +947,7 @@ PICKER_MASTERS = {
     # Bird Sale's Lifting Supervisor is any active employee, not the broiler
     # Supervisor master; the trip sheet names a driver the same way.
     "employee_list": {
-        "bird_sale_list", "supervisor_trip_report",
+        "bird_sale_list", "supervisor_trip_report", "ready_bird_lifting_list",
         # A supervisor is picked from the employees, and a group is made of them.
         "supervisor_template", "employee_group",
     },
@@ -1038,6 +1040,7 @@ _ACTION_BASE_TO_TAB = {
     "broiler_disease": "broiler_disease",
     "farmer_group": "farmer_group",
     "bird_sale": "bird_sale_list",
+    "ready_bird_lifting": "ready_bird_lifting_list",
     "bird_sale_receipt": "bird_sale_receipt_list",
     "chicks_placement": "chicks_placement_list",
     # Hatchery master
@@ -1659,6 +1662,7 @@ LIMITED_ACCESS = {
 #: ``?export=`` on a report already does.
 PRINT_URLS = {
     "gc_settlement_print": "gc_settlement",
+    "ready_bird_lifting_print": "ready_bird_lifting_list",
     "organization_centre_export_excel": "organization_centre",
     "api_coa_export": "coa",
 }

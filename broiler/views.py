@@ -25,7 +25,7 @@ from django.core.cache import cache
 from django.conf import settings
 from alerts.entry_source import entry_sources
 from .models import (
-    BirdSale, BirdSalePhoto, BirdSaleReceipt, BirdSaleReceiptAttachment, Branch, Breed, BreedStandard, BroilerBatch, BroilerDisease, BroilerFarm, BroilerFarmImage,
+    BirdSale, LiftingChallan, BirdSalePhoto, BirdSaleReceipt, BirdSaleReceiptAttachment, Branch, Breed, BreedStandard, BroilerBatch, BroilerDisease, BroilerFarm, BroilerFarmImage,
     BroilerFarmShed, BroilerLine, DailyEntry, DailyEntryPhoto, DailyEntryAttachment, Farmer, FarmerGroup,
     GrowingChargeScheme, GCProductionCostIncentive, GCSalesIncentive, GCMortalityIncentive,
     GCFCRIncentive, GCSummerIncentive, GCProductionCostDecentive, GCMortalityDecentive,
@@ -3455,6 +3455,10 @@ def _flock_counts(batch, as_of=None, losses_to=None):
     de = de_q.aggregate(m=Sum("mortality"), c=Sum("culls"))
     mortality, culls = int(de["m"] or 0), int(de["c"] or 0)
     sold = int(sold_q.aggregate(b=Sum("birds"))["b"] or 0)
+    # Posted lifting challans not yet invoiced: gone from the farm, on no Bird Sale.
+    sold += LiftingChallan.unbilled_birds_by_batch(
+        [batch.id], up_to=(None if not as_of else (as_of if losses_to is None else losses_to))
+    ).get(batch.id, 0)
     return {
         "placed": placed,
         "mortality": mortality,
@@ -4420,6 +4424,23 @@ def next_transaction_no(request):
     return JsonResponse({"next_no": next_no(on)})
 
 
+def _challan_prefill(user, raw):
+    """What the Bird Sale form is opened with when it is raised from a lifting challan.
+
+    Only a posted challan nobody has invoiced yet, and only one this user may see. Anything
+    else opens the form empty rather than half filled from a challan that cannot be used.
+    """
+    if not str(raw or "").isdigit():
+        return None
+    from .lifting_api import LiftingChallanSerializer
+
+    challan = _scope_rows(user, LiftingChallan.objects.select_related("farm", "batch")).filter(
+        pk=int(raw), status=LiftingChallan.STATUS_POSTED, bird_sale__isnull=True).first()
+    if challan is None:
+        return None
+    return LiftingChallanSerializer(challan).data["invoice_prefill"]
+
+
 @method_decorator(login_required, name="dispatch")
 class BirdSaleFormTemplateView(View):
     def get(self, request, id=None, request_mode: bool = False):
@@ -4439,6 +4460,8 @@ class BirdSaleFormTemplateView(View):
                                  .values_list("id", flat=True))
         return render(request, "bird_sale_form.html", {
             "instance": BirdSale.objects.filter(id=id).first() if id else None,
+            "challan_json": json.dumps(_challan_prefill(request.user, request.GET.get("challan"))
+                                       if id is None else None),
             "multi_ids_json": json.dumps(multi_ids),
             "farms": farms_for(request.user, BroilerFarm.objects.order_by("farm_name")),
             "customers": customers_for(request.user, Customer.objects.order_by("name")),
@@ -4492,6 +4515,23 @@ def _stamp_whatsapp_sent(user, module, rows, dicts, number):
         d["wa"] = t
 
 
+def _challan_for_sale(user, row, sale):
+    """The posted challan a new sale is being raised from, checked before the sale is saved."""
+    raw = row.get("challan")
+    if not str(raw or "").isdigit():
+        return None
+    challan = _scope_rows(user, LiftingChallan.objects.all()).filter(pk=int(raw)).first()
+    if challan is None:
+        raise ValidationError("That lifting challan could not be found.")
+    if challan.status != LiftingChallan.STATUS_POSTED:
+        raise ValidationError("Only a posted lifting challan can be invoiced.")
+    if challan.bird_sale_id:
+        raise ValidationError("This challan already has a Bird Sale (%s)." % challan.bird_sale)
+    if sale.farm_id != challan.farm_id or sale.batch_id != challan.batch_id:
+        raise ValidationError("The Bird Sale must be for the challan's own farm and batch.")
+    return challan
+
+
 @method_decorator(login_required, name="dispatch")
 class BirdSaleAPI(BaseAPIView):
     def get(self, request, id: Optional[int] = None) -> JsonResponse:
@@ -4542,7 +4582,12 @@ class BirdSaleAPI(BaseAPIView):
                 instance = BirdSale(entry_by=request.user)
                 _apply_bird_sale(instance, row)
                 instance.full_clean(exclude=["sale_no", "batch"])
+                challan = _challan_for_sale(request.user, row, instance)
                 instance.save()
+                if challan is not None:
+                    from .services import lifting as lifting_svc
+
+                    lifting_svc.link_bird_sale(challan, instance, request.user)
                 created.append(instance.id)
             if not created:
                 return JsonResponse({"error": "Add at least one sale row with a Farm selected"}, status=400)

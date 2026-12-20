@@ -3835,3 +3835,9 @@ class GCPostingSettings(models.Model):
             return False
         return True
 
+
+
+# Ready Bird Lifting lives in its own module; imported last so it can use the models above.
+from .lifting_models import (  # noqa: E402,F401
+    LiftingChallan, LiftingLog, LiftingPhoto, LiftingWeighment,
+)

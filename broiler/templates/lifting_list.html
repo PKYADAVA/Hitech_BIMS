@@ -1,0 +1,231 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Ready Bird Lifting — BIMS{% endblock %}
+
+{% block nav %}
+  {% include 'main_top_navbar.html' with active_tab='broiler' %}
+{% endblock %}
+
+{% block content %}
+{% include '_broiler_transaction_subnavbar.html' with active_tab='ready_bird_lifting' %}
+
+<style>
+  .rbl-st { display:inline-block; padding:.1rem .5rem; border-radius:999px; font-size:.7rem; font-weight:700; }
+  .rbl-st.draft { background:#fef3c7; color:#92400e; }
+  .rbl-st.in_progress, .rbl-st.pending_confirmation { background:#dbeafe; color:#1e40af; }
+  .rbl-st.posted { background:#dcfce7; color:#166534; }
+  .rbl-st.cancelled { background:#e5e7eb; color:#4b5563; }
+  /* Room between the Show N entries chooser and the export buttons beside it. */
+  #lifting-table_wrapper .dataTables_length { margin-right: 1.25rem; display: inline-block; }
+  #lifting-table_wrapper .dt-buttons { margin-left: .5rem; }
+  #lifting-table_wrapper .dataTables_length select { width: auto; display: inline-block; }
+</style>
+
+<div class="page-header">
+  <div class="page-header-main">
+    <div class="page-header-title"><i class="fas fa-weight-hanging"></i> Ready Bird Lifting</div>
+    <div class="page-header-subtitle">Weigh and load ready birds at the farm; the challan can then be turned into a Bird Sale</div>
+  </div>
+  <div class="page-header-right">
+    {% if can_add %}<a class="btn btn-primary" href="{% url 'ready_bird_lifting_add' %}"><i class="fas fa-plus"></i> Add</a>{% endif %}
+  </div>
+</div>
+
+<!-- Filters -->
+<div class="card mb-3">
+  <div class="card-body">
+    <form method="get" class="row g-3 align-items-end list-filter-row">
+      <div class="col-md-2 lf-date">
+        <label class="form-label">From Date:</label>
+        <input type="date" class="form-control" id="from-date" name="from" value="{{ f.from }}">
+      </div>
+      <div class="col-md-2 lf-date">
+        <label class="form-label">To Date:</label>
+        <input type="date" class="form-control" id="to-date" name="to" value="{{ f.to }}">
+      </div>
+      {% include "_list_period_filter.html" %}
+      {% if filter_branches %}
+      <div class="col-md-2">
+        <label class="form-label">Branch:</label>
+        <select class="form-select" id="f-branch" name="branch">
+          <option value="">All Branches</option>
+          {% for b in filter_branches %}<option value="{{ b.id }}" {% if f.branch == b.id|stringformat:"s" %}selected{% endif %}>{{ b.branch_name }}</option>{% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      <div class="col-md-2">
+        <label class="form-label">Status:</label>
+        <select class="form-select" name="status" data-no-search>
+          <option value="">All</option>
+          {% for code, label in statuses %}<option value="{{ code }}" {% if f.status == code %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2 lf-actions">
+        <button class="btn btn-primary" type="submit">Submit</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover table-bordered mb-0 ds-grid" id="lifting-table">
+        <thead class="table-dark">
+          <tr>
+            <th class="ds-mid">Date</th><th>Challan No.</th><th>Farm</th><th>Batch</th><th>Buyer</th><th>Vehicle</th>
+            <th class="ds-num">Birds</th><th class="ds-num">Weight (Kg)</th><th class="ds-num">Avg (Kg)</th>
+            <th>Status</th><th>Bird Sale</th>
+            <th class="ds-mid text-center">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for c in rows %}
+          <tr>
+            <td class="text-nowrap" data-order="{{ c.date|date:'Y-m-d' }}">{{ c.date|date:"d-m-Y" }}</td>
+            <td class="text-nowrap"><a href="{% url 'ready_bird_lifting_detail' c.id %}" class="fw-semibold">{{ c.challan_no }}</a></td>
+            <td>{{ c.farm.farm_name }}</td>
+            <td>{{ c.batch.batch_name|default:"-" }}</td>
+            <td>{{ c.customer.name|default:"-" }}</td>
+            <td>{{ c.vehicle|default:"-" }}</td>
+            <td class="ds-num">{{ c.total_birds }}</td>
+            <td class="ds-num">{{ c.total_weight }}</td>
+            <td class="ds-num">{{ c.avg_weight }}</td>
+            <td><span class="rbl-st {{ c.status }}">{{ c.get_status_display }}</span></td>
+            <td>{% if c.bird_sale %}{{ c.bird_sale.sale_no }}{% elif c.status == 'posted' %}<span class="text-muted">Not invoiced</span>{% else %}-{% endif %}</td>
+            <td class="text-center">
+              <div class="d-flex gap-1 justify-content-center">
+                {% if page_perms.edit %}
+                  <a class="btn btn-outline-primary btn-sm" href="{% url 'ready_bird_lifting_detail' c.id %}"
+                     title="{% if c.status == 'posted' %}Open (reopen to edit){% else %}Edit{% endif %}"><i class="fas fa-pen"></i></a>
+                {% else %}
+                  <a class="btn btn-outline-info btn-sm" href="{% url 'ready_bird_lifting_detail' c.id %}" title="View"><i class="fas fa-eye"></i></a>
+                {% endif %}
+                <a class="btn btn-outline-secondary btn-sm" href="{% url 'ready_bird_lifting_print' c.id %}" target="_blank" rel="noopener" title="Print challan"><i class="fas fa-print"></i></a>
+                {% if page_perms.edit and c.status == 'draft' or page_perms.edit and c.status == 'in_progress' or page_perms.edit and c.status == 'pending_confirmation' %}
+                  <button type="button" class="btn btn-outline-warning btn-sm cancel-button" data-id="{{ c.id }}" data-no="{{ c.challan_no }}" title="Cancel challan"><i class="fas fa-ban"></i></button>
+                {% endif %}
+                {% if page_perms.delete and c.status == 'draft' or page_perms.delete and c.status == 'cancelled' %}
+                  <button type="button" class="btn btn-outline-danger btn-sm delete-button" data-id="{{ c.id }}" data-no="{{ c.challan_no }}" title="Delete"><i class="fas fa-trash"></i></button>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% if rows %}
+<p class="text-muted small mt-2 mb-0">Posted in this list: <strong>{{ totals.birds }}</strong> birds, <strong>{{ totals.weight }}</strong> Kg.
+  Delete is offered for draft or cancelled challans only.</p>
+{% endif %}
+
+<!-- Cancel challan -->
+<div class="modal fade" id="cancelModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Cancel Challan</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <p>Cancel challan <strong id="cancel-challan-no"></strong>? It takes no birds off the flock and can no longer be changed or posted.</p>
+        <label class="form-label">Reason (required)</label>
+        <textarea class="form-control" id="cancel-reason" rows="2" maxlength="200"></textarea>
+        <div class="text-danger small mt-2 d-none" id="cancel-err"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Keep it</button>
+        <button type="button" class="btn btn-warning" id="confirm-cancel-btn"><i class="fas fa-ban me-1"></i>Cancel Challan</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Confirm Delete Modal -->
+<div class="modal fade" id="deleteConfirmationModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Confirm Delete</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <p>Are you sure you want to delete challan <strong id="delete-challan-no"></strong>? Its weighments go with it.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-danger" id="confirm-delete-btn"><i class="fas fa-trash me-1"></i>Delete</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block js %}
+<script>
+$(function () {
+  const csrfToken = "{{ csrf_token }}";
+  let pendingDeleteId = null;
+
+  if ($("#lifting-table tbody tr").length) {
+    $("#lifting-table").DataTable({
+      responsive: true,
+      order: [],
+      dom: "Blfrtip",
+      buttons: ["copy", "csv", "excel", "pdf", "print"].map(function (b) {
+        return { extend: b, exportOptions: { columns: ":not(:last-child)" } };
+      }).concat([{ extend: "colvis", columns: ":not(:last-child)" }]),
+      lengthMenu: [[10, 25, 50, 100, -1], [10, 25, 50, 100, "All"]], pageLength: 10,
+      language: { lengthMenu: "Show _MENU_ entries", emptyTable: "No data available in table" },
+      columnDefs: [{ orderable: false, targets: [-1] }],
+    });
+  }
+
+  $(document).on("click", ".delete-button", function () {
+    pendingDeleteId = $(this).data("id");
+    $("#delete-challan-no").text($(this).data("no"));
+    $("#deleteConfirmationModal").modal("show");
+  });
+
+  let pendingCancelId = null;
+  $(document).on("click", ".cancel-button", function () {
+    pendingCancelId = $(this).data("id");
+    $("#cancel-challan-no").text($(this).data("no"));
+    $("#cancel-reason").val(""); $("#cancel-err").addClass("d-none");
+    $("#cancelModal").modal("show");
+  });
+
+  $("#confirm-cancel-btn").on("click", function () {
+    const reason = $("#cancel-reason").val().trim();
+    if (!reason) { $("#cancel-err").text("Give the reason.").removeClass("d-none"); return; }
+    fetch("/api/v1/broiler/lifting-challans/" + pendingCancelId + "/cancel/", {
+      method: "POST", credentials: "same-origin",
+      headers: { "X-CSRFToken": csrfToken, "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: reason }),
+    }).then(function (r) {
+      if (r.ok) { window.location.reload(); return; }
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        $("#cancel-err").text(j.message || "Could not cancel this challan.").removeClass("d-none");
+      });
+    });
+  });
+
+  $("#confirm-delete-btn").on("click", function () {
+    if (!pendingDeleteId) return;
+    fetch("/api/v1/broiler/lifting-challans/" + pendingDeleteId + "/", {
+      method: "DELETE", credentials: "same-origin", headers: { "X-CSRFToken": csrfToken },
+    }).then(function (r) {
+      if (r.ok) { window.location.reload(); return; }
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        $("#deleteConfirmationModal").modal("hide");
+        window.showToast("danger", (j.message || (j.fields && j.fields.detail) || "Could not delete this challan."));
+      });
+    });
+  });
+});
+</script>
+{% endblock %}

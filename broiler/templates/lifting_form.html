@@ -1,0 +1,462 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Ready Bird Lifting — BIMS{% endblock %}
+
+{% block nav %}
+  {% include 'main_top_navbar.html' with active_tab='broiler' %}
+{% endblock %}
+
+{% block content %}
+{% include '_broiler_transaction_subnavbar.html' with active_tab='ready_bird_lifting' %}
+
+<style>
+  :root { --rbl-navy:#1b3a6b; --rbl-green:#15803d; --rbl-line:#d9dee7; --rbl-soft:#f3f5f9; }
+  .rbl { padding-bottom: 84px; }
+  .rbl-top { display:flex; align-items:center; gap:.9rem; flex-wrap:wrap; margin:.5rem 0 .6rem; }
+  .rbl-top .ttl { flex:1 1 280px; }
+  .rbl-top h1 { font-size:1.3rem; margin:0; color:var(--rbl-navy); font-weight:700; }
+  .rbl-crumb { font-size:.72rem; color:#6b7280; }
+  .rbl-top .fld { display:flex; align-items:center; gap:.4rem; font-size:.78rem; }
+  .rbl-top .fld label { margin:0; color:#4b5563; font-weight:600; }
+  .rbl-no { font-weight:700; color:var(--rbl-navy); background:#fff; border:1px solid var(--rbl-line); border-radius:.35rem; padding:.2rem .6rem; min-width:150px; text-align:center; }
+  .rbl-badge { padding:.25rem .8rem; border-radius:999px; font-weight:700; font-size:.8rem; }
+  .rbl-badge.draft { background:#fde68a; color:#92400e; }
+  .rbl-badge.in_progress, .rbl-badge.pending_confirmation { background:#bfdbfe; color:#1e3a8a; }
+  .rbl-badge.posted { background:#bbf7d0; color:#14532d; }
+  .rbl-badge.cancelled { background:#e5e7eb; color:#374151; }
+
+  .rbl-card { background:#fff; border:1px solid var(--rbl-line); border-radius:.45rem; margin-bottom:.7rem; }
+  .rbl .form-control-sm, .rbl .form-select-sm { height:32px; min-height:32px; padding-top:.15rem; padding-bottom:.15rem; }
+  .rbl .select2-container .select2-selection--single { height:32px !important; display:flex; align-items:center; }
+  .rbl .select2-container--default .select2-selection--single .select2-selection__arrow { height:30px; }
+  .rbl .rbl-card > .hd { flex-wrap:wrap; }
+  .rbl-card > .hd { background:var(--rbl-soft); border-bottom:1px solid var(--rbl-line); padding:.35rem .7rem; font-weight:700; color:var(--rbl-navy); font-size:.85rem; display:flex; align-items:center; gap:.6rem; border-radius:.45rem .45rem 0 0; }
+  .rbl-card > .hd .sp { flex:1; }
+  .rbl-card > .bd { padding:.6rem .7rem; }
+  .rbl label.l { font-size:.68rem; font-weight:700; color:#4b5563; margin-bottom:.1rem; display:block; text-transform:uppercase; letter-spacing:.02em; }
+  .rbl .form-control, .rbl .form-select { font-size:.82rem; }
+  .rbl .req::after { content:" *"; color:#dc2626; }
+  .rbl-stockstrip { display:flex; gap:1.2rem; background:#ecfdf3; border:1px solid #bbf7d0; border-radius:.4rem; padding:.4rem .8rem; align-items:center; flex-wrap:wrap; height:100%; }
+  .rbl-stockstrip .k { font-size:.62rem; color:#4b5563; text-transform:uppercase; }
+  .rbl-stockstrip .v { font-size:1.05rem; font-weight:800; color:#14532d; }
+
+  /* Weighment area: the grid takes about 72%, the scale and the totals about 28%. */
+  .rbl-work { display:grid; grid-template-columns:minmax(0,72fr) minmax(0,28fr); gap:.7rem; align-items:start; }
+  .rbl-side { position:sticky; top:8px; }
+  @media (max-width: 1100px) { .rbl-work { grid-template-columns:minmax(0,1fr) 300px; } }
+  @media (max-width: 860px) { .rbl-work { grid-template-columns:minmax(0,1fr); } .rbl-side { position:static; order:-1; } }
+
+  .rbl-tools { display:flex; gap:.4rem; align-items:center; flex-wrap:wrap; }
+  .rbl-tools .count { font-size:.78rem; font-weight:700; color:#374151; }
+  .rbl-grid-wrap { max-height:min(520px, calc(100vh - 560px)); min-height:300px; overflow:auto; border:1px solid var(--rbl-line); border-radius:.3rem; }
+  .rbl-grid-wrap.paged { max-height:none; overflow:visible; }
+  table.rbl-grid { width:100%; border-collapse:separate; border-spacing:0; font-size:.82rem; }
+  table.rbl-grid th { position:sticky; top:0; background:var(--rbl-navy); color:#fff; padding:.3rem .45rem; font-size:.7rem; text-transform:uppercase; z-index:1; text-align:left; white-space:nowrap; }
+  table.rbl-grid td { padding:.12rem .35rem; border-bottom:1px solid #eef0f4; vertical-align:middle; }
+  .rbl-totals { display:flex; gap:.5rem; flex-wrap:wrap; font-size:.8rem; }
+  .rbl-totals span { background:#e8eef9; color:var(--rbl-navy); border:1px solid #c9d6ee; border-radius:.35rem; padding:.2rem .6rem; }
+  .rbl-totals b { font-variant-numeric:tabular-nums; }
+  table.rbl-grid tfoot td { position:sticky; bottom:0; background:#e8eef9; color:var(--rbl-navy); font-weight:700; padding:.4rem .45rem; border-top:2px solid var(--rbl-navy); z-index:1; }
+  table.rbl-grid tfoot td.c { text-align:center; font-variant-numeric:tabular-nums; }
+  .rbl-grid-wrap.paged table.rbl-grid tfoot td { position:static; }
+  table.rbl-grid tr.new td { background:#f0fdf4; }
+  table.rbl-grid tr.ghost td { color:#b6bcc8; }
+  table.rbl-grid tr.hit td { background:#fef9c3; }
+  table.rbl-grid td.sl { width:44px; text-align:center; font-weight:700; color:#4b5563; }
+  table.rbl-grid td.num input { text-align:center; font-variant-numeric:tabular-nums; }
+  table.rbl-grid th.c { text-align:center; }
+  table.rbl-grid input { width:100%; border:1px solid transparent; background:transparent; padding:.18rem .35rem; border-radius:.25rem; }
+  table.rbl-grid input:hover { border-color:#d1d5db; background:#fff; }
+  table.rbl-grid input:focus { border-color:#2563eb; background:#fff; outline:0; box-shadow:0 0 0 2px rgba(37,99,235,.18); }
+  table.rbl-grid input.bad { border-color:#dc2626; background:#fef2f2; }
+  table.rbl-grid input:disabled { color:#374151; }
+  .src { display:inline-block; padding:0 .5rem; border-radius:999px; font-size:.7rem; font-weight:700; }
+  .src.manual { background:#dbeafe; color:#1e40af; }
+  .src.scale { background:#bbf7d0; color:#14532d; }
+  .rbl-foot { display:flex; justify-content:space-between; align-items:center; gap:.5rem; flex-wrap:wrap; padding:.4rem 0 0; font-size:.78rem; }
+  .rbl-pager button { min-width:30px; }
+
+  .rbl-reading { background:#dcfce7; border:1px solid #86efac; border-radius:.4rem; text-align:center; padding:.5rem .4rem; }
+  .rbl-reading.off { background:#f3f4f6; border-color:#e5e7eb; }
+  .rbl-reading .big { font-size:2.1rem; font-weight:800; color:#14532d; line-height:1.1; font-variant-numeric:tabular-nums; }
+  .rbl-reading.off .big { color:#9ca3af; }
+  .rbl-reading .stable { font-size:.8rem; font-weight:700; color:#15803d; }
+  .rbl-conn { display:flex; align-items:center; gap:.4rem; font-size:.78rem; flex-wrap:wrap; }
+  .dot { width:9px; height:9px; border-radius:50%; background:#9ca3af; display:inline-block; }
+  .dot.on { background:#16a34a; }
+  .dot.err { background:#dc2626; }
+  .rbl-sum { display:grid; grid-template-columns:repeat(3,1fr); gap:.4rem; text-align:center; }
+  .rbl-sum .c { background:var(--rbl-soft); border:1px solid var(--rbl-line); border-radius:.35rem; padding:.35rem .2rem; }
+  .rbl-sum small { display:block; font-size:.6rem; text-transform:uppercase; color:#6b7280; }
+  .rbl-sum strong { font-size:1rem; font-variant-numeric:tabular-nums; }
+  table.rbl-kv { width:100%; font-size:.82rem; }
+  table.rbl-kv td { padding:.22rem .1rem; border-bottom:1px solid #eef0f4; }
+  table.rbl-kv td:last-child { text-align:right; font-weight:700; font-variant-numeric:tabular-nums; }
+  table.rbl-kv tr.close td { background:#dcfce7; font-weight:800; color:#14532d; }
+  table.rbl-kv tr.close.neg td { background:#fee2e2; color:#991b1b; }
+
+  .rbl-lower { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(0,1fr); gap:.7rem; }
+  @media (max-width: 1100px) { .rbl-lower { grid-template-columns:minmax(0,1fr); } }
+  .sigbox { border:1px dashed #9ca3af; border-radius:.35rem; background:#fff; position:relative; }
+  .sigbox canvas { width:100%; height:78px; display:block; touch-action:none; cursor:crosshair; }
+  .sigbox.signed { border-color:#16a34a; border-style:solid; }
+  .sigbox .tools { display:flex; justify-content:space-between; align-items:center; padding:0 .35rem .2rem; font-size:.72rem; }
+  .sigcol { font-size:.78rem; }
+  .sigcol .nm { font-weight:700; color:#374151; font-size:.75rem; margin-bottom:.15rem; }
+
+  .rbl-bar { position:fixed; left:0; right:0; bottom:0; z-index:1030; background:#fff; border-top:1px solid var(--rbl-line); box-shadow:0 -4px 14px rgba(0,0,0,.08); padding:.5rem .9rem; display:flex; gap:.6rem; align-items:center; flex-wrap:wrap; }
+  .rbl-bar .state { flex:1 1 180px; font-size:.78rem; color:#4b5563; }
+  .rbl-bar .btn { font-weight:600; }
+  .btn-rbl { background:var(--rbl-green); border-color:var(--rbl-green); color:#fff; }
+  .btn-rbl:hover:not(:disabled) { background:#166534; color:#fff; }
+  .btn-rbl-o { border:1px solid var(--rbl-green); color:var(--rbl-green); background:#fff; }
+  .btn-rbl-o:hover:not(:disabled) { background:#f0fdf4; color:var(--rbl-green); }
+  #rbl-alert { display:none; }
+  .rbl-hist { max-height:150px; overflow:auto; font-size:.74rem; }
+  .rbl-hist div { border-bottom:1px solid #f1f3f6; padding:.15rem 0; }
+  @media (max-width: 700px) {
+    .rbl-bar .btn { flex:1 1 45%; }
+    .rbl-reading .big { font-size:2.6rem; }
+    .rbl .form-control, .rbl .form-select { font-size:1rem; min-height:40px; }
+  }
+</style>
+
+<div class="container-fluid rbl" id="rbl">
+  <div class="rbl-top">
+    <div class="ttl">
+      <div class="rbl-crumb">Broiler Operations / Bird Lifting / <span id="crumb-leaf">New Lifting</span></div>
+      <h1><i class="fas fa-weight-hanging me-2"></i>Ready Bird Lifting</h1>
+    </div>
+    <div class="fld"><label>Challan No.</label><div class="rbl-no" id="h-no">Auto on first save</div></div>
+    <div class="fld"><label for="f-date">Date</label>
+      <input type="date" id="f-date" class="form-control form-control-sm" style="width:150px"></div>
+    <span class="rbl-badge draft" id="h-status">Draft</span>
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'ready_bird_lifting_list' %}"><i class="fas fa-arrow-left me-1"></i>Back to Register</a>
+  </div>
+
+  <div class="alert alert-danger py-2 small" id="rbl-alert" role="alert"></div>
+  <div class="alert alert-info py-2 small d-none" id="rbl-restored" role="status">
+    <i class="fas fa-rotate-left me-1"></i>Your unsaved entries from <b id="rs-at"></b> were restored.
+    <button type="button" class="btn btn-sm btn-link p-0 ms-2 align-baseline" id="rs-discard">Discard and start fresh</button>
+  </div>
+
+  <!-- A. Challan & party details -->
+  <div class="rbl-card">
+    <div class="hd">A. Challan &amp; Party Details</div>
+    <div class="bd">
+      <div class="row g-2">
+        <div class="col-6 col-md-3 col-xl-2"><label class="l req">Branch</label>
+          <select class="form-select form-select-sm" id="f-branch" data-rbl></select></div>
+        <div class="col-6 col-md-3 col-xl-3"><label class="l req">Farm</label>
+          <select class="form-select form-select-sm" id="f-farm" data-rbl></select></div>
+        <div class="col-6 col-md-3 col-xl-3"><label class="l req">Batch</label>
+          <select class="form-select form-select-sm" id="f-batch" data-rbl><option value="">Select farm first</option></select></div>
+        <div class="col-12 col-xl-4"><div class="rbl-stockstrip">
+          <div><div class="k">Batch live stock</div><div class="v" id="ss-avail">—</div></div>
+          <div><div class="k">Batch age</div><div class="v" id="ss-age">—</div></div>
+          <div><div class="k">Balance feed</div><div class="v" id="ss-feed">—</div></div>
+        </div></div>
+
+        <div class="col-6 col-md-3 col-xl-2"><label class="l">Farmer</label>
+          <input class="form-control form-control-sm bg-light" id="f-farmer" readonly placeholder="From farm"></div>
+        <div class="col-6 col-md-3 col-xl-1"><label class="l">Code</label>
+          <input class="form-control form-control-sm bg-light" id="f-farmer-code" readonly></div>
+        <div class="col-6 col-md-3 col-xl-3"><label class="l req">Buyer</label>
+          <select class="form-select form-select-sm" id="f-customer" data-rbl></select></div>
+        <div class="col-6 col-md-3 col-xl-1"><label class="l">Code</label>
+          <input class="form-control form-control-sm bg-light" id="f-customer-code" readonly></div>
+        <div class="col-6 col-md-4 col-xl-2"><label class="l req">Vehicle No.</label>
+          <input class="form-control form-control-sm" id="f-vehicle" data-rbl maxlength="50" autocomplete="off" style="text-transform:uppercase"></div>
+        <div class="col-6 col-md-4 col-xl-3"><label class="l">Driver name</label>
+          <input class="form-control form-control-sm" id="f-driver" data-rbl maxlength="100" autocomplete="off"></div>
+
+        <div class="col-12 col-md-6 col-xl-3"><label class="l req">Weighment supervisor</label>
+          <select class="form-select form-select-sm" id="f-supervisor" data-rbl></select></div>
+        <div class="col-12 col-md-6 col-xl-3 d-none" id="f-supervisor-other-wrap"><label class="l">Supervisor name</label>
+          <input class="form-control form-control-sm" id="f-supervisor-other" data-rbl maxlength="100" placeholder="Type the name"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- B. Weighment entry -->
+  <div class="rbl-work">
+    <div class="rbl-card mb-0">
+      <div class="hd">B. Weighment Entry <span class="text-muted fw-normal" style="font-size:.72rem">(60 rows standard, more as needed)</span>
+        <span class="sp"></span>
+        <span class="rbl-tools">
+          <span class="count" id="g-count">Entries 0 / 60</span>
+          <button type="button" class="btn btn-sm btn-rbl" id="g-add" title="Add a row (Ins)"><i class="fas fa-plus me-1"></i>Add Row</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="g-last" title="Jump to the last entry"><i class="fas fa-angles-down me-1"></i>Last</button>
+          <div class="btn-group btn-group-sm" role="group" aria-label="View">
+            <button type="button" class="btn btn-outline-secondary" id="g-mode-page" title="Ten rows at a time">10 / page</button>
+            <button type="button" class="btn btn-outline-secondary" id="g-mode-all" title="Scroll through every row">Scroll</button>
+          </div>
+        </span>
+      </div>
+      <div class="bd">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+          <div class="input-group input-group-sm" style="max-width:260px">
+            <span class="input-group-text"><i class="fas fa-search"></i></span>
+            <input class="form-control" id="g-find" inputmode="numeric" placeholder="Find serial no.">
+          </div>
+          <div class="rbl-totals" aria-live="polite">
+            <span>Total birds <b id="gh-birds">0</b></span>
+            <span>Total weight <b id="gh-weight">0.000</b> Kg</span>
+            <span>Average <b id="gh-avg">0.000</b> Kg</span>
+          </div>
+        </div>
+        <div class="rbl-grid-wrap" id="g-wrap">
+          <table class="rbl-grid">
+            <thead><tr><th style="width:44px">Sl.</th><th class="c">No. of birds</th><th class="c">Weight (Kg)</th><th>Source</th><th>Capture time</th><th style="width:76px">Actions</th></tr></thead>
+            <tbody id="g-body"></tbody>
+            <tfoot><tr>
+              <td>Total</td>
+              <td class="c" id="gt-birds">0</td>
+              <td class="c" id="gt-weight">0.000</td>
+              <td colspan="3" id="gt-note">0 entries · average 0.000 Kg per bird</td>
+            </tr></tfoot>
+          </table>
+        </div>
+        <div class="rbl-foot">
+          <div class="rbl-pager" id="g-pager"></div>
+          <div class="text-muted" id="g-hint">Enter moves to the next box · saved as you go · no need to fill all 60</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="rbl-side">
+      <!-- Live weighing -->
+      <div class="rbl-card">
+        <div class="hd">Live Weighing <span class="sp"></span>
+          <button type="button" class="btn btn-sm btn-outline-secondary py-0" id="sc-settings" title="Scale settings"><i class="fas fa-gear"></i></button></div>
+        <div class="bd">
+          <div class="rbl-conn mb-2"><span class="dot" id="sc-dot"></span><span id="sc-state">Scale not connected</span>
+            <span class="text-muted ms-auto" id="sc-name"></span></div>
+          <div class="rbl-reading off" id="sc-read"><div class="big" id="sc-big">0.000 <small style="font-size:1rem">KG</small></div><div class="stable" id="sc-stable">&nbsp;</div></div>
+          <div class="row g-2 mt-1">
+            <div class="col-5"><label class="l">No. of birds</label>
+              <input class="form-control" id="lv-birds" inputmode="numeric" autocomplete="off" placeholder="0"></div>
+            <div class="col-7"><label class="l">Weight (Kg)</label>
+              <input class="form-control" id="lv-weight" inputmode="decimal" autocomplete="off" placeholder="0.000"></div>
+          </div>
+          <div class="d-flex align-items-center gap-2 mt-2">
+            <label class="l mb-0 text-nowrap" for="lv-preset" title="Every new weighment starts with this number of birds. Change it any time.">Preset birds / row</label>
+            <input class="form-control form-control-sm" id="lv-preset" inputmode="numeric" autocomplete="off" placeholder="none" style="max-width:90px">
+            <span class="text-muted small">fills each new row</span>
+          </div>
+          <div class="d-grid gap-2 mt-2">
+            <button type="button" class="btn btn-rbl" id="lv-accept"><i class="fas fa-check me-1"></i>Accept Weight (F2)</button>
+            <div class="row g-2">
+              <div class="col-6"><button type="button" class="btn btn-sm btn-outline-secondary w-100" id="lv-manual">Manual Entry</button></div>
+              <div class="col-6"><button type="button" class="btn btn-sm btn-outline-secondary w-100" id="sc-connect"><i class="fas fa-plug me-1"></i>Connect</button></div>
+              <div class="col-6"><button type="button" class="btn btn-sm btn-outline-secondary w-100" id="sc-reconnect"><i class="fas fa-rotate me-1"></i>Reconnect</button></div>
+              <div class="col-6"><button type="button" class="btn btn-sm btn-outline-secondary w-100" id="sc-disconnect"><i class="fas fa-link-slash me-1"></i>Disconnect</button></div>
+            </div>
+          </div>
+          <div class="small text-muted mt-2" id="sc-note"></div>
+        </div>
+      </div>
+
+      <!-- Summary -->
+      <div class="rbl-card">
+        <div class="hd">Lifting Summary</div>
+        <div class="bd">
+          <div class="rbl-sum">
+            <div class="c"><small>Entries</small><strong id="sm-n">0</strong></div>
+            <div class="c"><small>Total birds</small><strong id="sm-birds">0</strong></div>
+            <div class="c"><small>Total wt (Kg)</small><strong id="sm-weight">0.000</strong></div>
+          </div>
+          <div class="text-center mt-2 small">Average weight per bird: <strong id="sm-avg">0.000</strong> Kg</div>
+        </div>
+      </div>
+
+      <!-- D. Stock impact -->
+      <div class="rbl-card mb-0">
+        <div class="hd">D. Batch Stock Impact</div>
+        <div class="bd">
+          <table class="rbl-kv">
+            <tr><td id="st-l1">Available birds (before lifting)</td><td id="st-avail">—</td></tr>
+            <tr><td>Birds lifted (this challan)</td><td id="st-lift">0</td></tr>
+            <tr class="close" id="st-close-row"><td>Balance birds (after lifting)</td><td id="st-close">—</td></tr>
+            <tr><td>Balance feed stock</td><td id="st-feed">—</td></tr>
+          </table>
+          <div class="small text-muted mt-1" id="st-note">Nothing leaves the batch until the challan is posted.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="rbl-lower mt-2">
+    <!-- C. Timings -->
+    <div class="rbl-card">
+      <div class="hd">C. Lifting Timings</div>
+      <div class="bd">
+        <label class="l">Lifting start</label>
+        <input type="datetime-local" class="form-control form-control-sm mb-2" id="f-start" data-rbl>
+        <label class="l">Lifting end</label>
+        <input type="datetime-local" class="form-control form-control-sm mb-2" id="f-end" data-rbl>
+        <label class="l">Vehicle out</label>
+        <div class="input-group input-group-sm">
+          <input type="datetime-local" class="form-control" id="f-out" data-rbl>
+          <button class="btn btn-outline-secondary" type="button" id="f-out-now" title="Set to now">Now</button>
+        </div>
+        <div class="small text-muted mt-1">Start is taken from the first weighment. A change to a time already recorded is logged.</div>
+      </div>
+    </div>
+
+    <!-- E. Acknowledgements -->
+    <div class="rbl-card">
+      <div class="hd">E. Acknowledgement / Signatures</div>
+      <div class="bd">
+        <div class="row g-2">
+          {% for key, label in sig_parties %}
+          <div class="col-12 col-md-4 sigcol" data-party="{{ key }}">
+            <div class="nm">{{ label }}</div>
+            <div class="sigbox"><canvas></canvas>
+              <div class="tools"><button type="button" class="btn btn-link btn-sm p-0 sig-clear">Clear</button>
+                <label class="mb-0"><input type="checkbox" class="sig-paper"> signed on paper</label></div></div>
+          </div>
+          {% endfor %}
+        </div>
+        <div class="mt-2">
+          <label class="l">Attachments (signed copy, slip, photos)</label>
+          <div class="d-flex flex-wrap gap-2 align-items-center">
+            <input type="file" class="form-control form-control-sm" id="f-files" accept="image/*" multiple style="max-width:280px" {% if not can_upload %}disabled{% endif %}>
+            <div id="f-filelist" class="d-flex gap-2 flex-wrap"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Remarks & history -->
+    <div class="rbl-card">
+      <div class="hd">Remarks &amp; History</div>
+      <div class="bd">
+        <label class="l">Confirmation remarks</label>
+        <textarea class="form-control form-control-sm mb-2" id="f-remarks" data-rbl rows="2" maxlength="255"></textarea>
+        <label class="l">Audit history</label>
+        <div class="rbl-hist" id="f-history"><span class="text-muted">Nothing yet.</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Sticky action bar -->
+<div class="rbl-bar">
+  <div class="state" id="b-state">&nbsp;</div>
+  <button type="button" class="btn btn-outline-secondary" id="b-draft"><i class="fas fa-floppy-disk me-1"></i>Save Draft</button>
+  <button type="button" class="btn btn-outline-secondary" id="b-print"><i class="fas fa-print me-1"></i>Print Preview</button>
+  <button type="button" class="btn btn-rbl-o" id="b-sale"><i class="fas fa-file-invoice me-1"></i>Create Bird Sale</button>
+  <button type="button" class="btn btn-outline-danger d-none" id="b-cancel"><i class="fas fa-ban me-1"></i>Cancel Challan</button>
+  <button type="button" class="btn btn-warning d-none" id="b-reopen"><i class="fas fa-lock-open me-1"></i>Reopen to Edit</button>
+  <button type="button" class="btn btn-rbl" id="b-post"><i class="fas fa-check me-1"></i>Confirm &amp; Post</button>
+</div>
+
+<!-- Confirm & Post -->
+<div class="modal fade" id="m-post" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog"><div class="modal-content">
+    <div class="modal-header py-2"><h5 class="modal-title">Confirm &amp; Post Lifting</h5>
+      <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <div class="rbl-sum mb-2">
+        <div class="c"><small>Birds</small><strong id="mp-birds">0</strong></div>
+        <div class="c"><small>Weight (Kg)</small><strong id="mp-weight">0</strong></div>
+        <div class="c"><small>Balance birds</small><strong id="mp-after">—</strong></div>
+      </div>
+      <p class="small text-muted mb-2">Posting takes these birds off the batch. A posted challan cannot be edited without a reason, and it is logged.</p>
+      <div id="mp-checks">
+        {% for key, label in checklist %}
+        <label class="d-flex gap-2 align-items-center py-1"><input type="checkbox" class="mp-tick" data-key="{{ key }}"> {{ label }}</label>
+        {% endfor %}
+      </div>
+      <div class="alert alert-danger py-2 small d-none mt-2" id="mp-err"></div>
+    </div>
+    <div class="modal-footer py-2">
+      <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+      <button type="button" class="btn btn-rbl" id="mp-go" disabled><i class="fas fa-check me-1"></i>Confirm &amp; Post</button>
+    </div>
+  </div></div>
+</div>
+
+<!-- Cancel challan -->
+<div class="modal fade" id="m-cancel" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog"><div class="modal-content">
+    <div class="modal-header py-2"><h5 class="modal-title">Cancel this challan</h5>
+      <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <p class="small">A cancelled challan takes no birds off the flock and can no longer be changed or posted. Its weighments stay on record.</p>
+      <label class="l">Reason (required)</label>
+      <textarea class="form-control" id="cn-reason" rows="3" maxlength="200"></textarea>
+      <div class="alert alert-danger py-2 small d-none mt-2" id="cn-err"></div>
+    </div>
+    <div class="modal-footer py-2">
+      <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep it</button>
+      <button type="button" class="btn btn-danger" id="cn-go">Cancel Challan</button>
+    </div>
+  </div></div>
+</div>
+
+<!-- Reopen -->
+<div class="modal fade" id="m-reopen" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog"><div class="modal-content">
+    <div class="modal-header py-2"><h5 class="modal-title">Reopen posted challan</h5>
+      <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <p class="small">The birds go back to the batch while it is open. Correct it, then post it again. Every change is logged against your name.</p>
+      <label class="l">Reason (required)</label>
+      <textarea class="form-control" id="ro-reason" rows="3" maxlength="200"></textarea>
+      <div class="alert alert-danger py-2 small d-none mt-2" id="ro-err"></div>
+    </div>
+    <div class="modal-footer py-2">
+      <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+      <button type="button" class="btn btn-warning" id="ro-go">Reopen</button>
+    </div>
+  </div></div>
+</div>
+
+<!-- Scale settings -->
+<div class="modal fade" id="m-scale" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-sm"><div class="modal-content">
+    <div class="modal-header py-2"><h5 class="modal-title">Scale settings</h5>
+      <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <label class="l">Baud rate</label>
+      <select class="form-select form-select-sm mb-2" id="ss-baud" data-no-search>
+        <option>1200</option><option>2400</option><option>4800</option><option selected>9600</option><option>19200</option><option>38400</option>
+      </select>
+      <label class="l">Reading is in</label>
+      <select class="form-select form-select-sm mb-2" id="ss-unit" data-no-search>
+        <option value="kg">Kilograms</option><option value="g">Grams</option>
+      </select>
+      <label class="l">Stable when the same reading repeats</label>
+      <select class="form-select form-select-sm" id="ss-repeat" data-no-search>
+        <option value="0">Scale says (ST / US)</option><option value="3">3 times</option><option value="5">5 times</option>
+      </select>
+      <div class="small text-muted mt-2">The scale connects over a USB or Bluetooth serial (COM) port, in Chrome or Edge.</div>
+    </div>
+    <div class="modal-footer py-2"><button type="button" class="btn btn-sm btn-rbl" data-bs-dismiss="modal">Done</button></div>
+  </div></div>
+</div>
+{% endblock %}
+
+{% block js %}
+<script>window.RBL_CFG = {
+  masters: {{ masters_json|safe }},
+  challanId: {{ challan_id|default:"null" }},
+  today: "{{ today }}",
+  can: { add: {{ can_add|yesno:"true,false" }}, edit: {{ can_edit|yesno:"true,false" }},
+         sale: {{ can_sale|yesno:"true,false" }}, upload: {{ can_upload|yesno:"true,false" }} },
+  urls: {
+    api: "/api/v1/broiler/lifting-challans/",
+    photos: "/api/v1/broiler/lifting-photos/",
+    farmLookup: "{% url 'bird_sale_farm_lookup' %}",
+    saleAdd: "{% url 'bird_sale_add' %}",
+    detail: "{% url 'ready_bird_lifting_detail' 0 %}",
+    print: "{% url 'ready_bird_lifting_print' 0 %}",
+    register: "{% url 'ready_bird_lifting_list' %}"
+  },
+  csrf: "{{ csrf_token }}"
+};</script>
+<script src="{% static 'js/lifting_form.js' %}?v=1"></script>
+{% endblock %}

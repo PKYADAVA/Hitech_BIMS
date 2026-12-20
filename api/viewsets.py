@@ -213,6 +213,11 @@ API_SCOPES = {
     # so it is scoped down that path one hop further along.
     "broiler.BirdSalePhoto": {"branches": "sale__farm__branch_id",
                               "farms": "sale__farm_id"},
+    # Ready Bird Lifting: scoped as the Bird Sale it becomes; weighments and
+    # photos inherit the challan's farm one hop along.
+    "broiler.LiftingChallan": {"branches": "farm__branch_id", "farms": "farm_id"},
+    "broiler.LiftingWeighment": {"branches": "challan__farm__branch_id", "farms": "challan__farm_id"},
+    "broiler.LiftingPhoto": {"branches": "challan__farm__branch_id", "farms": "challan__farm_id"},
     # Copied from broiler/views.py::farm_location_capture_api, which scopes the
     # register with scope_multi on exactly these two fields.
     "broiler.FarmLocationCapture": {"branches": "farm__branch_id", "farms": "farm_id"},

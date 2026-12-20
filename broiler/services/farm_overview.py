@@ -61,6 +61,9 @@ def farm_occupancy(farm_ids=None, today=None):
         .values("batch_id").annotate(b=Sum("birds")),
         "batch_id", "b")
 
+    from broiler.models import LiftingChallan
+    unbilled = LiftingChallan.unbilled_birds_by_batch(batch_ids)
+
     overview = {}
     for row in open_rows:
         farm_id, batch_id = row["broiler_farm_id"], row["id"]
@@ -70,7 +73,8 @@ def farm_occupancy(farm_ids=None, today=None):
         # is what _placement_date does for the flock screens.
         placed_on = row["start_date"] or counts.get("first_date")
         live = (int(counts.get("qty") or 0) - int(loss.get("m") or 0)
-                - int(loss.get("c") or 0) - int(sale.get("b") or 0))
+                - int(loss.get("c") or 0) - int(sale.get("b") or 0)
+                - unbilled.get(batch_id, 0))
         entry = overview.setdefault(farm_id, {
             "occupied": True, "batch_id": batch_id, "batch_name": row["batch_name"],
             "placed_on": placed_on, "age_days": None, "placed": 0, "live": 0,
