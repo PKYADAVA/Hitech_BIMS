@@ -51,6 +51,17 @@
   .rbl-tools .count { font-size:.78rem; font-weight:700; color:#374151; }
   .rbl-grid-wrap { max-height:min(520px, calc(100vh - 560px)); min-height:300px; overflow:auto; border:1px solid var(--rbl-line); border-radius:.3rem; }
   .rbl-grid-wrap.paged { max-height:none; overflow:visible; }
+  /* Side by side, the entry card is as tall as the scale column and the rows take up the room,
+     so no blank is left under it. Stacked (narrow screens), the grid keeps its own height. */
+  @media (min-width: 861px) {
+    .rbl-work { align-items:stretch; }
+    .rbl-side { align-self:start; }
+    .rbl-work > .rbl-card, .rbl-work > .rbl-card > .bd { display:flex; flex-direction:column; }
+    .rbl-work > .rbl-card > .bd { flex:1; }
+    .rbl-grid-wrap { flex:1 1 0; max-height:none; }
+    .rbl-grid-wrap.paged { flex:1 0 auto; }
+    .rbl-grid-wrap.paged table.rbl-grid { height:100%; }
+  }
   table.rbl-grid { width:100%; border-collapse:separate; border-spacing:0; font-size:.82rem; }
   table.rbl-grid th { position:sticky; top:0; background:var(--rbl-navy); color:#fff; padding:.3rem .45rem; font-size:.7rem; text-transform:uppercase; z-index:1; text-align:left; white-space:nowrap; }
   table.rbl-grid td { padding:.12rem .35rem; border-bottom:1px solid #eef0f4; vertical-align:middle; }
@@ -63,6 +74,7 @@
   table.rbl-grid tr.new td { background:#f0fdf4; }
   table.rbl-grid tr.ghost td { color:#b6bcc8; }
   table.rbl-grid tr.hit td { background:#fef9c3; }
+  .rbl-grid-wrap:not(.paged) table.rbl-grid tbody td { height:30px; }
   table.rbl-grid td.sl { width:44px; text-align:center; font-weight:700; color:#4b5563; }
   table.rbl-grid td.num input { text-align:center; font-variant-numeric:tabular-nums; }
   table.rbl-grid th.c { text-align:center; }
