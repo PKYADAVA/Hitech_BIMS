@@ -142,6 +142,18 @@ def _provider_payload(provider):
 
 # ------------------------------------------------------------ live dashboard
 
+def _iso(value):
+    """ISO text of a timestamp, or None when there is none."""
+    return value.isoformat() if value else None
+
+
+def _age_seconds(now, then):
+    """Whole seconds from ``then`` to ``now``; never negative, None when unknown."""
+    if then is None:
+        return None
+    return max(0, int((now - then).total_seconds()))
+
+
 @method_decorator(login_required, name="dispatch")
 class LiveDashboardAPI(View):
     """Tiles + live rows for the dashboard; filterable, refresh-polled."""
@@ -215,7 +227,15 @@ class LiveDashboardAPI(View):
                 "address": row.address,
                 "near": nearby.describe(request.user, row.latitude, row.longitude, places),
                 "current_customer": row.current_customer.name if row.current_customer else "",
+                # The GPS fix's own time (the phone's clock), unchanged.
                 "recorded_at": row.recorded_at.isoformat(),
+                # When this server stored that position: the row's stored synced_at,
+                # never "now". None if it is somehow missing.
+                "received_at": _iso(row.synced_at),
+                # Ages as of generated_at, so a browser whose clock differs from the
+                # server's can still label them: it adds the time since it fetched.
+                "age_seconds": _age_seconds(now, row.recorded_at),
+                "seen_age_seconds": _age_seconds(now, last_seen),
                 "last_seen": last_seen.isoformat(),
                 "today_distance_km": float(distance_by_employee.get(employee.pk, 0)),
                 "today_stops": stops_by_employee.get(employee.pk, 0),

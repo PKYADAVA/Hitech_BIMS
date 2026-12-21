@@ -8,7 +8,9 @@ import { tokenStore } from "@/api/tokenStore";
 import {
   allowAlways, allowRouteRecording, offerAlwaysAllow, refreshRouteRecording, sendRoute, stopRouteRecording, useRouteStore,
 } from "./routeRecording";
-import { addToQueue } from "./queue";
+import { reportPhone } from "./phoneStatus";
+import { addToQueue, waitingFor } from "./queue";
+import type { RoutePoint } from "./queue";
 
 let mockTask: (body: { data?: unknown; error?: unknown }) => Promise<void>;
 jest.mock("./native", () => ({
@@ -292,4 +294,202 @@ it("sends events and points together, oldest first", async () => {
   expect(body.points).toEqual([]);
   expect(body.events).toEqual([expect.objectContaining({ event: "net_off", airplane: false })]);
   expect(body.events[0].user).toBeUndefined();
+});
+
+// --- the service's nudge: an empty batch sends what is waiting ------------------------------
+
+
+/** What the recording service sends: the route task run with no positions in it. */
+const nudge = () => mockTask({ data: { locations: [] } });
+
+const waiting = async (user = "5") => (await waitingFor(user)).length;
+
+/** n points, a second apart, as the phone would have stored them. */
+const backlog = (n: number, user = "5"): RoutePoint[] => Array.from({ length: n }, (_, i) => ({
+  user,
+  recorded_at: new Date(Date.UTC(2026, 11, 20, 8, 0, 0) + i * 1000).toISOString(),
+  latitude: 26.4 + i / 1e6,
+  longitude: 82.5,
+  accuracy_m: 9,
+  speed_kmh: null,
+  battery_pct: 50,
+  is_mock: false,
+}));
+
+describe("a nudge from the service, with no new position", () => {
+  it("sends what is waiting, adds no point and does not report the phone", async () => {
+    server({});
+    await refresh("5"); // and its own background send, so that none is left running
+    offline();
+    await ping();
+    await ping();
+    expect(await waiting()).toBe(2);
+    const queued = (await waitingFor("5")).map((p) => (p as RoutePoint).recorded_at);
+
+    post.mockClear();
+    (reportPhone as jest.Mock).mockClear();
+    accepts();
+    await nudge();
+
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(sent().map((p) => p.recorded_at)).toEqual(queued); // the times they were taken, not now
+    expect(await waiting()).toBe(0);
+    expect(reportPhone).not.toHaveBeenCalled();
+    expect(await running()).toBe(true); // a nudge never stops recording
+  });
+
+  it("sends no request when nothing is waiting", async () => {
+    server({});
+    await refresh("5");
+    post.mockClear();
+    get.mockClear();
+    await nudge();
+    await nudge();
+    expect(post).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+    expect(await running()).toBe(true);
+  });
+
+  it("does nothing after check-out, and keeps what is still waiting", async () => {
+    server({});
+    await refresh("5"); // and its own background send, so that none is left running
+    offline();
+    await ping();
+    await stopRouteRecording(); // Punch Out
+    post.mockClear();
+    accepts();
+    await nudge();
+    expect(post).not.toHaveBeenCalled();
+    expect(await waiting()).toBe(1); // for the next sign-in, as before
+    expect(await running()).toBe(false);
+  });
+
+  it("leaves another person's points alone", async () => {
+    server({});
+    await refresh("5"); // and its own background send, so that none is left running
+    await addToQueue(backlog(3, "6")); // a colleague's, left on the same phone
+    post.mockClear();
+    await nudge();
+    expect(post).not.toHaveBeenCalled();
+    expect(await waiting("6")).toBe(3);
+  });
+
+  it.each([
+    ["no signal", { message: "Network Error", code: "network_error" }],
+    ["a timeout", { code: "ECONNABORTED", message: "timeout of 20000ms exceeded" }],
+    ["a server error", { status: 500, code: "server_error" }],
+    ["a bad gateway", { status: 502, code: "server_error" }],
+    ["a server restarting", { status: 503, code: "server_error" }],
+    ["too many requests", { status: 429, code: "throttled" }],
+    ["a proxy's refusal", { status: 403, code: "network_error" }],
+    ["a renewal that could not be made", { status: 502, code: "network_error" }],
+  ])("keeps every point through %s, and sends them when the server is back", async (_name, failure) => {
+    server({});
+    await refresh("5"); // and its own background send, so that none is left running
+    await addToQueue(backlog(5));
+    post.mockRejectedValue(failure);
+    await expect(nudge()).resolves.toBeUndefined();
+    expect(await waiting()).toBe(5);
+    expect(await running()).toBe(true);
+
+    post.mockClear();
+    accepts();
+    await nudge();
+    expect(sent()).toHaveLength(5);
+    expect(await waiting()).toBe(0);
+  });
+
+  it("keeps the points when the session has ended, and stops asking", async () => {
+    server({});
+    await refresh("5"); // and its own background send, so that none is left running
+    await addToQueue(backlog(4));
+    post.mockRejectedValue({ status: 401, code: "not_authenticated" });
+    await nudge();
+    expect(await waiting()).toBe(4); // kept for the next sign-in
+    expect(post).toHaveBeenCalledTimes(1); // one try, not a loop
+    expect(await running()).toBe(false);
+  });
+
+  it("empties a backlog of more than 400 points, in order, each once", async () => {
+    server({});
+    await refresh("5"); // and its own background send, so that none is left running
+    const all = backlog(1000);
+    await addToQueue(all);
+    post.mockClear();
+    accepts();
+    await nudge();
+    expect(post).toHaveBeenCalledTimes(5); // 200 a request
+    post.mock.calls.forEach(([, body]) => expect(body.points.length).toBeLessThanOrEqual(200));
+    expect(sent().map((p) => p.recorded_at)).toEqual(all.map((p) => p.recorded_at));
+    expect(await waiting()).toBe(0);
+  });
+
+  it("loses nothing when the server fails part-way through a backlog", async () => {
+    server({});
+    await refresh("5"); // and its own background send, so that none is left running
+    const all = backlog(1000);
+    await addToQueue(all);
+    post.mockClear();
+    post
+      .mockResolvedValueOnce({ data: { data: { track: true } } })
+      .mockResolvedValueOnce({ data: { data: { track: true } } })
+      .mockRejectedValue({ status: 503, code: "server_error" });
+    await nudge();
+    expect(await waiting()).toBe(600); // two batches were acknowledged, the rest kept
+    // The first two requests were acknowledged; the third is the one that failed.
+    const acknowledged = post.mock.calls.slice(0, 2).flatMap(([, body]) => body.points);
+    expect(acknowledged.map((p: RoutePoint) => p.recorded_at)).toEqual(all.slice(0, 400).map((p) => p.recorded_at));
+
+    post.mockClear();
+    accepts();
+    await nudge();
+    expect(sent().map((p) => p.recorded_at)).toEqual(all.slice(400).map((p) => p.recorded_at));
+    expect(await waiting()).toBe(0);
+  });
+
+  it("does not run two sends at once, whatever wakes it", async () => {
+    server({});
+    await refresh("5"); // and its own background send, so that none is left running
+    await addToQueue(backlog(10));
+    post.mockClear();
+    let release: (value: unknown) => void = () => {};
+    post.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    const first = nudge(); // a request is now out
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const second = nudge(); // the next nudge, and a new position, arrive meanwhile
+    const third = ping();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(post).toHaveBeenCalledTimes(1); // still the one request
+    release({ data: { data: { track: true } } });
+    accepts();
+    await Promise.all([first, second, third]);
+    // The ten went out once; the new position went out after, and nothing twice.
+    const times = sent().map((p) => p.recorded_at);
+    expect(new Set(times).size).toBe(times.length);
+    expect(await waiting()).toBe(0);
+  });
+
+  it("queues a position that comes twice once, so it is sent once", async () => {
+    server({});
+    await refresh("5"); // and its own background send, so that none is left running
+    const one = backlog(1);
+    await addToQueue(one);
+    await addToQueue(one);
+    expect(await waiting()).toBe(1);
+    post.mockClear();
+    accepts();
+    await nudge();
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("sends the Location and internet events the service noted, with no points", async () => {
+    server({});
+    await refresh("5"); // and its own background send, so that none is left running
+    await addToQueue([{ user: "5", event: "net_on", recorded_at: new Date().toISOString(), airplane: true }]);
+    post.mockClear();
+    await nudge();
+    const body = post.mock.calls[0][1];
+    expect(body.points).toEqual([]);
+    expect(body.events).toEqual([expect.objectContaining({ event: "net_on", airplane: true })]);
+  });
 });
