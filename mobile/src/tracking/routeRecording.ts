@@ -31,6 +31,11 @@ const MIN_MOVE_M = 30;
 const BATCH = 200;
 /** A background run sends this much and leaves the rest for the next point. */
 const BATCHES_PER_WAKE = 2;
+/**
+ * A nudge with no new position may empty a whole queue: queue.ts keeps up to
+ * 5000, BATCH of them at a time, so this is enough batches for all of it.
+ */
+const BATCHES_PER_FLUSH = 26;
 
 /**
  * off: nothing to do. needs_permission: chosen and checked in, but location is
@@ -163,13 +168,44 @@ export function sendRoute(user: string, maxBatches = Infinity): Promise<void> {
   return sending;
 }
 
+/**
+ * The recording service's nudge, with no new position: the network came back,
+ * or about five minutes passed. A phone that stays put is sent almost no
+ * positions, so without this a queue built up without signal would wait for
+ * the next one. Sends what is waiting, oldest first, and does nothing, not even
+ * a request, when nothing is. A run already under way is joined, never doubled
+ * (sendRoute shares one). Nothing is dropped here: a failure leaves the queue
+ * as it was for the next nudge.
+ */
+export async function flushWaiting(user: string): Promise<void> {
+  // What the service noted joins the queue; this makes no request.
+  await drainEvents(user);
+  for (let round = 0; round < BATCHES_PER_FLUSH; round += 1) {
+    const before = (await waitingFor(user)).length;
+    if (!before) return;
+    // Android may have started the app just for this, with nothing loaded yet.
+    if (!tokenStore.getAccess()) await tokenStore.hydrate();
+    await sendRoute(user, BATCHES_PER_FLUSH);
+    // No headway (no signal, a busy server, a refused session): the next nudge tries again.
+    if ((await waitingFor(user)).length >= before) return;
+  }
+}
+
 if (TRACKING_SUPPORTED) {
   taskManager().defineTask(ROUTE_TASK, async ({ data, error }) => {
     const locations = (data as { locations?: Location.LocationObject[] } | undefined)?.locations;
     if (error || !locations) return;
     const session = await readSession();
     if (!session) {
-      await stopRouteRecording();
+      // A nudge that lands after check-out has nothing to do. Only real positions
+      // arriving with no shift behind them mean recording should be stopped.
+      if (locations.length) await stopRouteRecording();
+      return;
+    }
+    // The service's nudge: no positions, so no point is added and the phone's
+    // state is not reported; only what is waiting is sent.
+    if (!locations.length) {
+      await flushWaiting(session.user);
       return;
     }
     const cutoff = session.since + MAX_SHIFT_MS;

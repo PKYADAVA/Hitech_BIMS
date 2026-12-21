@@ -36,6 +36,13 @@
   .trk-emp-badge { display:inline-flex; align-items:center; justify-content:center;
                     min-width:1.1rem; height:1.1rem; padding:0 .25rem; border-radius:999px;
                     background:#2563eb; color:#fff; font-size:.65rem; font-weight:700; }
+  /* How old the GPS fix is, not whether the person is online: that is the status badge. */
+  .trk-pin-stale { filter:grayscale(1); }
+  .trk-age[data-state="aging"] { color:#b45309; }
+  .trk-age[data-state="stale"], .trk-age[data-state="unknown"] { color:#6c757d; font-weight:600; }
+  .trk-popup-times { margin-top:.2rem; line-height:1.35; }
+  .trk-legend { font-size:.72rem; opacity:.8; padding:.35rem .25rem 0; }
+  .trk-legend i { display:inline-block; width:.7rem; height:.7rem; border-radius:50%; vertical-align:-1px; margin:0 .2rem 0 .6rem; }
 </style>
 {% endblock %}
 
@@ -65,6 +72,9 @@
   {% endif %}
 </div>
 {% endif %}
+
+<!-- Shown only while live updates keep failing: what is on the map may be old. -->
+<div id="trk-poll-warning" class="alert alert-danger d-none" role="alert" aria-live="polite"></div>
 
 <!-- Status tiles -->
 <div class="trk-tiles mb-3" id="trk-tiles">
@@ -140,7 +150,16 @@
 
 <!-- Map -->
 <div class="card mb-3">
-  <div class="card-body p-2"><div id="trk-map"></div></div>
+  <div class="card-body p-2">
+    <div id="trk-map"></div>
+    <div class="trk-legend">
+      Pin shade = age of the GPS fix (not whether the person is online; see the status badge):
+      <i style="background:#2563eb"></i>under 2 min
+      <i style="background:#2563eb;opacity:.7"></i>2–10 min, fading
+      <i style="background:#9ca3af"></i>over 10 min, grey.
+      A phone that has not moved may send no new fix.
+    </div>
+  </div>
 </div>
 
 <!-- Live grid -->
@@ -169,6 +188,176 @@
 {% block js %}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+{% comment %}Pure logic for position age, poll health and reply ordering. No template tags in it:
+static/js/__tests__/trackingLive.test.js reads this block out of the file and runs it.{% endcomment %}
+<script id="trk-live-logic">
+(function (root) {
+  "use strict";
+  // Age of the GPS fix itself. Not the offline rule: that stays the server's status.
+  var FRESH_S = 120, STALE_S = 600, FADED_OPACITY = 0.55, WARN_AFTER_FAILURES = 2;
+  var POSITION_FIELDS = ["latitude", "longitude", "accuracy_m", "speed_kmh", "recorded_at",
+    "received_at", "age_seconds", "seen_age_seconds", "last_seen", "_fetchedAt"];
+
+  /** Seconds old, now: the age the server wrote plus the time since this browser got the reply,
+   *  so the browser's clock is never compared with the phone's or the server's. */
+  function ageNow(entry, kind, nowMs) {
+    var base = kind === "seen" ? entry.seen_age_seconds : entry.age_seconds;
+    if (typeof base !== "number" || !isFinite(base)) {
+      // A reply without ages (an older server): fall back to the two timestamps.
+      var t = Date.parse(kind === "seen" ? (entry.last_seen || entry.recorded_at) : entry.recorded_at);
+      return isNaN(t) ? null : Math.max(0, (nowMs - t) / 1000);
+    }
+    return base + (entry._fetchedAt ? Math.max(0, (nowMs - entry._fetchedAt) / 1000) : 0);
+  }
+
+  function freshness(ageS) {
+    if (ageS === null || ageS === undefined) return { state: "unknown", opacity: FADED_OPACITY, grey: true, label: "Unknown" };
+    if (ageS <= FRESH_S) return { state: "fresh", opacity: 1, grey: false, label: "Fresh" };
+    if (ageS < STALE_S) {
+      var t = (ageS - FRESH_S) / (STALE_S - FRESH_S);
+      return { state: "aging", opacity: Math.round((1 - (1 - FADED_OPACITY) * t) * 100) / 100, grey: false, label: "Aging" };
+    }
+    return { state: "stale", opacity: FADED_OPACITY, grey: true, label: "Stale" };
+  }
+
+  function ageLabel(ageS) {
+    if (ageS === null || ageS === undefined) return "unknown";
+    if (ageS < 60) return "just now";
+    var mins = Math.floor(ageS / 60);
+    if (mins < 60) return mins + " min ago";
+    var hours = Math.floor(mins / 60);
+    return hours < 24 ? hours + " h ago" : Math.floor(hours / 24) + " d ago";
+  }
+
+  function clock(iso) {
+    var d = new Date(iso);
+    if (!iso || isNaN(d.getTime())) return "–";
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  }
+
+  /** Time between the fix and the server storing it. Null when either is missing. */
+  function delayText(entry) {
+    var a = Date.parse(entry.recorded_at), b = Date.parse(entry.received_at);
+    if (isNaN(a) || isNaN(b)) return null;
+    var s = Math.max(0, Math.round((b - a) / 1000));   // a phone clock a little ahead is not a negative delay
+    if (s < 60) return s + " s";
+    if (s < 3600) return Math.floor(s / 60) + " min " + (s % 60) + " s";
+    return Math.floor(s / 3600) + " h " + Math.floor((s % 3600) / 60) + " min";
+  }
+
+  function describe(entry, nowMs) {
+    var age = ageNow(entry, "fix", nowMs);
+    return {
+      fresh: freshness(age), ageText: ageLabel(age),
+      recordedClock: clock(entry.recorded_at),
+      receivedClock: entry.received_at ? clock(entry.received_at) : null,
+      delayText: delayText(entry),
+    };
+  }
+
+  /** The freshest of the people on one pin decides its shade. */
+  function stylePin(marker, members, nowMs) {
+    var ages = members.map(function (m) { return ageNow(m, "fix", nowMs); })
+      .filter(function (a) { return a !== null; });
+    var f = freshness(ages.length ? Math.min.apply(null, ages) : null);
+    if (marker.setOpacity) marker.setOpacity(f.opacity);
+    var el = marker.getElement && marker.getElement();
+    if (el) {
+      el.classList.toggle("trk-pin-stale", f.grey);
+      el.setAttribute("data-freshness", f.state);
+    }
+    return f;
+  }
+
+  /** Rewrites every age label already on the page. No request is made. */
+  function relabel(doc, getEntry, nowMs) {
+    var count = 0;
+    doc.querySelectorAll(".trk-age[data-emp]").forEach(function (node) {
+      var entry = getEntry(node.getAttribute("data-emp"));
+      if (!entry) return;
+      var kind = node.getAttribute("data-kind") || "fix";
+      var age = ageNow(entry, kind === "seen" ? "seen" : "fix", nowMs), f = freshness(age);
+      node.textContent = kind === "state" ? f.label : ageLabel(age);
+      node.setAttribute("data-state", f.state);
+      count += 1;
+    });
+    return count;
+  }
+
+  /** Remembers the newest reply applied, and each person's newest fix shown. */
+  function createApplier() {
+    var lastId = 0, applied = 0, byId = {};
+    return {
+      begin: function () { lastId += 1; return lastId; },
+      /** Entries to draw, or null when this reply belongs to a request older than one already drawn. */
+      accept: function (id, employees, fetchedAtMs) {
+        if (id < applied) return null;
+        applied = id;
+        var out = employees.map(function (e) {
+          var entry = Object.assign({}, e, { _fetchedAt: fetchedAtMs });
+          var prev = byId[e.employee_id];
+          // An older fix never replaces a newer one already shown for the same person.
+          if (prev && Date.parse(prev.recorded_at) > Date.parse(entry.recorded_at)) {
+            POSITION_FIELDS.forEach(function (f) { entry[f] = prev[f]; });
+          }
+          return entry;
+        });
+        byId = {};
+        out.forEach(function (e) { byId[e.employee_id] = e; });
+        return out;
+      },
+      get: function (employeeId) { return byId[employeeId] || null; },
+    };
+  }
+
+  /** One poll = one request. Counts failures in a row; two or more raise the warning. */
+  function createPoller(o) {
+    var failures = 0, lastOkMs = null;
+    function report() {
+      o.onHealth({ failures: failures, warning: failures >= WARN_AFTER_FAILURES, lastOkMs: lastOkMs });
+    }
+    function poll() {
+      var id = o.applier.begin();
+      var ctl = typeof AbortController === "function" ? new AbortController() : null;
+      // A request that never answers is a failed poll, not a silent one.
+      var timer = setTimeout(function () { if (ctl) ctl.abort(); }, o.timeoutMs);
+      var init = { credentials: "same-origin" };
+      if (ctl) init.signal = ctl.signal;
+      return Promise.resolve()
+        .then(function () { return o.fetchFn(o.url(), init); })
+        .then(function (response) {
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          return response.json();            // a login page after the session ends is not JSON
+        })
+        .then(function (data) {
+          if (!data || !Array.isArray(data.employees) || !data.tiles) throw new Error("Unexpected reply");
+          var fetched = o.now();
+          var entries = o.applier.accept(id, data.employees, fetched);
+          if (entries) o.onData(data, entries, fetched);
+        })
+        .then(function () { clearTimeout(timer); failures = 0; lastOkMs = o.now(); report(); },
+          function () { clearTimeout(timer); failures += 1; report(); });
+    }
+    return { poll: poll, failures: function () { return failures; } };
+  }
+
+  function renderWarning(el, health, refreshSeconds) {
+    if (!el) return;
+    if (!health.warning) { el.classList.add("d-none"); el.textContent = ""; return; }
+    var since = health.lastOkMs ? "Last update " + clock(new Date(health.lastOkMs).toISOString()) : "No update received yet";
+    el.textContent = "Live updates are not arriving (" + health.failures + " tries in a row failed). "
+      + "The positions shown may be out of date. " + since + ". Trying again every " + refreshSeconds + " s.";
+    el.classList.remove("d-none");
+  }
+
+  root.TrackingLive = {
+    FRESH_S: FRESH_S, STALE_S: STALE_S,
+    ageNow: ageNow, freshness: freshness, ageLabel: ageLabel, clock: clock, delayText: delayText,
+    describe: describe, stylePin: stylePin, relabel: relabel,
+    createApplier: createApplier, createPoller: createPoller, renderWarning: renderWarning,
+  };
+})(window);
+</script>
 <script>
 (function () {
   "use strict";
@@ -275,13 +464,46 @@
     }
   }
 
+  /** An age that the 30-second tick rewrites in place (no request). kind: fix, seen or state. */
+  function ageSpan(e, kind) {
+    const d = TrackingLive.describe(e, Date.now());
+    const text = kind === "state" ? d.fresh.label : kind === "seen"
+      ? TrackingLive.ageLabel(TrackingLive.ageNow(e, "seen", Date.now())) : d.ageText;
+    return '<span class="trk-age" data-emp="' + e.employee_id + '" data-kind="' + kind +
+      '" data-state="' + d.fresh.state + '">' + esc(text) + "</span>";
+  }
+
+  /** GPS time and server time, kept apart so that an upload delay is not mistaken for an old fix. */
+  function timesBlock(e) {
+    const d = TrackingLive.describe(e, Date.now());
+    return '<div class="trk-popup-times"><small>' +
+      '<span title="When the phone took the GPS fix (the phone\'s clock)">GPS fix taken:</span> <strong>' +
+        esc(d.recordedClock) + "</strong> (" + ageSpan(e, "fix") + ")<br>" +
+      '<span title="When this server stored the position">Reached server:</span> <strong>' +
+        esc(d.receivedClock || "not recorded") + "</strong>" +
+        (d.delayText ? " · upload took " + esc(d.delayText) : "") + "<br>" +
+      "GPS accuracy: " + (e.accuracy_m != null ? "±" + Math.round(e.accuracy_m) + " m" : "–") + "<br>" +
+      "Location age: " + ageSpan(e, "fix") + " (" + ageSpan(e, "state") + ")" +
+      "</small></div>";
+  }
+
   function employeePopup(e) {
     return "<strong>" + esc(e.name) + "</strong> " + statusBadge(e.status) +
       "<br><small>" + esc(e.designation) + (e.warehouse ? " · " + esc(e.warehouse) : "") + "</small>" +
       (placeOf(e) ? "<br><small>" + esc(placeOf(e)) + "</small>" : "") +
-      "<br><small>Seen " + esc(agoLabel(e.last_seen || e.recorded_at)) +
-      " · GPS fix " + esc(agoLabel(e.recorded_at)) + "</small>" +
+      timesBlock(e) +
+      (e.last_seen && e.last_seen !== e.recorded_at
+        ? "<br><small>Phone last seen " + ageSpan(e, "seen") + "</small>" : "") +
       (e.current_customer ? "<br><small>At: " + esc(e.current_customer) + "</small>" : "");
+  }
+
+  /** Last Update column: the GPS time and the server time on separate lines. */
+  function lastUpdateCell(e) {
+    const d = TrackingLive.describe(e, Date.now());
+    return "<td><small>GPS fix " + esc(d.recordedClock) + " (" + ageSpan(e, "fix") + ")" +
+      "<br>Reached server " + esc(d.receivedClock || "–") +
+      (e.last_seen && e.last_seen !== e.recorded_at
+        ? "<br>Phone seen " + ageSpan(e, "seen") : "") + "</small></td>";
   }
 
   function groupKey(group) {
@@ -316,8 +538,13 @@
       '<div class="small text-danger">' + icon(name) + esc(line) + "</div>").join("");
   }
 
+  // The pins on the map now, so the 30-second tick can re-shade them without a request.
+  let pinRefs = [];
+  const latestOf = (member) => applier.get(member.employee_id) || member;
+
   function drawEmployeePins(employees) {
     cluster.clearLayers();
+    pinRefs = [];
     if (!employees.length) return;
 
     // Group by proximity on screen at the map's CURRENT zoom: compute each
@@ -354,10 +581,13 @@
       subGroups.forEach((subGroup, index) => {
         const [lat, lng] = [subGroup[0].latitude, subGroup[0].longitude];
         const marker = L.marker([lat, lng]);
-        marker.bindPopup(
-          subGroup.map(employeePopup).join("<hr class='my-1'>") + gmapsLink(lat, lng)
+        // A function, so a popup opened later shows the age now, not as it was drawn.
+        marker.bindPopup(() =>
+          subGroup.map((member) => employeePopup(latestOf(member))).join("<hr class='my-1'>") + gmapsLink(lat, lng)
         );
         cluster.addLayer(marker);
+        pinRefs.push({ marker, members: subGroup });
+        TrackingLive.stylePin(marker, subGroup, Date.now());
 
         const isBadge = !expanded && subGroup.length > 1;
         let anchor = [-16, 29];
@@ -456,13 +686,6 @@
       lat + "," + lng + "' target='_blank' rel='noopener'>" +
       "<i class='fas fa-up-right-from-square'></i> Open in Google Maps</a></div>";
   }
-  function agoLabel(iso) {
-    const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-    if (mins < 1) return "just now";
-    if (mins < 60) return mins + " min ago";
-    const hours = Math.floor(mins / 60);
-    return hours < 24 ? hours + " h ago" : Math.floor(hours / 24) + " d ago";
-  }
   function statusBadge(status) {
     return '<span class="badge trk-status-badge bg-' + (STATUS_BADGE[status] || "secondary") + '">' + esc(status) + "</span>";
   }
@@ -533,20 +756,21 @@
     return params.toString();
   }
 
-  function render(data) {
+  /** entries: this reply's people, each with the browser's receipt time, and never a fix older than one already shown. */
+  function render(data, entries) {
     Object.entries(data.tiles).forEach(([key, value]) => {
       const el = document.querySelector('[data-tile="' + key + '"]');
       if (el) el.textContent = value;
     });
     document.getElementById("trk-updated").textContent =
       "Updated " + new Date(data.generated_at).toLocaleTimeString();
-    document.getElementById("trk-count").textContent = data.employees.length;
+    document.getElementById("trk-count").textContent = entries.length;
 
-    lastEmployees = data.employees;
-    drawEmployeePins(data.employees);
+    lastEmployees = entries;
+    drawEmployeePins(entries);
     const bounds = [];
 
-    const rows = data.employees.map(e => {
+    const rows = entries.map(e => {
       bounds.push([e.latitude, e.longitude]);
       const photo = e.photo
         ? '<img class="trk-photo" src="' + esc(e.photo) + '" alt="">'
@@ -565,9 +789,7 @@
         "<td class='text-end'>" + e.today_distance_km.toFixed(1) + "</td>" +
         "<td class='text-end'>" + e.today_visits + "</td>" +
         '<td class="trk-where" data-key="' + placeKey(e) + '">' + whereCell(e) + "</td>" +
-        "<td><small>" + esc(agoLabel(e.last_seen || e.recorded_at)) +
-          (e.last_seen && e.last_seen !== e.recorded_at
-            ? "<br>GPS fix " + esc(agoLabel(e.recorded_at)) : "") + "</small></td>" +
+        lastUpdateCell(e) +
         "<td>" + punchCell(e) + "</td>" +
         "</tr>";
     });
@@ -579,16 +801,32 @@
       map.fitBounds(bounds, { padding: [30, 30], maxZoom: 14 });
       fitted = true;
     }
-    findAddresses(data.employees);
+    findAddresses(entries);
   }
 
   let timer = null;
-  function load() {
-    fetch(API_URL + "?" + filters(), { credentials: "same-origin" })
-      .then(response => response.json())
-      .then(render)
-      .catch(() => { /* transient poll failure; next tick retries */ });
-  }
+  const REFRESH_S = REFRESH_MS / 1000;
+  const applier = TrackingLive.createApplier();
+  // The same polling as before (one request per tick). What is new: a reply that is not
+  // JSON, not OK or never comes counts as a failed try, and two in a row raise the warning.
+  const poller = TrackingLive.createPoller({
+    applier,
+    fetchFn: (url, init) => fetch(url, init),
+    url: () => API_URL + "?" + filters(),
+    timeoutMs: 20000,
+    now: () => Date.now(),
+    onData: (data, entries) => render(data, entries),
+    onHealth: (health) => TrackingLive.renderWarning(document.getElementById("trk-poll-warning"), health, REFRESH_S),
+  });
+  function load() { return poller.poll(); }
+
+  // Every 30 s: age labels and pin shade are worked out again from what is already on the page.
+  // No request is made here.
+  setInterval(() => {
+    const now = Date.now();
+    TrackingLive.relabel(document, (id) => applier.get(id), now);
+    pinRefs.forEach((ref) => TrackingLive.stylePin(ref.marker, ref.members.map(latestOf), now));
+  }, 30000);
   function schedule() {
     if (timer) clearInterval(timer);
     timer = setInterval(load, REFRESH_MS);

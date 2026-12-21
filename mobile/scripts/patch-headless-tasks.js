@@ -39,6 +39,16 @@
  *
  * 7. BimsMotion.kt is added too: while the phone is still the route request
  *    drops to battery-saving location, and it returns to GPS when it moves.
+ *
+ * 8. BimsFlush.kt is added too: while a shift is recorded, the network becoming
+ *    available and an idle-safe alarm about every five minutes wake the route
+ *    task with an empty batch, so points waiting on the phone are sent even if
+ *    the phone is still and no new position comes. It stops with recording.
+ *
+ * 9. The shift notification is marked ongoing. Android 13 and later let the user swipe
+ *    away the notification of a foreground service unless it is ongoing, and the
+ *    shift notice must stay while the shift runs. Only its flag changes; wording,
+ *    number and channel are untouched.
  */
 const fs = require("fs");
 const path = require("path");
@@ -240,11 +250,80 @@ PATCHES.push(
   },
 );
 
+// Sending what is waiting. They build on the patches above.
+PATCHES.push(
+  {
+    file: CONSUMER,
+    mark: "// BIMS: a nudge that sends what is waiting",
+    before: "  // BIMS: the request for how the phone is now.\n"
+      + "  private var mBimsMotion: BimsMotion? = null\n",
+    after: "  // BIMS: a nudge that sends what is waiting, see scripts/BimsFlush.kt.\n"
+      + "  private var mBimsFlush: BimsFlush? = null\n"
+      + "\n"
+      + "  /** The route task, run with a batch that has no positions in it. */\n"
+      + "  private fun bimsFlush(done: () -> Unit) {\n"
+      + "    val task = mTask ?: run { done(); return }\n"
+      + "    val data = Bundle()\n"
+      + "    data.putParcelableArrayList(\"locations\", ArrayList<Bundle>())\n"
+      + "    task.execute(data, null, TaskExecutionCallback { done() })\n"
+      + "  }\n"
+      + "\n"
+      + "  // BIMS: the request for how the phone is now.\n"
+      + "  private var mBimsMotion: BimsMotion? = null\n",
+  },
+  {
+    file: CONSUMER,
+    mark: "// BIMS: send what is waiting",
+    before: "          .also { mBimsMotion = it }).start()\n"
+      + "      }\n",
+    after: "          .also { mBimsMotion = it }).start()\n"
+      + "        // BIMS: send what is waiting, even if the phone stays still.\n"
+      + "        (mBimsFlush ?: BimsFlush(context.applicationContext) { done -> bimsFlush(done) }\n"
+      + "          .also { mBimsFlush = it }).start()\n"
+      + "      }\n",
+  },
+  {
+    file: CONSUMER,
+    mark: "// BIMS: stop nudging",
+    before: "    mBimsMotion?.stop()\n"
+      + "    mBimsMotion = null\n",
+    after: "    mBimsMotion?.stop()\n"
+      + "    mBimsMotion = null\n"
+      + "    // BIMS: stop nudging.\n"
+      + "    mBimsFlush?.stop()\n"
+      + "    mBimsFlush = null\n",
+  },
+  {
+    file: CONSUMER,
+    mark: "// BIMS: and nudging at the shift limit",
+    before: "        // BIMS: and at the shift limit.\n"
+      + "        mBimsMotion?.stop()\n",
+    after: "        // BIMS: and at the shift limit.\n"
+      + "        mBimsMotion?.stop()\n"
+      + "        // BIMS: and nudging at the shift limit.\n"
+      + "        mBimsFlush?.stop()\n",
+  },
+);
+
+// The shift notification cannot be swiped away while the shift runs.
+PATCHES.push(
+  {
+    file: SERVICE,
+    mark: "// BIMS: an ongoing shift notice",
+    before: "    return builder.setCategory(Notification.CATEGORY_SERVICE)\n",
+    after: "    // BIMS: an ongoing shift notice. Android 13 and later let the user swipe a\n"
+      + "    // foreground service notification away unless it is ongoing.\n"
+      + "    return builder.setOngoing(true).setCategory(Notification.CATEGORY_SERVICE)\n",
+  },
+);
+
 // Rewritten every time, so an edit here reaches the next build.
 fs.copyFileSync(path.join(__dirname, "BimsShiftWatch.kt"),
   path.join(__dirname, "..", "node_modules", SERVICES, "BimsShiftWatch.kt"));
 fs.copyFileSync(path.join(__dirname, "BimsMotion.kt"),
   path.join(__dirname, "..", "node_modules", path.dirname(CONSUMER), "BimsMotion.kt"));
+fs.copyFileSync(path.join(__dirname, "BimsFlush.kt"),
+  path.join(__dirname, "..", "node_modules", path.dirname(CONSUMER), "BimsFlush.kt"));
 
 for (const { file, mark, before, after } of PATCHES) {
   const target = path.join(__dirname, "..", "node_modules", file);
