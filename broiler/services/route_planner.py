@@ -328,6 +328,8 @@ def _describe(result, order, start, farms, end, roundtrip, notes):
         "provider": result.provider,
         "basis": result.basis,
         "estimated": result.basis != "road",
+        # Why it is an estimate, when it is one: shown with the "estimate" label.
+        "estimate_reason": getattr(result, "note", "") or "",
         "calculated_at": result.calculated_at,
         "traffic": result.traffic,
         "priority_notes": notes,

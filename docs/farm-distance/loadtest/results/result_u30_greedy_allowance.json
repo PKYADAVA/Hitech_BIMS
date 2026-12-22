@@ -1,0 +1,105 @@
+{
+ "label": "u30_greedy_allowance",
+ "config": {
+  "label": "u30_greedy_allowance",
+  "workers": 3,
+  "threads": 2,
+  "users": 30,
+  "seconds": 45,
+  "latency": 0.15,
+  "origins": 12,
+  "fail": 0.0,
+  "rpm": 100000,
+  "daily": 20000,
+  "user_share": 1,
+  "max_concurrent": 0,
+  "timeout": 8,
+  "think": 0.5,
+  "kill_at": 0,
+  "greedy": true,
+  "out": null
+ },
+ "elapsed_s": 46.6,
+ "requests_total": 1298,
+ "throughput_rps": 27.84,
+ "by_kind": {
+  "calculate": {
+   "n": 713,
+   "ok": 713,
+   "p50_ms": 608.4,
+   "p95_ms": 2223.8,
+   "max_ms": 3654.8,
+   "avg_queries": 13.7,
+   "road": 650,
+   "estimate": 63
+  },
+  "compare": {
+   "n": 384,
+   "ok": 384,
+   "p50_ms": 830.4,
+   "p95_ms": 2412.3,
+   "max_ms": 3667.9,
+   "avg_queries": 19.8,
+   "road": 299,
+   "estimate": 85
+  },
+  "farms": {
+   "n": 201,
+   "ok": 201,
+   "p50_ms": 584.2,
+   "p95_ms": 1912.3,
+   "max_ms": 3384.5,
+   "avg_queries": 2,
+   "road": 0,
+   "estimate": 0
+  }
+ },
+ "statuses": {
+  "200": 1298
+ },
+ "error_rate_pct": 0.0,
+ "throttled_429": 0,
+ "user0": {
+  "requests": 336,
+  "ok": 336,
+  "throttled_429": 0,
+  "road": 138,
+  "estimate": 148
+ },
+ "other_users": {
+  "requests": 962,
+  "ok": 962,
+  "throttled_429": 0,
+  "road": 811,
+  "estimate": 0
+ },
+ "errors": {},
+ "estimate_reasons": {
+  "Your own routing allowance for today is used up. It starts again at 12:00 am.": 148
+ },
+ "routing_answers": 1097,
+ "provider_calls": 641,
+ "provider_peak_concurrent": 3,
+ "provider_calls_per_answer": 0.584,
+ "cache_hit_rate_pct": 41.6,
+ "probe_non_routing": {
+  "n": 36,
+  "p50_ms": 574.7,
+  "p95_ms": 2166.3,
+  "max_ms": 2977.6,
+  "failed": 0
+ },
+ "db": {
+  "xact_commit": 23873,
+  "xact_rollback": 143,
+  "deadlocks": 0,
+  "tup_updated": 5314,
+  "tup_inserted": 706,
+  "units": 2734,
+  "calls": 641,
+  "denied": 0,
+  "refunded": 0
+ },
+ "cpu_seconds": 29.6,
+ "worker_utilisation_pct": 21.2
+}

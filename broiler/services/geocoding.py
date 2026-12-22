@@ -16,11 +16,12 @@ spaced out here.
 """
 from __future__ import annotations
 
-import hashlib
 import time
 
 from django.conf import settings
-from django.core.cache import cache
+
+from broiler.services import routing_control as control
+from broiler.services.routing_errors import RoutingError
 
 CACHE_SECONDS = 24 * 60 * 60
 
@@ -39,32 +40,61 @@ def _provider():
         raise GeocodingError("Address search is switched off. Pick the point on the map.")
     if name not in ("nominatim", "google"):
         raise GeocodingError(f"Unknown geocoding provider {name!r}.")
-    if name == "google" and not _conf().get("API_KEY"):
-        raise GeocodingError("Google address search needs GEOCODING_API_KEY.")
+    problems = config_problems(name)
+    if problems:
+        raise GeocodingError(" ".join(problems))
     return name
+
+
+def config_problems(name=None, conf=None):
+    """What is wrong with the address-search settings; empty when all is well.
+
+    Google bills by the request, so it is never used without a key and a daily
+    limit set on purpose, exactly as for routing.
+    """
+    conf = _conf() if conf is None else conf
+    name = (name or conf.get("PROVIDER") or "nominatim").strip().lower()
+    problems = []
+    if name == "google":
+        if not conf.get("API_KEY"):
+            problems.append("Google address search needs GEOCODING_API_KEY.")
+        if int(conf.get("DAILY_LIMIT") or 0) <= 0:
+            problems.append("Google address search is a paid service, so "
+                            "GEOCODING_DAILY_LIMIT must be set above 0.")
+    return problems
 
 
 def _get(url, params, headers=None):
     import requests
 
+    wait = float(_conf().get("TIMEOUT") or 8)
     try:
         response = requests.get(url, params=params, headers=headers,
-                                timeout=int(_conf().get("TIMEOUT") or 10))
-    except requests.RequestException as exc:
-        raise GeocodingError("The address service could not be reached.") from exc
+                                timeout=(min(4.0, wait), wait))
+    except requests.Timeout:
+        raise GeocodingError(
+            f"The address service did not answer within {wait:g} seconds.") from None
+    except requests.RequestException:
+        # Not chained: the error text can carry the request address, and with it the key.
+        raise GeocodingError("The address service could not be reached.") from None
     if response.status_code != 200:
         raise GeocodingError(
             f"The address service refused the request ({response.status_code}).")
     try:
         return response.json()
-    except ValueError as exc:
-        raise GeocodingError("The address service sent an unreadable reply.") from exc
+    except ValueError:
+        raise GeocodingError("The address service sent an unreadable reply.") from None
 
 
 def _take_turn():
-    """Wait for this process's turn at the public server's one call a second."""
+    """Wait for a turn at the public server's one call a second.
+
+    The turn is kept in the shared table, so the second is shared by every web
+    worker, not allowed to each of them.
+    """
+    key = control.cache_key("geocoding-turn")
     for _attempt in range(30):
-        if cache.add("geocoding:turn", 1, 1):
+        if control.cache_add(key, {"turn": True}, 1):
             return
         time.sleep(0.1)
     raise GeocodingError("The address search is busy. Try again in a moment.")
@@ -79,6 +109,10 @@ def _nominatim(path, params):
 
 
 def _google(params):
+    try:
+        control.reserve("geocoding-google", 1)
+    except RoutingError as exc:
+        raise GeocodingError(str(exc)) from None
     base = (_conf().get("BASE_URL") or "https://maps.googleapis.com/maps/api").rstrip("/")
     data = _get(f"{base}/geocode/json", {**params, "key": _conf()["API_KEY"]})
     if data.get("status") not in ("OK", "ZERO_RESULTS"):
@@ -87,12 +121,12 @@ def _google(params):
 
 
 def _cached(kind, ident, build):
-    key = f"geocoding:{kind}:{hashlib.sha1(ident.encode()).hexdigest()}"
-    hit = cache.get(key)
-    if hit is None:
-        hit = build()
-        cache.set(key, hit, CACHE_SECONDS)
-    return hit
+    """The answer for ``ident``, kept for a day in the table every worker reads."""
+    name = (_conf().get("PROVIDER") or "nominatim").strip().lower()
+    base = (_conf().get("BASE_URL") or "").strip().lower()
+    key = control.cache_key("geocoding", kind, name, base, ident)
+    value, _hit = control.remembered(key, CACHE_SECONDS, build, keep=lambda v: True)
+    return value
 
 
 def search(text, limit=6):

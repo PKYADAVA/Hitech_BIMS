@@ -121,3 +121,82 @@ staging passes, with the public-service limits understood by the owner.
 
 Awaiting explicit approval before any next stage. These reports are saved in docs/farm-distance
 inside the worktree and are not committed.
+
+---
+
+# Phase 2 update (22-12-2026): routing infrastructure hardening
+
+The report above is kept as written. Where Phase 2 changed a conclusion, this section says so and
+the earlier statement should be read as superseded. Phase 2 changes are uncommitted in the worktree;
+nothing was pushed, merged, deployed or migrated in production, and no paid or public routing
+service was called.
+
+## Blockers from section A, one by one
+
+| Earlier blocker | Now |
+|---|---|
+| 1. Google adapter uses legacy APIs; Google terms about non-Google maps | UNCHANGED. Not addressed in this phase. Self-hosted OSRM remains the preferred route, but its accuracy for the farms is UNVERIFIED (see below). |
+| 2. Planner endpoints unthrottled; paid provider may run with limit 0 | RESOLVED in code and tests: shared per-login rate and unit allowances on every endpoint that can spend quota (web and phone); a paid provider cannot run without a key and a daily limit above 0 (startup check broiler.E001 plus runtime refusal). |
+| 3. Public demo services in the defaults | UNCHANGED (development only; the check broiler.W001 still warns). |
+| 4. Routing inside web workers; a slow provider can tie up the app | MITIGATED and measured: 8 s time-out, one safe retry, per-worker routing places, shared circuit breaker, per-request budget, single asker per identical question. With a provider answering in 6 s the rest of the ERP stayed responsive (plain page median 30 ms). No queue or new service was added; see the recommendation in broiler/ROUTING_PROVIDER.md. |
+| 5. CI red from the cache-busting test | UNCHANGED, pre-existing (user.tests.test_cache_busting), not touched. |
+
+Security findings M1, M2, M3 and L1, L3 are resolved in code (see 03). Still open: L2 (read-only
+list endpoints unthrottled), the default User-Agent, and everything about the Google terms.
+
+## What was built
+
+- Shared limits in PostgreSQL (migration 0094, additive and reversible; verified forward, back and
+  forward on a scratch database): per login (requests a minute, units a minute, units a day, a share of
+  the company day) and per company per provider per day, counted in cost units, reserved atomically,
+  refunded when the provider gives no answer, with local-midnight day windows (Asia/Kolkata), an alert
+  at 80% and 100%, read-only admin screens and a routing_usage command.
+- Fail-closed paid providers (routing and Google address search).
+- Time-outs 8 s read and 4 s connect, one retry for network faults and 502/503/504 only, growing waits,
+  never for quota or validation answers; a straight line is never shown as a road distance and every
+  estimate carries its reason on the Finder, the widget and the planner.
+- Isolation: places per worker, shared breaker, request budget, single-flight for identical questions.
+- Shared road-answer cache (table, keyed by provider and address, question, preference and
+  coordinates; no user data; road answers only; shows when measured).
+- Tests: 79 new Python tests for the above, 85 new jest tests (geofence, GPS failures, the widget).
+- Widget: farms beyond the range in a straight line are no longer sent to the provider; warns when the
+  road ends 100 m or more short of the farm; shows when a figure was measured.
+- Finder: "Cannot tell" verdict when the geofence edge is within the GPS error; refuses a farm or
+  pickup with no usable position.
+
+## Performance (stand-in provider, one PC, indicative)
+
+At 10, 20 and 30 users the system answered every request with no errors; throughput levelled off
+near 23 requests a second with three two-thread workers, latency rising from about 0.2 s to 0.6 s
+(single farm median) and the 95th percentile to 2.2 s at 30 users; CPU stayed under 20%, so the threads
+are the limit (raise GUNICORN_THREADS to 4 for more room). Shared limits held under contention: the
+company allowance was never exceeded, one greedy login was throttled without touching the others.
+Details and caveats in 05.
+
+## Open items before any production review
+
+1. Self-hosted OSRM road accuracy: UNVERIFIED. The 20-trip check needs real reference distances and
+   farm gate positions from the company (none are in the data), and a machine with enough memory for
+   the OSM extract (this PC had about 1 GB free); the data build was not run. The tools are ready
+   (docs/farm-distance/loadtest). Do not deploy OSRM before this is done.
+2. Google: Routes API adapter and a legal reading, if Google is wanted.
+3. Provider and cost approved; ROUTING_DAILY_LIMIT and the per-login limits chosen for the real size.
+4. gunicorn was not used in the load test (Windows): confirm GUNICORN_THREADS and the number of
+   workers on the real host; a staging run with the real worker settings is advised.
+5. Migration 0094 runs automatically on deploy from main (additive tables and columns); back up first.
+6. Cache-busting test fix so CI is meaningful.
+7. Real-phone GPS and the Finder page's own wiring of the new geofence rules were checked in a browser
+   but have no automated test beyond the pure rules.
+
+Recommendation: READY FOR STAGING, as before, and now safe to stage with a paid or self-hosted
+provider configured, because a paid provider cannot run without a limit. NOT ready for production on
+the strength of self-hosted OSRM until item 1 is done.
+
+## Known limitations at the Phase 2 commit
+
+- The self-hosted OSRM 20-trip accuracy validation is still pending (no reference distances, no data build run).
+- The Google provider still uses the legacy Directions and Distance Matrix APIs.
+- No production routing provider has been approved; nothing paid is switched on.
+- The production gunicorn configuration (workers, threads) is unverified; the load test used a stand-in server on Windows.
+- The existing cache-busting CI failure (user.tests.test_cache_busting) remains unresolved.
+- The Finder page's own geofence wiring needs more automated coverage; only the pure rules and the widget are tested.

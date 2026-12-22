@@ -244,7 +244,7 @@ class ProviderChoiceTests(TestCase):
     def test_only_choices_the_provider_can_honour_are_offered(self):
         with override_settings(ROUTING={"PROVIDER": "osrm"}):
             self.assertEqual([k for k, _l in farm_distance.preferences()], ["fastest"])
-        with override_settings(ROUTING={"PROVIDER": "google", "API_KEY": "k"}):
+        with override_settings(ROUTING={"PROVIDER": "google", "API_KEY": "k", "DAILY_LIMIT": 100}):
             self.assertNotIn("shortest", [k for k, _l in farm_distance.preferences()])
         with override_settings(ROUTING={"PROVIDER": "straight"}):
             self.assertEqual(farm_distance.preferences(), [])
@@ -437,7 +437,7 @@ class DashboardWidgetPageTests(Base):
         html = self.client.get(reverse("dashboard")).content.decode()
         for part in ('id="fdw-map"', 'id="fdw-from"', 'id="fdw-farm"', 'id="fdw-go"',
                      'id="fdw-min"', 'id="fdw-max"', 'id="fdw-near"', 'id="fdw-plan"',
-                     'broiler/map_tags.js', 'broiler/farm_distance_widget.js',
+                     'broiler/map_tags.js', 'broiler/farm_geo.js', 'broiler/farm_distance_widget.js',
                      reverse("farm_distance_compare"), reverse("farm_distance_calculate"),
                      reverse("farm_map_planner"), "one way"):
             self.assertIn(part, html)
@@ -498,4 +498,6 @@ class AllowanceUsedUpTests(Base):
         with self.asked_nothing():
             response = self.post("farm_distance_compare",
                                  {"origin": ORIGIN, "farm_ids": [self.near.id]})
-        self.assertEqual(response.status_code, 503)
+        # 429: the day's allowance, not a fault. The sentence says when it starts again.
+        self.assertEqual(response.status_code, 429)
+        self.assertIn("allowance", response.json()["error"])

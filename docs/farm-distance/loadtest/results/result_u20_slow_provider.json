@@ -1,0 +1,105 @@
+{
+ "label": "u20_slow_provider",
+ "config": {
+  "label": "u20_slow_provider",
+  "workers": 3,
+  "threads": 2,
+  "users": 20,
+  "seconds": 60,
+  "latency": 6.0,
+  "origins": 12,
+  "fail": 0.0,
+  "rpm": 100000,
+  "daily": 1000000,
+  "user_share": 100,
+  "max_concurrent": 0,
+  "timeout": 8,
+  "think": 0.5,
+  "kill_at": 0,
+  "greedy": false,
+  "out": null
+ },
+ "elapsed_s": 63.5,
+ "requests_total": 1606,
+ "throughput_rps": 25.28,
+ "by_kind": {
+  "farms": {
+   "n": 247,
+   "ok": 247,
+   "p50_ms": 27.4,
+   "p95_ms": 794.4,
+   "max_ms": 1222.2,
+   "avg_queries": 2,
+   "road": 0,
+   "estimate": 0
+  },
+  "calculate": {
+   "n": 861,
+   "ok": 861,
+   "p50_ms": 33.7,
+   "p95_ms": 966.1,
+   "max_ms": 6228.0,
+   "avg_queries": 5.4,
+   "road": 24,
+   "estimate": 837
+  },
+  "compare": {
+   "n": 498,
+   "ok": 498,
+   "p50_ms": 33.4,
+   "p95_ms": 942.6,
+   "max_ms": 6288.3,
+   "avg_queries": 5.5,
+   "road": 12,
+   "estimate": 486
+  }
+ },
+ "statuses": {
+  "200": 1606
+ },
+ "error_rate_pct": 0.0,
+ "throttled_429": 0,
+ "user0": {
+  "requests": 77,
+  "ok": 77,
+  "throttled_429": 0,
+  "road": 2,
+  "estimate": 63
+ },
+ "other_users": {
+  "requests": 1529,
+  "ok": 1529,
+  "throttled_429": 0,
+  "road": 34,
+  "estimate": 1260
+ },
+ "errors": {},
+ "estimate_reasons": {
+  "Routing is busy right now. Try again in a moment.": 1323
+ },
+ "routing_answers": 1359,
+ "provider_calls": 30,
+ "provider_peak_concurrent": 3,
+ "provider_calls_per_answer": 0.022,
+ "cache_hit_rate_pct": 97.8,
+ "probe_non_routing": {
+  "n": 92,
+  "p50_ms": 30.5,
+  "p95_ms": 842.1,
+  "max_ms": 1311.8,
+  "failed": 0
+ },
+ "db": {
+  "xact_commit": 22108,
+  "xact_rollback": 0,
+  "deadlocks": 0,
+  "tup_updated": 3187,
+  "tup_inserted": 96,
+  "units": 114,
+  "calls": 30,
+  "denied": 0,
+  "refunded": 0
+ },
+ "cpu_seconds": 23.5,
+ "worker_utilisation_pct": 12.3
+}

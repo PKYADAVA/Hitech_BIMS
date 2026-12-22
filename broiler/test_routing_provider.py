@@ -6,21 +6,28 @@ from unittest import mock
 
 import requests
 from django.conf import settings
-from django.core.cache import cache
 from django.test import TestCase, override_settings
 
 from broiler.checks import public_routing_service
 from broiler.models import RoutingUsage
+from broiler.services import routing_control as control
 from broiler.services.routing import (BaseProvider, GoogleProvider, Leg, OSRMProvider,
                                       RouteResult, RouteService, RoutingError,
-                                      RoutingQuotaError, get_provider, spend)
+                                      RoutingQuotaError, get_provider)
 
 KEY = "SECRET-KEY-123"
 POINTS = [(26.40, 82.50), (26.45, 82.55)]
 
 
+def spend(provider, units=1):
+    """Take units for a call as the routing code does, charged to nobody in particular."""
+    with control.acting_as(None):
+        return control.reserve(provider, units)
+
+
 def routing(**values):
-    base = dict(settings.ROUTING, PROVIDER="google", API_KEY=KEY, BASE_URL="", DAILY_LIMIT=0,
+    # A paid provider is never run without a day's limit, so these tests set one.
+    base = dict(settings.ROUTING, PROVIDER="google", API_KEY=KEY, BASE_URL="", DAILY_LIMIT=1000,
                 ALLOW_PUBLIC_SERVICE=True, ALLOW_STRAIGHT_LINE_FALLBACK=True, MAX_WAYPOINTS=25)
     return override_settings(ROUTING=dict(base, **values))
 
@@ -44,8 +51,7 @@ class Roads(BaseProvider):
 
 
 class Base(TestCase):
-    def setUp(self):
-        cache.clear()
+    """The cache and the counters are database tables, so the test's own rollback clears them."""
 
 
 class KeyTests(Base):
@@ -56,7 +62,9 @@ class KeyTests(Base):
             with self.assertRaises(RoutingError) as raised:
                 GoogleProvider(api_key=KEY).route(POINTS)
             self.assertNotIn(KEY, str(raised.exception))
-            self.assertTrue(raised.exception.__suppress_context__)
+            # Nothing of the failed request is chained on, so the key cannot ride along.
+            self.assertTrue(raised.exception.__suppress_context__ or raised.exception.__context__ is None)
+            self.assertIsNone(raised.exception.__cause__)
             with self.assertLogs("broiler.services.routing", "WARNING") as logs:
                 result = RouteService().calculate(POINTS)
         self.assertEqual("straight", result.basis)
@@ -81,7 +89,7 @@ class LimitTests(Base):
 
     @routing(DAILY_LIMIT=3)
     def test_a_table_is_charged_by_the_cell_before_it_is_asked_for(self):
-        with mock.patch("requests.get") as get:
+        with mock.patch("requests.get") as get, control.acting_as(None):
             with self.assertRaises(RoutingQuotaError):
                 GoogleProvider(api_key=KEY).table(POINTS, POINTS)
         get.assert_not_called()
@@ -89,7 +97,7 @@ class LimitTests(Base):
     @routing()
     def test_too_many_requests_is_left_alone_for_a_while(self):
         provider = GoogleProvider(api_key=KEY)
-        with mock.patch("requests.get", return_value=reply(429)) as get:
+        with mock.patch("requests.get", return_value=reply(429)) as get, control.acting_as(None):
             for _ in range(2):
                 with self.assertRaises(RoutingQuotaError):
                     provider.route(POINTS)
@@ -107,7 +115,10 @@ class LimitTests(Base):
         with mock.patch("requests.get", side_effect=requests.Timeout()) as get:
             with self.assertRaises(RoutingError):
                 OSRMProvider(timeout=7).route(POINTS)
-        self.assertEqual(7, get.call_args.kwargs["timeout"])
+        # (connect, read): the connection is given 4 seconds, the answer 7.
+        self.assertEqual((4, 7), get.call_args.kwargs["timeout"])
+        # A provider that used its whole wait is not asked again straight away.
+        self.assertEqual(1, get.call_count)
 
 
 class PublicServiceTests(Base):

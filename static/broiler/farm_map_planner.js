@@ -382,8 +382,9 @@ window.FarmMapPlanner = (function () {
     }
     var estimate = plan.estimated
       ? '<div class="alert alert-warning py-2 px-2 small mb-2">' +
-        "These distances are <b>estimates</b>: the routing service could not be " +
-        "reached, so they are straight-line figures with a road allowance, not " +
+        "These distances are <b>estimates</b>: " +
+        (plan.estimate_reason ? esc(plan.estimate_reason).replace(/\.$/, "") : "the routing service could not be reached") +
+        ", so they are straight-line figures with a road allowance, not " +
         "road distances. Do not settle a travel claim on them.</div>"
       : "";
     var notes = (plan.priority_notes || []).length

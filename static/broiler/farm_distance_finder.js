@@ -51,13 +51,7 @@
       " " + two(d.getHours()) + ":" + two(d.getMinutes());
   }
 
-  function metresBetween(a, b) {
-    var rad = Math.PI / 180;
-    var dLat = (b[0] - a[0]) * rad, dLng = (b[1] - a[1]) * rad;
-    var h = Math.pow(Math.sin(dLat / 2), 2) +
-      Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.pow(Math.sin(dLng / 2), 2);
-    return 2 * 6371008.8 * Math.asin(Math.sqrt(h));
-  }
+  var metresBetween = FarmGeo.metresBetween;
 
   function notify(message, tone) {
     var box = el("fd-alert");
@@ -409,13 +403,17 @@
 
   function useMyLocation() {
     if (!navigator.geolocation || !window.isSecureContext) {
-      notify("This browser can share a location only over a secure (https) connection. Use Select on Map instead.");
+      notify(FarmGeo.gpsFailure(null, false));
       return;
     }
     var button = el("fd-gps");
     button.disabled = true;
     navigator.geolocation.getCurrentPosition(function (position) {
       button.disabled = false;
+      if (!FarmGeo.validPoint(position.coords.latitude, position.coords.longitude)) {
+        notify("The device gave a location that cannot be right. Try again, or use Select on Map.");
+        return;
+      }
       setPickup({
         label: "My Location", latitude: position.coords.latitude, longitude: position.coords.longitude,
         accuracy: position.coords.accuracy
@@ -424,9 +422,7 @@
         " m. Drag the blue pin if it is not where you are.", "info");
     }, function (error) {
       button.disabled = false;
-      notify(error.code === error.PERMISSION_DENIED
-        ? "Location permission was denied. Allow it for this site, or use Select on Map."
-        : "This device could not get a location. Check that Location is switched on, or use Select on Map.");
+      notify(FarmGeo.gpsFailure(error, true));
     }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
   }
 
@@ -664,7 +660,7 @@
     var box = el("fd-result");
     if (!route) { box.innerHTML = ""; return; }
     var road = route.basis === "road";
-    box.innerHTML = (road ? "" : '<div class="alert alert-warning py-1 px-2 small mb-2">The routing service could not be reached. These are <b>straight-line estimates</b>, not road distances.</div>') +
+    box.innerHTML = (road ? "" : '<div class="alert alert-warning py-1 px-2 small mb-2">' + esc(route.estimate_reason || "The routing service could not be reached.") + ' These are <b>straight-line estimates</b>, not road distances.</div>') +
       '<div class="border rounded p-2">' +
       '<div class="fd-headline"><div><span>' + (road ? "Road Distance" : "Estimated Distance") + "</span><b>" + km(route.distance_km) + "</b></div>" +
       "<div><span>Estimated Time</span><b>" + hhmm(route.minutes) + "</b></div></div>" +
@@ -725,7 +721,7 @@
         "</td></tr>";
     }).join("") : '<tr><td colspan="7" class="text-center text-muted py-3">No farm matches.</td></tr>';
     note.textContent = rows.length + " of " + compared.rows.length + " farms · " +
-      (compared.basis === "road" ? "road distances" : "STRAIGHT-LINE ESTIMATES, the routing service was not reached") +
+      (compared.basis === "road" ? "road distances" : "STRAIGHT-LINE ESTIMATES, " + (compared.estimate_reason || "the routing service was not reached")) +
       " · calculated " + when(compared.calculated_at) + " · " + compared.provider + " · no live traffic";
   }
 
@@ -759,7 +755,7 @@
             (v === null ? "" : '<div class="small text-muted">' + hhmm(matrix.minutes[i][j]) + "</div>") + "</td>";
         }).join("") + "</tr>";
       }).join("") + "</tbody></table>";
-    note.textContent = (matrix.basis === "road" ? "Road distances" : "STRAIGHT-LINE ESTIMATES, the routing service was not reached") +
+    note.textContent = (matrix.basis === "road" ? "Road distances" : "STRAIGHT-LINE ESTIMATES, " + (matrix.estimate_reason || "the routing service was not reached")) +
       " · calculated " + when(matrix.calculated_at) + " · " + matrix.provider + " · no live traffic";
   }
 
@@ -797,16 +793,23 @@
     box.innerHTML = "";
     if (!needPickup()) return;
     if (!farm) { notify("Select a farm."); return; }
-    if (!(radius >= 10)) { notify("Enter a radius of at least 10 metres."); return; }
+    var verdict = FarmGeo.fenceVerdict(pickup, farm, radius);
+    if (verdict.state === "invalid-pickup") { notify("The pickup point has no usable position. Choose it again."); return; }
+    if (verdict.state === "invalid-farm") { notify(farm.name + " has no usable GPS position, so the fence cannot be tested."); return; }
+    if (verdict.state === "invalid-radius") { notify("Enter a radius of at least 10 metres."); return; }
     quiet();
-    var metres = metresBetween([pickup.latitude, pickup.longitude], [farm.latitude, farm.longitude]);
-    var inside = metres <= radius;
+    var metres = verdict.metres, state = verdict.state;
+    var colour = state === "inside" ? "#16a34a" : state === "outside" ? "#dc2626" : "#d97706";
+    var tone = state === "inside" ? "success" : state === "outside" ? "danger" : "warning";
     testCircle = L.circle([farm.latitude, farm.longitude],
-      { radius: radius, color: inside ? "#16a34a" : "#dc2626", weight: 2, fillOpacity: .1 }).addTo(map);
+      { radius: radius, color: colour, weight: 2, fillOpacity: .1 }).addTo(map);
     map.fitBounds(testCircle.getBounds().extend([pickup.latitude, pickup.longitude]), { padding: [30, 30] });
-    box.innerHTML = '<div class="alert alert-' + (inside ? "success" : "danger") + ' py-2 small mb-0"><b>' +
-      (inside ? "Inside" : "Outside") + " the fence.</b><br>" + Math.round(metres).toLocaleString("en-IN") +
-      " m from " + esc(farm.name) + " in a straight line; radius " + radius + " m.</div>";
+    var heading = state === "inside" ? "Inside the fence." : state === "outside" ? "Outside the fence." :
+      "Cannot tell: the fence edge is within the GPS error.";
+    box.innerHTML = '<div class="alert alert-' + tone + ' py-2 small mb-0" data-state="' + state + '"><b>' + heading +
+      "</b><br>" + Math.round(metres).toLocaleString("en-IN") +
+      " m from " + esc(farm.name) + " in a straight line; radius " + radius + " m." +
+      (verdict.accuracy ? " GPS accuracy about " + Math.round(verdict.accuracy) + " m." : "") + "</div>";
   }
 
   function readCoordinates(text) {
@@ -946,7 +949,7 @@
     el("fd-search").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); searchAddress(); } });
     el("fd-edit-apply").addEventListener("click", function () {
       var lat = parseFloat(el("fd-edit-lat").value), lng = parseFloat(el("fd-edit-lng").value);
-      if (isNaN(lat) || isNaN(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) { notify("Enter a valid latitude and longitude."); return; }
+      if (!FarmGeo.validPoint(lat, lng)) { notify("Enter a valid latitude and longitude."); return; }
       var moved = !pickup || lat !== pickup.latitude || lng !== pickup.longitude;
       el("fd-pickup-edit").classList.add("d-none");
       setPickup({ label: el("fd-edit-label").value.trim() || "Pickup point", latitude: lat, longitude: lng,

@@ -26,7 +26,7 @@
   function esc(text) {
     var d = document.createElement("div");
     d.textContent = text === null || text === undefined ? "" : String(text);
-    return d.innerHTML.replace(/"/g, "&quot;");
+    return d.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
   function say(text, tone) {
     result.className = "fdw-result small" + (tone ? " text-" + tone : "");
@@ -35,6 +35,15 @@
   function noteSay(text, tone) {
     note.className = "small" + (tone ? " text-" + tone : "");
     note.textContent = text;
+  }
+  /* When the figure was measured. A shared answer keeps its original time, so a figure
+   * that was remembered is never passed off as measured just now. */
+  function measured(iso) {
+    var d = new Date(iso);
+    if (!iso || isNaN(d.getTime())) return "";
+    function two(n) { return String(n).padStart(2, "0"); }
+    return " Measured " + two(d.getDate()) + "-" + two(d.getMonth() + 1) + "-" + d.getFullYear() +
+      " " + two(d.getHours()) + ":" + two(d.getMinutes()) + ".";
   }
   function km(value) { return Number(value).toFixed(1) + " km"; }
   function duration(minutes) {
@@ -64,12 +73,7 @@
     select.value = value;
     select.dispatchEvent(new Event("change", { bubbles: true }));
   }
-  function straight(a, b) {
-    var r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLng = (b[1] - a[1]) * r;
-    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-      Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
-    return 12742 * Math.asin(Math.sqrt(h));
-  }
+  function straight(a, b) { return FarmGeo.metresBetween(a, b) / 1000; }
 
   // ---- the start point ------------------------------------------------------
 
@@ -97,14 +101,18 @@
   function locate() {
     return new Promise(function (resolve, reject) {
       if (!navigator.geolocation || !window.isSecureContext) {
-        reject(new Error("Location needs a secure (https) connection. Choose an office or a saved point."));
+        reject(new Error(FarmGeo.gpsFailure(null, false)));
         return;
       }
       navigator.geolocation.getCurrentPosition(function (p) {
+        if (!FarmGeo.validPoint(p.coords.latitude, p.coords.longitude)) {
+          reject(new Error("The device gave a location that cannot be right. Try again, or choose an office or a saved point."));
+          return;
+        }
         resolve({ label: "My Location", latitude: p.coords.latitude, longitude: p.coords.longitude,
                   accuracy: p.coords.accuracy });
-      }, function () {
-        reject(new Error("Could not get your location. Choose an office or a saved point."));
+      }, function (error) {
+        reject(new Error(FarmGeo.gpsFailure(error, true)));
       }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
     });
   }
@@ -203,6 +211,16 @@
     else { say("Press Find Distance, or the crosshairs, to measure from your location.", "muted"); }
   }
 
+  var GAP_WORTH_SAYING = 100;   // metres, as in the Finder
+
+  /* Metres from where the road route ends to the farm itself. A road that stops short
+   * of the farm is not shown as reaching its entrance. */
+  function roadGap(data) {
+    var points = data.basis === "road" ? linePoints(data.geometry) : [];
+    if (!points.length) return 0;
+    return FarmGeo.metresBetween(points[points.length - 1], [data.farm.latitude, data.farm.longitude]);
+  }
+
   function show(data) {
     var road = data.basis === "road";
     result.className = "fdw-result small" + (road ? "" : " text-warning");
@@ -217,9 +235,16 @@
     var detail = document.createElement("div");
     detail.className = "text-muted";
     detail.textContent = data.farm.name + (data.farm.branch ? " (" + data.farm.branch + ")" : "") + ". " +
-      (road ? "By road" : "Straight-line estimate, the routing service was not reached") +
-      (data.summary ? " via " + data.summary : "") + "; straight line " + data.straight_km.toFixed(1) + " km." +
+      (road ? "By road" : "Straight-line estimate. " + (data.estimate_reason || "The routing service was not reached.")) +
+      (data.summary ? " via " + data.summary : "") + "; straight line " + data.straight_km.toFixed(1) + " km." + measured(data.calculated_at) +
       (start && start.accuracy ? " Location accurate to about " + Math.round(start.accuracy) + " m." : "");
+    var gap = roadGap(data);
+    var short = document.createElement("div");
+    short.className = "text-warning-emphasis";
+    if (gap >= GAP_WORTH_SAYING) {
+      short.textContent = "The road ends about " + Math.round(gap).toLocaleString("en-IN") +
+        " m from the farm; that last stretch is not in the road distance.";
+    }
     var links = document.createElement("div");
     links.className = "d-flex flex-wrap gap-1 mt-1";
     function link(text, href, icon) {
@@ -233,7 +258,9 @@
     link("Google Maps", "https://www.google.com/maps/dir/?api=1&origin=" + start.latitude + "," + start.longitude +
          "&destination=" + data.farm.latitude + "," + data.farm.longitude, "fa-diamond-turn-right");
     link("Plan in Planner", plannerUrl([data.farm.id]), "fa-route");
-    result.append(head, back, detail, links);
+    result.append(head, back, detail);
+    if (gap >= GAP_WORTH_SAYING) result.append(short);
+    result.append(links);
   }
 
   function measureChosen() {
@@ -269,14 +296,23 @@
     noteSay("Measuring the roads…", "muted");
     ensureStart().then(function (origin) {
       var here = [origin.latitude, origin.longitude];
+      // A road is never shorter than the straight line, so a farm farther than the
+      // limit in a straight line cannot be within it by road: it is not asked about,
+      // which is what a provider would bill for.
+      var limit = wanted && wanted.max !== Infinity ? wanted.max : Infinity;
       var pool = farms.filter(function (f) { return f.active || $("fdw-idle").checked; })
+        .filter(function (f) { return straight(here, [f.latitude, f.longitude]) <= limit; })
         .sort(function (a, b) {
           return straight(here, [a.latitude, a.longitude]) - straight(here, [b.latitude, b.longitude]);
         }).slice(0, 500);
-      if (!pool.length) throw new Error("No farm with a GPS position and a running batch.");
+      if (!pool.length) {
+        if (limit === Infinity) throw new Error("No farm with a GPS position and a running batch.");
+        return { rows: [], basis: "road", estimate_reason: "" };   // none can be in range: nothing to ask
+      }
       return post(box.dataset.compare, { origin: origin, farm_ids: pool.map(function (f) { return f.id; }) });
     }).then(function (data) {
-      nearby = { rows: data.rows, basis: data.basis };
+      nearby = { rows: data.rows, basis: data.basis, estimate_reason: data.estimate_reason || "",
+                 calculated_at: data.calculated_at || "" };
       range = wanted;
       renderNearby(); drawFarms();
       var inside = nearby.rows.filter(inRange);
@@ -297,8 +333,8 @@
     if (rows.length) {
       noteSay(rows.length + (rows.length === 1 ? " farm" : " farms") +
         (range ? " from " + range.min + " to " + (range.max === Infinity ? "any distance" : range.max + " km") : " reachable") +
-        " from " + start.label + ", one way by road, nearest first." +
-        (estimated ? " Straight-line estimates: the routing service was not reached." : ""),
+        " from " + start.label + ", one way by road, nearest first." + measured(nearby.calculated_at) +
+        (estimated ? " Straight-line estimates. " + (nearby.estimate_reason || "The routing service was not reached.") : ""),
         estimated ? "warning" : "");
     } else {
       var first = nearby.rows.filter(function (r) { return r.distance_km !== null; })[0];
@@ -415,7 +451,7 @@
   }).catch(function () { /* the offices and GPS are still offered */ });
 
   fetch(box.dataset.farms, { credentials: "same-origin" }).then(json).then(function (data) {
-    farms = data.farms.filter(function (f) { return f.latitude !== null && f.longitude !== null; });
+    farms = data.farms.filter(function (f) { return FarmGeo.validPoint(f.latitude, f.longitude); });
     farmSel.innerHTML = "";
     option(farmSel, "", "Select a farm");
     farms.filter(function (f) { return f.active; }).forEach(function (f) {

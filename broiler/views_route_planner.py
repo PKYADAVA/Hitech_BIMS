@@ -43,6 +43,7 @@ from broiler.services.route_planner import (PlannerError, farm_point, plan_field
 from alerts.constants import Action, EventType
 from alerts.services import emit_event
 from broiler.services import farm_distance
+from broiler.services import routing_control
 from broiler.services.routing import RoutingError
 from user.access import missing_write_right, user_can
 from user.services.scoping import branches_for, farms_for, supervisors_for
@@ -148,6 +149,19 @@ def _route_name(value):
     return name
 
 
+def _limited(request):
+    """A 429 answer when this login has used up its minute of routing requests, else None.
+
+    Counted in the table every worker shares, so the limit is the same however
+    many workers there are. The phone app comes through the same views.
+    """
+    try:
+        routing_control.throttle_request(request.user)
+    except RoutingError as exc:
+        return JsonResponse({"error": str(exc)}, status=exc.status)
+    return None
+
+
 def _rebuilt_round(user, payload):
     """The round worked out again on the server, for saving.
 
@@ -202,7 +216,7 @@ def _rebuilt_round(user, payload):
     except PlannerError as exc:
         raise RouteRefused(str(exc)) from None
     except RoutingError as exc:
-        raise RouteRefused(str(exc), 503) from None
+        raise RouteRefused(str(exc), exc.status) from None
     # An estimate must not quietly take the place of the road route on screen.
     if plan["estimated"] and not posted.get("estimated"):
         raise RouteRefused("The routing service could not be reached, so the route was not "
@@ -535,6 +549,9 @@ def farm_route_calculate(request):
     each comes back as a sentence rather than a status code: which farms have
     no GPS, that the provider is down, that the round is too long.
     """
+    limited = _limited(request)
+    if limited:
+        return limited
     try:
         payload = json.loads(request.body or "{}")
     except ValueError:
@@ -589,7 +606,7 @@ def farm_route_calculate(request):
     except PlannerError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
     except RoutingError as exc:
-        return JsonResponse({"error": str(exc)}, status=503)
+        return JsonResponse({"error": str(exc)}, status=exc.status)
 
     plan["start"] = {"label": start[0], "latitude": start[1], "longitude": start[2]}
     return JsonResponse(plan)
@@ -599,6 +616,9 @@ def farm_route_calculate(request):
 @require_POST
 def farm_route_save(request):
     """Keep a round, so it can be driven, repeated or compared."""
+    limited = _limited(request)
+    if limited:
+        return limited
     try:
         payload = _posted(request)
         branch, supervisor = _places(request.user, payload)
@@ -621,6 +641,10 @@ def apply_route_update(user, route_id, payload):
     sentence and status) or ``FarmRoute.DoesNotExist`` (deleted meanwhile). The
     website and the phone both come through here, so the same checks apply.
     """
+    try:
+        routing_control.throttle_request(user)
+    except RoutingError as exc:
+        raise RouteRefused(str(exc), exc.status) from None
     route = _saved_route(user, route_id)
     reason = _uneditable_reason(route)
     if reason:
@@ -1087,6 +1111,10 @@ def route_recalculate(request, route_id):
     from broiler.services.route_planner import PlannerError, plan_route, split_by_gps
     from broiler.services.routing import RoutingError
 
+    limited = _limited(request)
+    if limited:
+        return limited
+
     route = _route_for(request.user, route_id)
     if route is None or not _farms_all_visible(request.user, route):
         return JsonResponse({"error": "Route not found, or not one you may see."},
@@ -1119,7 +1147,7 @@ def route_recalculate(request, route_id):
     except PlannerError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
     except RoutingError as exc:
-        return JsonResponse({"error": str(exc)}, status=503)
+        return JsonResponse({"error": str(exc)}, status=exc.status)
 
     before = float(route.planned_distance_km or 0)
     with transaction.atomic():
@@ -1466,6 +1494,9 @@ def visit_analytics_data(request):
 @login_required
 def farm_distances_from_start(request):
     """GET: road distance from a start point to each visible farm."""
+    limited = _limited(request)
+    if limited:
+        return limited
     lat = request.GET.get("lat")
     lng = request.GET.get("lng")
     if lat is None or lng is None:
@@ -1492,7 +1523,7 @@ def farm_distances_from_start(request):
     try:
         answer = farm_distance.table([start], [pin for _farm_id, pin in pins])
     except RoutingError as exc:
-        return JsonResponse({"error": str(exc)}, status=503)
+        return JsonResponse({"error": str(exc)}, status=exc.status)
     distances = {farm_id: round(km, 1)
                  for (farm_id, _pin), km in zip(pins, answer["distance_km"][0])
                  if km is not None}

@@ -20,8 +20,9 @@ Configuration, all through the environment (see settings.ROUTING):
     ROUTING_PROVIDER      osrm | openrouteservice | google | straight
     ROUTING_API_KEY       the provider's key, where one is needed
     ROUTING_BASE_URL      override for a self-hosted OSRM/ORS
-    ROUTING_TIMEOUT       seconds, default 20
-    ROUTING_DAILY_LIMIT   calls (table cells count one each) a day; 0, no limit
+    ROUTING_TIMEOUT       seconds to wait for an answer, default 8
+    ROUTING_DAILY_LIMIT   units (table cells count one each) a day for everyone.
+                          Required, above 0, for a paid provider
     ROUTING_CACHE_SECONDS how long an identical question is not asked again
     ROUTING_ALLOW_PUBLIC_SERVICE
                           False refuses the OSRM project's public demo server
@@ -40,12 +41,16 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 from dataclasses import dataclass, field
 
 from django.conf import settings
-from django.core.cache import cache
-from django.db.models import F
 from django.utils import timezone
+
+from broiler.services import routing_control as control
+from broiler.services.routing_errors import (RoutingBusyError, RoutingConfigError,  # noqa: F401
+                                              RoutingError, RoutingLimitError,
+                                              RoutingQuotaError, RoutingUnavailableError)
 
 logger = logging.getLogger(__name__)
 
@@ -54,14 +59,6 @@ logger = logging.getLogger(__name__)
 #: the cache. Keyed on the exact coordinate list and mode, so it can only ever
 #: return the answer to the question actually asked.
 CACHE_SECONDS = 60 * 60
-
-
-class RoutingError(Exception):
-    """The provider could not answer. Carries a sentence fit to show a user."""
-
-
-class RoutingQuotaError(RoutingError):
-    """The day's allowance, or the provider's own, is used up."""
 
 
 #: The host of the OSRM project's demo server: for development and testing.
@@ -82,30 +79,131 @@ def is_public_service(conf=None):
     return name == "osrm" and (not base or PUBLIC_OSRM_HOST in base)
 
 
-def spend(provider, units=1):
-    """Count a call against the day's limit, before it is made.
+#: Providers that bill, or hard-limit, by the call. Asking one of them needs a day's
+#: limit above zero, set on purpose.
+PAID_PROVIDERS = ("google", "openrouteservice")
 
-    The count is a database row, so every server process shares it, and the
-    conditional update cannot be passed by two requests at once.
+
+def is_paid(conf=None):
+    """Whether these settings point at a provider that bills or hard-limits by the call.
+
+    Google always does. openrouteservice does unless ROUTING_BASE_URL points at a
+    server of your own. OSRM and the ruler are not metered by anyone else.
     """
-    if cache.get(f"routing:cooling:{provider}"):
-        raise RoutingQuotaError("The routing service asked us to wait. Try again shortly.")
-    limit = int(_conf().get("DAILY_LIMIT") or 0)
-    if limit <= 0:
-        return
-    from broiler.models import RoutingUsage
+    conf = _conf() if conf is None else conf
+    name = (conf.get("PROVIDER") or "osrm").strip().lower()
+    if name not in PAID_PROVIDERS:
+        return False
+    base = (conf.get("BASE_URL") or "").strip().lower()
+    return not (name == "openrouteservice" and base and "api.openrouteservice.org" not in base)
 
-    today = timezone.localdate()
-    RoutingUsage.objects.get_or_create(day=today, provider=provider)
-    taken = RoutingUsage.objects.filter(
-        day=today, provider=provider, units__lte=limit - units).update(units=F("units") + units)
-    if not taken:
-        raise RoutingQuotaError("Today's routing allowance is used up.")
+
+def config_problems(conf=None):
+    """Sentences naming what is wrong with the routing settings; empty when all is well.
+
+    Run at start-up (broiler.E001) and again before every provider is built, so
+    a paid provider can never be used without a day's limit set on purpose.
+    """
+    conf = _conf() if conf is None else conf
+    name = (conf.get("PROVIDER") or "osrm").strip().lower()
+    problems = []
+    if name not in PROVIDERS:
+        return [f"ROUTING_PROVIDER {name!r} is not one of: {', '.join(sorted(PROVIDERS))}."]
+    if is_paid(conf):
+        if not conf.get("API_KEY"):
+            problems.append(f"ROUTING_PROVIDER={name} needs an API key: set ROUTING_API_KEY.")
+        specific = (conf.get("PROVIDER_LIMITS") or {}).get(name)
+        limit = int(specific if specific is not None else (conf.get("DAILY_LIMIT") or 0))
+        if limit <= 0:
+            problems.append(
+                f"ROUTING_PROVIDER={name} is a paid service, so ROUTING_DAILY_LIMIT must be "
+                f"set above 0. Zero means unlimited, and a paid provider is never run "
+                f"without a limit.")
+        own = conf.get("USER_DAILY_UNITS")
+        if own is not None and int(own) <= 0 and limit <= 0:
+            problems.append("ROUTING_USER_DAILY_UNITS must be above 0 for a paid provider.")
+    return problems
 
 
 def _over_quota(provider):
-    cache.set(f"routing:cooling:{provider}", 1, COOL_OFF_SECONDS)
+    """The provider itself said it has had enough: leave it alone for a minute."""
+    control.cache_set(control.cache_key("cooling", provider), {"cooling": True},
+                      COOL_OFF_SECONDS)
     return RoutingQuotaError("The routing service's usage limit has been reached.")
+
+
+def _cache_seconds():
+    return int(_conf().get("CACHE_SECONDS") or CACHE_SECONDS)
+
+
+def fingerprint():
+    """Which provider answers, and from where, so a change of provider is never
+    served the old one's answers. The key is not part of it."""
+    conf = _conf()
+    name = (conf.get("PROVIDER") or "osrm").strip().lower()
+    base = (conf.get("BASE_URL") or "").strip().lower().rstrip("/")
+    return f"{name}@{base or 'default'}"
+
+
+def _timeout():
+    """Seconds to wait for an answer (8 unless ROUTING_TIMEOUT says otherwise)."""
+    return float(_conf().get("TIMEOUT") or control.DEFAULTS["TIMEOUT"])
+
+
+def _send(provider, method, url, units=1, timeout=None, **kwargs):
+    """Make one provider call, safely. Every provider goes through here.
+
+    Order: provider paused? -> a routing slot on this worker -> units reserved
+    (the login's, and the day's) -> the call, with a connect timeout, a read
+    timeout and at most one retry of a connection failure or a 502-504 -> the
+    units handed back if no answer ever came.
+
+    Returns the ``requests`` response; the caller reads what it means. Quota and
+    validation answers (429, 4xx) are never retried, and are not refunded: the
+    provider did answer.
+    """
+    import requests
+
+    if control.cache_get(control.cache_key("cooling", provider)):
+        raise RoutingQuotaError("The routing service asked us to wait. Try again shortly.")
+    control.check_breaker(provider)
+    timeout = float(timeout or _timeout())
+    connect = min(float(_conf().get("CONNECT_TIMEOUT") or control.DEFAULTS["CONNECT_TIMEOUT"]),
+                  timeout)
+    retries = int(_conf().get("RETRIES") if _conf().get("RETRIES") is not None
+                  else control.DEFAULTS["RETRIES"])
+    send = requests.post if method == "POST" else requests.get
+    with control.slot():
+        reservation = control.reserve(provider, units)
+        failure = None
+        try:
+            for attempt in range(retries + 1):
+                control.within_budget()
+                try:
+                    response = send(url, timeout=(connect, timeout), **kwargs)
+                except (requests.ConnectTimeout, requests.ConnectionError):
+                    failure = "The routing service could not be reached."
+                except requests.Timeout:
+                    # It was given the whole wait and used it; asking again doubles that.
+                    failure = f"The routing service did not answer within {timeout:g} seconds."
+                    break
+                except requests.RequestException:
+                    failure = "The routing service could not be reached."
+                    break
+                else:
+                    if response.status_code in (502, 503, 504):
+                        failure = "The routing service is having trouble right now."
+                    else:
+                        control.record_success(provider)
+                        return response
+                if attempt < retries:
+                    time.sleep(control.backoff(attempt))
+        except RoutingError:
+            reservation.refund()
+            raise
+        reservation.refund()
+        control.record_failure(provider)
+        raise RoutingUnavailableError(failure or "The routing service could not be reached.")
 
 
 def _decoded(response):
@@ -143,6 +241,27 @@ class RouteResult:
     calculated_at: str = ""
     #: None of the providers here is asked for live traffic.
     traffic: str = "none"
+    #: Why the answer is an estimate, when it is one: a sentence for the screen.
+    note: str = ""
+
+    def to_json(self) -> dict:
+        """A form that can be kept in the shared cache and rebuilt exactly."""
+        return {"legs": [{"distance_km": l.distance_km, "minutes": l.minutes}
+                         for l in self.legs],
+                "order": list(self.order), "geometry": self.geometry,
+                "provider": self.provider, "basis": self.basis, "summary": self.summary,
+                "calculated_at": self.calculated_at, "traffic": self.traffic,
+                "note": self.note}
+
+    @classmethod
+    def from_json(cls, data: dict) -> "RouteResult":
+        legs = [Leg(distance_km=l["distance_km"], minutes=l["minutes"])
+                for l in data.get("legs", [])]
+        return cls(legs=legs, order=list(data.get("order", [])), geometry=data.get("geometry"),
+                   provider=data.get("provider", ""), basis=data.get("basis", "road"),
+                   summary=data.get("summary", ""),
+                   calculated_at=data.get("calculated_at", ""),
+                   traffic=data.get("traffic", "none"), note=data.get("note", ""))
 
     @property
     def distance_km(self) -> float:
@@ -267,9 +386,9 @@ class OSRMProvider(BaseProvider):
 
     name = "osrm"
 
-    def __init__(self, base_url=None, timeout=20):
+    def __init__(self, base_url=None, timeout=None):
         self.base_url = (base_url or "https://router.project-osrm.org").rstrip("/")
-        self.timeout = timeout
+        self.timeout = timeout or _timeout()
 
     def _coords(self, points):
         # OSRM takes lng,lat — the opposite order to everything else here,
@@ -278,13 +397,7 @@ class OSRMProvider(BaseProvider):
         return ";".join(f"{float(p[1])},{float(p[0])}" for p in points)
 
     def _get(self, url, params, units=1):
-        import requests
-
-        spend(self.name, units)
-        try:
-            response = requests.get(url, params=params, timeout=self.timeout)
-        except requests.RequestException:
-            raise RoutingError("The routing service could not be reached.") from None
+        response = _send(self.name, "GET", url, units, self.timeout, params=params)
         if response.status_code == 429:
             raise _over_quota(self.name)
         if response.status_code != 200:
@@ -387,22 +500,16 @@ class OpenRouteServiceProvider(BaseProvider):
     name = "openrouteservice"
     preferences = ("fastest", "shortest", "avoid_tolls", "avoid_highways")
 
-    def __init__(self, api_key, base_url=None, timeout=20):
+    def __init__(self, api_key, base_url=None, timeout=None):
         self.api_key = api_key
         self.base_url = (base_url or "https://api.openrouteservice.org").rstrip("/")
-        self.timeout = timeout
+        self.timeout = timeout or _timeout()
 
     def _post(self, path, payload, units=1):
-        import requests
-
-        spend(self.name, units)
-        try:
-            response = requests.post(
-                f"{self.base_url}{path}", json=payload, timeout=self.timeout,
-                headers={"Authorization": self.api_key,
-                         "Content-Type": "application/json"})
-        except requests.RequestException:
-            raise RoutingError("The routing service could not be reached.") from None
+        response = _send(self.name, "POST", f"{self.base_url}{path}", units, self.timeout,
+                         json=payload,
+                         headers={"Authorization": self.api_key,
+                                  "Content-Type": "application/json"})
         if response.status_code == 401:
             raise RoutingError("The routing service rejected the API key.")
         if response.status_code == 429:
@@ -470,21 +577,15 @@ class GoogleProvider(BaseProvider):
     table_points = 26
     table_cells = 100
 
-    def __init__(self, api_key, base_url=None, timeout=20):
+    def __init__(self, api_key, base_url=None, timeout=None):
         self.api_key = api_key
         self.base_url = (base_url or "https://maps.googleapis.com/maps/api").rstrip("/")
-        self.timeout = timeout
+        self.timeout = timeout or _timeout()
 
     def _get(self, path, params, units=1):
-        import requests
-
-        spend(self.name, units)
         params = {**params, "key": self.api_key}
-        try:
-            response = requests.get(f"{self.base_url}{path}", params=params,
-                                    timeout=self.timeout)
-        except requests.RequestException:
-            raise RoutingError("The routing service could not be reached.") from None
+        response = _send(self.name, "GET", f"{self.base_url}{path}", units, self.timeout,
+                         params=params)
         if response.status_code == 429:
             raise _over_quota(self.name)
         data = _decoded(response) if response.content else {}
@@ -583,7 +684,11 @@ def get_provider(name=None):
         raise RoutingError(f"Unknown routing provider {name!r}. "
                            f"Set ROUTING_PROVIDER to one of: "
                            f"{', '.join(sorted(PROVIDERS))}.")
-    timeout = int(conf.get("TIMEOUT") or 20)
+    problems = config_problems({**conf, "PROVIDER": name})
+    if problems:
+        raise RoutingConfigError(
+            "Routing is switched off because of its settings: " + " ".join(problems))
+    timeout = float(conf.get("TIMEOUT") or control.DEFAULTS["TIMEOUT"])
     key = conf.get("API_KEY") or ""
     base = conf.get("BASE_URL") or None
     if name == "straight":
@@ -624,11 +729,7 @@ class RouteService:
     @staticmethod
     def _cache_key(kind, points, mode, extra=""):
         pins = "|".join(f"{float(p[0]):.5f},{float(p[1]):.5f}" for p in points)
-        import hashlib
-
-        name = _conf().get("PROVIDER") or "osrm"
-        digest = hashlib.sha1(f"{name}:{kind}:{mode}:{extra}:{pins}".encode()).hexdigest()
-        return f"routing:{digest}"
+        return control.cache_key("route", fingerprint(), kind, mode, extra, pins)
 
     # ---- the interface ------------------------------------------------------
 
@@ -651,30 +752,36 @@ class RouteService:
                 f"{stops}. Plan it as two rounds.")
 
         key = self._cache_key("route", points, mode, f"{optimise}:{roundtrip}")
-        hit = cache.get(key)
-        if hit is not None:
-            return hit
 
-        keep = True
-        try:
-            result = (self._optimised(points, mode, roundtrip) if optimise
-                      else self.provider.route(points, mode))
-        except (RoutingError, KeyError, IndexError, ValueError) as exc:
-            if not self.allow_fallback:
-                if isinstance(exc, RoutingError):
-                    raise
-                raise RoutingError("The routing service sent an unreadable reply.") from None
-            # Estimated, and labelled as such all the way up to the screen.
-            logger.warning("routing provider failed; falling back to straight line",
-                           exc_info=True)
-            fallback = StraightLineProvider()
-            result = (self._optimised(points, mode, roundtrip, provider=fallback)
-                      if optimise else fallback.route(points, mode))
-            # Not kept: the next ask should try the roads again.
-            keep = False
-        result.calculated_at = timezone.now().isoformat()
-        if keep:
-            cache.set(key, result, int(_conf().get("CACHE_SECONDS") or CACHE_SECONDS))
+        def work(refused=None):
+            try:
+                if refused is not None:
+                    raise refused     # no routing place to spare: go straight to the estimate
+                result = (self._optimised(points, mode, roundtrip) if optimise
+                          else self.provider.route(points, mode))
+            except (RoutingError, KeyError, IndexError, ValueError) as exc:
+                if not self.allow_fallback:
+                    if isinstance(exc, RoutingError):
+                        raise
+                    raise RoutingError("The routing service sent an unreadable reply.") from None
+                # Estimated, and labelled as such all the way up to the screen.
+                logger.warning("routing provider failed; falling back to straight line",
+                               exc_info=True)
+                fallback = StraightLineProvider()
+                result = (self._optimised(points, mode, roundtrip, provider=fallback)
+                          if optimise else fallback.route(points, mode))
+                result.note = (str(exc) if isinstance(exc, RoutingError)
+                               else "The routing service sent an unreadable reply.")
+            result.calculated_at = timezone.now().isoformat()
+            return result
+
+        # Only a road answer is kept. An estimate is not: the next ask should try
+        # the roads again, and must never be handed this one as if it were a road.
+        result, _cached = control.remembered(
+            key, lambda r: (control.conf("TRAFFIC_CACHE_SECONDS") if r.traffic != "none"
+                            else _cache_seconds()),
+            work, keep=lambda r: r.basis == "road",
+            dump=RouteResult.to_json, load=RouteResult.from_json, busy=work)
         return result
 
     # ---- ordering -----------------------------------------------------------

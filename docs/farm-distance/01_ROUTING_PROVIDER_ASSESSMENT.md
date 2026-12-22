@@ -152,3 +152,61 @@ provider is chosen, and GEOCODING_USER_AGENT must be set to an identifying strin
 
 The key goes into the DigitalOcean App Platform environment (encrypted value), never into git
 and never into the .env file in the repository.
+
+---
+
+# Phase 2 update (22-12-2026)
+
+The sections above are kept as written. What changed:
+
+## Cost control in the code (supersedes the "Needed before Google" items 4 and the cache assumption)
+
+- A paid provider now refuses to run without a key and a daily limit above 0 (settings
+  ROUTING_DAILY_LIMIT, GEOCODING_DAILY_LIMIT), with a startup check, so the "limit 0 = unlimited"
+  case in section 5 can no longer happen for Google or hosted OpenRouteService.
+- The straight-line pre-filter named in section 5 as the biggest saving is now built into the
+  dashboard widget: farms farther than the range limit in a straight line are not sent to the
+  provider. The Finder's compare-by-range and the planner's range lookup are unchanged.
+- The cache is no longer per process: it is a database table shared by all workers, so the 30%
+  saving assumed in section 5 is more likely to be met than before. The load test measured 18% to
+  28% fewer provider calls with a pool of 12 start points, and about 1% when every question differs.
+  Treat 30% as a ceiling.
+- Counting is by cost units (a table of N cells counts N), per login and for the company.
+
+The Google adapter is still the legacy-API one: section 1 stands. Nothing about Google's terms
+changed in this phase.
+
+## Self-hosted OSRM validation: status and what is still needed
+
+Requested: run a self-hosted OSRM in an isolated environment on an OpenStreetMap extract covering the
+farm areas and check about 20 known trips against reference distances.
+
+Done:
+- The farms' branches (Akbarpur, Bahraich, Varanasi) and the only farm with a GPS position in the local
+  data (Gorakhpur area) are all in Uttar Pradesh, which the Geofabrik "India northern zone" extract
+  covers. That extract (226 MB) was downloaded from Geofabrik with its checksum verified.
+- OSRM v26.11.0's own Windows release was downloaded into a separate folder and confirmed to start
+  (osrm-extract and osrm-routed report v26.11.0), with the car profile from the same tag.
+- A trip list of 20 pairs (branch to branch, town to town, branch to farm) is in
+  docs/farm-distance/loadtest/trips.csv, and docs/farm-distance/loadtest/osrm_validate.py runs it
+  against a local OSRM and reports distance, time, straight-line ratio, how far each end point is
+  from the nearest mapped road, the main roads used, and the difference in km and per cent against a
+  reference when one is given.
+
+Not done, and why:
+- The extract and route run did not happen: starting the data build was not permitted in this session,
+  and this PC has about 1 GB of free memory against several GB needed for a 226 MB extract, so it
+  would likely need a smaller extract or a larger machine in any case.
+- No reference distances exist. The local database holds 2 farms (1 with a position), no trips and no
+  odometer data. The reference_km column of trips.csv is empty on purpose. Distances from memory or
+  from another map service were not substituted: they would be guesses presented as verification.
+  The user must supply a measured or trusted figure per trip (odometer, a driver's record, or a
+  mapping tool used under its own terms), and the farm-approach rows need the real farm gate positions.
+
+Consequence: the road accuracy of self-hosted OSRM for these farms is UNVERIFIED. Recommendation B
+in section 4 remains a recommendation, not a finding. Rural approach roads and farm entrances are the
+likeliest gaps in OpenStreetMap; the Finder and the widget already print "The road ends about N m from
+the farm; that last stretch is not in the road distance" when the route stops 100 m or more short, so a
+route that ends on a nearby public road is not presented as reaching the farm entrance.
+
+Do not deploy OSRM to production before the 20-trip check is done with real reference figures.

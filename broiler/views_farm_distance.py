@@ -11,10 +11,8 @@ from __future__ import annotations
 
 import io
 import json
-import time
 
 from django.contrib.auth.decorators import login_required
-from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse, JsonResponse
@@ -28,6 +26,7 @@ from broiler.models import (Branch, BroilerFarm, DailyEntryGeofenceSettings,
                             FarmPickupPoint)
 from broiler.services import farm_distance, geocoding
 from broiler.services.route_planner import farm_point
+from broiler.services import routing_control
 from broiler.services.routing import RoutingError
 from user.access import menu_view_tabs, user_can
 from user.services.scoping import branches_for, farms_for
@@ -39,8 +38,6 @@ VIEWS = ("single", "compare", "matrix", "map", "location", "geofence", "converte
 
 MAX_COMPARE_FARMS = 500
 MAX_MATRIX_FARMS = 100
-#: Calls one login may put to the outside services in a minute.
-RATE_PER_MINUTE = 40
 
 
 class _Refused(Exception):
@@ -56,7 +53,9 @@ def _json_errors(view):
             return view(request, *args, **kwargs)
         except _Refused as exc:
             return JsonResponse({"error": str(exc)}, status=exc.status)
-        except (RoutingError, geocoding.GeocodingError) as exc:
+        except RoutingError as exc:
+            return JsonResponse({"error": str(exc)}, status=exc.status)
+        except geocoding.GeocodingError as exc:
             return JsonResponse({"error": str(exc)}, status=503)
     wrapped.__name__ = view.__name__
     wrapped.__doc__ = view.__doc__
@@ -64,14 +63,11 @@ def _json_errors(view):
 
 
 def _throttle(user):
-    key = f"farm_distance:rate:{user.pk}:{int(time.time() // 60)}"
-    cache.add(key, 0, 120)
+    """Count this request against the login's minute, in the table every worker shares."""
     try:
-        count = cache.incr(key)
-    except ValueError:
-        return
-    if count > RATE_PER_MINUTE:
-        raise _Refused("Too many requests in one minute. Wait a moment and try again.", 429)
+        routing_control.throttle_request(user)
+    except RoutingError as exc:
+        raise _Refused(str(exc), exc.status) from None
 
 
 def _body(request):
@@ -220,8 +216,8 @@ def farm_distance_search(request):
 @require_POST
 @_json_errors
 def farm_distance_reverse(request):
-    lat, lng = _position(_body(request))
     _throttle(request.user)
+    lat, lng = _position(_body(request))
     return JsonResponse({"address": geocoding.reverse(lat, lng)})
 
 
@@ -229,10 +225,10 @@ def farm_distance_reverse(request):
 @require_POST
 @_json_errors
 def farm_distance_calculate(request):
+    _throttle(request.user)
     payload = _body(request)
     origin = _position(payload.get("origin") or {})
     farm = _chosen_farms(request.user, _ids([payload.get("farm_id")], 1))[0]
-    _throttle(request.user)
     result = farm_distance.single(origin, farm_point(farm),
                                   str(payload.get("preference") or "fastest"))
     return JsonResponse({**result, "farm": _farm_row(farm)})
@@ -260,7 +256,8 @@ def _compare(user, payload):
             "average_minutes": round(sum(r["minutes"] or 0 for r in reached) / len(reached)),
         }
     return {"rows": rows, "summary": summary, "basis": answer["basis"],
-            "provider": answer["provider"], "calculated_at": answer["calculated_at"]}
+            "provider": answer["provider"], "calculated_at": answer["calculated_at"],
+            "estimate_reason": answer.get("estimate_reason", "")}
 
 
 @login_required
@@ -289,6 +286,7 @@ def _matrix(user, payload):
         "distance_km": answer["distance_km"], "minutes": answer["minutes"],
         "basis": answer["basis"], "provider": answer["provider"],
         "calculated_at": answer["calculated_at"],
+        "estimate_reason": answer.get("estimate_reason", ""),
     }
 
 
