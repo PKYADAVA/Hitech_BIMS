@@ -292,6 +292,18 @@ export async function removeRefused(entry: RefusedPunch): Promise<void> {
   await loadRefused(entry.user);
 }
 
+/**
+ * A time of day the way the server writes the confirmed one ("08:40 PM"). The phone's own
+ * locale would give "20:40" on some phones, so a waiting Punch Out would look different
+ * from a confirmed one.
+ */
+export function clockTime(iso: string): string {
+  const at = new Date(iso);
+  const hour = at.getHours();
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${two(hour % 12 || 12)}:${two(at.getMinutes())} ${hour < 12 ? "AM" : "PM"}`;
+}
+
 /** The day as the person left it: punched out, though the server has not heard. */
 export function withPendingPunch(
   data: MyAttendance | undefined, pending: PendingPunch | null, user: string,
@@ -305,7 +317,7 @@ export function withPendingPunch(
     can_check_out: false,
     today: {
       ...today,
-      check_out: new Date(pending.occurred_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      check_out: clockTime(pending.occurred_at),
       check_out_at: pending.occurred_at,
       worked_seconds: today.worked_seconds === undefined ? undefined : today.worked_seconds + Math.max(0, since),
     },

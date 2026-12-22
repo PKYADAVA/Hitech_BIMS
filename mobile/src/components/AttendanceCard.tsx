@@ -3,7 +3,7 @@ import React, { useCallback } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
 import { MyAttendance, PunchEvent } from "@/api/myAttendance";
-import { offlineLine, useAttendance, useOnline } from "@/attendance/useAttendance";
+import { offlineLine, useAttendance, useOnline, waitingLine } from "@/attendance/useAttendance";
 import { PUNCH_IN_COLOUR, PUNCH_NAMES, punchWords, usePunch } from "@/attendance/usePunch";
 import { WorkedTime } from "@/attendance/WorkedTime";
 import { AppIcon } from "@/components/AppIcon";
@@ -76,7 +76,7 @@ export function AttendanceCard({ onOpen }: { onOpen: () => void }) {
 
   const { today } = data;
   const view = describeDay(data);
-  if (waiting) view.detail = "Waiting to send: connect to the internet";
+  if (waiting) view.detail = waitingLine(online);
   const next = view.next;
   const offline = offlineLine(online, data.can_check_out, route === "on");
 
