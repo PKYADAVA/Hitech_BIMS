@@ -53,6 +53,21 @@ Re-read both policies before relying on them; they change.
 | `openrouteservice` | `ROUTING_API_KEY` | fastest, shortest, avoid tolls, avoid highways | has a free tier with daily limits |
 | `google` | `ROUTING_API_KEY` | fastest, avoid tolls, avoid highways | billed per request and per table cell |
 
+### Self-hosted OSRM
+
+The company's own OSRM (separate project, `F:\OSRM` on the development machine; built from the
+Uttar Pradesh OpenStreetMap extract) is used by setting only:
+
+    ROUTING_PROVIDER=osrm
+    OSRM_BASE_URL=http://127.0.0.1:5000        # or ROUTING_BASE_URL, which wins if both are set
+    ROUTING_ALLOW_PUBLIC_SERVICE=False         # so it can never fall back to the public demo server
+
+The service is private (127.0.0.1, or a private network address behind a firewall). OSRM answers
+"Ok" for a point nowhere near a road, so the ERP checks every position before sending it
+(`ROUTING_BBOX`) and how far the router moved each one (`ROUTING_SNAP_WARN_M` 50,
+`ROUTING_SNAP_REVIEW_M` 150, `ROUTING_SNAP_REJECT_M` 1000 metres). The details, the staging plan
+and the production checklist are in `docs/farm-distance/06_OSRM_INTEGRATION.md`.
+
 Before choosing, read the provider's current price list and terms. Saved routes
 store the distances and the route line, and some providers restrict storing
 their results.

@@ -656,6 +656,20 @@
       (pickup ? "&origin=" + pickup.latitude + "," + pickup.longitude : "");
   }
 
+  /* What the router did to a position: moved to a road, how far, and whether to check it.
+   * "review", "rejected" and "invalid" mean the figure beside it is not verified. */
+  function needsCheck(r) {
+    return r.snap_status === "review" || r.snap_status === "rejected" || r.snap_status === "invalid";
+  }
+
+  function snapAlert(snap) {
+    if (!snap || !snap.warnings || !snap.warnings.length) return "";
+    var strong = snap.status === "review";
+    return '<div class="alert alert-' + (strong ? "warning" : "info") + ' py-1 px-2 small mt-2 mb-0">' +
+      "<b>" + (strong ? "Check these positions" : "Position note") + "</b><br>" +
+      snap.warnings.map(esc).join("<br>") + "</div>";
+  }
+
   function renderResult() {
     var box = el("fd-result");
     if (!route) { box.innerHTML = ""; return; }
@@ -665,6 +679,7 @@
       '<div class="fd-headline"><div><span>' + (road ? "Road Distance" : "Estimated Distance") + "</span><b>" + km(route.distance_km) + "</b></div>" +
       "<div><span>Estimated Time</span><b>" + hhmm(route.minutes) + "</b></div></div>" +
       '<div class="small">Straight line: ' + km(route.straight_km) + "</div>" +
+      snapAlert(route.snap) +
       (roadGap(route) >= GAP_WORTH_SAYING
         ? '<div class="small text-warning-emphasis">The road ends about ' + Math.round(roadGap(route)).toLocaleString("en-IN") +
           " m from the farm; that last stretch is not in the road distance.</div>" : "") +
@@ -709,7 +724,10 @@
     body.innerHTML = rows.length ? rows.map(function (r, i) {
       return '<tr class="' + (r.id === nearest ? "is-nearest" : "") + '"><td>' + (i + 1) + "</td>" +
         "<td>" + esc(r.name) + ' <span class="text-muted">(' + esc(r.code) + ")</span>" +
-        (r.id === nearest ? ' <span class="badge bg-success">Nearest</span>' : "") + "</td>" +
+        (r.id === nearest ? ' <span class="badge bg-success">Nearest</span>' : "") +
+        (needsCheck(r) ? ' <span class="badge bg-warning text-dark">Check position</span>' : "") +
+        (r.snap_note && r.snap_status !== "ok" && r.snap_status !== "unknown"
+          ? '<div class="small text-warning-emphasis">' + esc(r.snap_note) + "</div>" : "") + "</td>" +
         "<td>" + esc(r.branch) + "</td>" +
         '<td class="text-end">' + km(r.distance_km) + "</td>" +
         '<td class="text-end">' + km(r.straight_km) + "</td>" +
@@ -722,7 +740,10 @@
     }).join("") : '<tr><td colspan="7" class="text-center text-muted py-3">No farm matches.</td></tr>';
     note.textContent = rows.length + " of " + compared.rows.length + " farms · " +
       (compared.basis === "road" ? "road distances" : "STRAIGHT-LINE ESTIMATES, " + (compared.estimate_reason || "the routing service was not reached")) +
-      " · calculated " + when(compared.calculated_at) + " · " + compared.provider + " · no live traffic";
+      " · calculated " + when(compared.calculated_at) + " · " + compared.provider + " · no live traffic" +
+      (compared.needs_correction ? " · " + compared.needs_correction + (compared.needs_correction === 1 ? " farm" : " farms") +
+        " with a position to check in Farm Geo Positioning" : "") +
+      (compared.pickup_snap && compared.pickup_snap.note ? " · " + compared.pickup_snap.note : "");
   }
 
   function stat(label, value) { return '<div class="fd-stat"><span>' + label + "</span><b>" + value + "</b></div>"; }
@@ -748,7 +769,11 @@
       return;
     }
     box.innerHTML = '<table class="table table-sm table-bordered mb-0 ds-grid"><thead><tr><th>Pickup Point</th>' +
-      matrix.farms.map(function (f) { return '<th class="text-end">' + esc(f.name) + "</th>"; }).join("") +
+      matrix.farms.map(function (f) {
+        return '<th class="text-end">' + esc(f.name) +
+          (needsCheck(f) ? ' <i class="fas fa-triangle-exclamation text-warning" title="' + esc(f.snap_note) + '"></i>' +
+            '<div class="small fw-normal text-warning-emphasis">check position</div>' : "") + "</th>";
+      }).join("") +
       "</tr></thead><tbody>" + matrix.origins.map(function (label, i) {
         return "<tr><th>" + esc(label) + "</th>" + matrix.distance_km[i].map(function (v, j) {
           return '<td class="text-end text-nowrap">' + km(v) +
@@ -756,7 +781,8 @@
         }).join("") + "</tr>";
       }).join("") + "</tbody></table>";
     note.textContent = (matrix.basis === "road" ? "Road distances" : "STRAIGHT-LINE ESTIMATES, " + (matrix.estimate_reason || "the routing service was not reached")) +
-      " · calculated " + when(matrix.calculated_at) + " · " + matrix.provider + " · no live traffic";
+      " · calculated " + when(matrix.calculated_at) + " · " + matrix.provider + " · no live traffic" +
+      (matrix.farms.some(needsCheck) ? " · farms marked check position need their recorded position checked" : "");
   }
 
   function renderNearest() {

@@ -27,7 +27,7 @@ from broiler.models import (Branch, BroilerFarm, DailyEntryGeofenceSettings,
 from broiler.services import farm_distance, geocoding
 from broiler.services.route_planner import farm_point
 from broiler.services import routing_control
-from broiler.services.routing import RoutingError
+from broiler.services.routing import RoutingError, snap_note
 from user.access import menu_view_tabs, user_can
 from user.services.scoping import branches_for, farms_for
 
@@ -234,6 +234,24 @@ def farm_distance_calculate(request):
     return JsonResponse({**result, "farm": _farm_row(farm)})
 
 
+def _snap_fields(answer, index, name):
+    """How far farm ``index``'s recorded position was moved to reach a road, and what to
+    tell the person. ``needs_correction`` marks a farm whose position should be
+    checked or fixed in Farm Geo Positioning (it is never changed here)."""
+    invalid = (answer.get("invalid_destinations") or {}).get(str(index))
+    if invalid:
+        return {"snap_m": None, "snap_status": "invalid", "snap_note": invalid,
+                "needs_correction": True}
+    snaps = answer.get("destination_snaps") or []
+    snap = snaps[index] if index < len(snaps) else None
+    if not snap:
+        return {"snap_m": None, "snap_status": "unknown", "snap_note": "",
+                "needs_correction": False}
+    return {"snap_m": snap["snap_m"], "snap_status": snap["status"],
+            "snap_note": snap_note(snap, f"{name}'s recorded position"),
+            "needs_correction": snap["status"] in ("review", "rejected")}
+
+
 def _compare(user, payload):
     origin = _position(payload.get("origin") or {})
     farms = _chosen_farms(user, _ids(payload.get("farm_ids"), MAX_COMPARE_FARMS))
@@ -241,7 +259,8 @@ def _compare(user, payload):
     rows = [{**_farm_row(farm),
              "distance_km": answer["distance_km"][0][i],
              "straight_km": answer["straight_km"][0][i],
-             "minutes": answer["minutes"][0][i]}
+             "minutes": answer["minutes"][0][i],
+             **_snap_fields(answer, i, farm.farm_name)}
             for i, farm in enumerate(farms)]
     # A farm no road reaches goes last, and is left out of the averages.
     rows.sort(key=lambda r: (r["distance_km"] is None, r["distance_km"] or 0, r["name"]))
@@ -255,9 +274,14 @@ def _compare(user, payload):
             "average_km": round(sum(r["distance_km"] for r in reached) / len(reached), 1),
             "average_minutes": round(sum(r["minutes"] or 0 for r in reached) / len(reached)),
         }
+    origin_snaps = answer.get("origin_snaps") or []
     return {"rows": rows, "summary": summary, "basis": answer["basis"],
             "provider": answer["provider"], "calculated_at": answer["calculated_at"],
-            "estimate_reason": answer.get("estimate_reason", "")}
+            "estimate_reason": answer.get("estimate_reason", ""),
+            "pickup_snap": ({**origin_snaps[0],
+                             "note": snap_note(origin_snaps[0], "The pickup point")}
+                            if origin_snaps else None),
+            "needs_correction": sum(1 for r in rows if r["needs_correction"])}
 
 
 @login_required
@@ -282,7 +306,10 @@ def _matrix(user, payload):
                                  [farm_point(f) for f in farms])
     return {
         "origins": [label for label, _p in origins],
-        "farms": [_farm_row(f) for f in farms],
+        "farms": [{**_farm_row(f), **_snap_fields(answer, i, f.farm_name)}
+                  for i, f in enumerate(farms)],
+        "origin_snaps": [{**s, "note": snap_note(s, label)} if s else None
+                         for s, (label, _p) in zip(answer.get("origin_snaps") or [], origins)],
         "distance_km": answer["distance_km"], "minutes": answer["minutes"],
         "basis": answer["basis"], "provider": answer["provider"],
         "calculated_at": answer["calculated_at"],

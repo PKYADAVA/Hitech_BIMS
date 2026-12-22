@@ -15,7 +15,8 @@ from decimal import Decimal
 
 from django.db import transaction
 
-from broiler.services.routing import RouteService, RoutingError, StraightLineProvider
+from broiler.services.routing import (RouteService, RoutingError, StraightLineProvider,
+                                      snap_note)
 
 #: How much longer a round may get before a priority farm's promotion stops
 #: being worth it. Priority routing is a trade, not an override: a critical
@@ -202,6 +203,9 @@ def plan_route(*, start, farms, mode="distance", roundtrip=True, end=None,
         points.append(end_point)
 
     routing_mode = "time" if mode == "time" else "distance"
+    # Whether the router's per-position snaps line up with ``points`` (an optimised
+    # round reports them in the order asked about) or with the order driven.
+    snaps_by_point = False
     if keep_order:
         # The user's own sequence: measured as given, nothing moved.
         order = list(range(len(points)))
@@ -214,6 +218,7 @@ def plan_route(*, start, farms, mode="distance", roundtrip=True, end=None,
         result = service.calculate(points, mode=routing_mode, optimise=True,
                                    roundtrip=roundtrip and end_point is None)
         order = [i for i in result.order] or list(range(len(points)))
+        snaps_by_point = True
     notes = []
     if mode in ("priority", "supervisor") and not keep_order:
         # Two ways of being urgent, one promotion algorithm. "Priority" reads
@@ -250,8 +255,37 @@ def plan_route(*, start, farms, mode="distance", roundtrip=True, end=None,
         ordered_points = [points[i] for i in order]
         result = service.calculate(ordered_points, mode=routing_mode, optimise=False)
         result.order = order
+        snaps_by_point = False
 
-    return _describe(result, order, start, farms, end, roundtrip, notes)
+    plan = _describe(result, order, start, farms, end, roundtrip, notes)
+    plan["snap_warnings"], plan["snap_review"] = _snap_warnings(
+        result.snaps, order, snaps_by_point, start, farms, end)
+    return plan
+
+
+def _snap_warnings(snaps, order, by_point, start, farms, end):
+    """Sentences for each position the router had to move noticeably, and whether any
+    needs a person to look at it. Empty for an estimate (no snaps)."""
+    if not snaps:
+        return [], False
+    names = [f"The start point ({start[0]})" if start and start[0] else "The start point"]
+    names += [f"{f.farm_name}'s recorded position" for f in farms]
+    if end and end[1] is not None and end[2] is not None:
+        names.append(f"The end point ({end[0]})" if end[0] else "The end point")
+    if by_point:
+        found = dict(enumerate(snaps))
+    else:
+        found = {}
+        for position, point_index in enumerate(order):
+            if position < len(snaps):
+                found.setdefault(point_index, snaps[position])
+    warnings, review = [], False
+    for index in sorted(found):
+        note = snap_note(found[index], names[index] if index < len(names) else "A stop")
+        if note:
+            warnings.append(note)
+            review = review or found[index]["status"] in ("review", "rejected")
+    return warnings, review
 
 
 def _describe(result, order, start, farms, end, roundtrip, notes):

@@ -234,7 +234,7 @@ class RoadTableTests(Base):
     @override_settings(ROUTING={"PROVIDER": "osrm", "ALLOW_STRAIGHT_LINE_FALLBACK": False})
     def test_with_estimates_switched_off_a_failure_is_an_error(self):
         self.admin()
-        with mock.patch.object(OSRMProvider, "table", side_effect=RoutingError("down")):
+        with mock.patch.object(OSRMProvider, "table_detail", side_effect=RoutingError("down")):
             response = self.post("farm_distance_compare",
                                  {"origin": ORIGIN, "farm_ids": [self.near.id]})
         self.assertEqual(response.status_code, 503)

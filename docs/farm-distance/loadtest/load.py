@@ -33,6 +33,8 @@ ap.add_argument("--think", type=float, default=0.5)
 ap.add_argument("--kill-at", type=float, default=0, help="stop worker 1 at this second, start it again 8 s later")
 ap.add_argument("--greedy", action="store_true", help="user 0 sends as fast as it can")
 ap.add_argument("--out", default=None)
+ap.add_argument("--real-osrm", default="", help="URL of a real, local OSRM (e.g. http://127.0.0.1:5000). "
+                "The stand-in server is not started; start points are moved onto real roads first.")
 a = ap.parse_args()
 
 seed = json.load(open(os.path.join(HERE, "seed.json")))
@@ -40,6 +42,15 @@ users = seed["users"][: a.users]
 farms = seed["farms"]
 random.seed(11)
 origins = [(26.0 + random.random() * 1.2, 82.0 + random.random() * 1.2) for _ in range(a.origins)]
+if a.real_osrm:
+    if "127.0.0.1" not in a.real_osrm and "localhost" not in a.real_osrm:
+        sys.exit("--real-osrm must be a local address")
+    snapped = []
+    for lat, lng in origins:       # a start point on a real road, so no run is refused for snapping
+        near = requests.get(f"{a.real_osrm}/nearest/v1/driving/{lng:.6f},{lat:.6f}", timeout=20).json()
+        lng2, lat2 = near["waypoints"][0]["location"]
+        snapped.append((lat2, lng2))
+    origins = snapped
 FAKE = 5099
 ports = [8771 + i for i in range(a.workers)]
 
@@ -49,7 +60,7 @@ def env():
     e.update({
         "PYTHONPATH": f"{HERE};{SP}/fdcfg;{WORK}", "PYTHONWARNINGS": "ignore", "FD_DB": "fd_perf",
         "DJANGO_SETTINGS_MODULE": "fd_perf_settings",
-        "ROUTING_PROVIDER": "osrm", "ROUTING_BASE_URL": f"http://127.0.0.1:{FAKE}",
+        "ROUTING_PROVIDER": "osrm", "ROUTING_BASE_URL": a.real_osrm or f"http://127.0.0.1:{FAKE}",
         "ROUTING_ALLOW_PUBLIC_SERVICE": "True", "ROUTING_DAILY_LIMIT": str(a.daily),
         "ROUTING_USER_REQUESTS_PER_MINUTE": str(a.rpm), "ROUTING_USER_MINUTE_UNITS": "1000000",
         "ROUTING_USER_DAILY_UNITS": "1000000", "ROUTING_USER_MAX_SHARE_PERCENT": str(a.user_share),
@@ -116,6 +127,26 @@ def cpu_seconds(procs):
         return float(out)
     except ValueError:
         return 0.0
+
+
+def osrm_sample():
+    """CPU seconds and working set (MB) of the real osrm-routed, or None."""
+    cmd = ("$p = Get-Process -Name osrm-routed -ErrorAction SilentlyContinue | Select-Object -First 1; "
+           "if ($p) { '{0} {1}' -f $p.TotalProcessorTime.TotalSeconds, [int]($p.WorkingSet64/1MB) }")
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True).stdout.split()
+    return (float(out[0]), int(out[1])) if len(out) == 2 else None
+
+
+osrm_peak = {"mb": 0, "samples": 0}
+
+
+def watch_osrm():
+    while not stop.is_set():
+        sample = osrm_sample()
+        if sample:
+            osrm_peak["mb"] = max(osrm_peak["mb"], sample[1])
+            osrm_peak["samples"] += 1
+        time.sleep(2)
 
 
 results, lock = [], threading.Lock()
@@ -208,14 +239,19 @@ def pct(values, p):
 
 
 def main():
-    fake = subprocess.Popen([PY, os.path.join(HERE, "fake_osrm.py"), str(FAKE), str(a.latency), str(a.fail)], stdout=subprocess.DEVNULL)
+    fake = (None if a.real_osrm else
+            subprocess.Popen([PY, os.path.join(HERE, "fake_osrm.py"), str(FAKE), str(a.latency), str(a.fail)], stdout=subprocess.DEVNULL))
     workers = [start_worker(p) for p in ports]
     try:
         if not all(wait_up(p) for p in ports):
             print("workers did not start; see worker_*.log"); return 1
         reset_state()
-        requests.post(f"http://127.0.0.1:{FAKE}/__reset")
+        if not a.real_osrm:
+            requests.post(f"http://127.0.0.1:{FAKE}/__reset")
         before = pg_stats()
+        osrm0 = osrm_sample() if a.real_osrm else None
+        if a.real_osrm:
+            threading.Thread(target=watch_osrm, daemon=True).start()
         cpu0 = cpu_seconds(workers)
         threads = [threading.Thread(target=virtual_user, args=(i, u), daemon=True) for i, u in enumerate(users)]
         pr = threading.Thread(target=probe, daemon=True)
@@ -240,12 +276,15 @@ def main():
             t.join(timeout=45)
         elapsed = time.time() - t0
         cpu1 = cpu_seconds(workers)
-        stats = requests.get(f"http://127.0.0.1:{FAKE}/__stats").json()
+        osrm1 = osrm_sample() if a.real_osrm else None
         after = pg_stats()
+        stats = ({"requests": after["calls"] - before["calls"], "peak_active": None} if a.real_osrm
+                 else requests.get(f"http://127.0.0.1:{FAKE}/__stats").json())
     finally:
         for w in workers:
             w.kill()
-        fake.kill()
+        if fake:
+            fake.kill()
         subprocess.run(["powershell", "-NoProfile", "-Command",
                         "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*pool_server.py*' -or $_.CommandLine -like '*fake_osrm.py 5099*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"])
 
@@ -294,6 +333,10 @@ def main():
     out["probe_non_routing"] = {"n": len(probe_lat), "p50_ms": pct([p[0] for p in probe_lat], 50), "p95_ms": pct([p[0] for p in probe_lat], 95),
                                 "max_ms": round(max((p[0] for p in probe_lat), default=0), 1), "failed": sum(1 for p in probe_lat if p[1] != 200)}
     out["db"] = {k: after[k] - before[k] for k in before}
+    if a.real_osrm and osrm0 and osrm1:
+        out["osrm"] = {"cpu_seconds": round(osrm1[0] - osrm0[0], 1),
+                       "cpu_pct_of_one_core": round(100 * (osrm1[0] - osrm0[0]) / elapsed, 1),
+                       "peak_working_set_mb": osrm_peak["mb"]}
     out["cpu_seconds"] = round(cpu1 - cpu0, 1)
     out["worker_utilisation_pct"] = round(100 * (cpu1 - cpu0) / elapsed / a.workers, 1)
     if recovery:

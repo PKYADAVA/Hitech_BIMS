@@ -16,3 +16,13 @@ routing server or production.
 
 Paths inside the scripts point at the scratch folder used for the run; edit them to reuse.
 Create a scratch database first (never a real one) and set FD_DB to its name.
+
+## Against a real OSRM (Phase 4)
+
+`load.py --real-osrm http://127.0.0.1:5000` does not start the stand-in server. It asks the
+real, local OSRM, moves the start points onto real roads first (a field is refused by a real
+router, as it should be), counts provider calls from the database, and records the CPU and
+peak memory of `osrm-routed`. `real_farms.py <url>` moves the scratch database's farms onto
+real roads the same way; it only works on a database whose name starts with `fd_perf`.
+The address must be local: nothing here is pointed at a public or paid service.
+Results: `results/real_u10.json`, `real_u20.json`, `real_u30.json`.

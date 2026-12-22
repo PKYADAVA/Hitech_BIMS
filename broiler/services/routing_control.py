@@ -64,6 +64,12 @@ DEFAULTS = {
     "WARN_PERCENT": 80,
     "CACHE_SECONDS": 3600,
     "TRAFFIC_CACHE_SECONDS": 300,
+    # How far (metres) a point may sit from the road the router snapped it to.
+    "SNAP_WARN_M": 50,
+    "SNAP_REVIEW_M": 150,
+    "SNAP_REJECT_M": 1000,
+    # south,west,north,east: positions outside it are refused as "swapped or wrong".
+    "BBOX": "6.0,68.0,38.0,98.0",
 }
 
 

@@ -347,6 +347,27 @@ describe("one farm by road", () => {
     expect(ui.$("fdw-result").textContent).not.toMatch(/road ends about/);
   });
 
+  it("shows the snap warning when a position was moved to reach a road, and none when it was not", async () => {
+    const warned = road({ snap: { status: "review", warnings: ["The farm's recorded position is 400 m from the nearest road. Check its position, or whether the road to it is missing from the map: this distance is not verified."] } });
+    let ui = await open({ routes: [["/api/calculate", () => ok(warned)]] });
+    await measure(ui);
+    expect(ui.$("fdw-result").textContent).toMatch(/400 m from the nearest road/);
+    expect(ui.$("fdw-result").textContent).toMatch(/not verified/);
+    ui = await open({ routes: [["/api/calculate", () => ok(road({ snap: { status: "ok", warnings: [] } }))]] });
+    await measure(ui);
+    expect(ui.$("fdw-result").textContent).not.toMatch(/nearest road/);
+    ui = await open({ routes: [["/api/calculate", () => ok(road())]] });          // an older answer with no snap at all
+    await measure(ui);
+    expect(ui.$("fdw-result").textContent).toContain("12.3 km");
+  });
+
+  it("escapes a hostile warning rather than writing it as markup", async () => {
+    const ui = await open({ routes: [["/api/calculate", () => ok(road({ snap: { status: "warning", warnings: ["<img src=x onerror=alert(1)>"] } }))]] });
+    await measure(ui);
+    expect(ui.$("fdw-result").querySelector("img")).toBeNull();
+    expect(ui.$("fdw-result").textContent).toContain("<img src=x");
+  });
+
   it("shows when the figure was measured, so a remembered answer is not passed off as new", async () => {
     const ui = await open({ routes: [["/api/calculate", () => ok(road({ calculated_at: "2026-12-22T04:00:00+00:00" }))]] });
     await measure(ui);
@@ -454,6 +475,20 @@ describe("farms in a distance range", () => {
     expect(ui.$("fdw-near-note").textContent).toMatch(/Measured 22-12-2026 10:30\./);
     expect(ui.$("fdw-plan").classList.contains("d-none")).toBe(false);
     expect(ui.$("fdw-plan").getAttribute("href")).toContain("farms=2");
+  });
+
+  it("marks a farm whose recorded position needs checking, with the reason", async () => {
+    const rows = (ids) => ok({
+      rows: ids.map((id) => { const f = FARMS.find((x) => x.id === id); return { id, name: f.name, latitude: f.latitude, longitude: f.longitude, distance_km: 6, minutes: 12, needs_correction: id === 2, snap_note: id === 2 ? "Middle Farm's recorded position is 600 m from the nearest road." : "" }; }),
+      basis: "road", provider: "osrm", calculated_at: "2026-12-22T10:30:00+05:30", estimate_reason: "",
+    });
+    const ui = await open({ routes: [["/api/compare", (b) => rows(b.farm_ids)]] });
+    await fromOffice(ui);
+    setField(ui.$("fdw-max"), "40");
+    await button(ui.$("fdw-near"));
+    const marked = Array.from(ui.$("fdw-list").querySelectorAll(".fdw-row")).filter((r) => r.querySelector(".fa-triangle-exclamation"));
+    expect(marked.map((r) => r.querySelector(".nm").textContent.trim())).toEqual(["Middle Farm"]);
+    expect(marked[0].querySelector(".fa-triangle-exclamation").getAttribute("title")).toMatch(/600 m from the nearest road/);
   });
 
   it("fades the farms that are out of range on the map and keeps the ones in range coloured", async () => {

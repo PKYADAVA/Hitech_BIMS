@@ -245,6 +245,10 @@
       short.textContent = "The road ends about " + Math.round(gap).toLocaleString("en-IN") +
         " m from the farm; that last stretch is not in the road distance.";
     }
+    var snapNote = document.createElement("div");
+    snapNote.className = "text-warning-emphasis";
+    var warnings = (data.snap && data.snap.warnings) || [];
+    snapNote.textContent = warnings.join(" ");
     var links = document.createElement("div");
     links.className = "d-flex flex-wrap gap-1 mt-1";
     function link(text, href, icon) {
@@ -260,6 +264,7 @@
     link("Plan in Planner", plannerUrl([data.farm.id]), "fa-route");
     result.append(head, back, detail);
     if (gap >= GAP_WORTH_SAYING) result.append(short);
+    if (warnings.length) result.append(snapNote);
     result.append(links);
   }
 
@@ -343,7 +348,9 @@
     }
     listBox.classList.toggle("d-none", !rows.length);
     listBox.innerHTML = rows.map(function (r) {
-      return '<button type="button" class="fdw-row" data-id="' + r.id + '"><span class="nm">' + esc(r.name) +
+      var check = r.needs_correction ? ' <i class="fas fa-triangle-exclamation text-warning" title="' +
+        esc(r.snap_note || "Check this farm's recorded position") + '"></i>' : "";
+      return '<button type="button" class="fdw-row" data-id="' + r.id + '"><span class="nm">' + esc(r.name) + check +
         '</span><span class="km">' + km(r.distance_km) + '</span><span class="mn">' +
         (r.minutes === null ? "" : duration(r.minutes)) + "</span></button>";
     }).join("");

@@ -567,8 +567,9 @@ class SharedCacheTests(TestCase):
 
     @routing()
     def test_a_finder_answer_is_shared_as_well(self):
-        table = mock.Mock(return_value=([[3.0]], [[5]]))
-        with mock.patch.object(OSRMProvider, "table", table):
+        table = mock.Mock(return_value={"km": [[3.0]], "minutes": [[5]],
+                                        "origin_snaps": [], "destination_snaps": []})
+        with mock.patch.object(OSRMProvider, "table_detail", table):
             first = farm_distance.table([POINTS[0]], [POINTS[1]])
             second = farm_distance.table([POINTS[0]], [POINTS[1]])
         self.assertEqual(1, table.call_count)
@@ -576,7 +577,8 @@ class SharedCacheTests(TestCase):
 
     @routing()
     def test_a_failed_finder_answer_is_an_estimate_with_a_reason_and_is_not_stored(self):
-        with mock.patch.object(OSRMProvider, "table", side_effect=RoutingUnavailableError("Down.")):
+        with mock.patch.object(OSRMProvider, "table_detail",
+                               side_effect=RoutingUnavailableError("Down.")):
             answer_ = farm_distance.table([POINTS[0]], [POINTS[1]])
         self.assertEqual(("straight", "Down."), (answer_["basis"], answer_["estimate_reason"]))
         self.assertEqual(0, RoutingCacheEntry.objects.count())

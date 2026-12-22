@@ -50,7 +50,8 @@ from django.utils import timezone
 from broiler.services import routing_control as control
 from broiler.services.routing_errors import (RoutingBusyError, RoutingConfigError,  # noqa: F401
                                               RoutingError, RoutingLimitError,
-                                              RoutingQuotaError, RoutingUnavailableError)
+                                              RoutingPointError, RoutingQuotaError,
+                                              RoutingUnavailableError)
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +110,9 @@ def config_problems(conf=None):
     problems = []
     if name not in PROVIDERS:
         return [f"ROUTING_PROVIDER {name!r} is not one of: {', '.join(sorted(PROVIDERS))}."]
+    base = (conf.get("BASE_URL") or "").strip()
+    if base and not base.lower().startswith(("http://", "https://")):
+        problems.append("ROUTING_BASE_URL (or OSRM_BASE_URL) must start with http:// or https://.")
     if is_paid(conf):
         if not conf.get("API_KEY"):
             problems.append(f"ROUTING_PROVIDER={name} needs an API key: set ROUTING_API_KEY.")
@@ -213,6 +217,137 @@ def _decoded(response):
         raise RoutingError("The routing service sent an unreadable reply.") from None
 
 
+# ---- positions and snapping ---------------------------------------------------
+#
+# A router answers "Ok" for a point that is nowhere near a road: it moves the point
+# to the closest road however far away that is (a Mumbai destination was "found" on
+# a road 805 km from where it was asked about). So neither HTTP 200 nor code "Ok" is
+# trusted. Every position is checked before it is sent, and the distance each one
+# was moved by is checked in the answer.
+
+def _bbox():
+    """(south, west, north, east) of the country served, or None when switched off."""
+    try:
+        south, west, north, east = (float(v) for v in str(control.conf("BBOX")).split(","))
+    except (TypeError, ValueError):
+        return None
+    return south, west, north, east
+
+
+def point_name(index, count):
+    """How a position is named in a sentence: the start, a stop, the destination."""
+    if index == 0:
+        return "The start point"
+    if index == count - 1:
+        return "The destination"
+    return f"Stop {index}"
+
+
+def validate_point(point, name="This position"):
+    """``(lat, lng)`` as floats, or RoutingPointError saying what is wrong with it.
+
+    Latitude comes first everywhere in this ERP and longitude first in OSRM, so a
+    swap is the commonest mistake: a pair that is only valid the other way round is
+    named as swapped, not just refused.
+    """
+    try:
+        lat, lng = float(point[0]), float(point[1])
+    except (TypeError, ValueError, IndexError):
+        raise RoutingPointError(f"{name} is not a usable position.") from None
+    if not (math.isfinite(lat) and math.isfinite(lng)
+            and -90 <= lat <= 90 and -180 <= lng <= 180):
+        raise RoutingPointError(f"{name} is not a valid latitude and longitude.")
+    if lat == 0 and lng == 0:
+        raise RoutingPointError(f"{name} is not a usable position (0, 0).")
+    box = _bbox()
+    if box:
+        south, west, north, east = box
+        if not (south <= lat <= north and west <= lng <= east):
+            if south <= lng <= north and west <= lat <= east:
+                raise RoutingPointError(
+                    f"{name} looks like latitude and longitude the wrong way round.")
+            raise RoutingPointError(f"{name} is outside the area the routing service covers.")
+    return lat, lng
+
+
+def validate_points(points):
+    """Every position checked; the list as ``[(lat, lng), ...]``."""
+    points = list(points)
+    return [validate_point(p, point_name(i, len(points))) for i, p in enumerate(points)]
+
+
+def snap_status(metres):
+    """ok / warning / review / rejected for a position moved ``metres`` to reach a road."""
+    if metres is None:
+        return "unknown"
+    if metres > control.conf("SNAP_REJECT_M"):
+        return "rejected"
+    if metres > control.conf("SNAP_REVIEW_M"):
+        return "review"
+    if metres > control.conf("SNAP_WARN_M"):
+        return "warning"
+    return "ok"
+
+
+def _snaps(points, waypoints):
+    """What the router did to each position, from the waypoints it sent back.
+
+    ``[{"snap_m": int, "status": str, "snapped": [lat, lng]}]``, one per position.
+    The distance is measured here, between the position asked about and the one the
+    router returned, and not simply taken from the reply. Empty if the reply carried
+    no waypoints (a real OSRM always does).
+    """
+    if not isinstance(waypoints, list) or len(waypoints) != len(points):
+        if waypoints is not None:
+            logger.warning("routing reply had %s waypoints for %s positions",
+                           len(waypoints) if isinstance(waypoints, list) else "no", len(points))
+        return []
+    out = []
+    for point, waypoint in zip(points, waypoints):
+        waypoint = waypoint if isinstance(waypoint, dict) else {}
+        snapped, metres = None, None
+        try:
+            lng, lat = waypoint["location"]
+            snapped = (float(lat), float(lng))
+            metres = haversine_km(point, snapped) * 1000.0
+        except (KeyError, TypeError, ValueError):
+            try:
+                metres = float(waypoint["distance"])
+            except (KeyError, TypeError, ValueError):
+                metres = None
+        out.append({"snap_m": None if metres is None else int(round(metres)),
+                    "status": snap_status(metres),
+                    "snapped": None if snapped is None else [round(snapped[0], 6),
+                                                              round(snapped[1], 6)]})
+    return out
+
+
+def snap_note(snap, name="This position"):
+    """A sentence fit for the screen for a position that was moved noticeably; else ''."""
+    if not snap:
+        return ""
+    metres, status = snap.get("snap_m"), snap.get("status")
+    if status == "warning":
+        return (f"{name} is {metres} m from the nearest road, so the road distance "
+                f"may be a little off.")
+    if status == "review":
+        return (f"{name} is {metres} m from the nearest road. Check its position, or "
+                f"whether the road to it is missing from the map: this distance is "
+                f"not verified.")
+    if status == "rejected":
+        far = f"{metres / 1000:.0f} km" if metres >= 10000 else f"{metres} m"
+        return (f"{name} is {far} from the nearest road the routing map knows, so it is "
+                f"wrongly placed or outside the map. No road distance was given.")
+    return ""
+
+
+def _refuse_far(snaps, count):
+    """Raise for the first position the router moved too far to be believed."""
+    for index, snap in enumerate(snaps):
+        if snap["status"] == "rejected":
+            raise RoutingPointError(snap_note(snap, point_name(index, count)))
+
+
 @dataclass
 class Leg:
     """One hop, from one stop to the next."""
@@ -243,6 +378,8 @@ class RouteResult:
     traffic: str = "none"
     #: Why the answer is an estimate, when it is one: a sentence for the screen.
     note: str = ""
+    #: What the router did to each position (see _snaps); empty for an estimate.
+    snaps: list = field(default_factory=list)
 
     def to_json(self) -> dict:
         """A form that can be kept in the shared cache and rebuilt exactly."""
@@ -251,7 +388,7 @@ class RouteResult:
                 "order": list(self.order), "geometry": self.geometry,
                 "provider": self.provider, "basis": self.basis, "summary": self.summary,
                 "calculated_at": self.calculated_at, "traffic": self.traffic,
-                "note": self.note}
+                "note": self.note, "snaps": list(self.snaps)}
 
     @classmethod
     def from_json(cls, data: dict) -> "RouteResult":
@@ -261,7 +398,8 @@ class RouteResult:
                    provider=data.get("provider", ""), basis=data.get("basis", "road"),
                    summary=data.get("summary", ""),
                    calculated_at=data.get("calculated_at", ""),
-                   traffic=data.get("traffic", "none"), note=data.get("note", ""))
+                   traffic=data.get("traffic", "none"), note=data.get("note", ""),
+                   snaps=list(data.get("snaps") or []))
 
     @property
     def distance_km(self) -> float:
@@ -270,6 +408,10 @@ class RouteResult:
     @property
     def minutes(self) -> int:
         return int(sum(leg.minutes for leg in self.legs))
+
+
+#: Stands in for "no road" where a distance table has to be sorted or added up.
+UNREACHABLE = 1_000_000
 
 
 def haversine_km(a, b) -> float:
@@ -328,6 +470,15 @@ class BaseProvider:
     def table(self, origins, destinations):
         """``(km, minutes)``, each ``[origin][destination]``, None where there is no road."""
         raise NotImplementedError
+
+    def table_detail(self, origins, destinations):
+        """``table`` plus what the router did to each position.
+
+        ``{"km", "minutes", "origin_snaps", "destination_snaps"}``; the snap lists
+        are empty for a provider that does not report them.
+        """
+        km, minutes = self.table(origins, destinations)
+        return {"km": km, "minutes": minutes, "origin_snaps": [], "destination_snaps": []}
 
     def matrix(self, points, mode="distance"):
         raise NotImplementedError
@@ -393,61 +544,96 @@ class OSRMProvider(BaseProvider):
     def _coords(self, points):
         # OSRM takes lng,lat — the opposite order to everything else here,
         # which is the single most common way to end up routing through the
-        # Indian Ocean.
-        return ";".join(f"{float(p[1])},{float(p[0])}" for p in points)
+        # Indian Ocean. Every position is checked first, so a swapped or absurd
+        # pair is refused here and never reaches the router.
+        points = validate_points(points)
+        return ";".join(f"{lng:.6f},{lat:.6f}" for lat, lng in points)
+
+    #: OSRM's own error codes, in a sentence for the screen. A position that cannot be
+    #: used is the data's fault (RoutingPointError: no estimate is shown in its place);
+    #: anything else is the service's.
+    _POINT_CODES = {
+        "NoSegment": "A position is not near any road the routing map knows. "
+                     "Check it, or move it nearer a road.",
+        "NoRoute": "The routing map has no road route between these points.",
+        "InvalidValue": "A position is not a valid coordinate.",
+    }
+
+    def _error(self, code, status, message=None):
+        if code in self._POINT_CODES:
+            return RoutingPointError(self._POINT_CODES[code])
+        logger.warning("OSRM answered http %s code %s: %s", status, code, message)
+        if code == "TooBig":
+            return RoutingError("That is more points than the routing service takes at once.")
+        if code in ("InvalidQuery", "InvalidOptions", "InvalidUrl"):
+            return RoutingError("The routing service did not understand the request.")
+        return RoutingError(message or "The routing service could not build a route.")
 
     def _get(self, url, params, units=1):
         response = _send(self.name, "GET", url, units, self.timeout, params=params)
         if response.status_code == 429:
             raise _over_quota(self.name)
         if response.status_code != 200:
+            # OSRM reports a bad query as http 400 with {"code": ..., "message": ...}.
+            try:
+                body = response.json()
+            except ValueError:
+                body = None
+            if response.status_code == 400 and isinstance(body, dict) and body.get("code"):
+                raise self._error(body["code"], 400, body.get("message"))
             raise RoutingError(
                 f"The routing service refused the request ({response.status_code}).")
         data = _decoded(response)
+        if not isinstance(data, dict):
+            raise RoutingError("The routing service sent an unreadable reply.")
         if data.get("code") != "Ok":
-            raise RoutingError(data.get("message")
-                               or "The routing service could not build a route.")
+            raise self._error(data.get("code"), 200, data.get("message"))
         return data
 
-    def route(self, points, mode="distance"):
-        data = self._get(f"{self.base_url}/route/v1/driving/{self._coords(points)}",
-                         {"overview": "full", "geometries": "polyline",
-                          "steps": "false", "annotations": "false"})
+    def _route(self, points, params):
+        data = self._get(f"{self.base_url}/route/v1/driving/{self._coords(points)}", params)
+        snaps = _snaps(points, data.get("waypoints"))
+        _refuse_far(snaps, len(points))
         route = data["routes"][0]
         legs = [Leg(distance_km=round(leg["distance"] / 1000.0, 2),
                     minutes=int(round(leg["duration"] / 60.0)))
                 for leg in route.get("legs", [])]
+        return route, legs, snaps
+
+    def route(self, points, mode="distance"):
+        route, legs, snaps = self._route(points, {"overview": "full", "geometries": "polyline",
+                                                  "steps": "false", "annotations": "false"})
         return RouteResult(legs=legs, order=list(range(len(points))),
                            geometry={"type": "polyline",
                                      "encoded": route.get("geometry")},
-                           provider=self.name, basis=self.basis)
+                           provider=self.name, basis=self.basis, snaps=snaps)
 
     def matrix(self, points, mode="distance"):
         annotation = "duration" if mode == "time" else "distance"
         data = self._get(f"{self.base_url}/table/v1/driving/{self._coords(points)}",
                          {"annotations": annotation}, units=len(points) ** 2)
         raw = data.get("distances" if annotation == "distance" else "durations") or []
+        # A pair with no road is a very long way, not a free one: 0 here would make
+        # the ordering think an unreachable farm is the closest.
         if annotation == "distance":
-            return [[round((v or 0) / 1000.0, 3) for v in row] for row in raw]
-        return [[int(round((v or 0) / 60.0)) for v in row] for row in raw]
+            return [[UNREACHABLE if v is None else round(v / 1000.0, 3) for v in row]
+                    for row in raw]
+        return [[UNREACHABLE if v is None else int(round(v / 60.0)) for v in row]
+                for row in raw]
 
     def route_with(self, points, preference="fastest"):
         if preference not in self.preferences:
             raise RoutingError(f"This routing provider cannot do {preference!r}.")
-        data = self._get(f"{self.base_url}/route/v1/driving/{self._coords(points)}",
-                         {"overview": "full", "geometries": "polyline", "steps": "true"})
-        route = data["routes"][0]
-        legs = [Leg(distance_km=round(leg["distance"] / 1000.0, 2),
-                    minutes=int(round(leg["duration"] / 60.0)))
-                for leg in route.get("legs", [])]
+        route, legs, snaps = self._route(points, {"overview": "full", "geometries": "polyline",
+                                                  "steps": "true"})
         return RouteResult(
             legs=legs, order=list(range(len(points))),
             geometry={"type": "polyline", "encoded": route.get("geometry")},
-            provider=self.name, basis=self.basis,
+            provider=self.name, basis=self.basis, snaps=snaps,
             summary="; ".join(leg["summary"] for leg in route.get("legs", [])
                               if leg.get("summary")))
 
-    def table(self, origins, destinations):
+    def table_detail(self, origins, destinations):
         points = list(origins) + list(destinations)
         first = len(origins)
         data = self._get(
@@ -456,16 +642,49 @@ class OSRMProvider(BaseProvider):
              "sources": ";".join(str(i) for i in range(first)),
              "destinations": ";".join(str(i) for i in range(first, len(points)))},
             units=len(origins) * len(destinations))
-        return (_cells(data.get("distances"), 1000.0, 3),
-                _cells(data.get("durations"), 60.0, 0))
+        km = _cells(data.get("distances"), 1000.0, 3)
+        minutes = _cells(data.get("durations"), 60.0, 0)
+        origin_snaps = _snaps(origins, data.get("sources"))
+        destination_snaps = _snaps(destinations, data.get("destinations"))
+        # A position moved too far to be believed has no usable road distance: its
+        # row or column reads "no road" instead of a figure measured from somewhere else.
+        for i, snap in enumerate(origin_snaps):
+            if snap["status"] == "rejected" and i < len(km):
+                km[i] = [None] * len(km[i])
+                minutes[i] = [None] * len(minutes[i])
+        for j, snap in enumerate(destination_snaps):
+            if snap["status"] == "rejected":
+                for row_km, row_min in zip(km, minutes):
+                    if j < len(row_km):
+                        row_km[j] = row_min[j] = None
+        return {"km": km, "minutes": minutes,
+                "origin_snaps": origin_snaps, "destination_snaps": destination_snaps}
+
+    def table(self, origins, destinations):
+        detail = self.table_detail(origins, destinations)
+        return detail["km"], detail["minutes"]
+
+    def nearest(self, point):
+        """The road OSRM would put one position on, for checking a position (not a route).
+
+        ``{"snap_m", "status", "snapped", "name"}``. Does not refuse a far snap: the
+        caller is asking how far it is.
+        """
+        data = self._get(f"{self.base_url}/nearest/v1/driving/{self._coords([point])}",
+                         {"number": 1})
+        found = (data.get("waypoints") or [{}])[0]
+        snap = (_snaps([validate_point(point)], [found]) or [{"snap_m": None,
+                                                              "status": "unknown",
+                                                              "snapped": None}])[0]
+        return {**snap, "name": found.get("name") or ""}
 
     def trip(self, points, mode="distance", roundtrip=True):
         """OSRM's own travelling-salesman endpoint.
 
-        Asked first when a route needs ordering, because a provider that
-        solves it server-side beats anything approximated here. ``source`` is
-        pinned to the first point: the day starts at the office, not wherever
-        the solver finds convenient.
+        This is a heuristic (nearest-neighbour insertion with improvement), not a
+        proof of the shortest tour, so a screen must not call its order "the
+        shortest" or "optimal". ``source`` is pinned to the first point: the day
+        starts at the office, not wherever the solver finds convenient.
         """
         if not roundtrip:
             # OSRM can only do a one-way trip by pinning the last point as the
@@ -477,21 +696,21 @@ class OSRMProvider(BaseProvider):
                           "destination": "last" if not roundtrip else None,
                           "overview": "full", "geometries": "polyline"})
         trip = data["trips"][0]
-        order = [w["waypoint_index"] for w in sorted(data["waypoints"],
-                                                     key=lambda w: w["trips_index"])]
-        # OSRM reports waypoint_index as the position in the optimised tour;
-        # invert it so the caller gets "visit these original points in this
-        # order", which is what every screen above wants.
-        ordered = [None] * len(order)
-        for original, position in enumerate(w["waypoint_index"]
-                                            for w in data["waypoints"]):
+        # The waypoints come back in the order they were asked about, each saying
+        # where in the tour it was put, so the snaps line up with ``points``.
+        snaps = _snaps(points, data.get("waypoints"))
+        _refuse_far(snaps, len(points))
+        # waypoint_index is the position in the optimised tour; invert it so the
+        # caller gets "visit these original points in this order".
+        ordered = [None] * len(data["waypoints"])
+        for original, position in enumerate(w["waypoint_index"] for w in data["waypoints"]):
             ordered[position] = original
         legs = [Leg(distance_km=round(leg["distance"] / 1000.0, 2),
                     minutes=int(round(leg["duration"] / 60.0)))
                 for leg in trip.get("legs", [])]
         return RouteResult(legs=legs, order=[i for i in ordered if i is not None],
                            geometry={"type": "polyline", "encoded": trip.get("geometry")},
-                           provider=self.name, basis=self.basis)
+                           provider=self.name, basis=self.basis, snaps=snaps)
 
 
 class OpenRouteServiceProvider(BaseProvider):
@@ -740,9 +959,11 @@ class RouteService:
         :class:`RouteResult` whose ``basis`` says whether the kilometres came
         off a road network or a ruler.
         """
-        points = [(float(p[0]), float(p[1])) for p in points]
-        if len(points) < 2:
+        if len(list(points)) < 2:
             raise RoutingError("A route needs at least a start and one stop.")
+        # A swapped, impossible or out-of-area position is refused here, before any
+        # provider is asked and before a ruler could be used in its place.
+        points = validate_points(points)
         limit = int((getattr(settings, "ROUTING", {}) or {}).get("MAX_WAYPOINTS") or 25)
         # The drive back to the start is not another stop.
         stops = len(points) - (1 if len(points) > 2 and points[-1] == points[0] else 0)
@@ -759,6 +980,8 @@ class RouteService:
                     raise refused     # no routing place to spare: go straight to the estimate
                 result = (self._optimised(points, mode, roundtrip) if optimise
                           else self.provider.route(points, mode))
+            except RoutingPointError:
+                raise                 # the data is wrong: an estimate would only hide it
             except (RoutingError, KeyError, IndexError, ValueError) as exc:
                 if not self.allow_fallback:
                     if isinstance(exc, RoutingError):
@@ -811,6 +1034,14 @@ class RouteService:
             ordered_points = ordered_points + [points[0]]
         result = provider.route(ordered_points, mode)
         result.order = order + ([0] if roundtrip else [])
+        # The provider reported its snaps in the order driven; hand them back in the
+        # order the points were asked about, as the trip endpoint does.
+        if len(result.snaps) == len(ordered_points):
+            aligned = [None] * len(points)
+            for position, point_index in enumerate(order):
+                aligned[point_index] = result.snaps[position]
+            result.snaps = [snap for snap in aligned if snap is not None] \
+                if None not in aligned else []
         return result
 
 

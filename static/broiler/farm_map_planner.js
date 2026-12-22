@@ -387,6 +387,11 @@ window.FarmMapPlanner = (function () {
         ", so they are straight-line figures with a road allowance, not " +
         "road distances. Do not settle a travel claim on them.</div>"
       : "";
+    var snaps = (plan.snap_warnings || []).length
+      ? '<div class="alert alert-' + (plan.snap_review ? "warning" : "info") + ' py-2 px-2 small mb-2"><b>' +
+        (plan.snap_review ? "Check these positions" : "Position note") + "</b><ul class=\"mb-0 ps-3\">" +
+        plan.snap_warnings.map(function (n) { return "<li>" + esc(n) + "</li>"; }).join("") + "</ul></div>"
+      : "";
     var notes = (plan.priority_notes || []).length
       ? '<div class="alert alert-info py-2 px-2 small mb-2"><b>Priority route</b><ul class="mb-0 ps-3">' +
         plan.priority_notes.map(function (n) { return "<li>" + esc(n) + "</li>"; }).join("") +
@@ -411,6 +416,8 @@ window.FarmMapPlanner = (function () {
       "</div>";
     var order = '<div class="fw-semibold small mt-2 mb-1">Visit Order (' +
       (plan.arranged ? "as you arranged it" : "suggested by the planner") + ")</div>" +
+      (plan.arranged ? "" : '<div class="text-muted small mb-1">The suggested order comes from a heuristic ' +
+        "(a good order, not a proven shortest tour). The distances along it are road distances.</div>") +
       '<div class="text-muted small mb-1">Drag a farm, or use the arrows, to change the order.</div>' +
       plan.stops.map(function (s) {
         var move = s.kind !== "farm" ? "" :
@@ -438,7 +445,7 @@ window.FarmMapPlanner = (function () {
       '<button class="btn btn-sm btn-outline-secondary flex-fill" data-share="csv" title="Download the route plan">' +
         '<i class="fas fa-download me-1"></i>CSV</button>' +
       "</div>";
-    box.innerHTML = estimate + notes + head + order + share;
+    box.innerHTML = estimate + snaps + notes + head + order + share;
   }
 
   function line(icon, label, value, tone) {

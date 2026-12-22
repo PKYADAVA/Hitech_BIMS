@@ -1,0 +1,109 @@
+{
+ "label": "real_u10",
+ "config": {
+  "label": "real_u10",
+  "workers": 3,
+  "threads": 2,
+  "users": 10,
+  "seconds": 60,
+  "latency": 0.15,
+  "origins": 12,
+  "fail": 0.0,
+  "rpm": 100000,
+  "daily": 1000000,
+  "user_share": 100,
+  "max_concurrent": 0,
+  "timeout": 8,
+  "think": 0.5,
+  "kill_at": 0,
+  "greedy": false,
+  "out": "real_u10.json",
+  "real_osrm": "http://127.0.0.1:5000"
+ },
+ "elapsed_s": 60.6,
+ "requests_total": 1058,
+ "throughput_rps": 17.47,
+ "by_kind": {
+  "calculate": {
+   "n": 606,
+   "ok": 606,
+   "p50_ms": 53.3,
+   "p95_ms": 160.7,
+   "max_ms": 935.4,
+   "avg_queries": 14.2,
+   "road": 606,
+   "estimate": 0
+  },
+  "farms": {
+   "n": 141,
+   "ok": 141,
+   "p50_ms": 32.2,
+   "p95_ms": 59.9,
+   "max_ms": 686.1,
+   "avg_queries": 2,
+   "road": 0,
+   "estimate": 0
+  },
+  "compare": {
+   "n": 311,
+   "ok": 311,
+   "p50_ms": 71.8,
+   "p95_ms": 157.0,
+   "max_ms": 1092.5,
+   "avg_queries": 21.1,
+   "road": 311,
+   "estimate": 0
+  }
+ },
+ "statuses": {
+  "200": 1058
+ },
+ "error_rate_pct": 0.0,
+ "throttled_429": 0,
+ "user0": {
+  "requests": 107,
+  "ok": 107,
+  "throttled_429": 0,
+  "road": 98,
+  "estimate": 0
+ },
+ "other_users": {
+  "requests": 951,
+  "ok": 951,
+  "throttled_429": 0,
+  "road": 819,
+  "estimate": 0
+ },
+ "errors": {},
+ "estimate_reasons": {},
+ "routing_answers": 917,
+ "provider_calls": 657,
+ "provider_peak_concurrent": null,
+ "provider_calls_per_answer": 0.716,
+ "cache_hit_rate_pct": 28.4,
+ "probe_non_routing": {
+  "n": 112,
+  "p50_ms": 27.9,
+  "p95_ms": 71.4,
+  "max_ms": 971.8,
+  "failed": 0
+ },
+ "db": {
+  "xact_commit": 20999,
+  "xact_rollback": 0,
+  "deadlocks": 0,
+  "tup_updated": 4733,
+  "tup_inserted": 1457,
+  "units": 2834,
+  "calls": 657,
+  "denied": 0,
+  "refunded": 0
+ },
+ "osrm": {
+  "cpu_seconds": 4.6,
+  "cpu_pct_of_one_core": 7.6,
+  "peak_working_set_mb": 125
+ },
+ "cpu_seconds": 32.8,
+ "worker_utilisation_pct": 18.0
+}

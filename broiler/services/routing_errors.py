@@ -32,3 +32,15 @@ class RoutingBusyError(RoutingUnavailableError):
 
 class RoutingConfigError(RoutingError):
     """The routing settings are unsafe or incomplete, so no call is made."""
+
+
+class RoutingPointError(RoutingError):
+    """A position, not the service, is the problem.
+
+    A coordinate that is out of range, looks swapped, lies outside the area the
+    routing map covers, is too far from any road, or has no road route to the
+    other end. The cause is the data, so a straight-line "estimate" would only
+    hide it: callers show this sentence instead and never fall back to a ruler.
+    """
+
+    status = 422

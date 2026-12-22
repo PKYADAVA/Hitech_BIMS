@@ -433,7 +433,9 @@ EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD")
 ROUTING = {
     "PROVIDER": os.getenv("ROUTING_PROVIDER", "osrm"),
     "API_KEY": os.getenv("ROUTING_API_KEY", ""),
-    "BASE_URL": os.getenv("ROUTING_BASE_URL", ""),
+    # Where a self-hosted OSRM listens. OSRM_BASE_URL is the same setting under the
+    # name the OSRM project's own README uses; ROUTING_BASE_URL wins if both are set.
+    "BASE_URL": os.getenv("ROUTING_BASE_URL", "") or os.getenv("OSRM_BASE_URL", ""),
     # Seconds to wait for an answer. Routing runs inside a web request, so a long
     # wait is a worker that cannot serve anyone else. See broiler/ROUTING_PROVIDER.md.
     "TIMEOUT": float(os.getenv("ROUTING_TIMEOUT", "8")),
@@ -480,6 +482,17 @@ ROUTING = {
     # False in production once a provider is configured; until then False leaves
     # only labelled straight-line estimates. See broiler/ROUTING_PROVIDER.md.
     "ALLOW_PUBLIC_SERVICE": env_bool("ROUTING_ALLOW_PUBLIC_SERVICE", True),
+    # Snap checks. A router answers "Ok" even when a point is nowhere near a road: it
+    # moves the point to the closest road, however far. The distance moved is checked:
+    # up to SNAP_WARN_M is normal, up to SNAP_REVIEW_M is shown with a warning, above
+    # that the figure is flagged for review, and above SNAP_REJECT_M (a kilometre: no
+    # farm gate is that far from the road it is reached by) the point is refused.
+    "SNAP_WARN_M": int(os.getenv("ROUTING_SNAP_WARN_M", "50")),
+    "SNAP_REVIEW_M": int(os.getenv("ROUTING_SNAP_REVIEW_M", "150")),
+    "SNAP_REJECT_M": int(os.getenv("ROUTING_SNAP_REJECT_M", "1000")),
+    # south,west,north,east of the country served. A position outside it is refused as
+    # wrong or swapped (latitude 82, longitude 26 is the Arctic, not Ayodhya).
+    "BBOX": os.getenv("ROUTING_BBOX", "6.0,68.0,38.0,98.0"),
 }
 
 # Address search and reverse geocoding for the Farm Distance Finder, read only

@@ -16,8 +16,9 @@ from django.conf import settings
 from django.utils import timezone
 
 from broiler.services import routing_control as control
-from broiler.services.routing import (CACHE_SECONDS, RoutingError, StraightLineProvider,
-                                      fingerprint, get_provider, haversine_km)
+from broiler.services.routing import (CACHE_SECONDS, RoutingError, RoutingPointError,
+                                      StraightLineProvider, fingerprint, get_provider,
+                                      haversine_km, snap_note, validate_point, validate_points)
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +59,8 @@ def _with_fallback(ask, refused=None):
             raise refused         # no routing place to spare: go straight to the estimate
         provider = get_provider()
         return ask(provider), provider, ""
+    except RoutingPointError:
+        raise                     # the position is wrong: an estimate would only hide it
     except (RoutingError, KeyError, IndexError, ValueError) as exc:
         if not _may_estimate():
             if isinstance(exc, RoutingError):
@@ -86,6 +89,7 @@ def _is_road(answer):
 
 def single(origin, destination, preference="fastest"):
     """One pickup point to one farm, with the line to draw."""
+    origin, destination = validate_points([origin, destination])
     offered = [key for key, _label in preferences()]
     if offered and preference not in offered:
         raise RoutingError("The routing service in use does not offer that route choice.")
@@ -105,10 +109,27 @@ def single(origin, destination, preference="fastest"):
             "preference": preference,
             "calculated_at": timezone.now().isoformat(),
             "estimate_reason": why,
+            "snap": _snap_summary(result.snaps),
         }
 
     answer, _cached = control.remembered(key, _seconds, work, keep=_is_road, busy=work)
     return answer
+
+
+def _snap_summary(snaps):
+    """What the screen needs about a pickup-to-farm answer's two ends.
+
+    ``status`` is the worse of the two: ok, warning (moved over the first limit),
+    review (the figure is not verified). Empty snaps (an estimate) say "unknown".
+    """
+    if not snaps or len(snaps) != 2:
+        return {"status": "unknown", "pickup": None, "farm": None, "warnings": []}
+    order = ("ok", "unknown", "warning", "review", "rejected")
+    pickup, farm = snaps
+    warnings = [w for w in (snap_note(pickup, "The pickup point"),
+                            snap_note(farm, "The farm's recorded position")) if w]
+    return {"status": max((pickup["status"], farm["status"]), key=order.index),
+            "pickup": pickup, "farm": farm, "warnings": warnings}
 
 
 def _batches(provider, origins, destinations):
@@ -124,19 +145,43 @@ def table(origins, destinations):
 
     ``distance_km`` and ``minutes`` are ``[origin][destination]`` by road, None
     where the provider found no road; ``straight_km`` is the ruler's answer.
+
+    A pickup point that cannot be used raises RoutingPointError. A destination
+    that cannot be used (a farm whose recorded position is impossible, swapped or
+    outside the map) is left out of the request, reads "no road", and is named in
+    ``invalid_destinations`` as ``{index: sentence}``: one bad pin must not take the
+    other farms' answers with it. ``origin_snaps`` and ``destination_snaps`` say how
+    far each position was moved to reach a road (the farms asked about, in order).
     """
     if not origins or not destinations:
         return {"distance_km": [], "minutes": [], "straight_km": [], "basis": "road",
                 "provider": "", "calculated_at": timezone.now().isoformat(),
-                "estimate_reason": ""}
+                "estimate_reason": "", "origin_snaps": [], "destination_snaps": []}
+    origins = validate_points(origins)
+    invalid, usable = {}, []
+    for index, destination in enumerate(destinations):
+        try:
+            validate_point(destination, "This farm's recorded position")
+            usable.append(index)
+        except RoutingPointError as exc:
+            invalid[index] = str(exc)
+    if invalid:
+        answer = (table(origins, [destinations[i] for i in usable]) if usable
+                  else table_without_destinations(origins, len(destinations)))
+        return _with_invalid(answer, destinations, usable, invalid)
+    destinations = [(float(d[0]), float(d[1])) for d in destinations]
     key = _key("table", list(origins) + list(destinations), str(len(origins)))
 
     def work(refused=None):
         def ask(provider):
             km = [[] for _ in origins]
             minutes = [[] for _ in origins]
+            origin_snaps, destination_snaps = [], []
             for batch in _batches(provider, origins, destinations):
-                part_km, part_min = provider.table(origins, batch)
+                detail = provider.table_detail(origins, batch)
+                part_km, part_min = detail["km"], detail["minutes"]
+                origin_snaps = detail["origin_snaps"]
+                destination_snaps += detail["destination_snaps"]
                 if len(part_km) != len(origins) or len(part_min) != len(origins):
                     raise RoutingError("The routing service sent an incomplete table.")
                 for i in range(len(origins)):
@@ -144,9 +189,10 @@ def table(origins, destinations):
                         raise RoutingError("The routing service sent an incomplete table.")
                     km[i] += part_km[i]
                     minutes[i] += part_min[i]
-            return km, minutes
+            return km, minutes, origin_snaps, destination_snaps
 
-        (km, minutes), provider, why = _with_fallback(ask, refused)
+        (km, minutes, origin_snaps, destination_snaps), provider, why = _with_fallback(
+            ask, refused)
         return {
             "distance_km": km,
             "minutes": minutes,
@@ -156,7 +202,45 @@ def table(origins, destinations):
             "provider": provider.name,
             "calculated_at": timezone.now().isoformat(),
             "estimate_reason": why,
+            "origin_snaps": origin_snaps,
+            "destination_snaps": destination_snaps,
+            "invalid_destinations": {},
         }
 
     answer, _cached = control.remembered(key, _seconds, work, keep=_is_road, busy=work)
     return answer
+
+
+def table_without_destinations(origins, count):
+    """The answer when no destination could be used: nothing was asked of anyone."""
+    return {"distance_km": [[] for _ in origins], "minutes": [[] for _ in origins],
+            "straight_km": [[] for _ in origins], "basis": "road", "provider": "",
+            "calculated_at": timezone.now().isoformat(), "estimate_reason": "",
+            "origin_snaps": [], "destination_snaps": [], "invalid_destinations": {}}
+
+
+def _with_invalid(answer, destinations, usable, invalid):
+    """Put the unusable destinations back as "no road" in their own places."""
+    full = dict(answer)
+    count = len(destinations)
+
+    def spread(rows, empty):
+        out = []
+        for row in rows:
+            cells, it = [empty] * count, iter(row)
+            for index in usable:
+                cells[index] = next(it)
+            out.append(cells)
+        return out
+
+    full["distance_km"] = spread(answer["distance_km"], None)
+    full["minutes"] = spread(answer["minutes"], None)
+    full["straight_km"] = spread(answer["straight_km"], None)
+    snaps = answer.get("destination_snaps") or []
+    if snaps:
+        cells = [None] * count
+        for index, snap in zip(usable, snaps):
+            cells[index] = snap
+        full["destination_snaps"] = cells
+    full["invalid_destinations"] = {str(i): m for i, m in invalid.items()}
+    return full
