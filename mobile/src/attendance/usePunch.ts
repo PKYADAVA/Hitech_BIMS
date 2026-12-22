@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { MyAttendance, punch, PunchEvent } from "@/api/myAttendance";
-import { savePunchOut } from "@/attendance/pendingPunch";
+import { PunchedOut, punchOutNow } from "@/attendance/pendingPunch";
 import { selfieMode, takeSelfie } from "@/attendance/selfie";
 import { CapturedImage, LocationUnavailableError, requireLocation } from "@/capture";
 import { queryClient } from "@/query/queryClient";
@@ -63,19 +63,22 @@ export function usePunch(data: MyAttendance | undefined, reload: () => Promise<u
       const sending = {
         ...fields, latitude: point.latitude, longitude: point.longitude, photo: shot?.uri,
       };
-      const tapped = new Date().toISOString();
-      let done;
-      try {
+      let done: PunchedOut;
+      if (event === "check_out") {
+        // Kept on the phone before it is sent: only a confirmed reply lets it go.
+        const result = await punchOutNow({ ...sending, user: userId, occurred_at: new Date().toISOString() });
+        if (result.state === "refused") throw result.error;
+        if (result.state === "kept") {
+          await stopRouteRecording().catch(() => {});
+          onSent?.();
+          notify("Punch Out saved", result.noSignal
+            ? "No internet. It is kept on this phone and will be sent when you are back online."
+            : "The server has not confirmed it. It is kept on this phone and will be sent again.");
+          return;
+        }
+        done = result.done;
+      } else {
         done = await punch(event, sending);
-      } catch (e) {
-        const { status, code } = e as { status?: number; code?: string };
-        // No signal (or no answer): a Punch Out is kept, with the time it was made.
-        if (event !== "check_out" || (status && code !== "network_error")) throw e;
-        await savePunchOut({ ...sending, user: userId, occurred_at: tapped });
-        await stopRouteRecording().catch(() => {});
-        onSent?.();
-        notify("Punch Out saved", "No internet. It is kept on this phone and will be sent when you are back online.");
-        return;
       }
       // At once, not after asking the server: the signal may drop right here.
       if (event === "check_out") await stopRouteRecording().catch(() => {});

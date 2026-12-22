@@ -61,6 +61,8 @@ export class ApiError extends Error {
   code: string;
   fields: Record<string, string[]>;
   status?: number;
+  /** The error as it arrived, for a caller that needs more than the above. */
+  body: ApiErrorBody;
 
   constructor(body: ApiErrorBody, status?: number) {
     super(body.message || "Request failed");
@@ -68,5 +70,6 @@ export class ApiError extends Error {
     this.code = body.code || "error";
     this.fields = body.fields || {};
     this.status = status;
+    this.body = body;
   }
 }

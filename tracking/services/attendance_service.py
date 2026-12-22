@@ -22,6 +22,7 @@ transitions, never on re-processing.
 """
 
 import logging
+import re
 from datetime import datetime, timedelta
 
 from django.db import transaction
@@ -43,6 +44,68 @@ logger = logging.getLogger("tracking.attendance")
 
 #: Fence types an attendance check-in is verified against.
 WORK_FENCE_TYPES = ("office", "warehouse", "farm")
+
+#: The width of both columns that hold a day's remarks: the GPS record and
+#: hr.Attendance, which mirrors it.
+REMARKS_LIMIT = 255
+_NOTE_SEP = " | "
+#: Remarks are Title-Cased by Hitech_BIMS/text_format.py when saved, so "[3 earlier]" comes back as "[3 Earlier]".
+_SHORTENED = re.compile(r"^\[(\d+) earlier\] ", re.IGNORECASE)
+#: An older note longer than this is cut to its beginning rather than dropped.
+_KEEP_AT_LEAST = 60
+
+
+def join_remarks(existing, new, limit=REMARKS_LIMIT):
+    """``existing | new``, always within the column.
+
+    A day's remarks grow with every Punch In or Out that carries a note (a Punch
+    Out that reached the server late adds one), and a day that went over the
+    column's width was refused by the database: its Punch Out could never be
+    saved, so the phone kept it and kept trying.
+
+    The newest note is always kept whole. Older ones give way first, a note at a
+    time, and the start of the text says how many went ("[3 earlier] ..."). An
+    older note that is long keeps its beginning and ends in "…".
+
+    The text that gives way is NOT written to the application logs: remarks are
+    personal, and those logs go to the console and to logs/info.log. Nothing is
+    lost all the same: the audit trail (alerts.AuditLog, admin only, append
+    only) keeps the full before and after of every change to the remarks of
+    both records. The log line says only that a shortening happened, and how big.
+    """
+    existing, newest = existing or "", new or ""
+    if not newest:
+        return existing
+    gone = 0
+    counted = _SHORTENED.match(existing)
+    if counted:
+        gone, existing = int(counted.group(1)), existing[counted.end():]
+    older = existing.split(_NOTE_SEP) if existing else []
+
+    def render():
+        return ("[%d earlier] " % gone if gone else "") + _NOTE_SEP.join(older + [newest])
+
+    text = render()
+    if len(text) <= limit:
+        return text
+    before = text
+    while older and len(text) > limit:
+        over = len(text) - limit
+        if len(older[0]) > _KEEP_AT_LEAST and len(older[0]) - over - 1 >= _KEEP_AT_LEAST:
+            older[0] = older[0][:len(older[0]) - over - 1] + "…"
+        else:
+            older.pop(0)
+            gone += 1
+        text = render()
+    if len(text) > limit:
+        # The newest note alone is wider than the column.
+        marker = "[%d earlier] " % gone if gone else ""
+        text = marker + newest[:limit - len(marker) - 1] + "…"
+    logger.info(
+        "Remarks shortened to fit %d characters (was %d, now %d, the earlier-notes count is now %d).",
+        limit, len(before), len(text), gone,
+    )
+    return text
 
 
 class AttendanceIntegrationService:
@@ -96,7 +159,7 @@ class AttendanceIntegrationService:
         if event.attendance_type:
             record.attendance_type = event.attendance_type
         if event.remarks:
-            record.remarks = event.remarks
+            record.remarks = join_remarks("", event.remarks)
         record.geofence, record.check_in_inside_fence = self._fence_verdict(
             event.latitude, event.longitude
         )
@@ -121,7 +184,7 @@ class AttendanceIntegrationService:
         record.check_out_inside_fence = None
         record.is_early_exit, record.early_by = False, None
         if event.remarks:
-            record.remarks = f"{record.remarks} | {event.remarks}" if record.remarks else event.remarks
+            record.remarks = join_remarks(record.remarks, event.remarks)
         # "Regular" is the form's default, so it does not undo a field duty
         # or official visit chosen earlier in the day.
         if event.attendance_type and event.attendance_type != "regular":
@@ -146,8 +209,9 @@ class AttendanceIntegrationService:
         if event.remarks:
             # Check-out's own remark is appended rather than overwriting the
             # check-in one -- the two are about different moments of the
-            # same day, and neither should silently erase the other.
-            record.remarks = f"{record.remarks} | {event.remarks}" if record.remarks else event.remarks
+            # same day, and neither should silently erase the other. Within the
+            # column's width: see join_remarks.
+            record.remarks = join_remarks(record.remarks, event.remarks)
         _fence, record.check_out_inside_fence = self._fence_verdict(
             event.latitude, event.longitude
         )

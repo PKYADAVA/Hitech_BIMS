@@ -22,10 +22,10 @@ import { drainEvents } from "./events";
 import { askForMotion } from "./motion";
 import { reportPhone } from "./phoneStatus";
 import { SHIFT_COMPLETED, SHIFT_TITLE, shiftActiveBody } from "./shiftNotice";
-import { addToQueue, isEvent, removeFromQueue, RoutePoint, waitingFor } from "./queue";
+import { addToQueue, isEvent, Queued, removeFromQueue, RoutePoint, waitingFor } from "./queue";
 
 const SESSION_KEY = "bims.route.session";
-const MAX_SHIFT_MS = 16 * 60 * 60 * 1000;
+export const MAX_SHIFT_MS = 16 * 60 * 60 * 1000;
 /** A phone that has not moved this far is not sent a new point. */
 const MIN_MOVE_M = 30;
 const BATCH = 200;
@@ -71,6 +71,8 @@ function serially(work: () => Promise<void>): Promise<void> {
 interface Session {
   user: string;
   since: number;
+  /** The server's pilot switch for this person (see autoSync.ts). */
+  autoSync?: boolean;
 }
 
 interface Status {
@@ -78,9 +80,11 @@ interface Status {
   selected: boolean;
   since: string | null;
   interval_seconds: number;
+  /** Missing from a server without the pilot switch: off. */
+  auto_sync?: boolean;
 }
 
-async function readSession(): Promise<Session | null> {
+export async function readSession(): Promise<Session | null> {
   try {
     return JSON.parse((await AsyncStorage.getItem(SESSION_KEY)) ?? "null");
   } catch {
@@ -123,49 +127,128 @@ async function halt(): Promise<void> {
   useRouteStore.setState({ whileUsingOnly: false });
 }
 
+/**
+ * The server has switched automatic sync off for this person. In line with
+ * apply and halt, so that it never brings back a shift that has just ended.
+ */
+export function turnAutoSyncOff(user: string): Promise<void> {
+  return serially(async () => {
+    const session = await readSession();
+    if (session?.user === user && session.autoSync) {
+      await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ ...session, autoSync: false }));
+    }
+  });
+}
+
 /** Stops recording now. Called on check-out, sign-out and whenever the server says so. */
 export function stopRouteRecording(): Promise<void> {
   latest += 1;
   return serially(halt);
 }
 
-let sending: Promise<void> | null = null;
+/**
+ * Uploads take turns in one line: two are never out at once, and each batch is
+ * read from the queue only when its turn has come.
+ */
+let lane: Promise<void> | null = null; // null: nothing is under way
+function inTurn(work: () => Promise<void>): Promise<void> {
+  // An idle line starts at once, not a tick later.
+  const run = lane ? lane.then(work) : work();
+  const tail: Promise<void> = run.catch(() => {}).then(() => {
+    if (lane === tail) lane = null;
+  });
+  lane = tail;
+  return run;
+}
 
-/** Sends this user's waiting points, oldest first. Overlapping calls share one run. */
+/**
+ * The app's own sends, under way or waiting their turn. Automatic sync's are
+ * not listed, so that nobody joins one and stops where it stops.
+ */
+const sends = new Set<{ user: string; limit: number; done: Promise<void> }>();
+/** Automatic sync's uploads, under way or waiting their turn. */
+let automatic = 0;
+
+/**
+ * Sends this user's waiting points, oldest first. A call shares a run that will
+ * send at least as much as it asked for; otherwise it takes its own turn.
+ */
 export function sendRoute(user: string, maxBatches = Infinity): Promise<void> {
-  if (sending) return sending;
-  sending = (async () => {
+  for (const other of sends) {
+    if (other.user === user && other.limit >= maxBatches) return other.done;
+  }
+  const send = { user, limit: maxBatches, done: Promise.resolve() };
+  sends.add(send);
+  send.done = inTurn(async () => {
     if ((await readSession())?.user === user) await drainEvents(user);
     for (let sent = 0; sent < maxBatches; sent += 1) {
       const batch = (await waitingFor(user)).slice(0, BATCH);
-      if (!batch.length) return;
-      const asked = latest;
-      try {
-        const resp = await http.post<Envelope<{ track: boolean }>>("/tracking/app-points", {
-          user, // the server refuses these under anyone else's login
-          points: batch.filter((item) => !isEvent(item)).map(({ user: _owner, ...point }) => point),
-          events: batch.filter(isEvent).map(({ user: _owner, ...event }) => event),
-        });
-        await removeFromQueue(batch);
-        if (!resp.data.data.track && asked === latest) await stopRouteRecording();
-      } catch (e) {
-        const { status, code } = e as { status?: number; code?: string };
-        // The session is over (expired or signed out): stop, keep the points for next sign-in.
-        if (status === 401) {
-          await stopRouteRecording();
-          return;
-        }
-        // Only our own server's refusal is final. No signal, a busy server or a
-        // proxy's error page must not throw points away.
-        if ((status !== 400 && status !== 403) || code === "network_error") return;
-        await removeFromQueue(batch);
-        if (status === 403 && asked === latest) await stopRouteRecording();
-      }
+      if (!batch.length || !(await sendBatch(user, batch))) return;
     }
-  })().finally(() => {
-    sending = null;
+  }).finally(() => {
+    sends.delete(send);
   });
-  return sending;
+  return send.done;
+}
+
+const isCount = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const allCounts = (value: unknown): value is Record<string, number> =>
+  isRecord(value) && Object.values(value).every(isCount);
+
+/**
+ * Our server saying it has dealt with these very points: a 200 in its own
+ * envelope, with counts that add up to what was sent. A Wi-Fi sign-in page, a
+ * proxy's message or any other answer with a success status does not.
+ */
+function acknowledges(
+  resp: { status?: number; data?: unknown }, points: { recorded_at: string }[], events: number,
+): boolean {
+  const body = resp.data;
+  if (resp.status !== 200 || !isRecord(body) || body.success !== true) return false;
+  const data = body.data;
+  if (!isRecord(data) || typeof data.track !== "boolean") return false;
+  const { accepted, duplicates, rejected } = data;
+  if (!isCount(accepted) || !isCount(duplicates) || !allCounts(rejected)) return false;
+  // The server keeps one point per time, so a time sent twice may count once.
+  const answered = Object.values(rejected).reduce((total, n) => total + n, accepted + duplicates);
+  if (answered > points.length || answered < new Set(points.map((p) => p.recorded_at)).size) return false;
+  return !events || (isRecord(data.events) && isCount(data.events.accepted) && allCounts(data.events.rejected));
+}
+
+/**
+ * Sends one batch. False when the run must end because the batch is kept for
+ * later. A success answer removes it from the queue only if it acknowledges it,
+ * whichever send this is.
+ */
+async function sendBatch(user: string, batch: Queued[]): Promise<boolean> {
+  const asked = latest;
+  const points = batch.filter((item) => !isEvent(item)).map(({ user: _owner, ...point }) => point);
+  const events = batch.filter(isEvent).map(({ user: _owner, ...event }) => event);
+  try {
+    const resp = await http.post<Envelope<{ track: boolean }>>("/tracking/app-points", {
+      user, // the server refuses these under anyone else's login
+      points,
+      events,
+    });
+    if (!acknowledges(resp, points, events.length)) return false;
+    await removeFromQueue(batch);
+    if (!resp.data.data.track && asked === latest) await stopRouteRecording();
+  } catch (e) {
+    const { status, code } = e as { status?: number; code?: string };
+    // The session is over (expired or signed out): stop, keep the points for next sign-in.
+    if (status === 401) {
+      await stopRouteRecording();
+      return false;
+    }
+    // Only our own server's refusal is final. No signal, a busy server or a
+    // proxy's error page must not throw points away.
+    if ((status !== 400 && status !== 403) || code === "network_error") return false;
+    await removeFromQueue(batch);
+    if (status === 403 && asked === latest) await stopRouteRecording();
+  }
+  return true;
 }
 
 /**
@@ -173,13 +256,33 @@ export function sendRoute(user: string, maxBatches = Infinity): Promise<void> {
  * or about five minutes passed. A phone that stays put is sent almost no
  * positions, so without this a queue built up without signal would wait for
  * the next one. Sends what is waiting, oldest first, and does nothing, not even
- * a request, when nothing is. A run already under way is joined, never doubled
- * (sendRoute shares one). Nothing is dropped here: a failure leaves the queue
- * as it was for the next nudge.
+ * a request, when nothing is. It takes its turn with any other send (see
+ * sendRoute). Nothing is dropped here: a failure leaves the queue as it was for
+ * the next nudge.
+ *
+ * With ``limit`` (automatic sync, see autoSync.ts) it is one turn of at most
+ * that many batches, and asks ``stillAllowed`` before each of them.
  */
-export async function flushWaiting(user: string): Promise<void> {
+export async function flushWaiting(
+  user: string, limit?: number, stillAllowed?: () => Promise<boolean>,
+): Promise<void> {
   // What the service noted joins the queue; this makes no request.
   await drainEvents(user);
+  if (limit !== undefined) {
+    automatic += 1;
+    try {
+      await inTurn(async () => {
+        for (let sent = 0; sent < limit; sent += 1) {
+          const batch = (await waitingFor(user)).slice(0, BATCH);
+          if (!batch.length || (stillAllowed && !(await stillAllowed()))) return;
+          if (!(await sendBatch(user, batch))) return;
+        }
+      });
+    } finally {
+      automatic -= 1;
+    }
+    return;
+  }
   for (let round = 0; round < BATCHES_PER_FLUSH; round += 1) {
     const before = (await waitingFor(user)).length;
     if (!before) return;
@@ -225,9 +328,10 @@ if (TRACKING_SUPPORTED) {
     if (over) await stopRouteRecording(); // a forgotten check-out never records into the night
     // Android may have started the app just for this, with nothing loaded yet.
     if (!tokenStore.getAccess()) await tokenStore.hydrate();
-    // A run already under way takes these points too. Waiting on it here would
-    // make Android pile up the new ones behind this job.
-    if (!sending) await sendRoute(session.user, BATCHES_PER_WAKE);
+    // A send already under way or waiting is left to it, and these points to it
+    // or the next one. Waiting here would make Android pile up the new ones
+    // behind this job, and adding to automatic sync would exceed its limit.
+    if (!sends.size && !automatic) await sendRoute(session.user, BATCHES_PER_WAKE);
     await reportPhone().catch(() => {});
   });
 }
@@ -288,7 +392,7 @@ async function apply(user: string, status: Status): Promise<void> {
   if (running?.user !== user || running.since !== since) await stopUpdates();
   // Before the service starts, so that it can tell still from moving at once.
   await askForMotion();
-  await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ user, since }));
+  await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ user, since, autoSync: status.auto_sync === true }));
   await startUpdates(status.interval_seconds, since + MAX_SHIFT_MS, since);
   setState("on");
   // Not waited for, and a failure is left to the next time.

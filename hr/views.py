@@ -2307,10 +2307,13 @@ def _self_attendance_punch(request, event_type):
                                           "Contact HR."}, status=400)
         made_at = min(made_at, now)
         running = app_tracking.offline_checkout_shift(employee, made_at)
-        if running is None and app_tracking.already_checked_out(employee, made_at):
+        earlier = app_tracking.earlier_checkout(employee, made_at) if running is None else None
+        if earlier:
             local = timezone.localtime(made_at)
-            return JsonResponse({"message": "Checked out.", "time": local.strftime("%I:%M %p"),
-                                 "date": local.strftime("%d %b %Y")})
+            response = JsonResponse({"message": "Checked out.", "time": local.strftime("%I:%M %p"),
+                                     "date": local.strftime("%d %b %Y")})
+            response.punch_out = earlier
+            return response
 
     if event_type == "check_in":
         if running:
@@ -2338,7 +2341,10 @@ def _self_attendance_punch(request, event_type):
     # without signal is over and done, so it is only ever marked.
     outside = punch_places.check(employee, event_type, latitude, longitude)
     if outside and outside.refuse and not made_at:
-        return JsonResponse({"error": outside.refusal}, status=400)
+        response = JsonResponse({"error": outside.refusal}, status=400)
+        # The phone must not send this one again: later tries count as offline.
+        response.place_refused = True
+        return response
 
     selfie_mode = TrackingSettings.get_solo().selfie_mode
     # Off: a photo sent anyway (an older app, a page left open) is not kept.
@@ -2374,12 +2380,16 @@ def _self_attendance_punch(request, event_type):
     when_local = timezone.localtime(event.occurred_at)
     late = (event_type == "check_in" and EmployeeGpsAttendance.objects
             .filter(employee=employee, date=timezone.localdate(), is_late=True).exists())
-    return JsonResponse({
+    response = JsonResponse({
         "message": "Checked in." if event_type == "check_in" else "Checked out.",
         "time": when_local.strftime("%I:%M %p"),
         "date": when_local.strftime("%d %b %Y"),
         "late": late,
     })
+    # Which record holds the punch out, for the phone's API to name in its reply.
+    if event_type == "check_out" and record.check_out_at:
+        response.punch_out = (record, record.check_out_at)
+    return response
 
 
 def _website_punch(request, event_type):

@@ -3,6 +3,7 @@ import { ActivityIndicator, Image, Linking, Pressable, RefreshControl, ScrollVie
 
 import { useHideOnScroll } from "@/components/HideOnScroll";
 import { PunchEvent } from "@/api/myAttendance";
+import { RefusedPunches } from "@/attendance/RefusedPunches";
 import { selfieMode } from "@/attendance/selfie";
 import { offlineLine, useAttendance, useOnline } from "@/attendance/useAttendance";
 import { PUNCH_IN_COLOUR, PUNCH_NAMES, punchWords, usePunch } from "@/attendance/usePunch";
@@ -18,7 +19,7 @@ import { fileUrl } from "@/layer/files";
 import { useAuthStore } from "@/store/authStore";
 import { attendanceTone, attendanceWords } from "@/domain/attendanceWords";
 import { makeStyles, radius, spacing, type, useTheme } from "@/theme";
-import { allowAlways, useRouteStore } from "@/tracking/routeRecording";
+import { allowAlways, refreshRouteRecording, useRouteStore } from "@/tracking/routeRecording";
 import { formatDate } from "@/utils/format";
 
 /** How a day went, as a colour that can be read at a glance. */
@@ -95,7 +96,8 @@ export function MyAttendanceScreen() {
   return (
     <ScrollView {...scrollProps} style={styles.screen} contentContainerStyle={styles.content}
                 keyboardShouldPersistTaps="handled"
-                refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}>
+                refreshControl={<RefreshControl refreshing={query.isRefetching}
+                  onRefresh={() => { void refreshRouteRecording(userId); void query.refetch(); }} />}>
       <View style={styles.who}>
         <View style={styles.dateRow}>
           <AppIcon name="account-outline" size={18} color={colors.tint} />
@@ -189,10 +191,12 @@ export function MyAttendanceScreen() {
       </View>
 
       <StillWorkingNotice data={data} onDone={() => query.refetch()} />
+      <RefusedPunches onDone={() => void query.refetch()} />
       {data.blocked ?<Text style={styles.warning}>{punchWords(data.blocked)}</Text> : null}
       {waiting ? (
         <Text style={styles.warning}>
-          Your Punch Out is saved on this phone and will be sent when you are online.
+          {online ? "Your Punch Out is saved on this phone. The server has not confirmed it yet; pull down to try again."
+            : "Your Punch Out is saved on this phone and will be sent when you are online."}
         </Text>
       ) : null}
       {offlineLine(online, data.can_check_out, route === "on") ? (
