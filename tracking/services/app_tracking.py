@@ -102,13 +102,19 @@ def offline_checkout_shift(employee, at):
     return None
 
 
-def already_checked_out(employee, at):
-    """Was this punch out received before, its answer lost on the way back?"""
+def earlier_checkout(employee, at):
+    """Was this punch out received before, its answer lost on the way back? The
+    record that has it and the time saved there, or None."""
     near = (at - CLOCK_SKEW, at + CLOCK_SKEW)
-    return (
-        EmployeeGpsAttendance.objects.filter(employee=employee, check_out_at__range=near).exists()
-        or EmployeeGpsAttendance.objects.filter(employee=employee, breaks__out_at__range=near).exists()
-    )
+    records = EmployeeGpsAttendance.objects.filter(employee=employee)
+    record = records.filter(check_out_at__range=near).first()
+    if record:
+        return record, record.check_out_at
+    # Since punched in again: that punch out is now where a break began.
+    record = records.filter(breaks__out_at__range=near).first()
+    if record:
+        return record, record.breaks.filter(out_at__range=near).first().out_at
+    return None
 
 
 def must_punch_in_on_phone(employee):
@@ -142,6 +148,9 @@ def status(employee):
         "reason": reason,
         "since": shift.intervals()[-1][0].isoformat() if shift else None,
         "interval_seconds": INTERVAL_SECONDS,
+        # Pilot: off unless HR ticked this very person.
+        "auto_sync": allowed and AppTrackingSettings.get_solo()
+        .auto_sync_employees.filter(pk=employee.pk).exists(),
     }
 
 

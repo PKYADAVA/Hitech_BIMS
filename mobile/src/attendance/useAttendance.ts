@@ -28,6 +28,13 @@ export function useOnline(): boolean {
   return online;
 }
 
+/** What the Home card says while a Punch Out is saved on the phone and the server has not confirmed it. */
+export function waitingLine(online: boolean): string {
+  return online
+    ? "Waiting for the server to confirm. Open My Attendance and pull down to try again."
+    : "Waiting to send: connect to the internet";
+}
+
 /** What to say about being offline during a shift; empty when there is nothing to say. */
 export function offlineLine(online: boolean, onShift: boolean, recording: boolean): string {
   if (online || !onShift) return "";

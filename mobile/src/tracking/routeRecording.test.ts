@@ -50,7 +50,20 @@ const refresh = async (user: string) => {
 const server = (status: object) => get.mockResolvedValue({
   data: { data: { track: true, selected: true, since: new Date().toISOString(), interval_seconds: 30, ...status } },
 });
-const accepts = (track = true) => post.mockResolvedValue({ data: { data: { track } } });
+/** The server's answer for an upload it took, in its own envelope. */
+const ok = (body: { points: unknown[]; events: unknown[] }, track = true) => ({
+  status: 200,
+  data: {
+    success: true,
+    data: {
+      accepted: body.points.length, duplicates: 0,
+      rejected: { mock: 0, accuracy: 0, invalid: 0, outside_shift: 0 }, track,
+      ...(body.events.length
+        ? { events: { accepted: body.events.length, rejected: { invalid: 0, outside_shift: 0 } } } : {}),
+    },
+  },
+});
+const accepts = (track = true) => post.mockImplementation(async (_url, body) => ok(body, track));
 const offline = () => post.mockRejectedValue({ message: "Network Error" });
 
 let clock = 0;
@@ -431,8 +444,8 @@ describe("a nudge from the service, with no new position", () => {
     await addToQueue(all);
     post.mockClear();
     post
-      .mockResolvedValueOnce({ data: { data: { track: true } } })
-      .mockResolvedValueOnce({ data: { data: { track: true } } })
+      .mockImplementationOnce(async (_url, body) => ok(body))
+      .mockImplementationOnce(async (_url, body) => ok(body))
       .mockRejectedValue({ status: 503, code: "server_error" });
     await nudge();
     expect(await waiting()).toBe(600); // two batches were acknowledged, the rest kept
@@ -460,7 +473,7 @@ describe("a nudge from the service, with no new position", () => {
     const third = ping();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(post).toHaveBeenCalledTimes(1); // still the one request
-    release({ data: { data: { track: true } } });
+    release(ok(post.mock.calls[0][1]));
     accepts();
     await Promise.all([first, second, third]);
     // The ten went out once; the new position went out after, and nothing twice.

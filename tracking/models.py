@@ -1149,6 +1149,11 @@ class AppTrackingSettings(models.Model):
         help_text="Employees who must punch in before they can use BIMS "
                   "(whether or not their route is recorded).",
     )
+    auto_sync_employees = models.ManyToManyField(
+        Employee, blank=True, related_name="+",
+        help_text="Pilot: recorded employees whose phone also sends waiting points "
+                  "by itself when the network comes back.",
+    )
     modified_by = models.ForeignKey(
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )

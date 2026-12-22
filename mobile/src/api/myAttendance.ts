@@ -84,14 +84,24 @@ export async function fetchMyAttendance() {
  * signal is held on the phone, and it says when it was made
  * (attendance/pendingPunch.ts).
  */
-export async function punch(event: PunchEvent, { photo, ...fields }: Punch) {
+export async function punch(event: PunchEvent, fields: Punch) {
+  return (await postPunch(event, fields)).data.data;
+}
+
+/** The whole answer, for a caller that has to check it (attendance/pendingPunch.ts). */
+export async function postPunch(event: PunchEvent, { photo, ...fields }: Punch, ref?: string) {
   const form = new FormData();
   Object.entries(fields).forEach(([name, value]) => form.append(name, value));
   if (photo) await appendImage(form, "photo", photo);
-  const resp = await http.post<Envelope<{ message: string; time: string; date: string }>>(
+  return http.post<Envelope<{ message: string; time: string; date: string }>>(
     `/hr/my-attendance/${event}`, form,
-    { headers: { "Content-Type": Platform.OS === "web" ? undefined : "multipart/form-data" } });
-  return resp.data.data;
+    {
+      headers: {
+        "Content-Type": Platform.OS === "web" ? undefined : "multipart/form-data",
+        // The server performs a request of one name once (api/middleware.py).
+        ...(ref ? { "Idempotency-Key": ref } : {}),
+      },
+    });
 }
 
 /** "I am still working": the automatic Punch Out starts counting again. */

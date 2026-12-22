@@ -20,6 +20,7 @@ import { saveOffline } from "@/offline/save";
 import { insertEntry, listEntries, summarise } from "@/offline/queue";
 import { writeThrough } from "@/net/writeThrough";
 import { RootNavigator } from "@/navigation/RootNavigator";
+import { startAutoSync } from "@/tracking/autoSync";
 import { RouteRecorder } from "@/tracking/RouteRecorder";
 import { registerForPush } from "@/push";
 import { queryClient } from "@/query/queryClient";
@@ -31,6 +32,10 @@ import { ThemeProvider } from "@/theme";
 // Persist the React Query cache to disk so lists/details show last-known data
 // offline (read cache). Cursor/page feeds restore instantly on next launch.
 const persister = createAsyncStoragePersister({ storage: AsyncStorage });
+
+// Here, not in a screen: it must also be listening once the screens are gone,
+// and when Android starts the app only to deliver a location.
+startAutoSync();
 
 /**
  * App root: hydrate persisted tokens + local settings once on mount, then render

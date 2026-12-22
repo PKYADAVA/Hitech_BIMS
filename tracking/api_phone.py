@@ -32,7 +32,9 @@ class AppTrackingStatusView(V1ViewMixin, APIView):
     permission_classes = [IsAuthenticated, OwnAttendancePermission]
 
     def get(self, request):
-        return Response(app_tracking.status(getattr(request.user, "employee", None)))
+        state = app_tracking.status(getattr(request.user, "employee", None))
+        # Whose answer this is: the phone syncs by itself only for that login.
+        return Response({**state, "user": str(request.user.pk)})
 
     def post(self, request):
         body = request.data if isinstance(request.data, dict) else {}

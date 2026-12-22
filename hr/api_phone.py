@@ -127,6 +127,27 @@ class MyAttendancePunchView(V1ViewMixin, APIView):
         else:
             response = web._self_attendance_punch(django_request, event)
         payload = json.loads(response.content or b"{}")
+        # As IdempotencyMiddleware reads it.
+        ref = request.META.get("HTTP_IDEMPOTENCY_KEY", "").strip()[:100]
         if response.status_code >= 400:
+            if event == "check_out":
+                # The phone drops a punch out it kept only on a refusal that is
+                # certainly ours and about the request it made.
+                self.refusal = {"user": str(request.user.pk), "punch_ref": ref,
+                                "place_refused": getattr(response, "place_refused", False)}
             raise ValidationError(payload.get("error") or "Could not record your attendance.")
+        punched_out = getattr(response, "punch_out", None)
+        if punched_out:
+            # The phone deletes the punch out it kept only when the reply names
+            # the person, the record and the request it made.
+            record, at = punched_out
+            payload.update(
+                user=str(request.user.pk), employee_id=record.employee_id, attendance_id=record.pk,
+                check_out_at=timezone.localtime(at).isoformat(), punch_ref=ref)
         return Response(payload)
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        refusal = getattr(self, "refusal", None)
+        if refusal and response.status_code == 400:
+            response.data = {**response.data, **refusal}
+        return super().finalize_response(request, response, *args, **kwargs)
