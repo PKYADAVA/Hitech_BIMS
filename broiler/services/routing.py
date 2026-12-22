@@ -21,6 +21,15 @@ Configuration, all through the environment (see settings.ROUTING):
     ROUTING_API_KEY       the provider's key, where one is needed
     ROUTING_BASE_URL      override for a self-hosted OSRM/ORS
     ROUTING_TIMEOUT       seconds, default 20
+    ROUTING_DAILY_LIMIT   calls (table cells count one each) a day; 0, no limit
+    ROUTING_CACHE_SECONDS how long an identical question is not asked again
+    ROUTING_ALLOW_PUBLIC_SERVICE
+                          False refuses the OSRM project's public demo server
+
+See broiler/ROUTING_PROVIDER.md before pointing production at a provider.
+
+No error raised here carries the request's address: it holds the API key and
+the coordinates, and errors are logged.
 
 ``osrm`` needs no key and is the default, pointed at the public demo server.
 That server is rate-limited and explicitly not for production use — for real
@@ -35,6 +44,8 @@ from dataclasses import dataclass, field
 
 from django.conf import settings
 from django.core.cache import cache
+from django.db.models import F
+from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +58,61 @@ CACHE_SECONDS = 60 * 60
 
 class RoutingError(Exception):
     """The provider could not answer. Carries a sentence fit to show a user."""
+
+
+class RoutingQuotaError(RoutingError):
+    """The day's allowance, or the provider's own, is used up."""
+
+
+#: The host of the OSRM project's demo server: for development and testing.
+PUBLIC_OSRM_HOST = "router.project-osrm.org"
+#: How long to leave a provider alone after it says it has had enough.
+COOL_OFF_SECONDS = 60
+
+
+def _conf():
+    return getattr(settings, "ROUTING", {}) or {}
+
+
+def is_public_service(conf=None):
+    """Whether these settings send requests to a public demo server."""
+    conf = _conf() if conf is None else conf
+    name = (conf.get("PROVIDER") or "osrm").strip().lower()
+    base = (conf.get("BASE_URL") or "").strip().lower()
+    return name == "osrm" and (not base or PUBLIC_OSRM_HOST in base)
+
+
+def spend(provider, units=1):
+    """Count a call against the day's limit, before it is made.
+
+    The count is a database row, so every server process shares it, and the
+    conditional update cannot be passed by two requests at once.
+    """
+    if cache.get(f"routing:cooling:{provider}"):
+        raise RoutingQuotaError("The routing service asked us to wait. Try again shortly.")
+    limit = int(_conf().get("DAILY_LIMIT") or 0)
+    if limit <= 0:
+        return
+    from broiler.models import RoutingUsage
+
+    today = timezone.localdate()
+    RoutingUsage.objects.get_or_create(day=today, provider=provider)
+    taken = RoutingUsage.objects.filter(
+        day=today, provider=provider, units__lte=limit - units).update(units=F("units") + units)
+    if not taken:
+        raise RoutingQuotaError("Today's routing allowance is used up.")
+
+
+def _over_quota(provider):
+    cache.set(f"routing:cooling:{provider}", 1, COOL_OFF_SECONDS)
+    return RoutingQuotaError("The routing service's usage limit has been reached.")
+
+
+def _decoded(response):
+    try:
+        return response.json()
+    except ValueError:
+        raise RoutingError("The routing service sent an unreadable reply.") from None
 
 
 @dataclass
@@ -71,6 +137,12 @@ class RouteResult:
     geometry: object = None
     provider: str = ""
     basis: str = "road"
+    #: The main roads taken, where the provider names them.
+    summary: str = ""
+    #: When the figures were worked out, which a cached answer keeps.
+    calculated_at: str = ""
+    #: None of the providers here is asked for live traffic.
+    traffic: str = "none"
 
     @property
     def distance_km(self) -> float:
@@ -98,6 +170,15 @@ def haversine_km(a, b) -> float:
     return round(2 * radius * math.asin(math.sqrt(h)), 3)
 
 
+def _cells(raw, divisor, places):
+    """A provider's table in our units, keeping "no road" as None rather than 0."""
+    out = []
+    for row in raw or []:
+        values = [None if v is None else round(v / divisor, places) for v in row]
+        out.append(values if places else [None if v is None else int(v) for v in values])
+    return out
+
+
 class BaseProvider:
     """What every provider has to be able to do.
 
@@ -108,8 +189,25 @@ class BaseProvider:
 
     name = "base"
     basis = "road"
+    #: The route choices this provider can really honour. A screen offers these
+    #: and no others.
+    preferences = ("fastest",)
+    #: The most origins and destinations one ``table`` call may carry between
+    #: them, and the most cells.
+    table_points = 100
+    table_cells = 2500
 
     def route(self, points, mode="distance"):
+        raise NotImplementedError
+
+    def route_with(self, points, preference="fastest"):
+        """``route`` honouring one of :attr:`preferences`."""
+        if preference not in self.preferences:
+            raise RoutingError(f"This routing provider cannot do {preference!r}.")
+        return self.route(points)
+
+    def table(self, origins, destinations):
+        """``(km, minutes)``, each ``[origin][destination]``, None where there is no road."""
         raise NotImplementedError
 
     def matrix(self, points, mode="distance"):
@@ -130,6 +228,7 @@ class StraightLineProvider(BaseProvider):
 
     name = "straight"
     basis = "straight"
+    preferences = ()
     ROAD_FACTOR = 1.2
     AVERAGE_KMPH = 40.0
 
@@ -143,6 +242,14 @@ class StraightLineProvider(BaseProvider):
                            geometry={"type": "points",
                                      "coordinates": [[p[0], p[1]] for p in points]},
                            provider=self.name, basis=self.basis)
+
+    def route_with(self, points, preference="fastest"):
+        return self.route(points)
+
+    def table(self, origins, destinations):
+        legs = [[self._leg(a, b) for b in destinations] for a in origins]
+        return ([[leg.distance_km for leg in row] for row in legs],
+                [[leg.minutes for leg in row] for row in legs])
 
     def matrix(self, points, mode="distance"):
         return [[self._leg(a, b).distance_km if mode == "distance"
@@ -170,17 +277,20 @@ class OSRMProvider(BaseProvider):
         # Indian Ocean.
         return ";".join(f"{float(p[1])},{float(p[0])}" for p in points)
 
-    def _get(self, url, params):
+    def _get(self, url, params, units=1):
         import requests
 
+        spend(self.name, units)
         try:
             response = requests.get(url, params=params, timeout=self.timeout)
-        except requests.RequestException as exc:
-            raise RoutingError("The routing service could not be reached.") from exc
+        except requests.RequestException:
+            raise RoutingError("The routing service could not be reached.") from None
+        if response.status_code == 429:
+            raise _over_quota(self.name)
         if response.status_code != 200:
             raise RoutingError(
                 f"The routing service refused the request ({response.status_code}).")
-        data = response.json()
+        data = _decoded(response)
         if data.get("code") != "Ok":
             raise RoutingError(data.get("message")
                                or "The routing service could not build a route.")
@@ -202,11 +312,39 @@ class OSRMProvider(BaseProvider):
     def matrix(self, points, mode="distance"):
         annotation = "duration" if mode == "time" else "distance"
         data = self._get(f"{self.base_url}/table/v1/driving/{self._coords(points)}",
-                         {"annotations": annotation})
+                         {"annotations": annotation}, units=len(points) ** 2)
         raw = data.get("distances" if annotation == "distance" else "durations") or []
         if annotation == "distance":
             return [[round((v or 0) / 1000.0, 3) for v in row] for row in raw]
         return [[int(round((v or 0) / 60.0)) for v in row] for row in raw]
+
+    def route_with(self, points, preference="fastest"):
+        if preference not in self.preferences:
+            raise RoutingError(f"This routing provider cannot do {preference!r}.")
+        data = self._get(f"{self.base_url}/route/v1/driving/{self._coords(points)}",
+                         {"overview": "full", "geometries": "polyline", "steps": "true"})
+        route = data["routes"][0]
+        legs = [Leg(distance_km=round(leg["distance"] / 1000.0, 2),
+                    minutes=int(round(leg["duration"] / 60.0)))
+                for leg in route.get("legs", [])]
+        return RouteResult(
+            legs=legs, order=list(range(len(points))),
+            geometry={"type": "polyline", "encoded": route.get("geometry")},
+            provider=self.name, basis=self.basis,
+            summary="; ".join(leg["summary"] for leg in route.get("legs", [])
+                              if leg.get("summary")))
+
+    def table(self, origins, destinations):
+        points = list(origins) + list(destinations)
+        first = len(origins)
+        data = self._get(
+            f"{self.base_url}/table/v1/driving/{self._coords(points)}",
+            {"annotations": "distance,duration",
+             "sources": ";".join(str(i) for i in range(first)),
+             "destinations": ";".join(str(i) for i in range(first, len(points)))},
+            units=len(origins) * len(destinations))
+        return (_cells(data.get("distances"), 1000.0, 3),
+                _cells(data.get("durations"), 60.0, 0))
 
     def trip(self, points, mode="distance", roundtrip=True):
         """OSRM's own travelling-salesman endpoint.
@@ -216,6 +354,11 @@ class OSRMProvider(BaseProvider):
         pinned to the first point: the day starts at the office, not wherever
         the solver finds convenient.
         """
+        if not roundtrip:
+            # OSRM can only do a one-way trip by pinning the last point as the
+            # end, which here is just whichever farm was ticked last. Refused,
+            # so the order is worked out over the distance matrix instead.
+            raise RoutingError("A one-way order is worked out from the distance table.")
         data = self._get(f"{self.base_url}/trip/v1/driving/{self._coords(points)}",
                          {"source": "first", "roundtrip": "true" if roundtrip else "false",
                           "destination": "last" if not roundtrip else None,
@@ -242,32 +385,58 @@ class OpenRouteServiceProvider(BaseProvider):
     """openrouteservice.org — needs ROUTING_API_KEY; generous free tier."""
 
     name = "openrouteservice"
+    preferences = ("fastest", "shortest", "avoid_tolls", "avoid_highways")
 
     def __init__(self, api_key, base_url=None, timeout=20):
         self.api_key = api_key
         self.base_url = (base_url or "https://api.openrouteservice.org").rstrip("/")
         self.timeout = timeout
 
-    def _post(self, path, payload):
+    def _post(self, path, payload, units=1):
         import requests
 
+        spend(self.name, units)
         try:
             response = requests.post(
                 f"{self.base_url}{path}", json=payload, timeout=self.timeout,
                 headers={"Authorization": self.api_key,
                          "Content-Type": "application/json"})
-        except requests.RequestException as exc:
-            raise RoutingError("The routing service could not be reached.") from exc
+        except requests.RequestException:
+            raise RoutingError("The routing service could not be reached.") from None
         if response.status_code == 401:
             raise RoutingError("The routing service rejected the API key.")
+        if response.status_code == 429:
+            raise _over_quota(self.name)
         if response.status_code != 200:
             raise RoutingError(
                 f"The routing service refused the request ({response.status_code}).")
-        return response.json()
+        return _decoded(response)
 
-    def route(self, points, mode="distance"):
+    def route_with(self, points, preference="fastest"):
+        options = {"fastest": {},
+                   "shortest": {"preference": "shortest"},
+                   "avoid_tolls": {"options": {"avoid_features": ["tollways"]}},
+                   "avoid_highways": {"options": {"avoid_features": ["highways"]}}}
+        if preference not in options:
+            raise RoutingError(f"This routing provider cannot do {preference!r}.")
+        return self.route(points, extra=options[preference])
+
+    def table(self, origins, destinations):
+        points = list(origins) + list(destinations)
+        first = len(origins)
+        data = self._post("/v2/matrix/driving-car",
+                          {"locations": [[float(p[1]), float(p[0])] for p in points],
+                           "sources": list(range(first)),
+                           "destinations": list(range(first, len(points))),
+                           "metrics": ["distance", "duration"], "units": "km"},
+                          units=len(origins) * len(destinations))
+        return (_cells(data.get("distances"), 1.0, 3),
+                _cells(data.get("durations"), 60.0, 0))
+
+    def route(self, points, mode="distance", extra=None):
         data = self._post("/v2/directions/driving-car/geojson",
-                          {"coordinates": [[float(p[1]), float(p[0])] for p in points]})
+                          {"coordinates": [[float(p[1]), float(p[0])] for p in points],
+                           **(extra or {})})
         feature = data["features"][0]
         segments = feature["properties"].get("segments", [])
         legs = [Leg(distance_km=round(s["distance"] / 1000.0, 2),
@@ -281,7 +450,8 @@ class OpenRouteServiceProvider(BaseProvider):
         metric = "duration" if mode == "time" else "distance"
         data = self._post("/v2/matrix/driving-car",
                           {"locations": [[float(p[1]), float(p[0])] for p in points],
-                           "metrics": [metric], "units": "km"})
+                           "metrics": [metric], "units": "km"},
+                          units=len(points) ** 2)
         raw = data.get("distances" if metric == "distance" else "durations") or []
         if metric == "distance":
             return [[round(v or 0, 3) for v in row] for row in raw]
@@ -296,23 +466,31 @@ class GoogleProvider(BaseProvider):
     """
 
     name = "google"
+    preferences = ("fastest", "avoid_tolls", "avoid_highways")
+    table_points = 26
+    table_cells = 100
 
     def __init__(self, api_key, base_url=None, timeout=20):
         self.api_key = api_key
         self.base_url = (base_url or "https://maps.googleapis.com/maps/api").rstrip("/")
         self.timeout = timeout
 
-    def _get(self, path, params):
+    def _get(self, path, params, units=1):
         import requests
 
+        spend(self.name, units)
         params = {**params, "key": self.api_key}
         try:
             response = requests.get(f"{self.base_url}{path}", params=params,
                                     timeout=self.timeout)
-        except requests.RequestException as exc:
-            raise RoutingError("The routing service could not be reached.") from exc
-        data = response.json() if response.content else {}
+        except requests.RequestException:
+            raise RoutingError("The routing service could not be reached.") from None
+        if response.status_code == 429:
+            raise _over_quota(self.name)
+        data = _decoded(response) if response.content else {}
         status = data.get("status")
+        if status in ("OVER_QUERY_LIMIT", "OVER_DAILY_LIMIT"):
+            raise _over_quota(self.name)
         if status == "REQUEST_DENIED":
             raise RoutingError("The routing service rejected the API key.")
         if status not in ("OK", "ZERO_RESULTS"):
@@ -324,10 +502,32 @@ class GoogleProvider(BaseProvider):
     def _point(p):
         return f"{float(p[0])},{float(p[1])}"
 
-    def route(self, points, mode="distance"):
+    def route_with(self, points, preference="fastest"):
+        avoid = {"fastest": None, "avoid_tolls": "tolls", "avoid_highways": "highways"}
+        if preference not in avoid:
+            raise RoutingError(f"This routing provider cannot do {preference!r}.")
+        return self.route(points, avoid=avoid[preference])
+
+    def table(self, origins, destinations):
+        data = self._get("/distancematrix/json",
+                         {"origins": "|".join(self._point(p) for p in origins),
+                          "destinations": "|".join(self._point(p) for p in destinations)},
+                         units=len(origins) * len(destinations))
+        km, minutes = [], []
+        for row in data.get("rows", []):
+            cells = [e if e.get("status") == "OK" else None for e in row.get("elements", [])]
+            km.append([None if e is None else round(e["distance"]["value"] / 1000.0, 3)
+                       for e in cells])
+            minutes.append([None if e is None else int(round(e["duration"]["value"] / 60.0))
+                            for e in cells])
+        return km, minutes
+
+    def route(self, points, mode="distance", avoid=None):
         waypoints = points[1:-1]
         params = {"origin": self._point(points[0]),
                   "destination": self._point(points[-1])}
+        if avoid:
+            params["avoid"] = avoid
         if waypoints:
             params["waypoints"] = "|".join(self._point(p) for p in waypoints)
         data = self._get("/directions/json", params)
@@ -340,23 +540,26 @@ class GoogleProvider(BaseProvider):
         return RouteResult(legs=legs, order=list(range(len(points))),
                            geometry={"type": "polyline",
                                      "encoded": routes[0]["overview_polyline"]["points"]},
-                           provider=self.name, basis=self.basis)
+                           provider=self.name, basis=self.basis,
+                           summary=routes[0].get("summary") or "")
 
     def matrix(self, points, mode="distance"):
-        joined = "|".join(self._point(p) for p in points)
-        data = self._get("/distancematrix/json",
-                         {"origins": joined, "destinations": joined})
+        # One request takes 25 origins, 25 destinations and 100 cells, so the
+        # square is asked for in pieces.
+        wide = min(25, len(points))
+        deep = max(1, 100 // wide)
         out = []
-        for row in data.get("rows", []):
-            cells = []
-            for element in row.get("elements", []):
-                if element.get("status") != "OK":
-                    cells.append(0)
-                elif mode == "time":
-                    cells.append(int(round(element["duration"]["value"] / 60.0)))
-                else:
-                    cells.append(round(element["distance"]["value"] / 1000.0, 3))
-            out.append(cells)
+        for top in range(0, len(points), deep):
+            rows = points[top:top + deep]
+            joined = [[] for _ in rows]
+            for left in range(0, len(points), wide):
+                km, minutes = self.table(rows, points[left:left + wide])
+                part = minutes if mode == "time" else km
+                if len(part) != len(rows):
+                    raise RoutingError("The routing service sent an incomplete table.")
+                for i, values in enumerate(part):
+                    joined[i] += [0 if v is None else v for v in values]
+            out += joined
         return out
 
 
@@ -385,6 +588,10 @@ def get_provider(name=None):
     base = conf.get("BASE_URL") or None
     if name == "straight":
         return StraightLineProvider()
+    if (not conf.get("ALLOW_PUBLIC_SERVICE", True)
+            and is_public_service({**conf, "PROVIDER": name})):
+        raise RoutingError("The public routing service is switched off on this server. "
+                           "Set ROUTING_PROVIDER and its key.")
     if name == "osrm":
         return OSRMProvider(base_url=base, timeout=timeout)
     if not key:
@@ -419,7 +626,8 @@ class RouteService:
         pins = "|".join(f"{float(p[0]):.5f},{float(p[1]):.5f}" for p in points)
         import hashlib
 
-        digest = hashlib.sha1(f"{kind}:{mode}:{extra}:{pins}".encode()).hexdigest()
+        name = _conf().get("PROVIDER") or "osrm"
+        digest = hashlib.sha1(f"{name}:{kind}:{mode}:{extra}:{pins}".encode()).hexdigest()
         return f"routing:{digest}"
 
     # ---- the interface ------------------------------------------------------
@@ -435,29 +643,38 @@ class RouteService:
         if len(points) < 2:
             raise RoutingError("A route needs at least a start and one stop.")
         limit = int((getattr(settings, "ROUTING", {}) or {}).get("MAX_WAYPOINTS") or 25)
-        if len(points) > limit:
+        # The drive back to the start is not another stop.
+        stops = len(points) - (1 if len(points) > 2 and points[-1] == points[0] else 0)
+        if stops > limit:
             raise RoutingError(
                 f"A route can take {limit} stops at a time; this one has "
-                f"{len(points)}. Plan it as two rounds.")
+                f"{stops}. Plan it as two rounds.")
 
         key = self._cache_key("route", points, mode, f"{optimise}:{roundtrip}")
         hit = cache.get(key)
         if hit is not None:
             return hit
 
+        keep = True
         try:
             result = (self._optimised(points, mode, roundtrip) if optimise
                       else self.provider.route(points, mode))
-        except RoutingError:
+        except (RoutingError, KeyError, IndexError, ValueError) as exc:
             if not self.allow_fallback:
-                raise
+                if isinstance(exc, RoutingError):
+                    raise
+                raise RoutingError("The routing service sent an unreadable reply.") from None
             # Estimated, and labelled as such all the way up to the screen.
             logger.warning("routing provider failed; falling back to straight line",
                            exc_info=True)
             fallback = StraightLineProvider()
             result = (self._optimised(points, mode, roundtrip, provider=fallback)
                       if optimise else fallback.route(points, mode))
-        cache.set(key, result, CACHE_SECONDS)
+            # Not kept: the next ask should try the roads again.
+            keep = False
+        result.calculated_at = timezone.now().isoformat()
+        if keep:
+            cache.set(key, result, int(_conf().get("CACHE_SECONDS") or CACHE_SECONDS))
         return result
 
     # ---- ordering -----------------------------------------------------------

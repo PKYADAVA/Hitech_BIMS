@@ -360,10 +360,10 @@ class DashboardPanelsView(V1ViewMixin, APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        from .services.dashboard_widgets import dashboard_panels
+        from .services.dashboard_widgets import SERVER_PANELS, dashboard_panels
 
         panels = dashboard_panels(request.user)
-        cards = [v for k, v in panels.items() if k not in ("quick_actions", "field_team")]
+        cards = [v for k, v in panels.items() if k not in SERVER_PANELS]
         return Response({"panels": panels, "widgets_order": min(cards) if cards else 99})
 
 

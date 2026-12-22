@@ -1516,6 +1516,9 @@ EXTRA_PANELS = [
       "daily_entry_list", "medicine_entry_list", "bird_sale_list",
       "bird_sale_receipt_list"),
      "fa-solid fa-bolt", "gs-purple"),
+    # A quick "how far is that farm" without opening the finder.
+    ("farm_distance", "Farm Distance Finder", ("farm_distance_finder",),
+     "fa-solid fa-location-dot", "gs-purple"),
     ("field_team", "Field Team — Live", ("tracking_dashboard",),
      "fa-solid fa-location-dot", "gs-cyan"),
     # No tab gate: alerts are addressed to a person, not granted by a module.
@@ -1544,6 +1547,7 @@ DEFAULT_PANEL_ORDER = (
     # under three rows of totals is a list nobody scrolls to.
     "action_required",
     "alerts_widget",
+    "farm_distance",
     # Live Flock, Daily Entries and Age wise Available Birds share a row: they
     # are the same question in three parts — what is on the farms, whether it
     # reported today, and when it goes out.
@@ -1560,6 +1564,10 @@ DEFAULT_PANEL_ORDER = (
     "duplicates",
     "field_team",
 )
+
+#: Blocks drawn by home.html itself rather than in the data-card grid, so their
+#: positions say nothing about where that grid sits.
+SERVER_PANELS = ("quick_actions", "field_team", "farm_distance")
 
 
 def all_panels():

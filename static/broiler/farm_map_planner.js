@@ -49,6 +49,10 @@ window.FarmMapPlanner = (function () {
 
   // ---- small helpers ------------------------------------------------------
 
+  // The saved route being edited (?edit=<id>), or null when planning a new one.
+  var editing = null;
+  var distanceAsk = 0;
+
   function el(id) { return document.getElementById(id); }
 
   function setSaveEnabled(on) {
@@ -119,7 +123,8 @@ window.FarmMapPlanner = (function () {
 
   function pin(colour, label) {
     var text = (label === undefined || label === "") ? ""
-      : '<text x="14" y="17" text-anchor="middle" fill="#fff" font-size="8" font-weight="700" font-family="sans-serif">' + label + '</text>';
+      : '<circle cx="14" cy="14" r="9.5" fill="#fff"/>' +
+        '<text x="14" y="18.5" text-anchor="middle" fill="' + colour + '" font-size="13" font-weight="700" font-family="sans-serif">' + label + '</text>';
     var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="24" viewBox="0 0 28 36">' +
       '<path d="M14 0C6.27 0 0 6.27 0 14c0 10.5 14 22 14 22s14-11.5 14-22C28 6.27 21.73 0 14 0z" fill="' + colour + '"/>' +
       '<circle cx="14" cy="14" r="5" fill="#fff"/>' +
@@ -152,25 +157,35 @@ window.FarmMapPlanner = (function () {
     var bounds = [];
     farms.forEach(function (farm) {
       var stop = plan ? planStopFor(farm.id) : null;
+      // A farm on the route wears the route pin's colour, so tag and pin agree.
+      var colour = stop ? "#2563eb" : selected.has(farm.id) ? "#16a34a" : markerColour(farm);
       var marker = L.marker([farm.latitude, farm.longitude], {
-        icon: pin(selected.has(farm.id) ? "#16a34a" : markerColour(farm),
-                  stop ? stop.sequence : "")
+        icon: pin(colour, stop ? stop.sequence : ""),
+        title: farm.name
       });
-      marker.bindPopup(popupShell(farm), { minWidth: 250 });
+      // Never taller than the map: past that it scrolls inside itself.
+      marker.bindPopup(popupShell(farm), {
+        minWidth: 250,
+        maxHeight: Math.max(160, map.getSize().y - 90),
+        autoPanPadding: [20, 20]
+      });
       marker.on("popupopen", function () { fillPopup(farm, marker); });
       marker.addTo(markerLayer);
       // The name sits beside the pin permanently rather than on hover: a
       // planner is read to decide which farm to send somebody to, and a map of
       // anonymous dots cannot answer that.
-      L.marker([farm.latitude, farm.longitude], {
-        icon: L.divIcon({ className: "", html: '<span class="fmp-label">' +
-                          esc(farm.name) + "</span>",
-                          iconSize: [0, 0], iconAnchor: [-12, 8] }),
-        interactive: false
+      MapTags.marker([farm.latitude, farm.longitude], {
+        id: farm.id, name: farm.name, colour: colour,
+        detail: distanceText(farm.id), rank: selected.has(farm.id) ? 2 : 1
       }).addTo(labelLayer);
       bounds.push([farm.latitude, farm.longitude]);
     });
     if (bounds.length && !plan) map.fitBounds(bounds, { padding: [30, 30] });
+    MapTags.refresh(map);
+  }
+
+  function distanceText(farmId) {
+    return farmDistances[farmId] != null ? km(farmDistances[farmId]) : "";
   }
 
   function planStopFor(farmId) {
@@ -200,6 +215,16 @@ window.FarmMapPlanner = (function () {
       "</div></div>";
   }
 
+  /* The flock arrives after the popup has opened and been panned into view, and
+     makes it taller. Handing the filled markup back to Leaflet measures it
+     again and moves the map so all of it shows. */
+  function refit(marker) {
+    var popup = marker.getPopup();
+    var node = popup.getElement();
+    var body = node && node.querySelector(".fmp-popup");
+    if (body && popup.isOpen()) popup.setContent(body.outerHTML);
+  }
+
   function fillPopup(farm, marker) {
     var url = window.FMP_URLS.batch.replace(/0\/batch\/$/, farm.id + "/batch/");
     fetch(url, { credentials: "same-origin" })
@@ -213,6 +238,7 @@ window.FarmMapPlanner = (function () {
           box.innerHTML = "No active flock." +
             (data.last_visit ? "<br><b>Last visit:</b> " +
              esc(new Date(data.last_visit).toLocaleDateString()) : "");
+          refit(marker);
           return;
         }
         box.innerHTML = data.batches.map(function (b) {
@@ -228,6 +254,7 @@ window.FarmMapPlanner = (function () {
         }).join("") +
         (data.last_visit ? '<div class="mt-1"><b>Last visit:</b> ' +
           esc(new Date(data.last_visit).toLocaleDateString()) + "</div>" : "");
+        refit(marker);
       })
       .catch(function () {
         var node = marker.getPopup().getElement();
@@ -249,9 +276,15 @@ window.FarmMapPlanner = (function () {
     var previous = null;
     plan.stops.forEach(function (stop) {
       if (stop.latitude === null || stop.longitude === null) return;
-      L.marker([stop.latitude, stop.longitude], {
-        icon: pin(stop.kind === "farm" ? "#2563eb" : "#16a34a", stop.sequence)
-      }).bindTooltip(stop.label, { direction: "top" }).addTo(routeLayer);
+      // A round trip ends where it began: one pin there, still numbered as the start.
+      var first = plan.stops[0];
+      var backAtStart = stop !== first && stop.kind !== "farm" &&
+        stop.latitude === first.latitude && stop.longitude === first.longitude;
+      if (!backAtStart) {
+        L.marker([stop.latitude, stop.longitude], {
+          icon: pin(stop.kind === "farm" ? "#2563eb" : "#16a34a", stop.sequence)
+        }).bindTooltip(stop.label, { direction: "top" }).addTo(routeLayer);
+      }
       // The leg distance written on the leg, halfway along it. The panel says
       // the same numbers, but a distance beside the road it belongs to is the
       // thing somebody actually reads off a map.
@@ -266,6 +299,7 @@ window.FarmMapPlanner = (function () {
       }
       previous = [stop.latitude, stop.longitude];
     });
+    MapTags.refresh(map);
   }
 
   function decodeGeometry(geometry) {
@@ -333,7 +367,7 @@ window.FarmMapPlanner = (function () {
         '<span class="small"><span class="fw-semibold">' + esc(f.name) + "</span>" +
         '<span class="d-block text-muted">' + esc(f.code) + " · " + esc(f.supervisor || "—") + "</span></span>" +
         (f.priority !== "normal"
-          ? '<span class="badge ms-auto fmp-badge-' + esc(f.priority) + '">' + esc(f.priority) + "</span>"
+          ? '<span class="badge ms-auto badge-priority-' + esc(f.priority) + '">' + esc(f.priority) + "</span>"
           : "") +
         "</label>";
     }).join("");
@@ -367,14 +401,30 @@ window.FarmMapPlanner = (function () {
       line("fa-route", "Route Mode", esc(modeLabel())) +
       line("fa-satellite-dish", "Measured By",
            esc(plan.basis === "road" ? plan.provider + " (road)" : "straight line")) +
+      (plan.calculated_at
+        ? line("fa-clock-rotate-left", "Calculated At",
+               esc(new Date(plan.calculated_at).toLocaleString()))
+        : "") +
+      line("fa-traffic-light", "Live Traffic",
+           plan.traffic && plan.traffic !== "none" ? esc(plan.traffic) : "Not included") +
       "</div>";
-    var order = '<div class="fw-semibold small mt-2 mb-1">Visit Order (Best Sequence)</div>' +
+    var order = '<div class="fw-semibold small mt-2 mb-1">Visit Order (' +
+      (plan.arranged ? "as you arranged it" : "suggested by the planner") + ")</div>" +
+      '<div class="text-muted small mb-1">Drag a farm, or use the arrows, to change the order.</div>' +
       plan.stops.map(function (s) {
-        return '<div class="fmp-seq ' + (s.kind === "farm" ? "" : "is-" + s.kind) + '">' +
+        var move = s.kind !== "farm" ? "" :
+          '<span class="ms-2 text-nowrap">' +
+          '<button type="button" class="btn btn-sm btn-link p-0" data-move="-1" data-farm="' + s.farm_id + '" title="Visit earlier"><i class="fas fa-arrow-up"></i></button> ' +
+          '<button type="button" class="btn btn-sm btn-link p-0" data-move="1" data-farm="' + s.farm_id + '" title="Visit later"><i class="fas fa-arrow-down"></i></button> ' +
+          '<button type="button" class="btn btn-sm btn-link p-0 text-danger" data-move="0" data-farm="' + s.farm_id + '" title="Remove this stop"><i class="fas fa-xmark"></i></button></span>';
+        return '<div class="fmp-seq ' + (s.kind === "farm" ? "" : "is-" + s.kind) + '"' +
+          (s.kind === "farm" ? ' draggable="true" data-stop="' + s.farm_id + '"' : "") + ">" +
           '<span class="no">' + s.sequence + "</span>" +
           '<span class="nm">' + esc(s.label) +
           (s.kind === "start" ? " (Start)" : s.kind === "end" ? " (End)" : "") + "</span>" +
-          '<span class="km">' + (s.leg_distance_km ? km(s.leg_distance_km) : "—") + "</span>" +
+          '<span class="km">' + (s.leg_distance_km ? km(s.leg_distance_km) : "—") +
+          (s.leg_minutes ? '<span class="d-block text-muted fw-normal">' + hhmm(s.leg_minutes) + "</span>" : "") +
+          "</span>" + move +
           "</div>";
       }).join("");
     var share = '<div class="d-flex gap-2 mt-3 pt-2 border-top">' +
@@ -384,6 +434,8 @@ window.FarmMapPlanner = (function () {
         '<i class="fas fa-map-location-dot me-1"></i>Navigate</button>' +
       '<button class="btn btn-sm btn-outline-secondary flex-fill" data-share="copy" title="Copy route text">' +
         '<i class="fas fa-copy me-1"></i>Copy</button>' +
+      '<button class="btn btn-sm btn-outline-secondary flex-fill" data-share="csv" title="Download the route plan">' +
+        '<i class="fas fa-download me-1"></i>CSV</button>' +
       "</div>";
     box.innerHTML = estimate + notes + head + order + share;
   }
@@ -428,7 +480,7 @@ window.FarmMapPlanner = (function () {
       return "<tr>" +
         '<td class="text-center">' +
           (stop ? '<span class="badge bg-primary">' + stop.sequence + "</span>"
-                : '<i class="fas fa-house text-muted"></i>') + "</td>" +
+                : '<span class="text-muted">—</span>') + "</td>" +
         "<td>" + esc(f.code) + "</td><td>" + esc(f.name) + "</td>" +
         "<td>" + esc(f.branch || "—") + "</td><td>" + esc(f.supervisor || "—") + "</td>" +
         "<td>" + esc(f.batch_code || "—") +
@@ -600,7 +652,9 @@ window.FarmMapPlanner = (function () {
       label.textContent = point.label;
       label.className = "badge bg-dark";
       hint.textContent = !startPoint ? "(branch office)"
-        : startPoint.source === "gps" ? "(this device's location)" : "(set on the map)";
+        : startPoint.source === "gps" ? "(this device's location)"
+        : startPoint.source === "handover" ? "(from Farm Distance Finder)"
+        : startPoint.source === "saved" ? "(saved with the route)" : "(set on the map)";
     } else {
       label.textContent = "not set";
       label.className = "badge bg-danger";
@@ -647,7 +701,7 @@ window.FarmMapPlanner = (function () {
       .catch(function () { notify("Could not load the farms for this map.", "danger"); });
   }
 
-  function calculate() {
+  function calculate(keepOrder) {
     if (!selected.size) {
       notify("Select at least one farm before calculating a route.", "warning");
       return;
@@ -656,14 +710,15 @@ window.FarmMapPlanner = (function () {
     var button = el("fmp-calculate");
     button.disabled = true;
     button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Calculating…';
-    fetch(window.FMP_URLS.calculate, {
+    return fetch(window.FMP_URLS.calculate, {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
       body: JSON.stringify(Object.assign({
         farm_ids: Array.from(selected),
         branch: el("f-branch").value,
         mode: el("f-mode").value,
-        roundtrip: true
+        roundtrip: el("fmp-roundtrip").checked,
+        keep_order: keepOrder === true
       }, startPoint ? {
         start_label: startPoint.label,
         start_latitude: startPoint.latitude,
@@ -675,6 +730,7 @@ window.FarmMapPlanner = (function () {
         return;
       }
       plan = result.data;
+      plan.arranged = keepOrder === true;
       setSaveEnabled(true);
       if (plan.estimated) {
         notify("Routing service unavailable — showing straight-line estimates.", "warning");
@@ -690,24 +746,79 @@ window.FarmMapPlanner = (function () {
 
   function save() {
     if (!plan) return;
-    fetch(window.FMP_URLS.save, {
+    var body = {
+      plan: plan,
+      branch: el("f-branch").value,
+      supervisor: el("f-supervisor").value,
+      mode: el("f-mode").value,
+      date: window.FMP_TODAY,
+      roundtrip: el("fmp-roundtrip").checked
+    };
+    if (editing) {
+      // The filters are for choosing farms; "All" must not strip the route of
+      // the branch and supervisor it was saved under.
+      body.branch = body.branch || editing.branch_id;
+      body.supervisor = body.supervisor || editing.supervisor_id;
+      body.name = el("fmp-edit-name").value;
+      body.date = el("fmp-edit-date").value;
+      body.version = editing.version;
+    }
+    var button = el("fmp-save");
+    button.disabled = true;
+    fetch(editing ? window.FMP_URLS.update : window.FMP_URLS.save, {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
-      body: JSON.stringify({
-        plan: plan,
-        branch: el("f-branch").value,
-        supervisor: el("f-supervisor").value,
-        mode: el("f-mode").value,
-        date: window.FMP_TODAY,
-        roundtrip: true
-      })
+      body: JSON.stringify(body)
     }).then(readJson).then(function (result) {
+      button.disabled = !plan;
       if (!result.ok) {
         notify(esc(result.data.error || "The route could not be saved."), "danger");
         return;
       }
-      notify("Route <b>" + esc(result.data.route_no) + "</b> saved.", "success");
-    }).catch(function () { notify("The route could not be saved.", "danger"); });
+      var told = "Route <b>" + esc(result.data.route_no) + "</b> " +
+        (editing ? "updated" : "saved") + " — " + km(result.data.distance_km) + ".";
+      if (editing) {
+        editing.version = result.data.version;
+        told += ' <a class="alert-link" href="' + window.FMP_URLS.history +
+                '">Back to Route History</a>';
+      }
+      notify(told, "success");
+    }).catch(function () {
+      button.disabled = !plan;
+      notify("The route could not be saved.", "danger");
+    });
+  }
+
+  // ---- editing a saved route ------------------------------------------------
+
+  function readEditing() {
+    var node = el("fmp-edit");
+    return node ? JSON.parse(node.textContent) : null;
+  }
+
+  /* Before the farms load: the round's own start, mode and return leg. */
+  function prepareEditing() {
+    el("f-mode").value = editing.mode;
+    el("fmp-roundtrip").checked = editing.roundtrip;
+    if (editing.start) {
+      startPoint = { label: editing.start.label, source: "saved",
+                     latitude: editing.start.latitude, longitude: editing.start.longitude };
+    }
+  }
+
+  /* After they load: tick its farms in their saved order and measure it. */
+  function openForEditing() {
+    var visible = new Set(farms.map(function (f) { return f.id; }));
+    var kept = editing.farm_ids.filter(function (id) { return visible.has(id); });
+    selected = new Set(kept);
+    page = 1;
+    renderAll();
+    if (kept.length) calculate(true);
+    var gone = editing.farm_ids.length - kept.length;
+    if (gone) {
+      notify(gone + " farm(s) on this route are no longer on the map (no GPS position " +
+             "or no longer available). Applying changes will remove them.", "warning");
+    }
   }
 
   // ---- templates -----------------------------------------------------------
@@ -765,7 +876,7 @@ window.FarmMapPlanner = (function () {
       supervisor: el("f-supervisor").value,
       mode: el("f-mode").value,
       date: window.FMP_TODAY,
-      roundtrip: true
+      roundtrip: el("fmp-roundtrip").checked
     };
     fetch(window.FMP_URLS.saveTemplate, {
       method: "POST", credentials: "same-origin",
@@ -845,22 +956,86 @@ window.FarmMapPlanner = (function () {
 
   // ---- farm distances from start -------------------------------------------
 
+  /* Road distance from the start to each farm. Resolves true once they are in. */
   function fetchDistances() {
     var sp = currentStart();
-    if (!sp) { farmDistances = {}; distBasis = ""; return; }
+    var asked = ++distanceAsk;
+    if (!sp) { farmDistances = {}; distBasis = ""; return Promise.resolve(false); }
     var params = new URLSearchParams({
       lat: sp.latitude, lng: sp.longitude,
       branch: el("f-branch").value,
       supervisor: el("f-supervisor").value
     });
-    fetch(window.FMP_URLS.distances + "?" + params.toString(), { credentials: "same-origin" })
+    return fetch(window.FMP_URLS.distances + "?" + params.toString(), { credentials: "same-origin" })
       .then(readJson)
       .then(function (result) {
-        if (!result.ok) return;
+        // An answer for a start point that has since moved is dropped.
+        if (!result.ok || asked !== distanceAsk) return false;
         farmDistances = result.data.distances || {};
         distBasis = result.data.basis || "";
         renderTable();
+        Array.prototype.forEach.call(el("fmp-map").querySelectorAll(".map-tag"), function (tag) {
+          tag.querySelector(".map-tag-detail").textContent = distanceText(tag.dataset.farm);
+        });
+        MapTags.refresh(map);
+        return true;
+      })
+      .catch(function () { return false; });
+  }
+
+  // ---- farms within a distance of the start --------------------------------
+
+  function suggestByDistance() {
+    var start = currentStart();
+    if (!start) {
+      notify("Set a start point first: choose a branch, use your location, or set it on the map.", "warning");
+      return;
+    }
+    var min = Number(el("fmp-min-km").value || 0);
+    var max = Number(el("fmp-max-km").value);
+    if (!el("fmp-max-km").value || !(max > 0) || !(min >= 0) || max < min) {
+      notify("Enter how far, in km, one way from the start. The nearest distance is optional but cannot be more than the farthest.", "warning");
+      return;
+    }
+    clearNotice();
+    var button = el("fmp-by-distance");
+    button.disabled = true;
+    function done() { button.disabled = false; }
+
+    fetchDistances().then(function (ok) {
+      if (!ok) { notify("The distances could not be worked out. Try again.", "danger"); return null; }
+      var measured = farms.filter(function (f) { return farmDistances[f.id] != null; })
+        .sort(function (a, b) { return farmDistances[a.id] - farmDistances[b.id]; });
+      var near = measured.filter(function (f) {
+        return farmDistances[f.id] >= min && farmDistances[f.id] <= max;
       });
+      if (!near.length) {
+        notify("No farm is " + min + " to " + max + " km one way from " + esc(start.label) + "." +
+               (measured.length ? " The nearest is " + esc(measured[0].name) + " at " +
+                km(farmDistances[measured[0].id]) + "." : ""), "warning");
+        return null;
+      }
+      var limit = window.FMP_MAX_STOPS || 25;
+      var chosen = near.slice(0, limit);
+      selected = new Set(chosen.map(function (f) { return f.id; }));
+      plan = null; page = 1;
+      setSaveEnabled(false);
+      renderAll();
+      return calculate(false).then(function () {
+        if (!plan) return;
+        var one = chosen.length === 1;
+        var trip = el("fmp-roundtrip").checked
+          ? "a round trip back to the start" : "one way, ending at the last farm";
+        notify("<b>" + chosen.length + (one ? " farm</b> is " : " farms</b> are ") + min + " to " +
+          max + " km from " + esc(start.label) + " (one way, by road). The route is drawn: <b>" +
+          km(plan.distance_km) + "</b> as " + trip + ". Untick any farm you do not want." +
+          (near.length > chosen.length
+            ? " Only the nearest " + limit + " of " + near.length + " are on it: a round takes " +
+              limit + " stops." : "") +
+          (plan.estimated || distBasis === "straight" ? " Distances are straight-line estimates." : ""),
+          "info");
+      });
+    }).then(done, done);
   }
 
   // ---- auto-suggest -------------------------------------------------------
@@ -922,6 +1097,71 @@ window.FarmMapPlanner = (function () {
     return "https://www.google.com/maps/dir/" + parts.join("/");
   }
 
+  // ---- arranging the stops by hand -----------------------------------------
+
+  function farmOrder() {
+    return plan.stops.filter(function (s) { return s.kind === "farm"; })
+      .map(function (s) { return s.farm_id; });
+  }
+
+  /* `selected` is a Set, which keeps the order it was filled in, and the server
+     measures the farms in the order sent. So rearranging is refilling it. */
+  function arrange(ids) {
+    selected = new Set(ids);
+    if (!ids.length) { plan = null; setSaveEnabled(false); renderAll(); return; }
+    renderPicker(); renderCounts();
+    calculate(true);
+  }
+
+  function moveStop(farmId, step) {
+    if (!plan) return;
+    var ids = farmOrder(), at = ids.indexOf(farmId);
+    if (at < 0) return;
+    if (step === 0) ids.splice(at, 1);
+    else {
+      var to = at + step;
+      if (to < 0 || to >= ids.length) return;
+      ids.splice(to, 0, ids.splice(at, 1)[0]);
+    }
+    arrange(ids);
+  }
+
+  function downloadPlan() {
+    function cell(v) {
+      var text = String(v === null || v === undefined ? "" : v);
+      // A name starting with = + - @ would otherwise run as a formula.
+      if (/^[=+\-@]/.test(text)) text = "'" + text;
+      return '"' + text.replace(/"/g, '""') + '"';
+    }
+    var rows = [["Stop", "Name", "Leg distance (km)", "Leg time (min)", "Total distance (km)", "Total time (min)"]]
+      .concat(plan.stops.map(function (s) {
+        return [s.sequence, s.label, s.leg_distance_km, s.leg_minutes,
+                s.cumulative_distance_km, s.cumulative_minutes];
+      }));
+    rows.push([plan.estimated ? "STRAIGHT-LINE ESTIMATE, not road distance" : "Road distances"]);
+    var blob = new Blob(["\ufeff" + rows.map(function (r) { return r.map(cell).join(","); }).join("\r\n")],
+                        { type: "text/csv;charset=utf-8" });
+    var link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "route-plan.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(function () { URL.revokeObjectURL(link.href); }, 5000);
+  }
+
+  /* The Farm Distance Finder hands over a pickup point and farms in the
+     address: ?start_lat=&start_lng=&start_label=&farms=1,2,3 */
+  function takeHandOver() {
+    var params = new URLSearchParams(window.location.search);
+    var lat = parseFloat(params.get("start_lat")), lng = parseFloat(params.get("start_lng"));
+    if (!isNaN(lat) && !isNaN(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+      startPoint = { label: (params.get("start_label") || "Pickup point").slice(0, 150),
+                     source: "handover", latitude: lat, longitude: lng };
+    }
+    return (params.get("farms") || "").split(",").map(Number).filter(Boolean);
+  }
+
   function shareRoute(method) {
     var url = buildGoogleMapsUrl();
     if (!url) {
@@ -946,6 +1186,8 @@ window.FarmMapPlanner = (function () {
       } else {
         notify("Clipboard not available — open the link directly.", "warning");
       }
+    } else if (method === "csv") {
+      downloadPlan();
     } else {
       window.open(url, "_blank");
     }
@@ -976,6 +1218,7 @@ window.FarmMapPlanner = (function () {
     markerLayer = L.layerGroup().addTo(map);
     routeLayer = L.layerGroup().addTo(map);
     labelLayer = L.layerGroup().addTo(map);
+    MapTags.watch(map);
 
     ["f-branch", "f-supervisor", "f-status", "f-batch", "f-priority"].forEach(function (id) {
       el(id).addEventListener("change", function () {
@@ -1027,6 +1270,7 @@ window.FarmMapPlanner = (function () {
     }
     el("fmp-show-labels").addEventListener("change", function () {
       if (this.checked) { labelLayer.addTo(map); } else { map.removeLayer(labelLayer); }
+      MapTags.refresh(map);
     });
     el("fmp-fullscreen").addEventListener("click", function () {
       var node = el("fmp-map");
@@ -1041,11 +1285,46 @@ window.FarmMapPlanner = (function () {
     });
 
     el("fmp-refresh").addEventListener("click", load);
-    el("fmp-calculate").addEventListener("click", calculate);
+    el("fmp-calculate").addEventListener("click", function () { calculate(false); });
+    el("fmp-roundtrip").addEventListener("change", function () {
+      plan = null; setSaveEnabled(false); renderSummary(); renderTable(); renderCounts(); drawRoute();
+    });
+    var summary = el("fmp-summary"), dragged = null;
+    summary.addEventListener("click", function (e) {
+      var button = e.target.closest("[data-move]");
+      if (button) moveStop(Number(button.dataset.farm), Number(button.dataset.move));
+    });
+    summary.addEventListener("dragstart", function (e) {
+      var row = e.target.closest("[data-stop]");
+      if (!row) return;
+      dragged = Number(row.dataset.stop);
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", String(dragged));
+    });
+    summary.addEventListener("dragover", function (e) {
+      if (dragged !== null && e.target.closest("[data-stop]")) e.preventDefault();
+    });
+    summary.addEventListener("drop", function (e) {
+      var row = e.target.closest("[data-stop]");
+      if (!row || dragged === null) return;
+      e.preventDefault();
+      var ids = farmOrder(), from = ids.indexOf(dragged), to = ids.indexOf(Number(row.dataset.stop));
+      dragged = null;
+      if (from < 0 || to < 0 || from === to) return;
+      ids.splice(to, 0, ids.splice(from, 1)[0]);
+      arrange(ids);
+    });
+    summary.addEventListener("dragend", function () { dragged = null; });
     el("fmp-save").addEventListener("click", save);
     el("fmp-save-template").addEventListener("click", saveAsTemplate);
     el("fmp-live-overlay").addEventListener("click", toggleLiveOverlay);
     el("fmp-auto-suggest").addEventListener("click", autoSuggest);
+    el("fmp-by-distance").addEventListener("click", suggestByDistance);
+    ["fmp-min-km", "fmp-max-km"].forEach(function (id) {
+      el(id).addEventListener("keydown", function (e) {
+        if (e.key === "Enter") suggestByDistance();
+      });
+    });
     el("f-template").addEventListener("change", function () {
       if (this.value) loadTemplate(this.value);
       this.value = "";
@@ -1099,8 +1378,18 @@ window.FarmMapPlanner = (function () {
     });
 
     narrowSupervisors();
+    editing = readEditing();
+    var handed = editing ? [] : takeHandOver();
+    if (editing) prepareEditing();
     renderStart();
-    load();
+    load().then(function () {
+      if (editing) { openForEditing(); return; }
+      if (!handed.length) return;
+      var visible = new Set(farms.map(function (f) { return f.id; }));
+      selected = new Set(handed.filter(function (id) { return visible.has(id); }));
+      renderAll();
+      notify(selected.size + " farm(s) brought over from Farm Distance Finder. Press <b>Calculate Route</b> to plan.", "info");
+    });
   }
 
   /* Branch → Supervisor, the ERP's own hierarchy: choosing a branch must not

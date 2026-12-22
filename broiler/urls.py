@@ -3,6 +3,7 @@ from django.urls import path
 from . import views
 from . import geofence_views
 from . import views_route_planner as route_planner
+from . import views_farm_distance as farm_distance
 from . import views_gc_payment as gc_payment
 from . import views_farmer_ledger as farmer_ledger
 from . import lifting_web
@@ -180,6 +181,31 @@ urlpatterns = [
     # The page, then the endpoints it talks to. Kept together and named for
     # what they answer rather than for their verbs, matching the rest of this
     # file.
+    # Tools & Utilities > Farm Distance Finder
+    path('farm-distance-finder/', farm_distance.farm_distance_finder,
+         name='farm_distance_finder'),
+    path('farm-distance-finder/farms/', farm_distance.farm_distance_farms,
+         name='farm_distance_farms'),
+    path('farm-distance-finder/search/', farm_distance.farm_distance_search,
+         name='farm_distance_search'),
+    path('farm-distance-finder/reverse/', farm_distance.farm_distance_reverse,
+         name='farm_distance_reverse'),
+    path('farm-distance-finder/calculate/', farm_distance.farm_distance_calculate,
+         name='farm_distance_calculate'),
+    path('farm-distance-finder/compare/', farm_distance.farm_distance_compare,
+         name='farm_distance_compare'),
+    path('farm-distance-finder/matrix/', farm_distance.farm_distance_matrix,
+         name='farm_distance_matrix'),
+    path('farm-distance-finder/export/', farm_distance.farm_distance_export,
+         name='farm_distance_export'),
+    path('farm-distance-finder/points/', farm_distance.farm_distance_point_list,
+         name='farm_distance_point_list'),
+    path('farm-distance-finder/points/add/', farm_distance.farm_distance_point_create,
+         name='farm_distance_point_create'),
+    path('farm-distance-finder/points/<int:point_id>/edit/', farm_distance.farm_distance_point_edit,
+         name='farm_distance_point_edit'),
+    path('farm-distance-finder/points/<int:point_id>/delete/', farm_distance.farm_distance_point_delete,
+         name='farm_distance_point_delete'),
     path('farm-map-planner/', route_planner.farm_map_planner,
          name='farm_map_planner'),
     path('farm-map-planner/data/', route_planner.farm_map_data,
@@ -203,6 +229,10 @@ urlpatterns = [
          name='route_check_in'),
     path('farm-routes/<int:route_id>/check-out/', route_planner.route_check_out,
          name='route_check_out'),
+    path('farm-routes/<int:route_id>/update/', route_planner.route_update,
+         name='route_update'),
+    path('farm-routes/<int:route_id>/delete/', route_planner.route_delete,
+         name='route_delete'),
     path('farm-routes/<int:route_id>/duplicate/', route_planner.route_duplicate,
          name='route_duplicate'),
     path('farm-routes/<int:route_id>/recalculate/', route_planner.route_recalculate,

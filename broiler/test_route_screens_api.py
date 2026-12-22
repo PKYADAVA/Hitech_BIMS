@@ -97,7 +97,8 @@ class RouteScreensApiTests(TestCase):
 
     def test_a_viewer_is_told_what_they_may_do(self):
         data = self.person({"route_history": {}}).get(HISTORY).json()["data"]
-        self.assertEqual(data["can"], {"duplicate": False, "recalculate": False, "start": True})
+        self.assertEqual(data["can"], {"duplicate": False, "recalculate": False, "edit": False,
+                                       "delete": False, "start": True})
 
     def test_reports_offer_the_picker_until_one_is_asked_for(self):
         data = self.admin().get(REPORTS).json()["data"]

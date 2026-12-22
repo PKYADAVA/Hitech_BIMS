@@ -4,6 +4,7 @@
 
 {% block css %}
 <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
+<link rel="stylesheet" href="{% static 'broiler/map_tags.css' %}?v=20261222">
 <style>
   /* The map is the page, so it gets the height. The panels beside it scroll
      within their own column rather than pushing it off the screen. */
@@ -54,9 +55,12 @@
 
   /* A farm's name always beside its pin, and the leg distance written on the
      leg — the two things a route is actually read for. */
-  .fmp-label { background:#fff; border:1px solid #cbd5e1; border-radius:.35rem;
-               padding:.05rem .35rem; font-size:.72rem; font-weight:600;
-               white-space:nowrap; box-shadow:0 1px 2px rgba(0,0,0,.12); }
+  .fmp-cell-range { flex:2 1 340px; }
+  .fmp-chip .fmp-range { display:flex; align-items:center; gap:.35rem; flex-wrap:wrap; }
+  .fmp-chip .fmp-range input { border:0; border-bottom:1px solid #cbd5e1; border-radius:0; padding:0 .1rem;
+                               height:auto; width:3rem; font-weight:600; font-size:.85rem;
+                               box-shadow:none !important; background:transparent; text-align:center; }
+  .fmp-chip .fmp-range .sep { color:#64748b; font-size:.85rem; }
   .fmp-leg { background:#2563eb; color:#fff; border-radius:.35rem;
              padding:.02rem .3rem; font-size:.68rem; font-weight:600;
              white-space:nowrap; }
@@ -91,6 +95,34 @@ The page posts with fetch, so it needs the CSRF cookie issued. Without a token
 tag anywhere Django never sets it and every calculate comes back a 403 of HTML.
 {% endcomment %}
 {% csrf_token %}
+
+{% if edit_refusal %}
+<div class="alert alert-warning" role="alert">{{ edit_refusal }}
+  <a href="{% url 'route_history' %}" class="alert-link">Back to Route History</a></div>
+{% endif %}
+{% if editing %}
+<div class="alert alert-info d-flex flex-wrap gap-2 align-items-end" id="fmp-edit-bar">
+  <div class="me-auto">
+    <b>Editing route {{ editing.route_no }}</b>
+    <div class="small">Change the farms, their order or the start point, then press
+      Apply Changes. Distances are measured again when you do.{% if editing.branch %}
+      Branch: {{ editing.branch }}.{% endif %}{% if editing.supervisor %}
+      Supervisor: {{ editing.supervisor }}.{% endif %}</div>
+  </div>
+  <div>
+    <label class="form-label small mb-0" for="fmp-edit-name">Route name</label>
+    <input type="text" class="form-control form-control-sm" id="fmp-edit-name"
+           maxlength="150" value="{{ editing.name }}">
+  </div>
+  <div>
+    <label class="form-label small mb-0" for="fmp-edit-date">Date</label>
+    <input type="date" class="form-control form-control-sm" id="fmp-edit-date"
+           value="{{ editing.date }}">
+  </div>
+  <a class="btn btn-sm btn-outline-secondary" href="{% url 'route_history' %}">Cancel</a>
+</div>
+{{ editing|json_script:"fmp-edit" }}
+{% endif %}
 
 <!-- Filters --------------------------------------------------------------->
 {% comment %}
@@ -164,7 +196,21 @@ overridden by d-lg-block and the row is simply always there.
           <option value="">— Load Template —</option>
         </select></span></div>
   </div>
-  <div class="d-flex gap-2 align-items-center">
+  <div class="fmp-cell fmp-cell-range">
+    <div class="fmp-chip" title="Road distance from the start point to each farm, one way. A round trip is about double.">
+      <span class="ic"><i class="fas fa-ruler-horizontal"></i></span>
+      <span class="bd"><label for="fmp-max-km">Farms within, one way from start, in km</label>
+        <span class="fmp-range">
+          <input type="number" id="fmp-min-km" min="0" step="any" placeholder="0" aria-label="Nearest, in km">
+          <span class="sep">to</span>
+          <input type="number" id="fmp-max-km" min="0" step="any" placeholder="25" aria-label="Farthest, in km">
+          <button type="button" class="btn btn-sm btn-primary ms-auto text-nowrap" id="fmp-by-distance">
+            <i class="fas fa-wand-magic-sparkles"></i> Suggest Route</button>
+        </span></span></div>
+  </div>
+  <div class="d-flex flex-wrap gap-2 align-items-center">
+    <label class="form-check small mb-0 text-nowrap">
+      <input class="form-check-input" type="checkbox" id="fmp-roundtrip" checked> Return to start</label>
     <button class="btn btn-outline-warning text-nowrap" id="fmp-auto-suggest"
             title="Auto-select farms that need a visit most urgently">
       <i class="fas fa-wand-magic-sparkles"></i> Auto-Suggest</button>
@@ -312,8 +358,8 @@ overridden by d-lg-block and the row is simply always there.
       </div>
       <div class="card-footer p-2 d-flex gap-2">
         <button class="btn btn-success flex-fill" id="fmp-save" disabled>
-          <i class="fas fa-floppy-disk"></i> Save Route</button>
-        <button class="btn btn-outline-secondary" id="fmp-save-template" disabled
+          {% if editing %}<i class="fas fa-check"></i> Apply Changes{% else %}<i class="fas fa-floppy-disk"></i> Save Route{% endif %}</button>
+        <button class="btn btn-outline-secondary{% if editing %} d-none{% endif %}" id="fmp-save-template" disabled
                 title="Save this route as a reusable template">
           <i class="fas fa-bookmark"></i></button>
       </div>
@@ -372,13 +418,15 @@ overridden by d-lg-block and the row is simply always there.
 
 {% block js %}
 <script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
-<script src="{% static 'broiler/farm_map_planner.js' %}"></script>
+<script src="{% static 'broiler/map_tags.js' %}?v=20261222"></script>
+<script src="{% static 'broiler/farm_map_planner.js' %}?v=20261222"></script>
 <script>
   window.FMP_URLS = {
     data: "{% url 'farm_map_data' %}",
     batch: "{% url 'farm_map_batch' 0 %}",
     calculate: "{% url 'farm_route_calculate' %}",
     save: "{% url 'farm_route_save' %}",
+    update: "{% if editing %}{% url 'route_update' editing.id %}{% endif %}",
     capture: "{% url 'farm_location_capture_add' %}",
     farm: "{% url 'branch_farm' %}",
     history: "{% url 'route_history' %}",
@@ -389,6 +437,7 @@ overridden by d-lg-block and the row is simply always there.
     autoSuggest: "{% url 'auto_suggest_farms' %}",
     distances: "{% url 'farm_distances_from_start' %}"
   };
+  window.FMP_MAX_STOPS = {{ max_stops }};
   window.FMP_TODAY = "{{ today|date:'Y-m-d' }}";
   window.FMP_BRANCH_POINTS = {{ branch_points_json|safe }};
   document.addEventListener('DOMContentLoaded', function () { FarmMapPlanner.init(); });

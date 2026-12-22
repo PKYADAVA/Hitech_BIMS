@@ -15,7 +15,7 @@ from decimal import Decimal
 
 from django.db import transaction
 
-from broiler.services.routing import RouteService, RoutingError
+from broiler.services.routing import RouteService, RoutingError, StraightLineProvider
 
 #: How much longer a round may get before a priority farm's promotion stops
 #: being worth it. Priority routing is a trade, not an override: a critical
@@ -179,7 +179,7 @@ def order_by_priority(farms, order, matrix, allowance=PRIORITY_DETOUR_ALLOWANCE,
 
 
 def plan_route(*, start, farms, mode="distance", roundtrip=True, end=None,
-               service=None):
+               service=None, keep_order=False):
     """Work out the round: which order, how far, how long.
 
     ``start``/``end`` are ``(label, lat, lng)``. ``farms`` are BroilerFarm rows
@@ -202,13 +202,20 @@ def plan_route(*, start, farms, mode="distance", roundtrip=True, end=None,
         points.append(end_point)
 
     routing_mode = "time" if mode == "time" else "distance"
-    optimise = True
-    result = service.calculate(points, mode=routing_mode, optimise=optimise,
-                               roundtrip=roundtrip and end_point is None)
-
-    order = [i for i in result.order] or list(range(len(points)))
+    if keep_order:
+        # The user's own sequence: measured as given, nothing moved.
+        order = list(range(len(points)))
+        if roundtrip and end_point is None:
+            order.append(0)
+        result = service.calculate([points[i] for i in order], mode=routing_mode,
+                                   optimise=False)
+        result.order = order
+    else:
+        result = service.calculate(points, mode=routing_mode, optimise=True,
+                                   roundtrip=roundtrip and end_point is None)
+        order = [i for i in result.order] or list(range(len(points)))
     notes = []
-    if mode in ("priority", "supervisor"):
+    if mode in ("priority", "supervisor") and not keep_order:
         # Two ways of being urgent, one promotion algorithm. "Priority" reads
         # the flag somebody set on the farm; "Supervisor Daily Route" reads the
         # visit register instead — how long it has actually been since anybody
@@ -226,7 +233,13 @@ def plan_route(*, start, farms, mode="distance", roundtrip=True, end=None,
                 from django.utils import timezone
                 return f"last visited {(timezone.localdate() - when).days} days ago"
 
-        matrix = service.provider.matrix(points, routing_mode)
+        try:
+            matrix = service.provider.matrix(points, routing_mode)
+        except (RoutingError, KeyError, IndexError, ValueError):
+            if not service.allow_fallback:
+                raise
+            # Only the order comes from this; the kilometres are measured below.
+            matrix = StraightLineProvider().matrix(points, routing_mode)
         # Strip a trailing return-to-start before reordering, then put it back:
         # the office at the end is not a stop to be promoted.
         closing = order[-1] if roundtrip and order and order[-1] == 0 else None
@@ -315,9 +328,52 @@ def _describe(result, order, start, farms, end, roundtrip, notes):
         "provider": result.provider,
         "basis": result.basis,
         "estimated": result.basis != "road",
+        "calculated_at": result.calculated_at,
+        "traffic": result.traffic,
         "priority_notes": notes,
         "farm_count": sum(1 for s in stops if s["kind"] == "farm"),
     }
+
+
+def plan_fields(plan, *, mode="distance", start=None, end=None, roundtrip=True):
+    """What a calculated round says about a FarmRoute."""
+    from broiler.models import FarmRoute
+
+    start, end = start or ("", None, None), end or ("", None, None)
+    return {
+        "start_label": start[0] or "",
+        "start_latitude": start[1],
+        "start_longitude": start[2],
+        "end_label": end[0] or "",
+        "end_latitude": end[1],
+        "end_longitude": end[2],
+        "returns_to_start": bool(roundtrip),
+        "mode": mode,
+        "distance_basis": (FarmRoute.BASIS_ROAD if plan.get("basis") == "road"
+                           else FarmRoute.BASIS_STRAIGHT),
+        "provider": plan.get("provider") or "",
+        "planned_distance_km": Decimal(str(plan.get("distance_km") or 0)),
+        "planned_minutes": int(plan.get("minutes") or 0),
+        "geometry": plan.get("geometry"),
+    }
+
+
+def stop_rows(route, plan):
+    """The unsaved FarmRouteStop rows of a calculated round."""
+    from broiler.models import FarmRouteStop
+
+    return [
+        FarmRouteStop(
+            route=route, sequence=s["sequence"], kind=s["kind"],
+            farm_id=s["farm_id"], label=s["label"],
+            latitude=s["latitude"], longitude=s["longitude"],
+            leg_distance_km=Decimal(str(s["leg_distance_km"])),
+            leg_minutes=s["leg_minutes"],
+            cumulative_distance_km=Decimal(str(s["cumulative_distance_km"])),
+            cumulative_minutes=s["cumulative_minutes"],
+            priority=s.get("priority") or "",
+        ) for s in plan["stops"]
+    ]
 
 
 @transaction.atomic
@@ -336,33 +392,9 @@ def save_route(plan, *, name="", date=None, branch=None, supervisor=None,
         date=date,
         branch=branch,
         supervisor=supervisor,
-        start_label=(start or ("", None, None))[0] or "",
-        start_latitude=(start or ("", None, None))[1],
-        start_longitude=(start or ("", None, None))[2],
-        end_label=(end or ("", None, None))[0] or "",
-        end_latitude=(end or ("", None, None))[1],
-        end_longitude=(end or ("", None, None))[2],
-        returns_to_start=bool(roundtrip),
-        mode=mode,
         status=status or FarmRoute.STATUS_PLANNED,
-        distance_basis=(FarmRoute.BASIS_ROAD if plan.get("basis") == "road"
-                        else FarmRoute.BASIS_STRAIGHT),
-        provider=plan.get("provider") or "",
-        planned_distance_km=Decimal(str(plan.get("distance_km") or 0)),
-        planned_minutes=int(plan.get("minutes") or 0),
-        geometry=plan.get("geometry"),
         created_by=created_by,
+        **plan_fields(plan, mode=mode, start=start, end=end, roundtrip=roundtrip),
     )
-    FarmRouteStop.objects.bulk_create([
-        FarmRouteStop(
-            route=route, sequence=s["sequence"], kind=s["kind"],
-            farm_id=s["farm_id"], label=s["label"],
-            latitude=s["latitude"], longitude=s["longitude"],
-            leg_distance_km=Decimal(str(s["leg_distance_km"])),
-            leg_minutes=s["leg_minutes"],
-            cumulative_distance_km=Decimal(str(s["cumulative_distance_km"])),
-            cumulative_minutes=s["cumulative_minutes"],
-            priority=s.get("priority") or "",
-        ) for s in plan["stops"]
-    ])
+    FarmRouteStop.objects.bulk_create(stop_rows(route, plan))
     return route

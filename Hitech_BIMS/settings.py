@@ -443,6 +443,28 @@ ROUTING = {
     # showing the planner as broken. Turn it off where a wrong number is worse
     # than no number.
     "ALLOW_STRAIGHT_LINE_FALLBACK": env_bool("ROUTING_ALLOW_STRAIGHT_FALLBACK", True),
+    # Calls a day, a table counting one for each cell. 0 is no limit.
+    "DAILY_LIMIT": int(os.getenv("ROUTING_DAILY_LIMIT", "0")),
+    "CACHE_SECONDS": int(os.getenv("ROUTING_CACHE_SECONDS", "3600")),
+    # The OSRM project's public server is for development and testing. Set this
+    # False in production once a provider is configured; until then False leaves
+    # only labelled straight-line estimates. See broiler/ROUTING_PROVIDER.md.
+    "ALLOW_PUBLIC_SERVICE": env_bool("ROUTING_ALLOW_PUBLIC_SERVICE", True),
+}
+
+# Address search and reverse geocoding for the Farm Distance Finder, read only
+# by broiler.services.geocoding.
+#   nominatim  no key. The public server is for light use (one request a
+#              second, no search-as-you-type); self-host or use google beyond that.
+#   google     needs GEOCODING_API_KEY, used server-side only.
+#   off        no address search; points are picked on the map.
+GEOCODING = {
+    "PROVIDER": os.getenv("GEOCODING_PROVIDER", "nominatim"),
+    "API_KEY": os.getenv("GEOCODING_API_KEY", ""),
+    "BASE_URL": os.getenv("GEOCODING_BASE_URL", ""),
+    "COUNTRY": os.getenv("GEOCODING_COUNTRY", "in"),
+    "USER_AGENT": os.getenv("GEOCODING_USER_AGENT", "erp-farm-distance/1.0"),
+    "TIMEOUT": int(os.getenv("GEOCODING_TIMEOUT", "10")),
 }
 
 # ---------------------------------------------------------------------------
@@ -801,6 +823,8 @@ ALERT_SETTINGS = {
         "tracking.SyncLock",
         "tracking.TrackingLog",
         "tracking.AppPhoneStatus",
+        # A running count of routing calls, not anybody's record.
+        "broiler.RoutingUsage",
     ] + env_list("ALERTS_IGNORE_MODELS"),
     # Field-level noise dropped across all models (merged with the built-in
     # defaults). last_synced_at/last_sync_status bump on every provider sync;

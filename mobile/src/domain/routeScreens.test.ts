@@ -1,5 +1,6 @@
 import {
-  bucketBars, dailyBars, distanceText, rowPairs, setFilters, statusTone, supervisorsOf, weekdayBars,
+  bucketBars, dailyBars, distanceText, dropItem, editProblem, moveItem, rowPairs, setFilters, statusTone,
+  supervisorsOf, weekdayBars,
 } from "./routeScreens";
 
 describe("Route History and Route & Visit Reports rules", () => {
@@ -50,5 +51,27 @@ describe("Route History and Route & Visit Reports rules", () => {
     expect(bucketBars({ "0-10": 2, "10-20": 0 })).toEqual([
       { label: "0-10", value: 2 }, { label: "10-20", value: 0 },
     ]);
+  });
+
+  it("moves a farm one place and stops at either end", () => {
+    expect(moveItem(["a", "b", "c"], 1, -1)).toEqual(["b", "a", "c"]);
+    expect(moveItem(["a", "b", "c"], 1, 1)).toEqual(["a", "c", "b"]);
+    const list = ["a", "b"];
+    expect(moveItem(list, 0, -1)).toBe(list);
+    expect(moveItem(list, 1, 1)).toBe(list);
+    expect(moveItem(list, 5, 1)).toBe(list);
+  });
+
+  it("removes a farm without touching the original list", () => {
+    const list = ["a", "b", "c"];
+    expect(dropItem(list, 1)).toEqual(["a", "c"]);
+    expect(list).toEqual(["a", "b", "c"]);
+  });
+
+  it("will not save a route without a name or without farms", () => {
+    expect(editProblem("Monday round", 2)).toBe("");
+    expect(editProblem("  ", 2)).toMatch(/name/i);
+    expect(editProblem("Monday round", 0)).toMatch(/farm/i);
+    expect(editProblem("x".repeat(151), 1)).toMatch(/long/i);
   });
 });

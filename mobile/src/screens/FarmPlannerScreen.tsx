@@ -1,5 +1,5 @@
 /**
- * Broiler > Utilities > Map & Route Planner, as a screen of the app.
+ * Broiler > Tools & Utilities > Map & Route Planner, as a screen of the app.
  *
  * Everything the web page does: the filters, templates and Auto-Suggest; the farms with the map and
  * its start point, colouring, labels, satellite and live supervisors; Calculate, the visit order,

@@ -74,6 +74,9 @@ def _row(route):
         "trip_no": route.trip.trip_no if route.trip_id else "",
         "has_trip": bool(route.trip_id),
         "created_by": route.created_by.username if route.created_by_id else "",
+        # Why the round can no longer be changed or removed, or "" when it can.
+        "edit_blocked": web._uneditable_reason(route),
+        "delete_blocked": web._locked_reason(route),
     }
 
 
@@ -90,6 +93,8 @@ class RouteHistoryView(_History):
             "can": {
                 "duplicate": missing_write_right(user, HISTORY_TAB, "create") is None,
                 "recalculate": missing_write_right(user, HISTORY_TAB, "change") is None,
+                "edit": missing_write_right(user, HISTORY_TAB, "change") is None,
+                "delete": missing_write_right(user, HISTORY_TAB, "delete") is None,
                 # Starting a trip is field work: the web asks no more than the right to open the page.
                 "start": True,
             },
@@ -117,6 +122,68 @@ class RouteRecalculateView(_History):
     def post(self, request, route_id):
         self.need("change", "recalculate a route")
         return _web_answer(web.route_recalculate(request._request, route_id))
+
+
+class RouteEditDataView(_History):
+    """GET /broiler/route-history/<id>/edit — a round as the phone's edit sheet opens it."""
+
+    def get(self, request, route_id):
+        from django.http import JsonResponse
+
+        self.need("change", "edit a route")
+        try:
+            data = web.editing_data(request.user, route_id)
+        except web.RouteRefused as exc:
+            return _web_answer(web._refusal(exc))
+        names = {s.farm_id: s.label for s in
+                 FarmRoute.objects.get(id=route_id).stops.filter(farm__isnull=False)}
+        data["farms"] = [{"id": i, "name": names.get(i) or f"Farm {i}"} for i in data["farm_ids"]]
+        return _web_answer(JsonResponse(data))
+
+
+class RouteUpdateView(_History):
+    """POST /broiler/route-history/<id>/update — change a round's name, date and farms.
+
+    Only those come from the phone. The start point, mode, return-to-start, branch and
+    supervisor are the saved round's own, and every distance is measured again by the
+    server, exactly as the web page's edit does it.
+    """
+
+    def post(self, request, route_id):
+        from django.http import JsonResponse
+
+        self.need("change", "edit a route")
+        try:
+            saved = web.editing_data(request.user, route_id)
+            body = request.data if isinstance(request.data, dict) else {}
+            farm_ids = body.get("farm_ids")
+            if not isinstance(farm_ids, list):
+                raise web.RouteRefused("Choose the farms for this route.")
+            payload = {
+                "name": body.get("name", saved["name"]),
+                "date": body.get("date", saved["date"]),
+                "branch": saved["branch_id"], "supervisor": saved["supervisor_id"],
+                "mode": saved["mode"], "roundtrip": saved["roundtrip"],
+                "version": body.get("version"),
+                # A round saved as an estimate may be saved again as one; a road round
+                # is never quietly replaced by an estimate (the server answers 503).
+                "plan": {"stops": [{"farm_id": i} for i in farm_ids], "start": saved["start"],
+                         "estimated": FarmRoute.objects.filter(
+                             id=route_id, distance_basis="straight").exists()},
+            }
+            return _web_answer(JsonResponse(web.apply_route_update(request.user, route_id, payload)))
+        except web.RouteRefused as exc:
+            return _web_answer(web._refusal(exc))
+        except FarmRoute.DoesNotExist:
+            return _web_answer(JsonResponse({"error": "That route has been deleted."}, status=404))
+
+
+class RouteDeleteView(_History):
+    """POST /broiler/route-history/<id>/delete — remove a round that was never driven."""
+
+    def post(self, request, route_id):
+        self.need("delete", "delete a route")
+        return _web_answer(web.route_delete(request._request, route_id))
 
 
 class RouteStartTripView(_History):
@@ -183,6 +250,12 @@ def route_screen_urls() -> list:
              name="broiler-route-history-duplicate"),
         path("broiler/route-history/<int:route_id>/recalculate", RouteRecalculateView.as_view(),
              name="broiler-route-history-recalculate"),
+        path("broiler/route-history/<int:route_id>/edit", RouteEditDataView.as_view(),
+             name="broiler-route-history-edit"),
+        path("broiler/route-history/<int:route_id>/update", RouteUpdateView.as_view(),
+             name="broiler-route-history-update"),
+        path("broiler/route-history/<int:route_id>/delete", RouteDeleteView.as_view(),
+             name="broiler-route-history-delete"),
         path("broiler/route-history/<int:route_id>/start-trip", RouteStartTripView.as_view(),
              name="broiler-route-history-start-trip"),
         path("broiler/route-reports", RouteReportsView.as_view(), name="broiler-route-reports"),

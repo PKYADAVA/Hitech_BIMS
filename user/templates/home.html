@@ -307,6 +307,8 @@
        card's insides are laid out for that width below: two tiles to a line,
        and each finding stacked rather than strung across one row. */
     .dw-col-duplicates { flex:0 0 33.3333%; max-width:33.3333%; }
+    /* The Farm Distance Finder takes the rest of Duplicate Entries' row. */
+    .dw-col-fdw { flex:0 0 66.6667%; max-width:66.6667%; }
   }
   /* A little taller than the shared 420px cap. That cap exists so a long card
      does not stretch the ones beside it — this one has nothing beside it, and
@@ -799,6 +801,14 @@
       </div>
       {% endif %}
     </div>
+    {% endif %}
+
+    {% if 'farm_distance' in dash_panels %}
+      {# Stands here, with its own place in the order, unless Duplicate Entries is #}
+      {# on the dashboard: the script below then seats it beside that card. #}
+      <div id="fdw-holder" class="mb-4" style="order:{{ farm_distance_order }};">
+        {% include "_farm_distance_widget.html" %}
+      </div>
     {% endif %}
 
     <!-- Widgets: filled from /api/dashboard-widgets/ after the page paints -->
@@ -1569,6 +1579,30 @@
       col.remove();
     }
 
+    /* The Farm Distance Finder sits beside Duplicate Entries, in the rest of its
+       row, when that card is on this dashboard; otherwise it stays where the
+       page put it. The grid is rebuilt on every filter change, so the card is
+       taken back out first (parkFarmDistance) and seated again afterwards. */
+    function parkFarmDistance() {
+      var card = document.getElementById('fdw');
+      var holder = document.getElementById('fdw-holder');
+      if (card && holder && card.parentNode !== holder) holder.appendChild(card);
+      var seat = grid.querySelector('.dw-col-fdw');
+      if (seat) seat.remove();
+      if (holder) holder.classList.remove('d-none');
+    }
+    function seatFarmDistance() {
+      var card = document.getElementById('fdw');
+      var holder = document.getElementById('fdw-holder');
+      var beside = grid.querySelector('.dw-col-duplicates');
+      if (!card || !holder || !beside) return;       // stays on its own
+      var seat = document.createElement('div');
+      seat.className = 'col-12 dw-col dw-col-fdw';
+      seat.appendChild(card);
+      beside.after(seat);
+      holder.classList.add('d-none');
+    }
+
     var bar = document.getElementById('dash-filter');
     var fields = ['date', 'branch', 'line', 'supervisor', 'farm'];
     var token = 0;
@@ -1595,6 +1629,7 @@
       var params = query();
       var mine = ++token;
       if (bar) bar.classList.add('is-busy');
+      parkFarmDistance();
       skeletons();
       if (pushUrl && window.history && history.replaceState) {
         // Keep the filter in the URL so a filtered dashboard survives a reload
@@ -1617,6 +1652,7 @@
           // chart draws depends on where its select was left.
           drawRanges(data.widgets || []);
           placeActivity();
+          seatFarmDistance();
         })
         .catch(function () { if (mine === token) { grid.innerHTML = ''; placeActivity(); } })
         .then(function () { if (bar) bar.classList.remove('is-busy'); });
