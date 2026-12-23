@@ -1,5 +1,5 @@
 /**
- * Broiler > Utilities > Route History, as a screen of the app.
+ * Broiler > Tools & Utilities > Route History, as a screen of the app.
  *
  * The rounds that have been saved, filtered as the web page filters them, and one round opened to its
  * stops and how the drive compared with the plan. Copying a round, measuring it again and starting its
@@ -11,12 +11,14 @@ import { Alert, FlatList, Linking, Modal, Pressable, ScrollView, Share, Text, Vi
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
-  duplicateRoute, HistoryFilters, recalculateRoute, RouteRow, startRouteTrip, useRouteDetail, useRouteHistory,
+  deleteRoute, duplicateRoute, HistoryFilters, recalculateRoute, RouteHistory, RouteRow, startRouteTrip,
+  useRouteDetail, useRouteHistory,
 } from "@/api/routeScreens";
 import { AppIcon } from "@/components/AppIcon";
 import { DateField } from "@/components/DateField";
 import { PickSheet } from "@/components/documentForm";
 import { FilterGrid } from "@/components/FilterGrid";
+import { RouteEditSheet } from "@/components/RouteEditSheet";
 import { RouteFilterBox, RouteFilterField } from "@/components/RouteFilterBox";
 import { Badge, Button, Card, EmptyOrError, Loading } from "@/components/ui";
 import { dayLabel } from "@/domain/farmPlanner";
@@ -153,13 +155,14 @@ export function RouteHistoryScreen() {
 function RouteSheet({ id, row, can, onClose, onChanged }: {
   id: number;
   row: RouteRow | undefined;
-  can: { duplicate: boolean; recalculate: boolean; start: boolean } | undefined;
+  can: RouteHistory["can"] | undefined;
   onClose: () => void;
   onChanged: () => void;
 }) {
   const styles = useStyles();
   const detail = useRouteDetail(id);
   const [busy, setBusy] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
 
   const run = (key: string, title: string, message: string, work: () => Promise<string>) => {
     Alert.alert(title, message, [
@@ -171,7 +174,7 @@ function RouteSheet({ id, row, can, onClose, onChanged }: {
           try {
             Alert.alert(title, await work());
             onChanged();
-            if (key === "duplicate") onClose();
+            if (key === "duplicate" || key === "delete") onClose();
           } catch (error) {
             Alert.alert("Not done", messageOf(error, "That did not go through."));
           } finally {
@@ -270,6 +273,18 @@ function RouteSheet({ id, row, can, onClose, onChanged }: {
                           return "Measured again.";
                         })} />
               ) : null}
+              {can?.edit && row ? (
+                row.edit_blocked ? <Text style={styles.meta}>{row.edit_blocked}</Text>
+                  : <Button title="Edit" variant="ghost" onPress={() => setEditing(true)} />
+              ) : null}
+              {can?.delete && row && !row.delete_blocked ? (
+                <Button title="Delete" variant="danger" loading={busy === "delete"}
+                        onPress={() => run("delete", "Delete", `Delete route ${row.route_no}? This cannot be undone.`,
+                          async () => {
+                            const gone = await deleteRoute(id);
+                            return `Route ${gone.deleted} deleted.`;
+                          })} />
+              ) : null}
               {notStarted && can?.start ? (
                 <Button title="Start Trip" loading={busy === "start"}
                         onPress={() => run("start", "Start Trip", "Start the trip for this round?", async () => {
@@ -280,6 +295,9 @@ function RouteSheet({ id, row, can, onClose, onChanged }: {
             </View>
           </ScrollView>
         )}
+        {editing ? (
+          <RouteEditSheet id={id} onClose={() => setEditing(false)} onSaved={onChanged} />
+        ) : null}
       </SafeAreaView>
     </Modal>
   );

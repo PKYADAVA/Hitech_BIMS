@@ -2407,15 +2407,15 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
       // drives from — it checks in with the phone's own GPS. The planner is for
       // laying a round out or changing one.
       { key: "farm-my-route", title: "My Route Today", icon: "map-marker-path",
-        nativeScreen: "FarmRoute", section: "Utilities" },
+        nativeScreen: "FarmRoute", section: "Tools & Utilities" },
       { key: "farm-map-planner", title: "Map & Route Planner", icon: "map-search-outline",
-        nativeScreen: "FarmPlanner", section: "Utilities" },
+        nativeScreen: "FarmPlanner", section: "Tools & Utilities" },
       { key: "farm-route-history", title: "Route History", icon: "history",
-        nativeScreen: "RouteHistory", section: "Utilities" },
+        nativeScreen: "RouteHistory", section: "Tools & Utilities" },
       { key: "farm-route-reports", title: "Route & Visit Reports", icon: "clipboard-list-outline",
-        nativeScreen: "RouteReports", section: "Utilities" },
+        nativeScreen: "RouteReports", section: "Tools & Utilities" },
       { key: "farm-visit-analytics", title: "Visit Analytics", icon: "chart-line",
-        nativeScreen: "VisitAnalytics", section: "Utilities" },
+        nativeScreen: "VisitAnalytics", section: "Tools & Utilities" },
       // Weighing birds onto a truck, challan by challan; it ends in a Bird Sale. Sits beside Bird Sales.
       { key: "ready-bird-lifting", title: "Ready Bird Lifting", icon: "truck-delivery",
         nativeScreen: "LiftingDashboard", section: "Transactions" },

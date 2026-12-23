@@ -10,6 +10,8 @@ export interface RouteRow {
   id: number; route_no: string; date: string; name: string; branch: string; supervisor: string;
   farms: number; distance_km: number; estimated: boolean; duration: string; mode: string;
   status: string; status_label: string; trip_no: string; has_trip: boolean; created_by: string;
+  /** Why the round can no longer be changed or removed, or "" when it can. */
+  edit_blocked: string; delete_blocked: string;
 }
 
 export interface Choice { value: string; label: string }
@@ -22,7 +24,7 @@ export interface PeopleOptions {
 export interface RouteHistory extends PeopleOptions {
   routes: RouteRow[];
   statuses: Choice[];
-  can: { duplicate: boolean; recalculate: boolean; start: boolean };
+  can: { duplicate: boolean; recalculate: boolean; start: boolean; edit: boolean; delete: boolean };
 }
 
 export interface HistoryFilters {
@@ -88,6 +90,30 @@ export const useRouteDetail = (id: number | null) =>
     queryFn: () => get<RouteDetail>(`/route-history/${id}`),
     enabled: id !== null,
   });
+
+/** A saved round as the edit sheet opens it: its farms in order, and the version it was read at. */
+export interface RouteEditData {
+  id: number; route_no: string; name: string; date: string; version: string;
+  farms: { id: number; name: string }[];
+}
+
+export interface RouteEditBody { name: string; date: string; farm_ids: number[]; version: string }
+
+export const useRouteEditData = (id: number | null) =>
+  useQuery({
+    queryKey: ["route-edit", id],
+    queryFn: () => get<RouteEditData>(`/route-history/${id}/edit`),
+    enabled: id !== null,
+    // Always the round as it is now: a stale copy would be refused as changed meanwhile.
+    gcTime: 0,
+  });
+
+/** The server measures the new round again; only the name, date and farms are sent. */
+export const saveRouteEdit = async (id: number, body: RouteEditBody) =>
+  (await http.post<Envelope<{ route_no: string; distance_km: number; estimated: boolean }>>(
+    `${BASE}/route-history/${id}/update`, body, { timeout: 60_000 })).data.data;
+
+export const deleteRoute = (id: number) => post<{ deleted: string }>(`/route-history/${id}/delete`);
 
 export const duplicateRoute = (id: number) =>
   post<{ id: number; route_no: string; date: string }>(`/route-history/${id}/duplicate`);

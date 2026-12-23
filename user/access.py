@@ -227,11 +227,18 @@ MODULE_REGISTRY = [
                     ("farm_map_planner", "Map & Route Planner",
                      ("farm_map_data", "farm_map_batch",
                       "farm_route_calculate", "farm_route_save")),
+                    ("farm_distance_finder", "Farm Distance Finder",
+                     ("farm_distance_farms", "farm_distance_search",
+                      "farm_distance_reverse", "farm_distance_calculate",
+                      "farm_distance_compare", "farm_distance_matrix",
+                      "farm_distance_point_list", "farm_distance_point_create",
+                      "farm_distance_point_edit", "farm_distance_point_delete")),
                     ("route_history", "Route History",
                      ("my_route_today",
                       "route_detail", "route_start_trip",
                       "route_check_in", "route_check_out",
-                      "route_duplicate", "route_recalculate")),
+                      "route_duplicate", "route_recalculate",
+                      "route_update", "route_delete")),
                     ("route_reports", "Route & Visit Reports"),
                     ("visit_analytics", "Visit Analytics",
                      ("visit_analytics_data",)),
@@ -1502,6 +1509,8 @@ READ_BY_POST = frozenset({
     "farm_route_calculate", "items_import_data", "item_price_list_revise_data",
     "item_price_list_upload_data", "transfer_charge_allocate_preview",
     "layer_narration_preview",
+    "farm_distance_search", "farm_distance_reverse", "farm_distance_calculate",
+    "farm_distance_compare", "farm_distance_matrix",
 })
 
 #: Writes that ask for no more than the right to open the screen: either that is
@@ -1665,6 +1674,7 @@ PRINT_URLS = {
     "ready_bird_lifting_print": "ready_bird_lifting_list",
     "organization_centre_export_excel": "organization_centre",
     "api_coa_export": "coa",
+    "farm_distance_export": "farm_distance_finder",
 }
 
 #: Pages of their own, outside the site's layout, that carry a Print button.
@@ -1676,14 +1686,23 @@ PRINT_PAGE_TABS = {
 }
 
 
+#: Sections shown under another name than the one permissions are kept by.
+SECTION_TITLES = {("broiler", "Utilities"): "Tools & Utilities"}
+
+
+def section_title(nav, label):
+    return SECTION_TITLES.get((nav, label), label)
+
+
 #: tab code -> (nav label, section label, tab label), for the breadcrumb.
 TAB_TRAIL = {}
 for _module in MODULE_REGISTRY:
     for _section in _module["sections"]:
         for _tab in _section["tabs"]:
-            TAB_TRAIL.setdefault(_tab[0], (_module["label"], _section["label"], _tab[1]))
+            _title = section_title(_module["nav"], _section["label"])
+            TAB_TRAIL.setdefault(_tab[0], (_module["label"], _title, _tab[1]))
             for _extra in (_tab[2] if len(_tab) > 2 else ()):
-                TAB_TRAIL.setdefault(_extra, (_module["label"], _section["label"], _tab[1]))
+                TAB_TRAIL.setdefault(_extra, (_module["label"], _title, _tab[1]))
 # A page that answers to another tab's tick but is a page of its own, named as itself.
 TAB_TRAIL["my_route_today"] = TAB_TRAIL["route_history"][:2] + ("My Route Today",)
 

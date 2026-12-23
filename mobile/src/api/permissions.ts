@@ -277,6 +277,7 @@ export const TAB_ORDER: string[] = [
   "farmer_reconciliation_report",
   "route_history",
   "farm_map_planner",
+  "farm_distance_finder",
   "route_reports",
   "visit_analytics",
   "hatchery_master_list",

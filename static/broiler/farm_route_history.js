@@ -222,6 +222,21 @@ window.RouteHistory = (function () {
     }, button, was);
   }
 
+  /** Remove a round that was never driven, once the user has said so. */
+  function removeRoute(routeId, button) {
+    var message = "Delete route " + button.dataset.no + "? This cannot be undone.";
+    var asked = window.bimsConfirm
+      ? window.bimsConfirm(message, { title: "Delete route", confirmText: "Delete", danger: true })
+      : Promise.resolve(window.confirm(message));
+    asked.then(function (yes) {
+      if (!yes) return;
+      button.disabled = true;
+      post(url(window.RH_URLS.remove, routeId), {}, function () {
+        window.location.reload();
+      }, button);
+    });
+  }
+
   function post(target, body, done, button, restore) {
     fetch(target, {
       method: "POST", credentials: "same-origin",
@@ -279,6 +294,8 @@ window.RouteHistory = (function () {
       if (start) { startTrip(start.dataset.route, start); return; }
       var copy = event.target.closest(".rh-duplicate");
       if (copy) { duplicate(copy.dataset.route, copy); return; }
+      var gone = event.target.closest(".rh-delete");
+      if (gone) { removeRoute(gone.dataset.route, gone); return; }
       var again = event.target.closest(".rh-recalc");
       if (again) { recalculate(again.dataset.route, again); return; }
       var share = event.target.closest("[data-rh-share]");

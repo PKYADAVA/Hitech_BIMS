@@ -280,7 +280,8 @@ class PrintTests(RoleTestCase):
             {"gc_settlement_print": "gc_settlement",
              "ready_bird_lifting_print": "ready_bird_lifting_list",
              "organization_centre_export_excel": "organization_centre",
-             "api_coa_export": "coa"})
+             "api_coa_export": "coa",
+             "farm_distance_export": "farm_distance_finder"})
 
 
 class PhoneTests(RoleTestCase):

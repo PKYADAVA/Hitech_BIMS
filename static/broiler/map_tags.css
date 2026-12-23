@@ -1,0 +1,19 @@
+/* Farm name tags; see map_tags.js. The point of the marker is the tip of the
+   pin, so each map says how far up and out the pin's head is. */
+.map-tag {
+  position:absolute; left:var(--tag-side, 12px); top:calc(-1 * var(--tag-up, 16px)); transform:translateY(-50%);
+  display:inline-flex; align-items:center; gap:.3rem; white-space:nowrap; line-height:1.35;
+  padding:.1rem .45rem; border:1px solid #cbd5e1; border-radius:999px; background:rgba(255,255,255,.96);
+  box-shadow:0 1px 3px rgba(15,23,42,.18); font-size:.72rem; color:#0f172a;
+}
+.map-tag.is-left { left:auto; right:var(--tag-side, 12px); }
+.map-tag.is-below { left:0; top:2px; transform:translateX(-50%); }
+.map-tag.is-above { left:0; top:calc(-1 * var(--tag-over, 26px)); transform:translate(-50%,-100%); }
+.map-tag.is-short .map-tag-detail { display:none; }
+.map-tag.is-crowded { visibility:hidden; }
+.map-tag-dot { width:.45rem; height:.45rem; border-radius:50%; flex:0 0 auto; }
+.map-tag-name { font-weight:700; }
+.map-tag-detail { color:#1d4ed8; font-weight:600; border-left:1px solid #e2e8f0; padding-left:.3rem; }
+.map-tag-detail:empty { display:none; }
+#fmp-map { --tag-up:16px; --tag-side:11px; --tag-over:26px; }
+#fd-map { --tag-up:20px; --tag-side:13px; --tag-over:32px; }

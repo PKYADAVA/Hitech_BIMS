@@ -1,5 +1,5 @@
 /**
- * Broiler > Utilities > Visit Analytics, as a screen of the app.
+ * Broiler > Tools & Utilities > Visit Analytics, as a screen of the app.
  *
  * The web dashboard's figures — visits per day, how long a visit lasts, which days are busy, what each
  * supervisor covered and how the drive compared with the plan — drawn as plain bars and lists. The

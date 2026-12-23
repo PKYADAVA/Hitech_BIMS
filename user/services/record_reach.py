@@ -74,7 +74,8 @@ RECORDS = {
         ("gc_realization_medicine_cost_save", "scheme_id")]},
     "broiler.FarmRoute": {"lines": ["stops"], "urls": [
         ("route_detail", "route_id"), ("route_duplicate", "route_id"),
-        ("route_recalculate", "route_id")]},
+        ("route_recalculate", "route_id"), ("route_update", "route_id"),
+        ("route_delete", "route_id")]},
     # ---- the places themselves, and what hangs on them -------------------------
     "broiler.Branch": {"urls": [
         ("branch_edit", "id"), ("branch_delete", "id"),

@@ -82,6 +82,7 @@ TAB_ICONS = {
     "expense_type_list": "fas fa-tags",
     "farm_detailed_daily_entry_report": "fas fa-table-list",
     "farm_location_capture_list": "fas fa-location-dot",
+    "farm_distance_finder": "fas fa-location-dot",
     "farm_map_planner": "fas fa-map-location-dot",
     "farmer_farm_report": "fas fa-users",
     "farmer_farm_setup_request_list": "fas fa-user-plus",

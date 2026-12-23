@@ -433,8 +433,39 @@ EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD")
 ROUTING = {
     "PROVIDER": os.getenv("ROUTING_PROVIDER", "osrm"),
     "API_KEY": os.getenv("ROUTING_API_KEY", ""),
-    "BASE_URL": os.getenv("ROUTING_BASE_URL", ""),
-    "TIMEOUT": int(os.getenv("ROUTING_TIMEOUT", "20")),
+    # Where a self-hosted OSRM listens. OSRM_BASE_URL is the same setting under the
+    # name the OSRM project's own README uses; ROUTING_BASE_URL wins if both are set.
+    "BASE_URL": os.getenv("ROUTING_BASE_URL", "") or os.getenv("OSRM_BASE_URL", ""),
+    # Seconds to wait for an answer. Routing runs inside a web request, so a long
+    # wait is a worker that cannot serve anyone else. See broiler/ROUTING_PROVIDER.md.
+    "TIMEOUT": float(os.getenv("ROUTING_TIMEOUT", "8")),
+    "CONNECT_TIMEOUT": float(os.getenv("ROUTING_CONNECT_TIMEOUT", "4")),
+    # One retry of a connection failure or a 502-504, with a short doubling pause.
+    # A quota or validation answer is never retried.
+    "RETRIES": int(os.getenv("ROUTING_RETRIES", "1")),
+    "BACKOFF_SECONDS": float(os.getenv("ROUTING_BACKOFF_SECONDS", "0.4")),
+    # The most one web request may spend waiting on roads in total.
+    "REQUEST_BUDGET_SECONDS": float(os.getenv("ROUTING_REQUEST_BUDGET_SECONDS", "20")),
+    # Provider calls one worker runs at once. Keep it below the worker's threads
+    # (GUNICORN_THREADS, 2 by default) so a thread is always free for the rest of the ERP.
+    "MAX_CONCURRENT": int(os.getenv(
+        "ROUTING_MAX_CONCURRENT", str(max(1, int(os.getenv("GUNICORN_THREADS", "2")) - 1)))),
+    "GATE_WAIT_SECONDS": float(os.getenv("ROUTING_GATE_WAIT_SECONDS", "1")),
+    # After this many failures in a row the provider is left alone for a while.
+    "BREAKER_FAILURES": int(os.getenv("ROUTING_BREAKER_FAILURES", "3")),
+    "BREAKER_SECONDS": int(os.getenv("ROUTING_BREAKER_SECONDS", "30")),
+    # Limits per login (units are what a provider bills: a table is one per pair).
+    # A request counts even when every answer is cached. 0 switches one off.
+    "USER_REQUESTS_PER_MINUTE": int(os.getenv("ROUTING_USER_REQUESTS_PER_MINUTE", "40")),
+    "USER_MINUTE_UNITS": int(os.getenv("ROUTING_USER_MINUTE_UNITS", "600")),
+    # The most one request may cost. A request bigger than the minute above is let through
+    # a clear minute; one bigger than this is refused with the numbers (0 switches it off).
+    "USER_REQUEST_MAX_UNITS": int(os.getenv("ROUTING_USER_REQUEST_MAX_UNITS", "2500")),
+    "USER_DAILY_UNITS": int(os.getenv("ROUTING_USER_DAILY_UNITS", "5000")),
+    # One login may use at most this share of a day's limit for everyone.
+    "USER_MAX_SHARE_PERCENT": int(os.getenv("ROUTING_USER_MAX_SHARE_PERCENT", "25")),
+    # Administrators are alerted when a day's limit is this far used.
+    "WARN_PERCENT": int(os.getenv("ROUTING_WARN_PERCENT", "80")),
     # Providers price per call and refuse very long rounds; a day's farm visits
     # is a dozen stops, so this is a guard against a mis-click selecting every
     # farm in the region rather than a business rule.
@@ -443,6 +474,45 @@ ROUTING = {
     # showing the planner as broken. Turn it off where a wrong number is worse
     # than no number.
     "ALLOW_STRAIGHT_LINE_FALLBACK": env_bool("ROUTING_ALLOW_STRAIGHT_FALLBACK", True),
+    # Units a day for everyone, a table counting one for each cell. 0 is no limit,
+    # which only a provider that does not bill by the call may run with: google and
+    # the hosted openrouteservice refuse to start without a limit above 0.
+    "DAILY_LIMIT": int(os.getenv("ROUTING_DAILY_LIMIT", "0")),
+    # A limit for one provider that differs from DAILY_LIMIT, e.g. {"google": 4000}.
+    "PROVIDER_LIMITS": {},
+    "CACHE_SECONDS": int(os.getenv("ROUTING_CACHE_SECONDS", "3600")),
+    # The OSRM project's public server is for development and testing. Set this
+    # False in production once a provider is configured; until then False leaves
+    # only labelled straight-line estimates. See broiler/ROUTING_PROVIDER.md.
+    "ALLOW_PUBLIC_SERVICE": env_bool("ROUTING_ALLOW_PUBLIC_SERVICE", True),
+    # Snap checks. A router answers "Ok" even when a point is nowhere near a road: it
+    # moves the point to the closest road, however far. The distance moved is checked:
+    # up to SNAP_WARN_M is normal, up to SNAP_REVIEW_M is shown with a warning, above
+    # that the figure is flagged for review, and above SNAP_REJECT_M (a kilometre: no
+    # farm gate is that far from the road it is reached by) the point is refused.
+    "SNAP_WARN_M": int(os.getenv("ROUTING_SNAP_WARN_M", "50")),
+    "SNAP_REVIEW_M": int(os.getenv("ROUTING_SNAP_REVIEW_M", "150")),
+    "SNAP_REJECT_M": int(os.getenv("ROUTING_SNAP_REJECT_M", "1000")),
+    # south,west,north,east of the country served. A position outside it is refused as
+    # wrong or swapped (latitude 82, longitude 26 is the Arctic, not Ayodhya).
+    "BBOX": os.getenv("ROUTING_BBOX", "6.0,68.0,38.0,98.0"),
+}
+
+# Address search and reverse geocoding for the Farm Distance Finder, read only
+# by broiler.services.geocoding.
+#   nominatim  no key. The public server is for light use (one request a
+#              second, no search-as-you-type); self-host or use google beyond that.
+#   google     needs GEOCODING_API_KEY, used server-side only.
+#   off        no address search; points are picked on the map.
+GEOCODING = {
+    "PROVIDER": os.getenv("GEOCODING_PROVIDER", "nominatim"),
+    "API_KEY": os.getenv("GEOCODING_API_KEY", ""),
+    "BASE_URL": os.getenv("GEOCODING_BASE_URL", ""),
+    "COUNTRY": os.getenv("GEOCODING_COUNTRY", "in"),
+    "USER_AGENT": os.getenv("GEOCODING_USER_AGENT", "erp-farm-distance/1.0"),
+    "TIMEOUT": float(os.getenv("GEOCODING_TIMEOUT", "8")),
+    # Units a day for everyone, for google only (it bills by the request). Required.
+    "DAILY_LIMIT": int(os.getenv("GEOCODING_DAILY_LIMIT", "0")),
 }
 
 # ---------------------------------------------------------------------------
@@ -801,6 +871,11 @@ ALERT_SETTINGS = {
         "tracking.SyncLock",
         "tracking.TrackingLog",
         "tracking.AppPhoneStatus",
+        # Running counts and remembered answers for routing: machine bookkeeping,
+        # written on every request, not anybody's record.
+        "broiler.RoutingUsage",
+        "broiler.RoutingUserUsage",
+        "broiler.RoutingCacheEntry",
     ] + env_list("ALERTS_IGNORE_MODELS"),
     # Field-level noise dropped across all models (merged with the built-in
     # defaults). last_synced_at/last_sync_status bump on every provider sync;
