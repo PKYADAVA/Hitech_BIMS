@@ -1500,6 +1500,7 @@ class AppTrackingAPI(View):
         web_ok = set(config.web_punch_employees.values_list("pk", flat=True))
         web_out_ok = set(config.web_punch_out_employees.values_list("pk", flat=True))
         gated = set(config.gate_employees.values_list("pk", flat=True))
+        synced = set(config.auto_sync_employees.values_list("pk", flat=True))
         held = app_tracking.vendor_held_ids()
         phones = {
             row.pop("employee_id"): row
@@ -1536,6 +1537,7 @@ class AppTrackingAPI(View):
                 "web_punch": row["id"] in web_ok,
                 "web_punch_out": row["id"] in web_out_ok,
                 "punch_gate": row["id"] in gated,
+                "auto_sync": row["id"] in synced,
                 "punch_places": rules.get(row["id"]),
                 "has_login": row["user_id"] is not None,
                 "vendor": row["id"] in held,
@@ -1599,12 +1601,18 @@ class AppTrackingAPI(View):
             if not isinstance(gate_ids, list) or not all(isinstance(i, int) for i in gate_ids):
                 return JsonResponse({"error": "gate_ids must be a list of ids."}, status=400)
             config.gate_employees.set(Employee.objects.filter(pk__in=gate_ids))
+        sync_ids = body.get("auto_sync_ids")
+        if sync_ids is not None:
+            if not isinstance(sync_ids, list) or not all(isinstance(i, int) for i in sync_ids):
+                return JsonResponse({"error": "auto_sync_ids must be a list of ids."}, status=400)
+            config.auto_sync_employees.set(Employee.objects.filter(pk__in=sync_ids))
         if rules is not None:
             self._save_punch_places(rules, request.user)
         _audit(request, "settings_changed",
                f"App tracking {'on' if config.enabled else 'off'} "
                f"for {config.employees.count()} employee(s); "
                f"{config.gate_employees.count()} must punch in first; "
+               f"{config.auto_sync_employees.count()} on background sync (pilot); "
                f"{PunchPlaceRule.objects.count()} have punch places.")
         return self.get(request)
 

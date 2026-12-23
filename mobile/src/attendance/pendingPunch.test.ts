@@ -1,20 +1,20 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { MyAttendance, punch } from "@/api/myAttendance";
+import { MyAttendance, postPunch } from "@/api/myAttendance";
 import { notify } from "@/ui/confirm";
 
 import { savePunchOut, sendPendingPunch, usePendingPunch, withPendingPunch } from "./pendingPunch";
 import { offlineLine } from "./useAttendance";
 import { parseEvents } from "@/tracking/events";
 
-jest.mock("@/api/myAttendance", () => ({ punch: jest.fn() }));
+jest.mock("@/api/myAttendance", () => ({ postPunch: jest.fn() }));
 jest.mock("@/query/queryClient", () => ({ queryClient: { invalidateQueries: jest.fn() } }));
 jest.mock("@/ui/confirm", () => ({ notify: jest.fn() }));
 jest.mock("expo-file-system/legacy", () => ({
   documentDirectory: "file:///docs/", copyAsync: jest.fn(), deleteAsync: jest.fn(async () => {}),
 }));
 
-const send = punch as jest.Mock;
+const send = postPunch as jest.Mock;
 const saved = {
   user: "5", occurred_at: "2026-12-14T11:30:00.000Z", latitude: "26.4", longitude: "82.5",
   attendance_type: "regular", remarks: "", photo: "file:///cache/me.jpg",
@@ -28,14 +28,18 @@ beforeEach(async () => {
 
 it("keeps the punch out, and the selfie somewhere Android leaves alone", async () => {
   await savePunchOut(saved);
-  expect(usePendingPunch.getState().pending?.photo).toBe("file:///docs/punch-out-selfie.jpg");
+  expect(usePendingPunch.getState().pending?.photo).toBe(`file:///docs/punch-out-selfie-${Date.parse(saved.occurred_at)}.jpg`);
 });
 
 it("sends it with the time it was made, then forgets it", async () => {
   await savePunchOut(saved);
-  send.mockResolvedValue({});
+  send.mockImplementation(async (_event, _fields, ref) => ({ status: 200, data: { success: true, data: {
+    message: "Checked out.", time: "05:00 PM", date: "14 Dec 2026", user: "5", attendance_id: 8,
+    check_out_at: "2026-12-14T17:00:00+05:30", punch_ref: ref,
+  } } }));
   await expect(sendPendingPunch("5")).resolves.toBe(false);
-  expect(send).toHaveBeenCalledWith("check_out", expect.objectContaining({ occurred_at: saved.occurred_at }));
+  expect(send).toHaveBeenCalledWith("check_out", expect.objectContaining({ occurred_at: saved.occurred_at }),
+    `punch-out-5-${Date.parse(saved.occurred_at)}`);
   expect(send.mock.calls[0][1].user).toBeUndefined();
   expect(usePendingPunch.getState().pending).toBeNull();
 });
@@ -51,9 +55,14 @@ it.each([
   expect(usePendingPunch.getState().pending).not.toBeNull();
 });
 
-it("drops it and says so when the server refuses it", async () => {
+it("sets it aside and says so when the server refuses it", async () => {
   await savePunchOut(saved);
-  send.mockRejectedValue({ status: 400, code: "validation_error", message: "No shift was running." });
+  send.mockImplementation(async (_event, _fields, ref) => {
+    throw {
+      status: 400, code: "validation_error", message: "No shift was running.",
+      body: { user: "5", punch_ref: ref },
+    };
+  });
   await expect(sendPendingPunch("5")).resolves.toBe(false);
   expect(notify).toHaveBeenCalledWith("Punch Out not accepted", expect.stringContaining("No shift"));
   expect(usePendingPunch.getState().pending).toBeNull();
