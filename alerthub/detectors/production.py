@@ -12,6 +12,7 @@ from alerthub.engine import raise_alert
 from alerthub.measures import (
     batch_entry_url,
     birds_alive,
+    birds_placed,
     breed_standard,
     live_batches,
     pct,
