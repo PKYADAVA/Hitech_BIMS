@@ -1,9 +1,8 @@
 import React, { useState } from "react";
 
 import {
-  cancelOnServer, deleteOnServer, draftFromServer, errorText, isGoneOnServer, reopenOnServer,
+  cancelOnServer, deleteOnServer, errorText, isGoneOnServer, reopenOnServer,
 } from "@/api/lifting";
-import { challanHtml } from "@/domain/liftingChallanHtml";
 import { liftActions } from "@/domain/liftingActions";
 import { patchDraft } from "@/domain/liftingDraft";
 import { loadDraft, removeDraft, saveDraft } from "@/offline/liftingDraft";
@@ -11,7 +10,7 @@ import { forgetGoneLifting } from "@/offline/liftingQueue";
 import { queryClient } from "@/query/queryClient";
 import { usePermissionsStore } from "@/store/permissionsStore";
 import { confirm, notify } from "@/ui/confirm";
-import { docFromDraft } from "./doc";
+import { challanSheet } from "./doc";
 import { CardAction, LiftItem } from "./LiftingRowCard";
 import { ReasonModal } from "./ReasonModal";
 
@@ -45,15 +44,12 @@ export function useLiftingActions(navigation: Nav, refresh: () => Promise<void> 
     return navigation.navigate("LiftingWizard", { serverRow: item.serverRow, uuid: item.uuid || undefined });
   };
 
-  /** The challan as the printed sheet: this phone's copy if it has one (it holds the signatures), else the server's. */
+  /** The challan as the printed sheet: the server's own page when it can be had (same as the website), else this phone's copy. */
   const printIt = async (item: LiftItem) => {
-    const now = new Date().toISOString();
     const mine = item.uuid ? await loadDraft(item.uuid) : null;
-    const draft = mine ?? (item.serverRow ? await draftFromServer(item.serverRow, now) : null);
-    if (!draft) throw new Error("This lifting is no longer on this phone.");
-    navigation.navigate("DocumentPrint", {
-      html: challanHtml(docFromDraft(draft, item.serverRow)), title: item.challanNo, action: "print",
-    });
+    // A challan only the server holds needs no phone copy to print.
+    const html = await challanSheet(mine, item.serverRow, item.serverId);
+    navigation.navigate("DocumentPrint", { html, title: item.challanNo, action: "print" });
   };
 
   const cancelIt = async (item: LiftItem, reason: string) => {

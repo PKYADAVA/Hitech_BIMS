@@ -53,10 +53,10 @@
 </style>
 </head>
 <body>
-<div class="toolbar">
+{% if not hide_toolbar %}<div class="toolbar">
   <button class="btn-print" onclick="window.print()">Print</button>
   <button class="btn-close" onclick="window.close()">Close</button>
-</div>
+</div>{% endif %}
 
 {% for page in pages %}
 <div class="sheet">

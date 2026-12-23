@@ -7,7 +7,6 @@ import { AppIcon, IconName } from "@/components/AppIcon";
 import { Loading } from "@/components/ui";
 import { listChallans } from "@/api/lifting";
 import { Row } from "@/api/types";
-import { challanHtml } from "@/domain/liftingChallanHtml";
 import { kg, totals } from "@/domain/lifting";
 import { LiftingDraft } from "@/domain/liftingDraft";
 import { ModuleStackParams } from "@/navigation/types";
@@ -15,7 +14,7 @@ import { loadDraft } from "@/offline/liftingDraft";
 import { usePermissionsStore } from "@/store/permissionsStore";
 import { makeStyles, radius, spacing, type } from "@/theme";
 import { printSheet, sharePdf } from "@/utils/printing";
-import { docFromDraft } from "./doc";
+import { challanSheet, docFromDraft } from "./doc";
 import { Figure, GREEN, GREEN_LIGHT } from "./LiftingUi";
 
 type Props = NativeStackScreenProps<ModuleStackParams, "LiftingCompleted">;
@@ -77,9 +76,9 @@ export function LiftingCompletedScreen({ route, navigation }: Props) {
     { key: "view", icon: "eye-outline", label: "View Challan", show: true,
       onPress: () => navigation.navigate("LiftingWizard", { uuid }) },
     { key: "print", icon: "printer-outline", label: "Print Challan", show: true,
-      onPress: () => void run("print", () => printSheet(challanHtml(doc))) },
+      onPress: () => void run("print", async () => printSheet(await challanSheet(draft, row))) },
     { key: "share", icon: "share-variant-outline", label: "Share Challan", show: true,
-      onPress: () => void run("share", () => sharePdf(challanHtml(doc), doc.challanNo)) },
+      onPress: () => void run("share", async () => sharePdf(await challanSheet(draft, row), doc.challanNo)) },
   ];
 
   return (
