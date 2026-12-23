@@ -22,6 +22,8 @@ export interface LiftActionFacts {
   serverId: number | null;
   /** A Bird Sale has been raised from it, so it can no longer be taken back. */
   hasSale?: boolean;
+  /** The website no longer has it (deleted there): only the phone's copy is left. */
+  gone?: boolean;
 }
 
 export interface LiftAction {
@@ -30,6 +32,10 @@ export interface LiftAction {
 }
 
 export function liftActions(f: LiftActionFacts, perms: LiftActionPerms): LiftAction[] {
+  // Deleted on the website: nothing can be edited, posted or cancelled any more, and the server has
+  // nothing to refuse. The phone's leftover copy may always be cleared, whatever its status or queue,
+  // and without the Delete tick — it removes no record anyone else can still see.
+  if (f.gone) return [{ key: "open", label: "View" }, { key: "delete", label: "Delete" }];
   const open = isOpen(f.status) && !f.queued;
   const out: LiftAction[] = [];
   // Field staff with only Add still pick their own open lifting up again, as tapping the card always did.

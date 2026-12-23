@@ -70,6 +70,25 @@ export async function fetchAllChallans(params?: Record<string, string | number |
 
 export const getChallan = (id: number | string) => getResource<Row>(CHALLANS, id);
 
+/** The server saying the challan is not there: deleted on the website (404), or removed for good (410). */
+export function isGoneOnServer(e: unknown): boolean {
+  return e instanceof ApiError && (e.status === 404 || e.status === 410);
+}
+
+/**
+ * Whether the website still holds this challan. false only when the server says it is gone; with no
+ * signal, or any other trouble, the answer is true — a phone must never discard its copy on a guess.
+ */
+export async function stillOnServer(id: number): Promise<boolean> {
+  if (!onlineManager.isOnline()) return true;
+  try {
+    await getChallan(id);
+    return true;
+  } catch (e) {
+    return !isGoneOnServer(e);
+  }
+}
+
 export const stockOf = (s: StockPanel): Stock => ({
   available: s.available_birds, ageDays: s.age_days, feed: s.feed ?? [],
 });
@@ -184,7 +203,12 @@ export async function deleteOnServer(id: number): Promise<void> {
   if (!onlineManager.isOnline()) {
     throw new Error("This challan is already saved on the server, so deleting it needs a signal. Try again when you are online.");
   }
-  await http.delete(`${CHALLANS}${id}/`);
+  try {
+    await http.delete(`${CHALLANS}${id}/`);
+  } catch (e) {
+    // Already deleted on the website: the challan is gone, which is what was asked for.
+    if (!isGoneOnServer(e)) throw e;
+  }
 }
 
 export interface SubmitResult {

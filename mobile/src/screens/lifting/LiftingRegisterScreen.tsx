@@ -5,7 +5,7 @@ import React, { useCallback, useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { errorText, fetchAllChallans, listChallans } from "@/api/lifting";
+import { errorText, fetchAllChallans, listChallans, stillOnServer } from "@/api/lifting";
 import { listResource } from "@/api/resources";
 import { Row } from "@/api/types";
 import { toISODate } from "@/components/DatePicker";
@@ -52,6 +52,8 @@ export function LiftingRegisterScreen({ navigation, route }: Props) {
   const [tab, setTab] = useState(route.params?.tab ?? "all");
   const [search, setSearch] = useState("");
   const [drafts, setDrafts] = useState<LiftingDraft[]>([]);
+  // Phone copies (by uuid) the website no longer has.
+  const [gone, setGone] = useState<Set<string>>(new Set());
   const [filters, setFilters] = useState(opening);
   const statuses = REGISTER_TABS.find((t) => t.key === tab)?.statuses ?? null;
   const params = serverParams(FILTERS, filters, search.trim());
@@ -78,6 +80,15 @@ export function LiftingRegisterScreen({ navigation, route }: Props) {
       else keep.push(d);
     }
     setDrafts(keep);
+    // A phone copy that has a server id but is missing from the list may have been deleted on the
+    // website. Ask the server about each (there are few); only a clear "not found" marks it gone, so
+    // being offline or a failed call never costs anyone their copy.
+    const onList = new Set(serverRows.map((r) => String(r.client_uuid)));
+    const doubtful = keep.filter((d) => d.serverId != null && !onList.has(d.uuid));
+    if (!doubtful.length) { setGone(new Set()); return; }
+    if (!onlineManager.isOnline()) return; // keep what was learned while there was a signal
+    const checked = await Promise.all(doubtful.map(async (d) => [d.uuid, await stillOnServer(d.serverId as number)] as const));
+    setGone(new Set(checked.filter(([, there]) => !there).map(([uuid]) => uuid)));
   }, [serverRows]);
 
   useFocusEffect(useCallback(() => {
@@ -88,14 +99,14 @@ export function LiftingRegisterScreen({ navigation, route }: Props) {
 
   const items: LiftItem[] = useMemo(() => {
     const onServer = new Set(serverRows.map((r) => String(r.client_uuid)));
-    const local = drafts.filter((d) => !onServer.has(d.uuid)).map(itemFromDraft);
+    const local = drafts.filter((d) => !onServer.has(d.uuid)).map((d) => itemFromDraft(d, gone.has(d.uuid)));
     const remote = serverRows.map(itemFromServer);
     const needle = search.trim().toLowerCase();
     const matches = (i: LiftItem) => !needle
       || [i.challanNo, i.farm, i.buyer, i.vehicle].some((v) => v.toLowerCase().includes(needle));
     return [...local.filter(matches), ...remote]
       .filter((i) => !statuses || (statuses as string[]).includes(i.status));
-  }, [serverRows, drafts, statuses, search]);
+  }, [serverRows, drafts, gone, statuses, search]);
 
   const { actionsFor, modal, open, canAdd } = useLiftingActions(navigation, async () => {
     await q.refetch().catch(() => undefined);
