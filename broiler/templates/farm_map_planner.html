@@ -419,7 +419,8 @@ overridden by d-lg-block and the row is simply always there.
 {% block js %}
 <script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
 <script src="{% static 'broiler/map_tags.js' %}?v=20261222"></script>
-<script src="{% static 'broiler/farm_map_planner.js' %}?v=20261224"></script>
+<script src="{% static 'broiler/farm_geo.js' %}?v=20261225"></script>
+<script src="{% static 'broiler/farm_map_planner.js' %}?v=20261225"></script>
 <script>
   window.FMP_URLS = {
     data: "{% url 'farm_map_data' %}",

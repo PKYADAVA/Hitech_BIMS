@@ -27,7 +27,7 @@ from broiler.models import (Branch, BroilerFarm, DailyEntryGeofenceSettings,
 from broiler.services import farm_distance, geocoding
 from broiler.services.route_planner import farm_point
 from broiler.services import routing_control
-from broiler.services.routing import RoutingError, snap_note
+from broiler.services.routing import RoutingError, coverage_box, snap_note
 from user.access import menu_view_tabs, user_can
 from user.services.scoping import branches_for, farms_for
 
@@ -201,6 +201,8 @@ def farm_distance_farms(request):
     return JsonResponse({
         "farms": [r for r in rows if r["latitude"] is not None],
         "gps_missing": [r for r in rows if r["latitude"] is None],
+        # Where the router works. The map frames only positions inside it.
+        "coverage": coverage_box(),
     })
 
 

@@ -20,6 +20,7 @@ window.FarmMapPlanner = (function () {
   var routeLayer = null;
   var farms = [];          // every mapped farm currently shown
   var missing = [];        // farms with no usable pin
+  var coverage = null;     // [south, west, north, east] the router serves; the map frames only inside it
   var selected = new Set();
   var plan = null;         // the last calculated route
   var startPoint = null;   // {label, latitude, longitude} — where the day begins
@@ -180,8 +181,20 @@ window.FarmMapPlanner = (function () {
       }).addTo(labelLayer);
       bounds.push([farm.latitude, farm.longitude]);
     });
-    if (bounds.length && !plan) map.fitBounds(bounds, { padding: [30, 30] });
+    // Every farm keeps its pin, but a position the router would refuse (swapped, out of
+    // range, outside the country) must not decide where the map looks: one swapped pair
+    // used to put the whole view over the Arctic.
+    if (!plan) frame(bounds, [30, 30]);
     MapTags.refresh(map);
+  }
+
+  /* Frame [lat, lng] points on the map without the unusable ones. No usable point keeps
+     the view as it is; one centres on it. */
+  function frame(points, padding) {
+    var shown = FarmGeo.mapView(points, coverage);
+    if (shown.mode === "point") map.setView(shown.points[0], 13);
+    else if (shown.mode === "bounds") map.fitBounds(shown.points, { padding: padding });
+    return shown;
   }
 
   function distanceText(farmId) {
@@ -269,7 +282,7 @@ window.FarmMapPlanner = (function () {
     var line = decodeGeometry(plan.geometry);
     if (line && line.length) {
       L.polyline(line, { color: "#1d4ed8", weight: 4, opacity: .8 }).addTo(routeLayer);
-      map.fitBounds(L.polyline(line).getBounds(), { padding: [30, 30] });
+      frame(line, [30, 30]);
     }
     // A numbered pin per stop, and the leg distance written on the leg — the
     // "distance labels between stops" the summary panel repeats in words.
@@ -417,7 +430,10 @@ window.FarmMapPlanner = (function () {
     var order = '<div class="fw-semibold small mt-2 mb-1">Visit Order (' +
       (plan.arranged ? "as you arranged it" : "suggested by the planner") + ")</div>" +
       (plan.arranged ? "" : '<div class="text-muted small mb-1">The suggested order comes from a heuristic ' +
-        "(a good order, not a proven shortest tour). The distances along it are road distances.</div>") +
+        "(a good order, not a proven shortest tour).</div>") +
+      // What the figures are, said from the answer itself: road distances only when a
+      // router measured them, straight-line estimates when it fell back.
+      '<div class="text-muted small mb-1" id="fmp-basis-note">' + esc(FarmGeo.basisSentence(plan)) + "</div>" +
       '<div class="text-muted small mb-1">Drag a farm, or use the arrows, to change the order.</div>' +
       plan.stops.map(function (s) {
         var move = s.kind !== "farm" ? "" :
@@ -639,16 +655,23 @@ window.FarmMapPlanner = (function () {
       // itself has location turned off (Windows Settings > Privacy >
       // Location) — the site permission can be "Allow" and this still fires,
       // so it needs its own message rather than folding into a generic one.
-      var message = error.code === error.PERMISSION_DENIED
-        ? "Location permission was denied — allow it for this site, or use “Set on map” instead."
-        : error.code === error.POSITION_UNAVAILABLE
+      button.disabled = false;
+      button.innerHTML = original;
+      if (error.code === error.PERMISSION_DENIED) {
+        // A browser also says "denied" when the device's Location switch is off; the
+        // site's own permission state, where offered, tells the two apart.
+        var asked = navigator.permissions && navigator.permissions.query
+          ? navigator.permissions.query({ name: "geolocation" }).then(function (s) { return s.state; }, function () { return ""; })
+          : Promise.resolve("");
+        asked.then(function (state) { notify(esc(FarmGeo.gpsFailure(error, true, state)), "warning"); });
+        return;
+      }
+      var message = error.code === error.POSITION_UNAVAILABLE
         ? "This device could not get a location — check that Location is turned on "
-          + "in your computer's system settings (Windows: Settings > Privacy & security "
+          + "in your device's system settings (on a computer, Windows: Settings > Privacy & security "
           + "> Location), then try again. Or use “Set on map” instead."
         : "Timed out waiting for a location. Try again, or use “Set on map” instead.";
       notify(message, "warning");
-      button.disabled = false;
-      button.innerHTML = original;
     }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
   }
 
@@ -695,6 +718,7 @@ window.FarmMapPlanner = (function () {
       .then(function (data) {
         farms = data.farms || [];
         missing = data.gps_missing || [];
+        coverage = data.coverage || null;
         el("s-total").textContent = data.counts.total;
         // A farm that has dropped out of the filter cannot stay selected, or a
         // route would be calculated over something nobody can see.
@@ -705,6 +729,15 @@ window.FarmMapPlanner = (function () {
         setSaveEnabled(false);
         renderAll();
         fetchDistances();
+        // Said once, by name. Their recorded positions are not touched here.
+        var wrong = farms.filter(function (f) { return !FarmGeo.plausible(f.latitude, f.longitude, coverage); });
+        if (wrong.length) {
+          notify("<b>" + wrong.length + " farm(s) have a position outside the area the routing map covers</b> " +
+            "(swapped or wrong) and are left out of the map view: " +
+            wrong.slice(0, 6).map(function (f) { return esc(f.name); }).join(", ") +
+            (wrong.length > 6 ? " and " + (wrong.length - 6) + " more" : "") +
+            ". Correct them in Farm Geo Positioning.", "warning");
+        }
       })
       .catch(function () { notify("Could not load the farms for this map.", "danger"); });
   }
@@ -718,21 +751,20 @@ window.FarmMapPlanner = (function () {
     var button = el("fmp-calculate");
     button.disabled = true;
     button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Calculating…';
-    return fetch(window.FMP_URLS.calculate, {
-      method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
-      body: JSON.stringify(Object.assign({
-        farm_ids: Array.from(selected),
-        branch: el("f-branch").value,
-        mode: el("f-mode").value,
-        roundtrip: el("fmp-roundtrip").checked,
-        keep_order: keepOrder === true
-      }, startPoint ? {
-        start_label: startPoint.label,
-        start_latitude: startPoint.latitude,
-        start_longitude: startPoint.longitude
-      } : {}))
-    }).then(readJson).then(function (result) {
+    // A calculation saves nothing, and this page words its own failure just below, so it
+    // carries X-Bims-Own-Errors: otherwise main.js answers a 5xx with "The server could not
+    // save that", which is false here.
+    return fetch(window.FMP_URLS.calculate, FarmGeo.postInit(csrf(), Object.assign({
+      farm_ids: Array.from(selected),
+      branch: el("f-branch").value,
+      mode: el("f-mode").value,
+      roundtrip: el("fmp-roundtrip").checked,
+      keep_order: keepOrder === true
+    }, startPoint ? {
+      start_label: startPoint.label,
+      start_latitude: startPoint.latitude,
+      start_longitude: startPoint.longitude
+    } : {}))).then(readJson).then(function (result) {
       if (!result.ok) {
         notify(esc(result.data.error || "The route could not be calculated."), "danger");
         return;

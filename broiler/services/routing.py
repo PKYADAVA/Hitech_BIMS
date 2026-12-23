@@ -234,6 +234,17 @@ def _bbox():
     return south, west, north, east
 
 
+def coverage_box():
+    """``[south, west, north, east]`` of the area the router serves, or None.
+
+    Read-only: the same BBOX setting ``validate_point`` enforces, offered to the
+    map screens so they can leave a position the router would refuse (a swapped or
+    wildly wrong pin) out of the view they frame, instead of zooming out to it.
+    """
+    box = _bbox()
+    return list(box) if box else None
+
+
 def point_name(index, count):
     """How a position is named in a sentence: the start, a stop, the destination."""
     if index == 0:

@@ -13,6 +13,7 @@
   var COLOUR = { farm: "#16a34a", chosen: "#dc2626", inactive: "#94a3b8", pickup: "#2563eb" };
 
   var farms = [], missing = [], saved = [];
+  var coverage = null;        // [south, west, north, east] the router serves; the map frames only inside it
   var view = cfg.view;
   var pickup = null;          // {label, latitude, longitude, address, accuracy}
   var picking = false;
@@ -66,12 +67,11 @@
     return field ? field.value : "";
   }
 
+  // Every POST here is read by this page, which words its own failures (see api() and
+  // problem()), so each carries X-Bims-Own-Errors: without it main.js answers any 5xx
+  // with "The server could not save that", which is false for a lookup or a calculation.
   function send(url, body) {
-    return fetch(url, body === undefined ? { credentials: "same-origin" } : {
-      method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json", "X-CSRFToken": csrf(), "X-Requested-With": "XMLHttpRequest" },
-      body: JSON.stringify(body)
-    });
+    return fetch(url, body === undefined ? { credentials: "same-origin" } : FarmGeo.postInit(csrf(), body));
   }
 
   function problem(response) {
@@ -86,12 +86,25 @@
     });
   }
 
+  // An Error that remembers the HTTP status, so a caller can tell "the lookup service is
+  // down" (5xx) from "that request was refused" (4xx).
+  function failure(message, status) {
+    var error = new Error(message);
+    error.status = status;
+    return error;
+  }
+
   function api(url, body) {
     return send(url, body).then(function (response) {
-      if (!response.ok) return problem(response).then(function (m) { throw new Error(m); });
+      if (!response.ok) return problem(response).then(function (m) { throw failure(m, response.status); });
       return response.json().catch(function () {
         throw new Error("The session has ended. Reload the page and sign in again.");
       });
+    }, function (error) {
+      // No answer at all: the browser's own "Failed to fetch" becomes a sentence.
+      var lost = new Error(FarmGeo.connectionMessage(error));
+      lost.connection = true;
+      throw lost;
     });
   }
 
@@ -151,14 +164,27 @@
   }
 
   function renderMissing() {
-    var box = el("fd-missing");
-    box.classList.toggle("d-none", !missing.length);
-    if (!missing.length) return;
-    var names = missing.slice(0, 8).map(function (f) { return esc(f.name); }).join(", ");
-    box.innerHTML = '<i class="fas fa-triangle-exclamation"></i> <strong>' + missing.length +
-      " farm(s) have no GPS position</strong> and cannot be measured: " + names +
-      (missing.length > 8 ? " and " + (missing.length - 8) + " more" : "") + "." +
-      (cfg.urls.capture ? ' <a href="' + cfg.urls.capture + '">Capture GPS</a>' : "");
+    var box = el("fd-missing"), wrong = misplaced();
+    box.classList.toggle("d-none", !missing.length && !wrong.length);
+    if (!missing.length && !wrong.length) return;
+    var html = "";
+    if (missing.length) {
+      var names = missing.slice(0, 8).map(function (f) { return esc(f.name); }).join(", ");
+      html += '<i class="fas fa-triangle-exclamation"></i> <strong>' + missing.length +
+        " farm(s) have no GPS position</strong> and cannot be measured: " + names +
+        (missing.length > 8 ? " and " + (missing.length - 8) + " more" : "") + "." +
+        (cfg.urls.capture ? ' <a href="' + cfg.urls.capture + '">Capture GPS</a>' : "");
+    }
+    if (wrong.length) {
+      // Not changed here: the recorded position stays as it is, and is fixed where it is kept.
+      html += (html ? "<br>" : "") + '<i class="fas fa-triangle-exclamation"></i> <strong>' + wrong.length +
+        " farm(s) have a position outside the area the routing map covers</strong> (swapped or wrong) " +
+        "and are left out of the map view: " +
+        wrong.slice(0, 8).map(function (f) { return esc(f.name); }).join(", ") +
+        (wrong.length > 8 ? " and " + (wrong.length - 8) + " more" : "") + "." +
+        (cfg.urls.capture ? ' <a href="' + cfg.urls.capture + '">Capture GPS</a>' : "");
+    }
+    box.innerHTML = html;
   }
 
   // ---- map -----------------------------------------------------------------
@@ -321,11 +347,39 @@
     }).addTo(routeLayer);
   }
 
+  /* Frame a list of [lat, lng] on the map, leaving out any position the router would
+   * refuse. Nothing usable keeps the view as it is; one usable spot centres on it. The
+   * pins themselves are not touched: a wrong pin is still drawn (and still opens its
+   * popup), it just does not decide where the map looks. */
+  function frame(points, padding, maxZoom) {
+    var shown = FarmGeo.mapView(points, coverage);
+    if (shown.mode === "point") map.setView(shown.points[0], maxZoom || 13);
+    else if (shown.mode === "bounds") map.fitBounds(shown.points, { padding: padding || [30, 30] });
+    return shown;
+  }
+
+  // Farms whose position the router would refuse (swapped, out of range, outside the area).
+  function misplaced() {
+    return farms.filter(function (f) { return !FarmGeo.plausible(f.latitude, f.longitude, coverage); });
+  }
+
+  // Farms the last comparison could not place on a road: left out of the framing too.
+  function unplaced() {
+    var out = {};
+    if (compared) {
+      compared.rows.forEach(function (r) {
+        if (r.snap_status === "rejected" || r.snap_status === "invalid") out[r.id] = true;
+      });
+    }
+    return out;
+  }
+
   function fit() {
-    var points = mapFarms().map(function (f) { return [f.latitude, f.longitude]; });
+    var skip = unplaced();
+    var points = mapFarms().filter(function (f) { return !skip[f.id]; })
+      .map(function (f) { return [f.latitude, f.longitude]; });
     if (pickup) points.push([pickup.latitude, pickup.longitude]);
-    if (points.length === 1) map.setView(points[0], 13);
-    else if (points.length) map.fitBounds(points, { padding: [30, 30] });
+    frame(points);
   }
 
   // ---- pickup point --------------------------------------------------------
@@ -369,10 +423,11 @@
         renderPickup();
       })
       .catch(function (error) {
-        // The point stands without its address.
+        // The point stands without its address. Say what happened: a lookup that is
+        // switched off or down is "unavailable", not "not found".
         if (asked !== stamp) return;
         remember(pickup);
-        notify("Address not found for this point: " + error.message);
+        notify(FarmGeo.addressFailure(error));
       });
   }
 
@@ -422,7 +477,12 @@
         " m. Drag the blue pin if it is not where you are.", "info");
     }, function (error) {
       button.disabled = false;
-      notify(FarmGeo.gpsFailure(error, true));
+      // "Denied" is also what a browser says when the device's Location switch is off.
+      // The site's own permission state, where the browser offers it, tells them apart.
+      var permissions = navigator.permissions && navigator.permissions.query
+        ? navigator.permissions.query({ name: "geolocation" }).then(function (s) { return s.state; }, function () { return ""; })
+        : Promise.resolve("");
+      permissions.then(function (state) { notify(FarmGeo.gpsFailure(error, true, state)); });
     }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
   }
 
@@ -447,7 +507,7 @@
         });
         list.appendChild(item);
       });
-    }));
+    }).catch(function (error) { throw new Error(FarmGeo.addressFailure(error)); }));
   }
 
   // ---- saved, recent and office points -------------------------------------
@@ -571,8 +631,7 @@
         if (asked !== stamp) return;
         route = data;
         render();
-        var points = linePoints(data.geometry);
-        if (points.length) map.fitBounds(points, { padding: [40, 40] });
+        frame(linePoints(data.geometry), [40, 40]);
       }));
   }
 
@@ -646,7 +705,7 @@
         link.remove();
         setTimeout(function () { URL.revokeObjectURL(link.href); }, 5000);
       });
-    }).catch(function (error) { notify(error.message, "danger"); });
+    }).catch(function (error) { notify(FarmGeo.connectionMessage(error), "danger"); });
   }
 
   // ---- panels --------------------------------------------------------------
@@ -658,9 +717,7 @@
 
   /* What the router did to a position: moved to a road, how far, and whether to check it.
    * "review", "rejected" and "invalid" mean the figure beside it is not verified. */
-  function needsCheck(r) {
-    return r.snap_status === "review" || r.snap_status === "rejected" || r.snap_status === "invalid";
-  }
+  function needsCheck(r) { return FarmGeo.needsCheck(r); }
 
   function snapAlert(snap) {
     if (!snap || !snap.warnings || !snap.warnings.length) return "";
@@ -720,11 +777,17 @@
       note.textContent = "";
       return;
     }
-    var rows = tableRows(), nearest = compared.summary && compared.summary.nearest;
+    // "Nearest" is a claim that this is the closest farm by road, so it goes to the closest
+    // farm whose position checked out. A shorter figure for a farm whose pin had to be moved
+    // a long way to reach a road is not a measurement of that farm, and is marked as such.
+    var rows = tableRows(), near = FarmGeo.nearestRow(compared.rows), nearest = near && near.id;
     body.innerHTML = rows.length ? rows.map(function (r, i) {
-      return '<tr class="' + (r.id === nearest ? "is-nearest" : "") + '"><td>' + (i + 1) + "</td>" +
+      return '<tr class="' + (r.id === nearest && near.verified ? "is-nearest" : "") + '"><td>' + (i + 1) + "</td>" +
         "<td>" + esc(r.name) + ' <span class="text-muted">(' + esc(r.code) + ")</span>" +
-        (r.id === nearest ? ' <span class="badge bg-success">Nearest</span>' : "") +
+        (r.id === nearest
+          ? (near.verified ? ' <span class="badge bg-success">Nearest</span>'
+            : ' <span class="badge bg-warning text-dark" title="Every road figure here is for a position that needs checking">Nearest (unverified)</span>')
+          : "") +
         (needsCheck(r) ? ' <span class="badge bg-warning text-dark">Check position</span>' : "") +
         (r.snap_note && r.snap_status !== "ok" && r.snap_status !== "unknown"
           ? '<div class="small text-warning-emphasis">' + esc(r.snap_note) + "</div>" : "") + "</td>" +
@@ -754,8 +817,11 @@
       var r = compared.rows.filter(function (row) { return row.id === id; })[0];
       return esc(r.name) + " (" + km(r.distance_km) + ")";
     }
+    var near = s && FarmGeo.nearestRow(compared.rows);
     el("fd-stats").innerHTML = stat("Total Farms", mapFarms().length) +
-      stat("Nearest Farm", s ? named(s.nearest) : "—") +
+      stat("Nearest Farm", near ? named(near.id) + (near.verified ? "" : " · unverified") +
+        (near.closerUnverified.length ? '<div class="small fw-normal text-warning-emphasis">' + near.closerUnverified.length +
+          " closer farm(s) have a position to check</div>" : "") : "—") +
       stat("Farthest Farm", s ? named(s.farthest) : "—") +
       stat("Avg. Distance", s ? km(s.average_km) : "—") +
       stat("Avg. Time", s ? hhmm(s.average_minutes) : "—");
@@ -1066,6 +1132,7 @@
     api(cfg.urls.farms).then(function (data) {
       farms = data.farms;
       missing = data.gps_missing;
+      coverage = data.coverage || null;
       fillFarmSelects();
       renderMissing();
       render();

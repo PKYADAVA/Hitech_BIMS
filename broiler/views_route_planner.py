@@ -44,7 +44,7 @@ from alerts.constants import Action, EventType
 from alerts.services import emit_event
 from broiler.services import farm_distance
 from broiler.services import routing_control
-from broiler.services.routing import RoutingError
+from broiler.services.routing import RoutingError, coverage_box
 from user.access import missing_write_right, user_can
 from user.services.scoping import branches_for, farms_for, supervisors_for
 from Hitech_BIMS.entry_dates import date_from_query
@@ -486,7 +486,9 @@ def farm_map_data(request):
 
     return JsonResponse({"farms": rows, "gps_missing": missing,
                          "counts": {"total": len(rows) + len(missing),
-                                    "mapped": len(rows), "missing": len(missing)}})
+                                    "mapped": len(rows), "missing": len(missing)},
+                         # Where the router works; the map frames only positions inside it.
+                         "coverage": coverage_box()})
 
 
 @login_required

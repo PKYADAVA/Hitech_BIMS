@@ -501,3 +501,81 @@ class AllowanceUsedUpTests(Base):
         # 429: the day's allowance, not a fault. The sentence says when it starts again.
         self.assertEqual(response.status_code, 429)
         self.assertIn("allowance", response.json()["error"])
+
+
+class PhoneFixTests(Base):
+    """Phase 6 findings: a down address lookup, and the area the map may frame."""
+
+    def test_a_down_address_lookup_is_a_503_with_the_reason_in_json(self):
+        self.admin()
+        with override_settings(GEOCODING={"PROVIDER": "off"}):
+            response = self.post("farm_distance_reverse", ORIGIN)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response["Content-Type"], "application/json")
+        self.assertIn("switched off", response.json()["error"])
+
+    def test_a_search_with_the_provider_down_is_a_503_with_the_reason(self):
+        self.admin()
+        with mock.patch.object(geocoding, "search",
+                               side_effect=geocoding.GeocodingError("The address service did not answer.")):
+            response = self.post("farm_distance_search", {"q": "Tanda"})
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["error"], "The address service did not answer.")
+
+    def test_the_page_script_sends_the_header_that_stops_the_save_toast(self):
+        # The toast is raised by static/js/main.js for any 5xx after a button press
+        # unless the request carries this header; the Finder posts through postInit.
+        from pathlib import Path
+        root = Path(__file__).resolve().parent.parent / "static" / "broiler"
+        geo = (root / "farm_geo.js").read_text(encoding="utf-8")
+        finder = (root / "farm_distance_finder.js").read_text(encoding="utf-8")
+        planner = (root / "farm_map_planner.js").read_text(encoding="utf-8")
+        main = (root.parent / "js" / "main.js").read_text(encoding="utf-8")
+        self.assertIn("X-Bims-Own-Errors", geo)
+        self.assertIn("X-Bims-Own-Errors", main)
+        self.assertIn("FarmGeo.postInit", finder)
+        self.assertIn("FarmGeo.postInit", planner)
+
+    def test_the_covered_area_comes_from_the_router_setting(self):
+        from broiler.services.routing import coverage_box
+        with override_settings(ROUTING={"PROVIDER": "straight", "BBOX": "20.5,75.0,30.5,85.5"}):
+            self.assertEqual(coverage_box(), [20.5, 75.0, 30.5, 85.5])
+
+    def test_the_finder_and_planner_offer_it_to_the_map(self):
+        self.admin()
+        finder = self.client.get(reverse("farm_distance_farms")).json()
+        planner = self.client.get(reverse("farm_map_data")).json()
+        for data in (finder, planner):
+            self.assertIn("coverage", data)
+            south, west, north, east = data["coverage"]
+            self.assertTrue(south < north and west < east)
+
+    def test_a_swapped_pin_is_listed_but_never_rewritten(self):
+        swapped = self.farm("Swapped", self.branch, 82.9, 26.6)
+        self.admin()
+        data = self.client.get(reverse("farm_distance_farms")).json()
+        row = next(f for f in data["farms"] if f["name"] == "Swapped")
+        south, west, north, east = data["coverage"]
+        # Left as saved, outside the covered area: the page decides what to frame.
+        self.assertEqual((row["latitude"], row["longitude"]), (82.9, 26.6))
+        self.assertFalse(south <= row["latitude"] <= north and west <= row["longitude"] <= east)
+        swapped.refresh_from_db()
+        self.assertEqual((swapped.farm_latitude, swapped.farm_longitude), (82.9, 26.6))
+
+    def test_a_page_that_is_not_allowed_sends_home_with_a_reason(self):
+        self.member("nobody")                                   # no rights on the screen
+        response = self.client.get(reverse("farm_distance_finder"), follow=True)
+        self.assertEqual(response.redirect_chain[-1][0], reverse("home"))
+        text = [str(m) for m in response.context["messages"]]
+        self.assertIn("You do not have permission to access that page.", text)
+
+
+@override_settings(ROUTING={"PROVIDER": "straight"})
+class PlannerBasisTests(Base):
+    def test_the_plan_says_whether_its_figures_are_estimates(self):
+        self.admin()
+        body = {"farm_ids": [self.near.id, self.far.id],
+                "start_latitude": 26.43, "start_longitude": 82.52}
+        plan = self.post("farm_route_calculate", body).json()
+        self.assertTrue(plan["estimated"])             # straight-line: never called road
+        self.assertNotEqual(plan.get("basis"), "road")
