@@ -472,7 +472,12 @@ describe("farms in a distance range", () => {
     expect(rows.map((r) => r.querySelector(".nm").textContent)).toEqual(["Middle Farm"]);
     expect(rows[0].querySelector(".km").textContent).toBe("31.0 km");
     expect(ui.$("fdw-near-note").textContent).toMatch(/1 farm from 10 to 40 km from Mau office, one way by road/);
-    expect(ui.$("fdw-near-note").textContent).toMatch(/Measured 22-12-2026 10:30\./);
+    // The widget shows the time in the viewer's own timezone, so the expected text is built
+    // from the same instant in this machine's timezone rather than a fixed IST clock time.
+    const at = new Date("2026-12-22T10:30:00+05:30");
+    const pad = (n) => String(n).padStart(2, "0");
+    const local = `${pad(at.getDate())}-${pad(at.getMonth() + 1)}-${at.getFullYear()} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
+    expect(ui.$("fdw-near-note").textContent).toContain(`Measured ${local}.`);
     expect(ui.$("fdw-plan").classList.contains("d-none")).toBe(false);
     expect(ui.$("fdw-plan").getAttribute("href")).toContain("farms=2");
   });
