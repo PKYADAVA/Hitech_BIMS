@@ -30,6 +30,8 @@ export interface LiftItem {
   /** The server's id for it; null while only the phone knows it. */
   serverId: number | null;
   uuid: string;
+  /** Deleted on the website; only this phone's copy is left. */
+  gone?: boolean;
   serverRow?: Row;
 }
 
@@ -54,14 +56,14 @@ export function itemFromServer(r: Row): LiftItem {
   };
 }
 
-export function itemFromDraft(d: LiftingDraft): LiftItem {
+export function itemFromDraft(d: LiftingDraft, gone = false): LiftItem {
   const t = totals(d.weighments);
   return {
     key: `l${d.uuid}`, challanNo: d.challanNo ?? "Not synced yet", farm: d.labels.farm, batch: d.labels.batch,
     buyer: d.header.saleType === "customer" ? d.labels.customer : d.labels.farmer, vehicle: d.header.vehicle,
     date: d.header.date, birds: t.birds, weight: t.weight,
     status: d.queued ? "pending_confirmation" : d.status, waiting: true, birdSale: "", queued: d.queued, serverId: d.serverId,
-    uuid: d.uuid,
+    uuid: d.uuid, gone,
   };
 }
 
@@ -102,7 +104,9 @@ export function LiftingRowCard({ item, onPress, actions }: {
         {item.waiting ? (
           <View style={styles.metaItem}>
             <AppIcon name="cellphone" size={13} color="#b45309" />
-            <Text style={[styles.sub, { color: "#b45309" }]}>On this phone</Text>
+            <Text style={[styles.sub, { color: "#b45309" }]}>
+              {item.gone ? "Deleted on the website" : "On this phone"}
+            </Text>
           </View>
         ) : null}
       </View>

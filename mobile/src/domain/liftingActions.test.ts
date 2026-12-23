@@ -61,3 +61,26 @@ describe("liftActions", () => {
     expect(keys(fact({ status: "in_progress", waiting: true, serverId: 9 }), all)).not.toContain("delete");
   });
 });
+
+describe("liftActions — deleted on the website", () => {
+  const gone = (over: Partial<LiftActionFacts> = {}) => fact({ waiting: true, gone: true, ...over });
+
+  it("leaves only View and Delete, whatever the status", () => {
+    for (const status of ["draft", "in_progress", "pending_confirmation", "posted", "cancelled"]) {
+      expect(keys(gone({ status }), all)).toEqual(["open", "delete"]);
+      expect(liftActions(gone({ status }), all)[0].label).toBe("View");
+    }
+  });
+
+  it("a queued copy can be cleared too, which a normal queued lifting cannot", () => {
+    expect(keys(gone({ status: "pending_confirmation", queued: true }), all)).toEqual(["open", "delete"]);
+  });
+
+  it("is clearable without the Delete tick, since it removes nothing anyone else can see", () => {
+    expect(keys(gone(), none)).toEqual(["open", "delete"]);
+  });
+
+  it("a lifting the website still has is unchanged", () => {
+    expect(keys(fact({ gone: false }), all)).toEqual(["open", "print", "cancel", "delete"]);
+  });
+});

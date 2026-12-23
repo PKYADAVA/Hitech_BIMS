@@ -5,6 +5,7 @@ import { challanHtml } from "@/domain/liftingChallanHtml";
 import { liftActions } from "@/domain/liftingActions";
 import { patchDraft } from "@/domain/liftingDraft";
 import { loadDraft, removeDraft, saveDraft } from "@/offline/liftingDraft";
+import { discardStepsOfChallan } from "@/offline/liftingQueue";
 import { queryClient } from "@/query/queryClient";
 import { usePermissionsStore } from "@/store/permissionsStore";
 import { confirm, notify } from "@/ui/confirm";
@@ -62,13 +63,21 @@ export function useLiftingActions(navigation: Nav, refresh: () => Promise<void> 
   const deleteIt = async (item: LiftItem) => {
     const yes = await confirm({
       title: "Delete this lifting?",
-      message: item.serverId
-        ? `${item.challanNo} and its weighments are removed from the server.`
-        : "It was never sent to the server; it is removed from this phone.",
+      message: item.gone
+        ? `${item.challanNo} was deleted on the website. This clears what is left of it on this phone.`
+        : item.serverId
+          ? `${item.challanNo} and its weighments are removed from the server.`
+          : "It was never sent to the server; it is removed from this phone.",
       confirmLabel: "Delete", cancelLabel: "Keep it", destructive: true,
     });
     if (!yes) return;
-    if (item.serverId) await deleteOnServer(item.serverId);
+    // A challan already deleted on the website counts as deleted (deleteOnServer accepts that), so the
+    // phone's copy always goes too instead of being stuck behind a refusal.
+    if (item.serverId) {
+      await deleteOnServer(item.serverId);
+      // Steps still waiting to sync for it could only come back 404.
+      if (item.gone) await discardStepsOfChallan(item.serverId);
+    }
     if (item.uuid) await removeDraft(item.uuid);
   };
 

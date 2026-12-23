@@ -68,7 +68,7 @@ export function LiftingDashboardScreen({ navigation }: Props) {
   };
 
   const recentItems = [
-    ...drafts.filter((d) => !(recent.data?.items ?? []).some((r) => String(r.client_uuid) === d.uuid)).map(itemFromDraft),
+    ...drafts.filter((d) => !(recent.data?.items ?? []).some((r) => String(r.client_uuid) === d.uuid)).map((d) => itemFromDraft(d)),
     ...(recent.data?.items ?? []).map(itemFromServer),
   ].slice(0, 5);
 
