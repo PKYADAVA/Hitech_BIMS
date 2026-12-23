@@ -215,8 +215,10 @@ def check_receipts(notification_ids=None, limit: int = 200) -> int:
                 if not error:
                     report["delivered"] = report.get("delivered", 0) + 1
                     continue
-                errors.add(error)
-                logger.warning("alerthub: push for notification %s was not delivered: %s", pk, error)
+                errors.add(str(error))        # the plain code, as it has always been stored
+                # The log line also says what Expo said and whose problem it is (see Refusal).
+                logger.warning("alerthub: push for notification %s was not delivered: %s",
+                               pk, getattr(error, "detail", "") or error)
                 if error == DEAD_DEVICE:
                     dead.append(device_pk)
             report["errors"] = sorted(errors)
