@@ -1,7 +1,7 @@
 # Farm Distance Finder: production readiness report
 
-Project: HiTech Farms ERP. Branch feature/farm-distance-finder at commit 8d7b4c4b on
-origin/main 4baedc34. Not pushed, merged or deployed. Companion files in this folder:
+Project: HiTech Farms ERP. First written during development against origin/main 4baedc34.
+Not merged or deployed. Companion files in this folder:
 
 - 01_ROUTING_PROVIDER_ASSESSMENT.md (providers, costs, configuration)
 - 02_PRIVACY_DATA_FLOW.md

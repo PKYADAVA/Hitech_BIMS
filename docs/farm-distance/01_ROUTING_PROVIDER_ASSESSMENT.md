@@ -1,7 +1,7 @@
 # Routing provider assessment (Phase 2 and Phase 7 costs)
 
 Status: preparation only. No provider was activated, no paid call was made, no key was
-changed. Branch feature/farm-distance-finder at 8d7b4c4b.
+changed. Written for the first version of the Farm Distance Finder.
 
 How to read the figures. Three labels are used:
 

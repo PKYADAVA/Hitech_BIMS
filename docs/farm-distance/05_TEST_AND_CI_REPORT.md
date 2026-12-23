@@ -1,6 +1,6 @@
 # Testing and CI readiness (Phase 6)
 
-Commit 8d7b4c4b. No test was skipped, deleted or weakened for this report. No tracking or
+First version of the feature. No test was skipped, deleted or weakened for this report. No tracking or
 cache-busting code was touched.
 
 ## Results on the final code

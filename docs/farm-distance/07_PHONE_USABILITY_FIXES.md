@@ -1,6 +1,6 @@
 # 07. Phone usability fixes (Phase 7)
 
-Follows the real-phone acceptance test (Phase 6, Samsung SM-F127G, Chrome). Baseline commit 00daecfe.
+Follows the real-phone acceptance test (Phase 6, an Android phone, Chrome).
 Nothing in this phase changes routing policy, the OSRM graph, the database or any saved coordinate.
 
 ## Defects fixed

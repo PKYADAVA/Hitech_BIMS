@@ -65,8 +65,8 @@ back. The backup therefore has to be taken before the merge, not after.
 Everything below waits for explicit approval. The branch has not been pushed.
 
 1. Feature branch verification
-   - Branch feature/farm-distance-finder at 8d7b4c4b. Rebuild from git archive and run the 133
-     feature tests (done, passed). Re-run after any new commit.
+   - The release branch. Rebuild from git archive and run the feature tests (done for the
+     first version: 133 passed). Re-run after any new commit.
 2. Code review
    - Another person reads the diff (57 files, 6,222 added lines). Highest-attention files:
      broiler/views_route_planner.py (server recalculation, rights), broiler/services/routing.py

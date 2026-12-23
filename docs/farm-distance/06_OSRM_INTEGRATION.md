@@ -18,7 +18,7 @@ routing.py  RouteService / OSRMProvider    positions checked -> request -> answe
         |
 routing_control.py                         limits, cache, single-flight, breaker, timeouts (PostgreSQL)
         |
-OSRM  http://127.0.0.1:5000                separate project, F:\OSRM, private
+OSRM  http://127.0.0.1:5000                separate project, private
 ```
 
 Added in this phase:
@@ -34,7 +34,7 @@ Added in this phase:
 | Snap data on every answer, and shown on the Finder, matrix, widget and planner | views, JS |
 | `OSRM_BASE_URL` accepted (same as `ROUTING_BASE_URL`) | `settings.py` |
 | Farm position report against the real map | `manage.py routing_snap_report` |
-| Hardened service scripts and a real-OSRM load test | `F:\OSRM\scripts`, `loadtest/` |
+| Hardened service scripts and a real-OSRM load test | the OSRM project's `scripts` folder, `loadtest/` |
 
 ## 2. Configuration
 
@@ -86,7 +86,7 @@ figure is not claimed as verified. No farm gate is a kilometre from the road tha
 1000 m is a wrong pin or a point outside the map. The suggested thresholds were 50 and 150 with
 "review or reject" above; the hard refusal is set at 1000 m so a farm with a missing track is
 flagged and still measured, instead of vanishing. All three are settings: set review and reject to
-the same value (150) for the strict reading. Observed on the Uttar Pradesh graph: Green Valley Farm
+the same value (150) for the strict reading. Observed on the Uttar Pradesh graph: one farm
 gate 17 m, Akbarpur town point 118 m, Bahraich 36 m. Demo farms in the scratch database
 (synthetic positions, not real gates) ranged 78 m to 1141 m.
 
@@ -130,11 +130,11 @@ uses the private OSRM must set it to `False` (staging and production values in s
   ERP host only, put a reverse proxy with authentication or an IP allow-list in front, and use https
   between them. Never publish it.
 
-## 5. Operations (F:\OSRM\scripts, outside the ERP repo)
+## 5. Operations (the OSRM project's scripts folder, outside the ERP repo)
 
 start.ps1 (checks graph files, refuses duplicates and a busy port, waits for a real route),
 stop.ps1, health.ps1, status.ps1, watchdog.ps1 (logs why, restarts at most every 2 minutes). See
-`F:\OSRM\README.md` for map updates and rollback.
+the OSRM project's README for map updates and rollback.
 
 ## 6. Test results (22-12-2026, local, scratch databases, no production, no paid service)
 
@@ -207,7 +207,7 @@ estimates (should be near zero), free disk where the graph lives.
 
 Rollback: set `ROUTING_PROVIDER=straight` (every figure becomes a labelled estimate immediately) or
 point `OSRM_BASE_URL` back; the code is additive and migrations 0092 to 0094 reverse cleanly. Map
-rollback: start OSRM on the previous graph folder (`F:\OSRM\README.md`).
+rollback: start OSRM on the previous graph folder (see the OSRM project's README).
 
 Recovery: OSRM down: the ERP shows labelled estimates and the breaker retries by itself; run
 start.ps1. Wrong distances reported: run `routing_snap_report`, compare with a measured trip, check
@@ -216,7 +216,7 @@ the OSM road.
 ## 9. Known limitations
 
 - Farm-gate accuracy is not validated. No farm-gate GPS or measured distances exist yet; the
-  20-trip framework (`F:\OSRM\validation`) is ready. Until then nothing here certifies accuracy.
+  20-trip framework (the OSRM project's `validation` folder) is ready. Until then nothing here certifies accuracy.
 - Accuracy is bounded by OpenStreetMap: missing village tracks or gates cause large snaps or
   detours. There is no live traffic.
 - The map covers Uttar Pradesh only. A farm in another state is refused as outside the map or

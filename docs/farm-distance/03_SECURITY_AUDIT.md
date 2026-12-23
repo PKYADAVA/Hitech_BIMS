@@ -5,7 +5,7 @@
 > was done and what was tested; the conclusions in those paragraphs replace the earlier ones.
 > Phase 2 changes are uncommitted in the worktree and nothing has been deployed.
 
-Scope: commit 8d7b4c4b against origin/main 4baedc34. Method: code reading of every view, the
+Scope: the first version of the feature against origin/main 4baedc34. Method: code reading of every view, the
 phone API views, the scripts and the settings; the automated tests listed in the test report;
 and a clean rebuild from the committed tree (133 feature tests pass). No production system was
 contacted. No unrelated security changes were made or proposed outside this module.

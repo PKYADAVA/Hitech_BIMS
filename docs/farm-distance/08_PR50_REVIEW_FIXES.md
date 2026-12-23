@@ -1,7 +1,8 @@
-# PR 50 review fixes (findings A to E)
+# Review fixes (findings A to E)
 
-Written after the read-only code review of PR 50. It records what was confirmed, what was
-changed and what is still a risk. Nothing here has been deployed.
+Written after the read-only code review of the first pull request for this feature, which this
+branch replaces. It records what was confirmed, what was changed and what is still a risk.
+Nothing here has been deployed.
 
 ## A. Real farm position in a public repository
 
@@ -16,45 +17,18 @@ scripts no longer hard-code one machine's folders: the Python, repository and `.
 
 **Searched and clear.** Real farm, branch and shed names read from the local development
 database were looked for in every line the branch adds: only the one farm above matched.
-Town coordinates (Akbarpur, Ayodhya and so on) are public geography. The OSRM guide names the
-folder of the separate OSRM project on the development machine; that is not a secret and was left.
+Town coordinates (Akbarpur, Ayodhya and so on) are public geography. Machine-specific folder
+names, the demo farm name beside a snap measurement, the test phone's model and references to
+superseded commits were removed from the feature documents.
 
-**Where the old value still lives: commits `1b333542` and `00daecfe`, both pushed.**
-A new commit that removes it does not remove it from those two, and both are on
-`origin/feature/farm-distance-finder` and in PR 50. No other branch, tag or ref has it.
+**History.** The first version of this work was pushed with that value in two of its commits. This
+branch was rebuilt from the then-current main as a single new commit, from the final reviewed
+file tree, without those commits. Every commit reachable from it was searched for the value (exact
+and partial) and none contains it. The value was never on main. Removing the superseded branch and
+its cached views on GitHub is handled outside this repository.
 
-### History clean-up plan (needs separate approval; nothing below has been run)
-
-Goal: the value is in no commit that can be reached from a branch we keep, and GitHub is asked
-to drop its cached copies.
-
-1. **Do not merge PR 50 as it stands.** Merging, even squashed, leaves the two commits
-   reachable through the PR's own ref.
-2. Land the fix commits locally first (this change set, after review).
-3. Build a clean copy of the history on a **new branch name**, so no force-push is needed:
-   - `git switch -c feature/farm-distance-finder-clean origin/main`
-   - Re-create the commits with the two files corrected at the commit that introduced them.
-     Either `git filter-repo --replace-text` on a throw-away clone (install it only on
-     the person's go-ahead), or `git filter-branch --tree-filter` on a throw-away local
-     branch. Merge commits can be dropped by merging current main once at the end.
-   - Prove it: `git diff feature/farm-distance-finder feature/farm-distance-finder-clean`
-     must show nothing except the intended edits, and a `git log --all -S<value>` search for
-     each of the two numbers (kept in the maintainer's notes, not in this repository) must
-     print nothing.
-4. Push only the new branch, open a new PR, link it from PR 50.
-5. Close PR 50 with a comment and delete `origin/feature/farm-distance-finder`.
-6. **GitHub keeps the old commits** reachable by their hash and through `refs/pull/50/*`
-   until its garbage collection. Ask GitHub Support to remove the cached views and run
-   garbage collection for the repository (their "sensitive data" request). Until they confirm,
-   assume the value is readable by anyone with the old hash.
-7. Anyone who cloned or forked in the meantime still has it; that cannot be undone.
-
-Alternative if the exposure is judged acceptable (one farm gate, no name beside it that is
-not already a demo name on main): force-push the cleaned branch over the same name. This
-still needs step 6 for the old hashes, and it rewrites a branch other people may have fetched.
-
-**Remaining risk:** the exposure since the push (a few hours on 23-12-2026) cannot be reversed.
-Decide whether that position is sensitive enough to warrant steps 3 to 6.
+**Remaining risk:** the value was public for a short time before this replacement, and anyone who
+fetched the earlier branch in that window still has it. That cannot be undone.
 
 ## B. A request bigger than the per-minute cap
 

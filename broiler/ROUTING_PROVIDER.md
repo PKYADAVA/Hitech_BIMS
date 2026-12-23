@@ -55,7 +55,7 @@ Re-read both policies before relying on them; they change.
 
 ### Self-hosted OSRM
 
-The company's own OSRM (separate project, `F:\OSRM` on the development machine; built from the
+The company's own OSRM (a separate project kept outside this repository; built from the
 Uttar Pradesh OpenStreetMap extract) is used by setting only:
 
     ROUTING_PROVIDER=osrm
