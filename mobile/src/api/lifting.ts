@@ -70,6 +70,19 @@ export async function fetchAllChallans(params?: Record<string, string | number |
 
 export const getChallan = (id: number | string) => getResource<Row>(CHALLANS, id);
 
+/**
+ * The challan as the website prints it — the same pink Ready Bird Delivery Challan, drawn by the
+ * server's own template, so paper from the phone and from the website match. Needs a signal.
+ */
+export async function fetchChallanSheet(id: number): Promise<string> {
+  const resp = await http.get<string>(`${CHALLANS}${id}/print-html/`, {
+    responseType: "text", transformResponse: (data) => data,
+  });
+  const html = String(resp.data ?? "");
+  if (!/<html/i.test(html)) throw new Error("The server did not send a printable challan.");
+  return html;
+}
+
 /** The server saying the challan is not there: deleted on the website (404), or removed for good (410). */
 export function isGoneOnServer(e: unknown): boolean {
   return e instanceof ApiError && (e.status === 404 || e.status === 410);
