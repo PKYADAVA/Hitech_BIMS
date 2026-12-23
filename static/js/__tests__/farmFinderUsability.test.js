@@ -94,11 +94,12 @@ describe("a failed connection reads as a sentence", () => {
 describe("GPS permission denied is not the same as Location switched off", () => {
   const denied = { code: 1 };
 
-  it("blocked for this site: points at the browser's site settings", () => {
+  it("denied: Android Chrome says this for a refused site AND for Location off, so both are named", () => {
     const said = FarmGeo.gpsFailure(denied, true, "denied");
-    expect(said).toMatch(/blocked for this site/i);
+    expect(said).toMatch(/blocked/i);
+    expect(said).toMatch(/switched off on this device/i);
+    expect(said).toMatch(/device settings/i);
     expect(said).toMatch(/site settings/i);
-    expect(said).not.toMatch(/switched off/i);
   });
 
   it("site allowed but still refused: the device's Location is off", () => {

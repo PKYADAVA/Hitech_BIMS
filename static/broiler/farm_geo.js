@@ -67,7 +67,9 @@
     var code = error && error.code;
     if (code === 1) {
       if (permission === "denied") {
-        return "Location permission is blocked for this site. Allow it in the browser's site settings, or choose a place another way.";
+        // Android Chrome reports "denied" both for a site that was refused and for a device whose
+        // Location switch is off (found on a real phone), so this state cannot name one cause.
+        return "Location is blocked: either this site is not allowed to use it (browser site settings) or Location is switched off on this device (device settings). Check both, or choose a place another way.";
       }
       if (permission === "granted") {
         return "This site may use your location, but Location is switched off on this device. Turn Location on in the device settings, or choose a place another way.";

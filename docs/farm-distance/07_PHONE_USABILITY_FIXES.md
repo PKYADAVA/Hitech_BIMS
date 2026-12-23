@@ -13,7 +13,7 @@ Nothing in this phase changes routing policy, the OSRM graph, the database or an
 
 ## Smaller items
 
-1. GPS denied vs Location off: the Permissions API is asked. Blocked for the site: "Location permission is blocked for this site...". Allowed but refused: "Location is switched off on this device...". Where the browser cannot say, the message names both causes.
+1. GPS denied vs Location off: the Permissions API is asked. Site allowed but refused: "Location is switched off on this device...". Real-phone finding (Phase 7 retest): Android Chrome reports "denied" for a refused site and also for a device whose Location switch is off (the site setting still reads Allowed), so for "denied" the message names both causes: "Location is blocked: either this site is not allowed to use it (browser site settings) or Location is switched off on this device (device settings). Check both...". Where the browser cannot say, the message also names both causes.
 2. "Failed to fetch": replaced by "Could not reach the server. Check your connection and try again." on the Finder (lookups, calculate, export) and Planner.
 3. Access-denied redirect: already correct. user/middleware.py queues "You do not have permission to access that page." and redirects home; a test (follow=True) now proves the message is on the home page. The earlier screenshot was taken after the toast had faded. No change made (the module is unrelated).
 4. Deleted-route number reuse: see below.
@@ -27,4 +27,4 @@ FarmRoute numbers are "RT-YYYYMMDD-NNNN", built as the highest number existing f
 
 * The dashboard widget's own map fit (farm_distance_widget.js) is not changed.
 * Planner save and template POSTs do not carry the header (their 5xx wording is the save message, which is correct for a save).
-* Where the browser has no Permissions API the GPS message names both possible causes rather than choosing one.
+* On Android Chrome a refused site and a device with Location off both read as "denied", so the message cannot name one cause; it names both. A desktop-style "granted but refused" case names the device.

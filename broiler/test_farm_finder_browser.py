@@ -169,13 +169,13 @@ class FarmFinderPhoneTests(PhoneBrowserCase):
 
     # -- GPS ----------------------------------------------------------------
 
-    def test_gps_blocked_for_the_site_says_blocked_for_the_site(self):
+    def test_gps_denied_names_both_a_blocked_site_and_location_off(self):
         self.page.add_init_script(script=f"({GPS_ERROR})({json.dumps([1, 'denied'])})")
         self.open_finder()
         self.page.click("#fd-gps")
         text = self.alert_text()
-        self.assertIn("blocked for this site", text)
-        self.assertNotIn("switched off", text)
+        self.assertIn("blocked", text)
+        self.assertIn("switched off on this device", text)
 
     def test_gps_allowed_but_refused_says_the_devices_location_is_off(self):
         self.page.add_init_script(script=f"({GPS_ERROR})({json.dumps([1, 'granted'])})")
@@ -333,7 +333,7 @@ class RoutePlannerPhoneTests(PhoneBrowserCase):
         self.assertNotIn("could not save", page_text)
 
     def test_planner_gps_blocked_vs_device_location_off(self):
-        for state, wanted, unwanted in (("denied", "blocked for this site", "switched off"),
+        for state, wanted, unwanted in (("denied", "blocked", "took too long"),
                                         ("granted", "switched off on this device", "blocked")):
             with self.subTest(state):
                 page = self.ctx.new_page()
