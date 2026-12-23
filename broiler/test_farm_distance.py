@@ -5,8 +5,10 @@ straight-line one, and the address service is patched out.
 """
 import io
 import json
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.cache import cache
@@ -14,8 +16,9 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from broiler.models import (Branch, BroilerFarm, Farmer, FarmPickupPoint, Region,
-                            Supervisor)
+                            RoutingUserUsage, Supervisor)
 from broiler.services import farm_distance, geocoding
+from broiler.services import routing_control as control
 from broiler.services.route_planner import plan_route
 from broiler.services.routing import (BaseProvider, GoogleProvider, OSRMProvider,
                                       RouteService, RoutingError, StraightLineProvider)
@@ -292,11 +295,51 @@ class AddressTests(Base):
         response = self.post("farm_distance_reverse", ORIGIN)
         self.assertEqual(response.status_code, 503)
 
+    # The limit counts requests per login in one clock minute: the counter row is keyed by
+    # control.minute_start() (the time with seconds cut off). A test that sends its 41 requests
+    # in real time fails whenever they straddle a minute boundary, so the clock the counter reads
+    # is fixed here and the minute is moved by hand.
+    MINUTE_A = datetime(2026, 12, 22, 10, 0, tzinfo=timezone.utc)
+    MINUTE_B = MINUTE_A + timedelta(minutes=1)
+
+    def search_codes(self, minute, count):
+        """Status codes of ``count`` address searches made inside one logical ``minute``."""
+        with mock.patch.object(geocoding, "search", return_value=[]), \
+                mock.patch.object(control, "minute_start", return_value=minute):
+            return [self.post("farm_distance_search", {"q": "Tanda"}).status_code
+                    for _ in range(count)]
+
+    def limited(self):
+        return override_settings(ROUTING=dict(settings.ROUTING, USER_REQUESTS_PER_MINUTE=40))
+
     def test_calls_are_limited_per_login(self):
-        with mock.patch.object(geocoding, "search", return_value=[]):
-            codes = [self.post("farm_distance_search", {"q": "Tanda"}).status_code
-                     for _ in range(41)]
+        with self.limited():
+            codes = self.search_codes(self.MINUTE_A, 41)
         self.assertIn(429, codes)
+        self.assertEqual([200] * 40, codes[:40], "requests 1 to 40 are accepted")
+        self.assertEqual(429, codes[40], "request 41 in the same minute is refused")
+        row = RoutingUserUsage.objects.get(window="minute", start=self.MINUTE_A)
+        self.assertEqual((40, 1), (row.requests, row.denied))
+
+    def test_the_limit_starts_again_in_the_next_minute(self):
+        with self.limited():
+            first = self.search_codes(self.MINUTE_A, 41)
+            second = self.search_codes(self.MINUTE_B, 41)
+        self.assertEqual(429, first[40])
+        self.assertEqual([200] * 40, second[:40], "a new minute is a new count")
+        self.assertEqual(429, second[40])
+        self.assertEqual(2, RoutingUserUsage.objects.filter(window="minute").count())
+
+    def test_requests_either_side_of_a_minute_boundary_are_counted_apart(self):
+        # The real-time failure, made repeatable: 20 requests just before the boundary and
+        # 21 just after it never reach 41 in either minute, so none is refused.
+        with self.limited():
+            before = self.search_codes(self.MINUTE_A, 20)
+            after = self.search_codes(self.MINUTE_B, 21)
+        self.assertEqual([200] * 41, before + after)
+        counts = dict(RoutingUserUsage.objects.filter(window="minute")
+                      .values_list("start", "requests"))
+        self.assertEqual({self.MINUTE_A: 20, self.MINUTE_B: 21}, counts)
 
 
 class PickupPointTests(Base):
