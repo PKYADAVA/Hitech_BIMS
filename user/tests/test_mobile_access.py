@@ -632,9 +632,10 @@ class MobileModuleRegistryTests(TestCase):
         from user.services.mobile_access import screen_tree
 
         # View-only on the phone, but filed under Attendance by the web and the app alike.
-        # The supervisor's route screens are view-only here too, and the web menu keeps them under Utilities.
+        # The supervisor's route screens are view-only here too, and the web menu keeps them under Tools & Utilities.
         elsewhere = {"team_attendance": "Attendance", "daily_attendance": "Attendance",
-                     "farm_map_planner": "Utilities", "route_history": "Utilities", "route_reports": "Utilities"}
+                     "farm_map_planner": "Tools & Utilities", "route_history": "Tools & Utilities",
+                     "route_reports": "Tools & Utilities"}
         for key, _title, groups in screen_tree():
             for label, rows in groups:
                 for row in rows:

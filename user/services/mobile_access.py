@@ -520,9 +520,10 @@ def _tab_sections():
     the two trees group identically. A screen the registry does not place falls
     back to "Screens" rather than vanishing.
     """
-    from user.access import iter_tabs
+    from user.access import iter_tabs, section_title
 
-    return {code: section for _nav, section, code, _label, _extra in iter_tabs()}
+    # The title people read ("Tools & Utilities"), not the registry's stored label.
+    return {code: section_title(nav, section) for nav, section, code, _label, _extra in iter_tabs()}
 
 
 def screen_tree():

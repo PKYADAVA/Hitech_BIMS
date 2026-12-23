@@ -1,0 +1,106 @@
+{
+ "label": "u20_failing_provider",
+ "config": {
+  "label": "u20_failing_provider",
+  "workers": 3,
+  "threads": 2,
+  "users": 20,
+  "seconds": 45,
+  "latency": 0.15,
+  "origins": 12,
+  "fail": 40.0,
+  "rpm": 100000,
+  "daily": 1000000,
+  "user_share": 100,
+  "max_concurrent": 0,
+  "timeout": 8,
+  "think": 0.5,
+  "kill_at": 0,
+  "greedy": false,
+  "out": null
+ },
+ "elapsed_s": 46.9,
+ "requests_total": 459,
+ "throughput_rps": 9.78,
+ "by_kind": {
+  "compare": {
+   "n": 133,
+   "ok": 133,
+   "p50_ms": 1290.0,
+   "p95_ms": 4389.3,
+   "max_ms": 5057.0,
+   "avg_queries": 21.8,
+   "road": 108,
+   "estimate": 25
+  },
+  "calculate": {
+   "n": 262,
+   "ok": 262,
+   "p50_ms": 1250.8,
+   "p95_ms": 4214.6,
+   "max_ms": 5105.1,
+   "avg_queries": 18.8,
+   "road": 224,
+   "estimate": 38
+  },
+  "farms": {
+   "n": 64,
+   "ok": 64,
+   "p50_ms": 816.4,
+   "p95_ms": 3175.1,
+   "max_ms": 3955.2,
+   "avg_queries": 2,
+   "road": 0,
+   "estimate": 0
+  }
+ },
+ "statuses": {
+  "200": 459
+ },
+ "error_rate_pct": 0.0,
+ "throttled_429": 0,
+ "user0": {
+  "requests": 22,
+  "ok": 22,
+  "throttled_429": 0,
+  "road": 13,
+  "estimate": 5
+ },
+ "other_users": {
+  "requests": 437,
+  "ok": 437,
+  "throttled_429": 0,
+  "road": 319,
+  "estimate": 58
+ },
+ "errors": {},
+ "estimate_reasons": {
+  "The routing service is having trouble right now.": 60,
+  "The routing service is not answering at the moment. Try again in a minute.": 3
+ },
+ "routing_answers": 395,
+ "provider_calls": 478,
+ "provider_peak_concurrent": 3,
+ "provider_calls_per_answer": 1.21,
+ "cache_hit_rate_pct": 0.0,
+ "probe_non_routing": {
+  "n": 26,
+  "p50_ms": 1198.5,
+  "p95_ms": 4066.8,
+  "max_ms": 4161.1,
+  "failed": 0
+ },
+ "db": {
+  "xact_commit": 9564,
+  "xact_rollback": 0,
+  "deadlocks": 0,
+  "tup_updated": 2509,
+  "tup_inserted": 407,
+  "units": 1041,
+  "calls": 345,
+  "denied": 0,
+  "refunded": 228
+ },
+ "cpu_seconds": 10.7,
+ "worker_utilisation_pct": 7.6
+}

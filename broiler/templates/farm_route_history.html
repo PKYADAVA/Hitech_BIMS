@@ -12,6 +12,8 @@
                 justify-content:center; }
   .rh-seq.off .no { background:#ea580c; }
   .rh-seq .mt { font-size:.74rem; color:#64748b; }
+  /* Six actions: the table scrolls sideways rather than breaking the words. */
+  .rh-actions .btn { white-space:nowrap; word-break:normal; overflow-wrap:normal; flex:0 0 auto; }
 </style>
 {% endblock %}
 
@@ -110,8 +112,12 @@
             <td>{{ route.trip.trip_no|default:'—' }}</td>
             <td>{{ route.created_by.username|default:'—' }}</td>
             <td class="ds-mid text-center">
-              <div class="btn-group btn-group-sm">
+              <div class="btn-group btn-group-sm rh-actions">
                 <button class="btn btn-outline-secondary rh-view" data-route="{{ route.id }}">View</button>
+                {% if may_edit and not route.trip_id and route.status != 'started' and route.status != 'completed' and route.status != 'cancelled' %}
+                <a class="btn btn-outline-secondary rh-edit"
+                   href="{% url 'farm_map_planner' %}?edit={{ route.id }}">Edit</a>
+                {% endif %}
                 <button class="btn btn-outline-secondary rh-duplicate" data-route="{{ route.id }}"
                         title="Copy this round onto today">Duplicate</button>
                 {% comment %}
@@ -123,6 +129,10 @@
                 <button class="btn btn-outline-secondary rh-recalc" data-route="{{ route.id }}"
                         title="Measure the same farms again">Recalculate</button>
                 <button class="btn btn-outline-primary rh-start" data-route="{{ route.id }}">Start Trip</button>
+                {% endif %}
+                {% if may_delete and not route.trip_id and route.status != 'started' and route.status != 'completed' %}
+                <button class="btn btn-outline-danger rh-delete" data-route="{{ route.id }}"
+                        data-no="{{ route.route_no }}">Delete</button>
                 {% endif %}
               </div>
             </td>
@@ -166,13 +176,14 @@
 
 {% block js %}
 <script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
-<script src="{% static 'broiler/farm_route_history.js' %}"></script>
+<script src="{% static 'broiler/farm_route_history.js' %}?v=20261222"></script>
 <script>
   window.RH_URLS = {
     detail: "{% url 'route_detail' 0 %}",
     startTrip: "{% url 'route_start_trip' 0 %}",
     duplicate: "{% url 'route_duplicate' 0 %}",
-    recalculate: "{% url 'route_recalculate' 0 %}"
+    recalculate: "{% url 'route_recalculate' 0 %}",
+    remove: "{% url 'route_delete' 0 %}"
   };
   document.addEventListener('DOMContentLoaded', function () { RouteHistory.init(); });
 </script>

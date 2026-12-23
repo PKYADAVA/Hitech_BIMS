@@ -51,3 +51,25 @@ export function dailyBars(
 export function bucketBars(buckets: Record<string, number>): { label: string; value: number }[] {
   return Object.entries(buckets).map(([label, value]) => ({ label, value }));
 }
+
+/** A list with the item at `index` moved one place up (-1) or down (1); the same list at either end. */
+export function moveItem<T>(list: T[], index: number, step: -1 | 1): T[] {
+  const to = index + step;
+  if (index < 0 || index >= list.length || to < 0 || to >= list.length) return list;
+  const next = list.slice();
+  [next[index], next[to]] = [next[to], next[index]];
+  return next;
+}
+
+/** A list without the item at `index`. */
+export function dropItem<T>(list: T[], index: number): T[] {
+  return list.filter((_, i) => i !== index);
+}
+
+/** Why an edited round cannot be saved yet, or "" when it can: it needs a name and at least one farm. */
+export function editProblem(name: string, farmCount: number): string {
+  if (!name.trim()) return "Give the route a name.";
+  if (name.trim().length > 150) return "The name is too long.";
+  if (farmCount < 1) return "A route needs at least one farm.";
+  return "";
+}

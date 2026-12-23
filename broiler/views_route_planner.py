@@ -22,21 +22,30 @@ filter would fill the table with rounds nobody drove.
 from __future__ import annotations
 
 import json
+import math
 from decimal import Decimal
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import Count, Max, OuterRef, Q, Subquery
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 
 from broiler.models import (BirdSale, Branch, BroilerBatch, BroilerFarm,
                             DailyEntry, FarmRoute, FarmRouteStop, Supervisor)
-from broiler.services.route_planner import (PlannerError, farm_point, plan_route,
-                                            save_route, split_by_gps)
-from broiler.services.routing import RoutingError
+from broiler.services.route_planner import (PlannerError, farm_point, plan_fields,
+                                            plan_route, save_route, split_by_gps,
+                                            stop_rows)
+from alerts.constants import Action, EventType
+from alerts.services import emit_event
+from broiler.services import farm_distance
+from broiler.services import routing_control
+from broiler.services.routing import RoutingError, coverage_box
+from user.access import missing_write_right, user_can
 from user.services.scoping import branches_for, farms_for, supervisors_for
 from Hitech_BIMS.entry_dates import date_from_query
 from user.services.record_reach import records_in_reach
@@ -56,6 +65,243 @@ def _int(value):
         return None
 
 
+#: What FarmRoute's start label, name and template name hold.
+LABEL_LENGTH = 150
+
+
+class RouteRefused(Exception):
+    """A save or change that is not allowed. The message is for the screen."""
+
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+def _coordinate(latitude, longitude):
+    """``(lat, lng)``, or None when that is not a position on the ground."""
+    try:
+        lat, lng = float(latitude), float(longitude)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not (math.isfinite(lat) and math.isfinite(lng)):
+        return None
+    if not (-90 <= lat <= 90) or not (-180 <= lng <= 180) or (lat == 0 and lng == 0):
+        return None
+    return (lat, lng)
+
+
+def _refusal(exc):
+    return JsonResponse({"error": str(exc)}, status=exc.status)
+
+
+def _posted(request):
+    try:
+        payload = json.loads(request.body or "{}")
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        raise RouteRefused("Could not read the request.")
+    return payload
+
+
+def _places(user, payload):
+    """The branch and supervisor named. Naming one that is not yours is refused:
+    dropping it instead would leave a round every branch can open."""
+    chosen = []
+    for key, within, model in (("branch", branches_for, Branch),
+                               ("supervisor", supervisors_for, Supervisor)):
+        if payload.get(key) in (None, ""):
+            chosen.append(None)
+            continue
+        found = within(user, model.objects.filter(id=_int(payload.get(key)))).first()
+        if found is None:
+            raise RouteRefused(f"That {key} is not available to you.", 403)
+        chosen.append(found)
+    return chosen
+
+
+def _shared_branch(user, plan):
+    """The one branch every farm on a round belongs to, or None."""
+    ids = [stop["farm_id"] for stop in plan["stops"] if stop["farm_id"]]
+    branches = set(_visible_farms(user).filter(id__in=ids).values_list("branch_id", flat=True))
+    if len(branches) != 1 or None in branches:
+        return None
+    return Branch.objects.filter(id=branches.pop()).first()
+
+
+def _route_date(payload):
+    raw = payload.get("date")
+    if not raw:
+        return timezone.localdate()
+    try:
+        date = parse_date(str(raw))
+    except ValueError:
+        date = None
+    if date is None:
+        raise RouteRefused("Enter a valid date.")
+    return date
+
+
+def _route_name(value):
+    name = str(value or "").strip()
+    if len(name) > LABEL_LENGTH:
+        raise RouteRefused(f"The name is longer than {LABEL_LENGTH} characters.")
+    return name
+
+
+def _limited(request):
+    """A 429 answer when this login has used up its minute of routing requests, else None.
+
+    Counted in the table every worker shares, so the limit is the same however
+    many workers there are. The phone app comes through the same views.
+    """
+    try:
+        routing_control.throttle_request(request.user)
+    except RoutingError as exc:
+        return JsonResponse({"error": str(exc)}, status=exc.status)
+    return None
+
+
+def _rebuilt_round(user, payload):
+    """The round worked out again on the server, for saving.
+
+    The browser decides which farms, in what order, where the day starts and
+    whether it returns there. Every kilometre, minute, line and farm detail is
+    worked out here; nothing else in the posted plan is kept.
+    Returns ``(plan, start, mode, roundtrip)``.
+    """
+    posted = payload.get("plan")
+    posted = posted if isinstance(posted, dict) else {}
+    stops = posted.get("stops")
+    if not isinstance(stops, list) or not stops:
+        raise RouteRefused("Calculate a route before saving it.")
+
+    farm_ids = []
+    for stop in stops:
+        farm_id = stop.get("farm_id") if isinstance(stop, dict) else False
+        if farm_id is None:
+            continue
+        # type(), because True is an int and would name farm number 1.
+        if type(farm_id) is not int or not 0 < farm_id < 2 ** 62:
+            raise RouteRefused("That route could not be read. Calculate it again.")
+        if farm_id not in farm_ids:
+            farm_ids.append(farm_id)
+    if not farm_ids:
+        raise RouteRefused("Calculate a route before saving it.")
+
+    found = {f.id: f for f in _visible_farms(user).filter(id__in=farm_ids)}
+    if len(found) != len(farm_ids):
+        raise RouteRefused("Some farms on this route are not available to you. "
+                           "Refresh the map and calculate it again.", 403)
+    routable, missing = split_by_gps([found[i] for i in farm_ids])
+    if missing:
+        names = ", ".join(f.farm_name for f in missing[:5])
+        raise RouteRefused(f"No GPS position for: {names}. Capture it, then calculate again.", 422)
+
+    given = posted.get("start")
+    given = given if isinstance(given, dict) else {}
+    start = _start_point(user, None, {"start_label": given.get("label"),
+                                      "start_latitude": given.get("latitude"),
+                                      "start_longitude": given.get("longitude")})
+    if start is None:
+        raise RouteRefused("This route has no valid starting point. Calculate it again.")
+
+    mode = str(payload.get("mode") or "distance").strip()
+    if mode not in dict(FarmRoute.MODE_CHOICES):
+        mode = "distance"
+    roundtrip = bool(payload.get("roundtrip", True))
+    try:
+        plan = plan_route(start=start, farms=routable, mode=mode, roundtrip=roundtrip,
+                          keep_order=True)
+    except PlannerError as exc:
+        raise RouteRefused(str(exc)) from None
+    except RoutingError as exc:
+        raise RouteRefused(str(exc), exc.status) from None
+    # An estimate must not quietly take the place of the road route on screen.
+    if plan["estimated"] and not posted.get("estimated"):
+        raise RouteRefused("The routing service could not be reached, so the route was not "
+                           "saved. Try again in a few minutes.", 503)
+    plan["start"] = {"label": start[0], "latitude": start[1], "longitude": start[2]}
+    return plan, start, mode, roundtrip
+
+
+def _farms_all_visible(user, route):
+    """Whether every farm on a round is this login's: needed to change or copy it."""
+    return not (route.stops.filter(farm__isnull=False)
+                .exclude(farm_id__in=_visible_farms(user).values("id")).exists())
+
+
+def _locked_reason(route):
+    """Why a saved round can no longer be edited or deleted, or ""."""
+    if route.trip_id:
+        return (f"Route {route.route_no} has been driven as trip {route.trip.trip_no}, which is "
+                f"compared against it. Duplicate it instead.")
+    if route.status in (FarmRoute.STATUS_STARTED, FarmRoute.STATUS_COMPLETED):
+        return f"Route {route.route_no} has already been started. Duplicate it instead."
+    return ""
+
+
+def _uneditable_reason(route):
+    reason = _locked_reason(route)
+    if not reason and route.status == FarmRoute.STATUS_CANCELLED:
+        reason = f"Route {route.route_no} is cancelled. Duplicate it instead."
+    return reason
+
+
+def _saved_route(user, route_id):
+    """A round in Route History this login may change, or a refusal."""
+    route = _route_for(user, route_id)
+    if route is None or route.is_template or not _farms_all_visible(user, route):
+        raise RouteRefused("Route not found, or not one you may change.", 404)
+    return route
+
+
+def _stop_names(route):
+    return [s.label or f"Farm {s.farm_id}" for s in route.stops.all().order_by("sequence")
+            if s.farm_id]
+
+
+def _editing(request):
+    """``(data, refusal)`` for ``?edit=<id>``: the saved round the planner is to open."""
+    route_id = _int(request.GET.get("edit"))
+    if not route_id:
+        return None, ""
+    try:
+        return editing_data(request.user, route_id), ""
+    except RouteRefused as exc:
+        return None, str(exc)
+
+
+def editing_data(user, route_id):
+    """A saved round as the editor opens it. Raises ``RouteRefused`` with the reason
+    when it cannot be edited. The planner's edit page and the phone's edit sheet
+    both start here."""
+    if missing_write_right(user, "route_history", "change") is not None:
+        raise RouteRefused("You do not have the right to edit saved routes.", 403)
+    route = _saved_route(user, route_id)
+    reason = _uneditable_reason(route)
+    if reason:
+        raise RouteRefused(reason)
+    return {
+        "id": route.id,
+        "route_no": route.route_no,
+        "name": route.name,
+        "date": route.date.isoformat(),
+        "branch_id": route.branch_id or "",
+        "branch": route.branch.branch_name if route.branch_id else "",
+        "supervisor_id": route.supervisor_id or "",
+        "supervisor": route.supervisor.name if route.supervisor_id else "",
+        "mode": route.mode,
+        "roundtrip": route.returns_to_start,
+        "version": route.updated_at.isoformat(),
+        "start": ({"label": route.start_label or "Start", "latitude": route.start_latitude,
+                   "longitude": route.start_longitude}
+                  if route.start_latitude is not None and route.start_longitude is not None
+                  else None),
+        "farm_ids": [s.farm_id for s in route.stops.all().order_by("sequence") if s.farm_id],
+    }
+
+
 def _start_point(user, branch_id, payload=None):
     """Where the day begins.
 
@@ -68,7 +314,12 @@ def _start_point(user, branch_id, payload=None):
     payload = payload or {}
     lat, lng = payload.get("start_latitude"), payload.get("start_longitude")
     if lat is not None and lng is not None:
-        return (payload.get("start_label") or "Start", float(lat), float(lng))
+        # A start that was given and is nonsense is refused, not swapped for
+        # the branch office behind the user's back.
+        pin = _coordinate(lat, lng)
+        if pin is None:
+            return None
+        return (str(payload.get("start_label") or "Start")[:LABEL_LENGTH], *pin)
 
     branch = None
     if branch_id:
@@ -92,8 +343,12 @@ def farm_map_planner(request):
                             "latitude": b.latitude, "longitude": b.longitude}
                      for b in branch_rows
                      if b.latitude is not None and b.longitude is not None}
+    editing, edit_refusal = _editing(request)
     return render(request, "farm_map_planner.html", {
         "active_tab": "farm_map_planner",
+        "editing": editing,
+        "max_stops": int((getattr(settings, "ROUTING", {}) or {}).get("MAX_WAYPOINTS") or 25),
+        "edit_refusal": edit_refusal,
         "branches": branch_rows,
         "branch_points_json": json.dumps(branch_points),
         "supervisors": supervisors_for(user, Supervisor.objects.order_by("name")),
@@ -231,7 +486,9 @@ def farm_map_data(request):
 
     return JsonResponse({"farms": rows, "gps_missing": missing,
                          "counts": {"total": len(rows) + len(missing),
-                                    "mapped": len(rows), "missing": len(missing)}})
+                                    "mapped": len(rows), "missing": len(missing)},
+                         # Where the router works; the map frames only positions inside it.
+                         "coverage": coverage_box()})
 
 
 @login_required
@@ -294,6 +551,9 @@ def farm_route_calculate(request):
     each comes back as a sentence rather than a status code: which farms have
     no GPS, that the provider is down, that the round is too long.
     """
+    limited = _limited(request)
+    if limited:
+        return limited
     try:
         payload = json.loads(request.body or "{}")
     except ValueError:
@@ -337,14 +597,18 @@ def farm_route_calculate(request):
             {"error": "This route has no starting point. Choose a branch that has "
                       "a location, or set a start point on the map."}, status=400)
 
-    mode = (payload.get("mode") or "distance").strip()
+    mode = str(payload.get("mode") or "distance").strip()
+    if mode not in dict(FarmRoute.MODE_CHOICES):
+        mode = "distance"
     roundtrip = bool(payload.get("roundtrip", True))
+    keep_order = bool(payload.get("keep_order", False))
     try:
-        plan = plan_route(start=start, farms=routable, mode=mode, roundtrip=roundtrip)
+        plan = plan_route(start=start, farms=routable, mode=mode, roundtrip=roundtrip,
+                          keep_order=keep_order)
     except PlannerError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
     except RoutingError as exc:
-        return JsonResponse({"error": str(exc)}, status=503)
+        return JsonResponse({"error": str(exc)}, status=exc.status)
 
     plan["start"] = {"label": start[0], "latitude": start[1], "longitude": start[2]}
     return JsonResponse(plan)
@@ -353,36 +617,107 @@ def farm_route_calculate(request):
 @login_required
 @require_POST
 def farm_route_save(request):
-    """Keep a calculated round, so it can be driven, repeated or compared."""
+    """Keep a round, so it can be driven, repeated or compared."""
+    limited = _limited(request)
+    if limited:
+        return limited
     try:
-        payload = json.loads(request.body or "{}")
-    except ValueError:
-        return JsonResponse({"error": "Could not read the request."}, status=400)
+        payload = _posted(request)
+        branch, supervisor = _places(request.user, payload)
+        date = _route_date(payload)
+        name = _route_name(payload.get("name"))
+        plan, start, mode, roundtrip = _rebuilt_round(request.user, payload)
+    except RouteRefused as exc:
+        return _refusal(exc)
+    branch = branch or _shared_branch(request.user, plan)
+    route = save_route(plan, name=name, date=date, branch=branch, supervisor=supervisor,
+                       mode=mode, start=start, roundtrip=roundtrip, created_by=request.user)
+    return JsonResponse({"id": route.id, "route_no": route.route_no, "status": route.status,
+                         "distance_km": plan["distance_km"], "estimated": plan["estimated"]})
 
-    plan = payload.get("plan") or {}
-    if not plan.get("stops"):
-        return JsonResponse({"error": "Calculate a route before saving it."},
-                            status=400)
 
-    branch_id, supervisor_id = _int(payload.get("branch")), _int(payload.get("supervisor"))
-    branch = branches_for(request.user, Branch.objects.filter(id=branch_id)).first()
-    supervisor = supervisors_for(
-        request.user, Supervisor.objects.filter(id=supervisor_id)).first()
+def apply_route_update(user, route_id, payload):
+    """Change a saved round that has not been driven, measured again here.
 
-    start = plan.get("start") or {}
-    route = save_route(
-        plan,
-        name=(payload.get("name") or "").strip(),
-        date=payload.get("date") or timezone.localdate(),
-        branch=branch, supervisor=supervisor,
-        mode=(payload.get("mode") or "distance").strip(),
-        start=(start.get("label") or "Start", start.get("latitude"),
-               start.get("longitude")),
-        roundtrip=bool(payload.get("roundtrip", True)),
-        created_by=request.user,
-    )
-    return JsonResponse({"id": route.id, "route_no": route.route_no,
-                         "status": route.status})
+    Returns the answer to send. Raises ``RouteRefused`` (a refusal with its own
+    sentence and status) or ``FarmRoute.DoesNotExist`` (deleted meanwhile). The
+    website and the phone both come through here, so the same checks apply.
+    """
+    try:
+        routing_control.throttle_request(user)
+    except RoutingError as exc:
+        raise RouteRefused(str(exc), exc.status) from None
+    route = _saved_route(user, route_id)
+    reason = _uneditable_reason(route)
+    if reason:
+        raise RouteRefused(reason)
+    branch, supervisor = _places(user, payload)
+    date = _route_date(payload)
+    name = _route_name(payload.get("name"))
+    plan, start, mode, roundtrip = _rebuilt_round(user, payload)
+    with transaction.atomic():
+        # Held so a trip cannot be started from it while it is rewritten.
+        route = FarmRoute.objects.select_for_update().get(id=route_id)
+        reason = _uneditable_reason(route)
+        if reason:
+            raise RouteRefused(reason)
+        if payload.get("version") != route.updated_at.isoformat():
+            raise RouteRefused("This route was changed after you opened it. "
+                               "Open it again from Route History.", 409)
+        before = {"stops": _stop_names(route), "distance_km": float(route.planned_distance_km)}
+        route.name, route.date = name, date
+        route.branch = branch or _shared_branch(user, plan)
+        route.supervisor = supervisor
+        for field, value in plan_fields(plan, mode=mode, start=start,
+                                        roundtrip=roundtrip).items():
+            setattr(route, field, value)
+        route.save()
+        route.stops.all().delete()
+        FarmRouteStop.objects.bulk_create(stop_rows(route, plan))
+    # The route's own fields are audited by the alerts module; its stops are
+    # rewritten in bulk, so the change to them is recorded here.
+    emit_event(action=Action.UPDATE, event_type=EventType.OBJECT_UPDATED, instance=route,
+               title=f"Route {route.route_no} edited",
+               changed_fields={
+                   "stops": {"old": before["stops"], "new": _stop_names(route)},
+                   "distance_km": {"old": before["distance_km"], "new": plan["distance_km"]}})
+    return {"id": route.id, "route_no": route.route_no,
+            "version": route.updated_at.isoformat(),
+            "distance_km": plan["distance_km"], "estimated": plan["estimated"]}
+
+
+@login_required
+@require_POST
+def route_update(request, route_id):
+    """Change a saved round that has not been driven. Measured again here."""
+    try:
+        return JsonResponse(apply_route_update(request.user, route_id, _posted(request)))
+    except RouteRefused as exc:
+        return _refusal(exc)
+    except FarmRoute.DoesNotExist:
+        return JsonResponse({"error": "That route has been deleted."}, status=404)
+
+
+@login_required
+@require_POST
+def route_delete(request, route_id):
+    """Remove a saved round that was never driven. Its audit entry keeps what it was."""
+    try:
+        _saved_route(request.user, route_id)
+        with transaction.atomic():
+            route = FarmRoute.objects.select_for_update().get(id=route_id)
+            reason = _locked_reason(route)
+            if reason:
+                raise RouteRefused(reason)
+            number = route.route_no
+            # The alerts module records the deletion of the route and of each
+            # stop, with who did it.
+            route.delete()
+    except RouteRefused as exc:
+        return _refusal(exc)
+    except FarmRoute.DoesNotExist:
+        return JsonResponse({"error": "That route has already been deleted."}, status=404)
+    return JsonResponse({"deleted": number})
 
 
 # --- the round as it is actually driven -----------------------------------
@@ -445,8 +780,15 @@ def route_history(request):
     routes, branch_id, supervisor_id, status, from_date, to_date = history_routes(
         request.user, request.GET)
 
+    user = request.user
+    may_edit = (missing_write_right(user, "route_history", "change") is None
+                and user_can(user, "farm_map_planner", "view"))
+    may_delete = missing_write_right(user, "route_history", "delete") is None
+
     return render(request, "farm_route_history.html", {
         "active_tab": "route_history",
+        "may_edit": may_edit,
+        "may_delete": may_delete,
         "routes": routes[:300],
         "branches": branches_for(request.user, Branch.objects.order_by("branch_name")),
         "supervisors": supervisors_for(request.user, Supervisor.objects.order_by("name")),
@@ -548,6 +890,7 @@ def route_detail(request, route_id):
             "basis": route.distance_basis, "provider": route.provider,
             "trip_no": route.trip.trip_no if route.trip_id else "",
             "geometry": route.geometry,
+            "version": route.updated_at.isoformat(),
         },
         "stops": [{
             "sequence": s.sequence, "kind": s.kind,
@@ -573,7 +916,7 @@ def route_start_trip(request, route_id):
     from broiler.services.route_trip import TripError, create_trip
 
     route = _route_for(request.user, route_id)
-    if route is None:
+    if route is None or not _farms_all_visible(request.user, route):
         return JsonResponse({"error": "Route not found, or not one you may see."},
                             status=404)
     try:
@@ -714,17 +1057,21 @@ def route_duplicate(request, route_id):
     from broiler.models import FarmRouteStop
 
     route = _route_for(request.user, route_id)
-    if route is None:
+    if route is None or not _farms_all_visible(request.user, route):
         return JsonResponse({"error": "Route not found, or not one you may see."},
                             status=404)
     try:
-        payload = json.loads(request.body or "{}")
-    except ValueError:
-        payload = {}
+        try:
+            posted = _posted(request)
+        except RouteRefused:
+            posted = {}
+        date = _route_date(posted)
+    except RouteRefused as exc:
+        return _refusal(exc)
     stops = list(route.stops.all().order_by("sequence"))
 
     copy = FarmRoute.objects.create(
-        name=route.name, date=payload.get("date") or timezone.localdate(),
+        name=route.name, date=date,
         branch=route.branch, supervisor=route.supervisor,
         start_label=route.start_label, start_latitude=route.start_latitude,
         start_longitude=route.start_longitude,
@@ -755,10 +1102,9 @@ def route_duplicate(request, route_id):
 def route_recalculate(request, route_id):
     """Measure the same farms again, in case the roads or the pins have moved.
 
-    The same stops in the same order are re-measured rather than re-optimised,
-    unless the round has not been driven yet — a plan somebody has started
-    following must not have its order changed underneath them, and one that has
-    not can be improved.
+    The same stops in the same order are measured again, never re-optimised:
+    the order may have been arranged by hand. To have the planner suggest a new
+    one, edit the round and press Calculate Route.
 
     A round that has already been driven is refused outright: its distances are
     what its trip was compared against, and quietly re-measuring them would
@@ -767,8 +1113,12 @@ def route_recalculate(request, route_id):
     from broiler.services.route_planner import PlannerError, plan_route, split_by_gps
     from broiler.services.routing import RoutingError
 
+    limited = _limited(request)
+    if limited:
+        return limited
+
     route = _route_for(request.user, route_id)
-    if route is None:
+    if route is None or not _farms_all_visible(request.user, route):
         return JsonResponse({"error": "Route not found, or not one you may see."},
                             status=404)
     if route.trip_id:
@@ -794,11 +1144,12 @@ def route_recalculate(request, route_id):
         plan = plan_route(
             start=(route.start_label or "Start", route.start_latitude,
                    route.start_longitude),
-            farms=routable, mode=route.mode, roundtrip=route.returns_to_start)
+            farms=routable, mode=route.mode, roundtrip=route.returns_to_start,
+            keep_order=True)
     except PlannerError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
     except RoutingError as exc:
-        return JsonResponse({"error": str(exc)}, status=503)
+        return JsonResponse({"error": str(exc)}, status=exc.status)
 
     before = float(route.planned_distance_km or 0)
     with transaction.atomic():
@@ -863,47 +1214,33 @@ def route_save_as_template(request):
     """POST — mark an existing route as a template, or save the current plan
     as a new template route."""
     try:
-        payload = json.loads(request.body or "{}")
-    except ValueError:
-        return JsonResponse({"error": "Could not read the request."}, status=400)
+        payload = _posted(request)
+        template_name = _route_name(payload.get("template_name"))
+        if not template_name:
+            raise RouteRefused("Give the template a name.")
 
-    template_name = (payload.get("template_name") or "").strip()
-    if not template_name:
-        return JsonResponse({"error": "Give the template a name."}, status=400)
+        route_id = _int(payload.get("route_id"))
+        if route_id:
+            route = _route_for(request.user, route_id)
+            if route is None or not _farms_all_visible(request.user, route):
+                raise RouteRefused("Route not found.", 404)
+            route.is_template = True
+            route.template_name = template_name
+            route.save(update_fields=["is_template", "template_name"])
+            return JsonResponse({"id": route.id, "template_name": route.template_name})
 
-    route_id = _int(payload.get("route_id"))
-    if route_id:
-        route = _route_for(request.user, route_id)
-        if route is None:
-            return JsonResponse({"error": "Route not found."}, status=404)
-        route.is_template = True
-        route.template_name = template_name
-        route.save(update_fields=["is_template", "template_name"])
-        return JsonResponse({"id": route.id, "template_name": route.template_name})
+        if not (isinstance(payload.get("plan"), dict) and payload["plan"].get("stops")):
+            raise RouteRefused("Calculate a route before saving it as a template.")
+        branch, supervisor = _places(request.user, payload)
+        date = _route_date(payload)
+        plan, start, mode, roundtrip = _rebuilt_round(request.user, payload)
+    except RouteRefused as exc:
+        return _refusal(exc)
 
-    plan = payload.get("plan") or {}
-    if not plan.get("stops"):
-        return JsonResponse({"error": "Calculate a route before saving it as a template."},
-                            status=400)
-
-    branch_id, supervisor_id = _int(payload.get("branch")), _int(payload.get("supervisor"))
-    branch = branches_for(request.user, Branch.objects.filter(id=branch_id)).first()
-    supervisor = supervisors_for(
-        request.user, Supervisor.objects.filter(id=supervisor_id)).first()
-
-    start = plan.get("start") or {}
-    route = save_route(
-        plan,
-        name=template_name,
-        date=payload.get("date") or timezone.localdate(),
-        branch=branch, supervisor=supervisor,
-        mode=(payload.get("mode") or "distance").strip(),
-        start=(start.get("label") or "Start", start.get("latitude"),
-               start.get("longitude")),
-        roundtrip=bool(payload.get("roundtrip", True)),
-        created_by=request.user,
-        status=FarmRoute.STATUS_DRAFT,
-    )
+    branch = branch or _shared_branch(request.user, plan)
+    route = save_route(plan, name=template_name, date=date, branch=branch, supervisor=supervisor,
+                       mode=mode, start=start, roundtrip=roundtrip, created_by=request.user,
+                       status=FarmRoute.STATUS_DRAFT)
     route.is_template = True
     route.template_name = template_name
     route.save(update_fields=["is_template", "template_name"])
@@ -1158,15 +1495,16 @@ def visit_analytics_data(request):
 
 @login_required
 def farm_distances_from_start(request):
-    """GET — road distance from a start point to each visible farm, via the
-    routing provider's distance matrix (one API call for all farms)."""
+    """GET: road distance from a start point to each visible farm."""
+    limited = _limited(request)
+    if limited:
+        return limited
     lat = request.GET.get("lat")
     lng = request.GET.get("lng")
     if lat is None or lng is None:
         return JsonResponse({"error": "Start point required."}, status=400)
-    try:
-        start = (float(lat), float(lng))
-    except (TypeError, ValueError):
+    start = _coordinate(lat, lng)
+    if start is None:
         return JsonResponse({"error": "Invalid coordinates."}, status=400)
 
     farms = _visible_farms(request.user)
@@ -1177,28 +1515,21 @@ def farm_distances_from_start(request):
     if supervisor_id:
         farms = farms.filter(supervisor_id=supervisor_id)
 
-    mapped = [(f.id, f.farm_latitude, f.farm_longitude)
-              for f in farms
-              if f.farm_latitude is not None and f.farm_longitude is not None]
-    if not mapped:
+    pins = [(f.id, _coordinate(f.farm_latitude, f.farm_longitude)) for f in farms]
+    pins = [(farm_id, pin) for farm_id, pin in pins if pin is not None]
+    if not pins:
         return JsonResponse({"distances": {}})
 
-    from broiler.services.routing import RouteService, RoutingError
-
-    points = [start] + [(lat, lng) for _, lat, lng in mapped]
+    # One row of the distance table, not the whole square: a paid provider
+    # charges for every pair, and caps how many it takes at once.
     try:
-        svc = RouteService()
-        matrix = svc.provider.matrix(points, mode="distance")
-        row = matrix[0]
-        distances = {mapped[i][0]: round(row[i + 1], 1) for i in range(len(mapped))}
-        basis = svc.provider.basis
-    except (RoutingError, Exception):
-        from broiler.services.routing import haversine_km
-        distances = {fid: round(haversine_km(start, (lat, lng)) * 1.2, 1)
-                     for fid, lat, lng in mapped}
-        basis = "straight"
-
-    return JsonResponse({"distances": distances, "basis": basis})
+        answer = farm_distance.table([start], [pin for _farm_id, pin in pins])
+    except RoutingError as exc:
+        return JsonResponse({"error": str(exc)}, status=exc.status)
+    distances = {farm_id: round(km, 1)
+                 for (farm_id, _pin), km in zip(pins, answer["distance_km"][0])
+                 if km is not None}
+    return JsonResponse({"distances": distances, "basis": answer["basis"]})
 
 
 @login_required

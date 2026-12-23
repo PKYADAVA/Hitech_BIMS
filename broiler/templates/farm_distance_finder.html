@@ -1,0 +1,263 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Farm Distance Finder{% endblock %}
+
+{% block css %}
+<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
+<link rel="stylesheet" href="{% static 'broiler/map_tags.css' %}?v=20261222">
+<link rel="stylesheet" href="{% static 'broiler/farm_distance_finder.css' %}?v=20261222">
+{% endblock %}
+
+{% block content %}
+{% include '_subnav.html' with module='broiler_farm_route_planner' active_tab='farm_distance_finder' %}
+{% csrf_token %}
+<div class="fd" id="fd">
+
+  <div class="page-header">
+    <div class="page-header-main">
+      <div class="page-header-title"><i class="fas fa-location-dot"></i> Farm Distance Finder <span class="fd-pro">Pro</span></div>
+      <div class="page-header-subtitle">Check distance, travel time and best route from any location to your registered farms.</div>
+    </div>
+    <div class="page-header-right fd-caps">
+      <span><i class="fas fa-road"></i> Road Distance</span>
+      <span><i class="fas fa-clock"></i> Travel Time</span>
+      <span><i class="fas fa-right-left"></i> Multi-Farm Compare</span>
+      <span><i class="fas fa-route"></i> Route Optimization</span>
+    </div>
+  </div>
+
+  <div class="fd-tabs" role="tablist">
+    <button type="button" data-view="single"><i class="fas fa-location-arrow"></i> Single Farm</button>
+    <button type="button" data-view="compare"><i class="fas fa-table"></i> Multi-Farm Compare</button>
+    <button type="button" data-view="matrix"><i class="fas fa-border-all"></i> Distance Matrix</button>
+    <span class="fd-tabs-gap"></span>
+    <button type="button" data-view="map" class="fd-tool"><i class="fas fa-map"></i> Farm Map</button>
+    <button type="button" data-view="location" class="fd-tool"><i class="fas fa-map-pin"></i> Location</button>
+    <button type="button" data-view="geofence" class="fd-tool"><i class="fas fa-draw-polygon"></i> Geofence Test</button>
+    <button type="button" data-view="converter" class="fd-tool"><i class="fas fa-right-left"></i> GPS Converter</button>
+  </div>
+
+  <div class="alert d-none" id="fd-alert" role="alert"></div>
+
+  <div class="row g-3">
+    <div class="col-lg-3">
+
+      <div class="card mb-3" data-show="single compare matrix map location geofence">
+        <div class="card-header py-2" id="fd-pickup-title">1. Pickup Point (Starting Location)</div>
+        <div class="card-body p-2">
+          <div class="fd-methods">
+            <button type="button" id="fd-on-map"><i class="fas fa-location-dot"></i>Select on Map</button>
+            <button type="button" id="fd-gps"><i class="fas fa-location-crosshairs"></i>My Location (GPS)</button>
+            <button type="button" id="fd-by-address"><i class="fas fa-magnifying-glass"></i>Search Address</button>
+          </div>
+          <div class="d-none mt-2" id="fd-search-box">
+            <div class="input-group input-group-sm">
+              <input type="search" class="form-control" id="fd-search" placeholder="Address, town, village or landmark" autocomplete="off">
+              <button type="button" class="btn btn-primary" id="fd-search-go">Search</button>
+            </div>
+            <div class="list-group list-group-flush small" id="fd-search-results"></div>
+          </div>
+          <div class="fd-pickup mt-2" id="fd-pickup"></div>
+          <div class="d-none mt-2" id="fd-pickup-edit">
+            <label class="form-label small mb-0" for="fd-edit-label">Name on screen</label>
+            <input type="text" class="form-control form-control-sm mb-1" id="fd-edit-label" maxlength="100">
+            <div class="row g-1">
+              <div class="col-6"><label class="form-label small mb-0" for="fd-edit-lat">Latitude</label>
+                <input type="number" step="any" class="form-control form-control-sm" id="fd-edit-lat"></div>
+              <div class="col-6"><label class="form-label small mb-0" for="fd-edit-lng">Longitude</label>
+                <input type="number" step="any" class="form-control form-control-sm" id="fd-edit-lng"></div>
+            </div>
+            <button type="button" class="btn btn-sm btn-primary mt-2" id="fd-edit-apply">Use these</button>
+          </div>
+          <div class="mt-2 border-top pt-2">
+            <label class="form-label small mb-1" for="fd-places">Saved, recent and branch offices</label>
+            <div class="d-flex gap-1">
+              <div class="flex-fill min-w-0"><select class="form-select form-select-sm" id="fd-places"></select></div>
+              <button type="button" class="btn btn-sm btn-outline-primary" id="fd-place-use">Use</button>
+              {% if page_config.can.edit %}<button type="button" class="btn btn-sm btn-outline-secondary" id="fd-place-rename" title="Rename saved point"><i class="fas fa-pen"></i></button>{% endif %}
+              {% if page_config.can.delete %}<button type="button" class="btn btn-sm btn-outline-danger" id="fd-place-delete" title="Delete saved point"><i class="fas fa-trash"></i></button>{% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mb-3" data-show="single">
+        <div class="card-header py-2">2. Select Farm</div>
+        <div class="card-body p-2">
+          <select class="form-select" id="fd-farm" aria-label="Farm"></select>
+          <div class="mt-2" id="fd-prefs">
+            <div class="fw-semibold small mb-1">Route Options</div>
+            {% for key, label in page_config.preferences %}
+            <div class="form-check small">
+              <input class="form-check-input" type="radio" name="fd-pref" id="fd-pref-{{ key }}" value="{{ key }}" {% if forloop.first %}checked{% endif %}>
+              <label class="form-check-label" for="fd-pref-{{ key }}">{{ label }}</label>
+            </div>
+            {% empty %}
+            <div class="small text-muted">No road routing is configured. Figures are straight-line estimates.</div>
+            {% endfor %}
+            {% if page_config.preferences|length == 1 %}
+            <div class="small text-muted">The routing service in use offers no other route choices.</div>
+            {% endif %}
+          </div>
+          <button type="button" class="btn btn-primary w-100 mt-2" id="fd-calculate"><i class="fas fa-route"></i> Calculate Distance</button>
+          <div class="mt-2" id="fd-result"></div>
+        </div>
+      </div>
+
+      <div class="card mb-3" data-show="compare matrix">
+        <div class="card-header py-2 d-flex justify-content-between align-items-center">
+          <span>2. Select Farms (<span id="fd-picked">0</span>)</span>
+          <span class="btn-group btn-group-sm">
+            <button type="button" class="btn btn-outline-secondary" id="fd-all">All</button>
+            <button type="button" class="btn btn-outline-secondary" id="fd-none">None</button>
+          </span>
+        </div>
+        <div class="card-body p-2">
+          <select class="form-select form-select-sm" id="fd-branch" aria-label="Branch">
+            <option value="">All Branches</option>
+            {% for b in branches %}<option value="{{ b.id }}">{{ b.branch_name }}</option>{% endfor %}
+          </select>
+          <input type="search" class="form-control form-control-sm mt-2" id="fd-farm-search" placeholder="Search farm name or code" autocomplete="off">
+          <div class="fd-picker mt-2" id="fd-picker"></div>
+          <div data-show="matrix" class="mt-2 border-top pt-2">
+            <div class="fw-semibold small mb-1">Pickup points in the matrix</div>
+            <div class="fd-picker fd-picker-short" id="fd-origins"></div>
+          </div>
+          <button type="button" class="btn btn-primary w-100 mt-2" id="fd-compare" data-show="compare"><i class="fas fa-table"></i> Compare Distances</button>
+          {% if page_config.urls.planner %}<a class="btn btn-outline-primary w-100 mt-2" id="fd-open-planner" href="{{ page_config.urls.planner }}" data-show="compare"
+             title="Open Map &amp; Route Planner with this pickup point and the ticked farms"><i class="fas fa-route"></i> Plan Route with Ticked Farms</a>{% endif %}
+          <button type="button" class="btn btn-primary w-100 mt-2" id="fd-build-matrix" data-show="matrix"><i class="fas fa-border-all"></i> Build Matrix</button>
+        </div>
+      </div>
+
+      <div class="card mb-3" data-show="map">
+        <div class="card-header py-2">Farm Map</div>
+        <div class="card-body p-2">
+          <select class="form-select form-select-sm" id="fd-map-branch" aria-label="Branch">
+            <option value="">All Branches</option>
+            {% for b in branches %}<option value="{{ b.id }}">{{ b.branch_name }}</option>{% endfor %}
+          </select>
+          <input type="search" class="form-control form-control-sm mt-2" id="fd-map-search" placeholder="Search farm name or code" autocomplete="off">
+          <div class="small text-muted mt-2">Click a farm on the map for its details, coordinates and distance from the pickup point.</div>
+        </div>
+      </div>
+
+      <div class="card mb-3" data-show="location">
+        <div class="card-header py-2">Nearest farms (straight line)</div>
+        <div class="card-body p-2 small" id="fd-nearest"></div>
+      </div>
+
+      <div class="card mb-3" data-show="geofence">
+        <div class="card-header py-2">2. Geofence Test</div>
+        <div class="card-body p-2">
+          <label class="form-label small mb-1" for="fd-fence-farm">Farm</label>
+          <select class="form-select form-select-sm" id="fd-fence-farm"></select>
+          <label class="form-label small mb-1 mt-2" for="fd-fence-radius">Radius (metres)</label>
+          <input type="number" class="form-control form-control-sm" id="fd-fence-radius" min="10" max="50000"
+                 value="{{ page_config.geofenceRadius|default:500 }}">
+          <div class="small text-muted">{% if page_config.geofenceRadius %}Starts at the company GPS restriction radius. Changing it here changes no setting.{% else %}No company GPS restriction is switched on, so this is a trial radius.{% endif %}</div>
+          <button type="button" class="btn btn-primary w-100 mt-2" id="fd-fence-test">Test Point</button>
+          <div class="mt-2" id="fd-fence-result"></div>
+        </div>
+      </div>
+
+      <div class="card mb-3" data-show="converter">
+        <div class="card-header py-2">GPS Coordinate Converter</div>
+        <div class="card-body p-2">
+          <label class="form-label small mb-1" for="fd-coords">Coordinates</label>
+          <textarea class="form-control form-control-sm" id="fd-coords" rows="3" placeholder="26.435822, 82.524681&#10;26°26'09&quot;N 82°31'29&quot;E&#10;or a Google Maps link"></textarea>
+          <button type="button" class="btn btn-primary w-100 mt-2" id="fd-convert">Convert</button>
+          <div class="mt-2 small" id="fd-converted"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-9">
+      <div class="card mb-3">
+        <div class="card-body p-2">
+          <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+            <div class="btn-group btn-group-sm" id="fd-base">
+              <button type="button" class="btn btn-primary" data-base="map">Map</button>
+              <button type="button" class="btn btn-outline-secondary" data-base="satellite">Satellite</button>
+              <button type="button" class="btn btn-outline-secondary" data-base="hybrid">Hybrid</button>
+              <button type="button" class="btn btn-outline-secondary" data-base="terrain">Terrain</button>
+            </div>
+            <label class="form-check small mb-0"><input class="form-check-input" type="checkbox" id="fd-show-farms" checked> Show All Farms</label>
+            <label class="form-check small mb-0"><input class="form-check-input" type="checkbox" id="fd-show-names" checked> Farm Names</label>
+            <label class="form-check small mb-0"><input class="form-check-input" type="checkbox" id="fd-show-inactive"> Inactive (no open batch)</label>
+            <label class="form-check small mb-0"><input class="form-check-input" type="checkbox" id="fd-show-route" checked> Show Route</label>
+            <label class="form-check small mb-0"><input class="form-check-input" type="checkbox" id="fd-show-fence"> Show Geofence</label>
+            <span class="ms-auto d-flex gap-1">
+              <button type="button" class="btn btn-sm btn-outline-secondary" id="fd-recenter" title="Recentre on pickup point"><i class="fas fa-location-crosshairs"></i></button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" id="fd-fit" title="Show everything"><i class="fas fa-expand-arrows-alt"></i></button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" id="fd-fullscreen" title="Full screen"><i class="fas fa-expand"></i></button>
+            </span>
+          </div>
+          <div id="fd-map" class="fd-map"></div>
+          <div class="fd-legend">
+            <span><i class="fas fa-circle" style="color:#2563eb"></i> Pickup point</span>
+            <span><i class="fas fa-circle" style="color:#16a34a"></i> Farm</span>
+            <span><i class="fas fa-circle" style="color:#dc2626"></i> Selected</span>
+            <span><i class="fas fa-circle" style="color:#94a3b8"></i> Inactive</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="alert alert-warning py-2 d-none" id="fd-missing"></div>
+
+      <div class="fd-stats mb-3" data-show="single compare map" id="fd-stats"></div>
+
+      <div class="card mb-3" data-show="single compare">
+        <div class="card-header py-2 d-flex flex-wrap gap-2 align-items-center">
+          <strong class="me-auto"><i class="fas fa-location-dot"></i> Farms from Pickup Point</strong>
+          <input type="search" class="form-control form-control-sm fd-w" id="fd-table-search" placeholder="Search farm..." autocomplete="off">
+          <div class="fd-w"><select class="form-select form-select-sm" id="fd-within" data-no-search aria-label="Within distance">
+            <option value="">Any distance</option><option value="10">Within 10 km</option><option value="25">Within 25 km</option>
+            <option value="50">Within 50 km</option><option value="100">Within 100 km</option>
+          </select></div>
+          <button type="button" class="btn btn-sm btn-outline-primary" id="fd-measure-all" data-show="single">Show distances to all farms</button>
+          {% if page_config.can.print %}
+          <button type="button" class="btn btn-sm btn-outline-success" data-export="compare:xlsx"><i class="fas fa-file-excel"></i> Excel</button>
+          <button type="button" class="btn btn-sm btn-outline-danger" data-export="compare:pdf"><i class="fas fa-file-pdf"></i> PDF</button>
+          {% endif %}
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm table-hover mb-0 ds-grid">
+            <thead><tr>
+              <th>#</th>
+              <th><button type="button" class="fd-sort" data-sort="name">Farm (Code)</button></th>
+              <th>Branch</th>
+              <th class="text-end"><button type="button" class="fd-sort" data-sort="distance_km">Road Distance</button></th>
+              <th class="text-end"><button type="button" class="fd-sort" data-sort="straight_km">Straight Line</button></th>
+              <th class="text-end"><button type="button" class="fd-sort" data-sort="minutes">Est. Time</button></th>
+              <th class="text-center">Actions</th>
+            </tr></thead>
+            <tbody id="fd-rows"></tbody>
+          </table>
+        </div>
+        <div class="card-footer py-1 small text-muted" id="fd-table-note"></div>
+      </div>
+
+      <div class="card mb-3" data-show="matrix">
+        <div class="card-header py-2 d-flex flex-wrap gap-2 align-items-center">
+          <strong class="me-auto"><i class="fas fa-border-all"></i> Distance Matrix</strong>
+          {% if page_config.can.print %}
+          <button type="button" class="btn btn-sm btn-outline-success" data-export="matrix:xlsx"><i class="fas fa-file-excel"></i> Excel</button>
+          <button type="button" class="btn btn-sm btn-outline-danger" data-export="matrix:pdf"><i class="fas fa-file-pdf"></i> PDF</button>
+          {% endif %}
+        </div>
+        <div class="table-responsive" id="fd-matrix"></div>
+        <div class="card-footer py-1 small text-muted" id="fd-matrix-note"></div>
+      </div>
+    </div>
+  </div>
+</div>
+{{ page_config|json_script:"fd-config" }}
+{% endblock %}
+
+{% block js %}
+<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
+<script src="{% static 'broiler/map_tags.js' %}?v=20261222"></script>
+<script src="{% static 'broiler/farm_geo.js' %}?v=20261225a"></script>
+<script src="{% static 'broiler/farm_distance_finder.js' %}?v=20261225"></script>
+{% endblock %}

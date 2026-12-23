@@ -393,31 +393,35 @@ layouts open it from the account menu.
               {% if 'farmer_reconciliation_report' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'farmer_reconciliation_report' %}" target="_blank" rel="noopener">
                 <i class="fas fa-scale-balanced"></i>Farmer Reconciliation
               </a></li>{% endif %}
-              {% if 'farm_map_planner' in menu_tabs or 'route_history' in menu_tabs or 'route_reports' in menu_tabs %}
-              <li><hr class="dropdown-divider"></li>
-              <li class="dropdown-submenu">
-                <a class="dropdown-item dropdown-toggle" href="#" id="broilerFarmRoutePlannerDd">
-                  <i class="fas fa-route"></i>Farm Route Planner
-                </a>
-                <ul class="dropdown-menu">
-                  {% if 'route_history' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'my_route_today' %}" target="_blank" rel="noopener">
-                    <i class="fas fa-route"></i>My Route Today
-                  </a></li>{% endif %}
-                  {% if 'farm_map_planner' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'farm_map_planner' %}" target="_blank" rel="noopener">
-                    <i class="fas fa-map-location-dot"></i>Map &amp; Route Planner
-                  </a></li>{% endif %}
-                  {% if 'route_history' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'route_history' %}" target="_blank" rel="noopener">
-                    <i class="fas fa-clock-rotate-left"></i>Route History
-                  </a></li>{% endif %}
-                  {% if 'route_reports' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'route_reports' %}" target="_blank" rel="noopener">
-                    <i class="fas fa-clipboard-list"></i>Route &amp; Visit Reports
-                  </a></li>{% endif %}
-                  {% if 'visit_analytics' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'visit_analytics' %}" target="_blank" rel="noopener">
-                    <i class="fas fa-chart-line"></i>Visit Analytics
-                  </a></li>{% endif %}
-                </ul>
-              </li>
-              {% endif %}
+            </ul>
+          </li>
+          {% endif %}
+
+          <!-- Tools & Utilities Submenu -->
+          {% if 'broiler_utilities' in allowed_sections %}
+          <li class="dropdown-submenu">
+            <a class="dropdown-item dropdown-toggle" href="#" id="broilerUtilitiesDd">
+              <i class="fas fa-screwdriver-wrench"></i>Tools &amp; Utilities
+            </a>
+            <ul class="dropdown-menu">
+              {% if 'route_history' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'my_route_today' %}" target="_blank" rel="noopener">
+                <i class="fas fa-route"></i>My Route Today
+              </a></li>{% endif %}
+              {% if 'farm_map_planner' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'farm_map_planner' %}" target="_blank" rel="noopener">
+                <i class="fas fa-map-location-dot"></i>Map &amp; Route Planner
+              </a></li>{% endif %}
+              {% if 'farm_distance_finder' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'farm_distance_finder' %}" target="_blank" rel="noopener">
+                <i class="fas fa-location-dot"></i>Farm Distance Finder
+              </a></li>{% endif %}
+              {% if 'route_history' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'route_history' %}" target="_blank" rel="noopener">
+                <i class="fas fa-clock-rotate-left"></i>Route History
+              </a></li>{% endif %}
+              {% if 'route_reports' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'route_reports' %}" target="_blank" rel="noopener">
+                <i class="fas fa-clipboard-list"></i>Route &amp; Visit Reports
+              </a></li>{% endif %}
+              {% if 'visit_analytics' in menu_tabs %}<li><a class="dropdown-item" href="{% url 'visit_analytics' %}" target="_blank" rel="noopener">
+                <i class="fas fa-chart-line"></i>Visit Analytics
+              </a></li>{% endif %}
             </ul>
           </li>
           {% endif %}
