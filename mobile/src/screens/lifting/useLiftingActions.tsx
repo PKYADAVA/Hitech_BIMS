@@ -1,10 +1,12 @@
 import React, { useState } from "react";
 
-import { cancelOnServer, deleteOnServer, errorText, reopenOnServer } from "@/api/lifting";
+import {
+  cancelOnServer, deleteOnServer, errorText, isGoneOnServer, reopenOnServer,
+} from "@/api/lifting";
 import { liftActions } from "@/domain/liftingActions";
 import { patchDraft } from "@/domain/liftingDraft";
 import { loadDraft, removeDraft, saveDraft } from "@/offline/liftingDraft";
-import { discardStepsOfChallan } from "@/offline/liftingQueue";
+import { forgetGoneLifting } from "@/offline/liftingQueue";
 import { queryClient } from "@/query/queryClient";
 import { usePermissionsStore } from "@/store/permissionsStore";
 import { confirm, notify } from "@/ui/confirm";
@@ -69,12 +71,10 @@ export function useLiftingActions(navigation: Nav, refresh: () => Promise<void> 
     if (!yes) return;
     // A challan already deleted on the website counts as deleted (deleteOnServer accepts that), so the
     // phone's copy always goes too instead of being stuck behind a refusal.
-    if (item.serverId) {
-      await deleteOnServer(item.serverId);
-      // Steps still waiting to sync for it could only come back 404.
-      if (item.gone) await discardStepsOfChallan(item.serverId);
-    }
-    if (item.uuid) await removeDraft(item.uuid);
+    if (item.serverId) await deleteOnServer(item.serverId);
+    // Steps still waiting to sync for a challan the website deleted could only come back 404.
+    if (item.gone) await forgetGoneLifting(item.serverId, item.uuid || null);
+    else if (item.uuid) await removeDraft(item.uuid);
   };
 
   /** The reason is asked for by the box below; this does the reopening once it is written. */
@@ -94,6 +94,17 @@ export function useLiftingActions(navigation: Nav, refresh: () => Promise<void> 
         await refresh();
       }
     } catch (e) {
+      // Any action on a challan the website has deleted gets "not found". The list on screen was just
+      // an out-of-date copy, so clear the leftovers and refresh it instead of reporting a failure.
+      if (isGoneOnServer(e)) {
+        try {
+          await forgetGoneLifting(item.serverId, item.uuid || null);
+          queryClient.invalidateQueries({ queryKey: ["lifting"] });
+          await refresh();
+        } catch { /* the list refreshes on the next open */ }
+        notify("Already deleted", `${item.challanNo} was deleted on the website, so it has been removed from this phone.`);
+        return;
+      }
       const what = { print: "print", cancel: "cancel", reopen: "reopen", delete: "delete" }[key] ?? "do that";
       notify(`Could not ${what}`, errorText(e));
     } finally {
