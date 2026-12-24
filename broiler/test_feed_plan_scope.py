@@ -131,6 +131,18 @@ class FeedPlanScopeTests(TestCase):
         row, _ = self.plan(on=self.today)
         self.assertEqual(row["balance_kg"], "600.00")
 
+    def test_a_sister_flock_s_same_day_feed_is_not_charged_twice(self):
+        # A sister flock's feed saved on the entry day is out of the store and off her own need;
+        # counting it on the store side only charged the farm for the same kilos twice.
+        self.send(700)
+        sister = self.place("B-2", 500, self.today - timedelta(days=10))   # needs 500 x 0.4 = 200
+        self.entry(sister, self.today, kg=150)                            # eaten today, already saved
+        row, _ = self.plan(on=self.today)
+        # store: 700 - 150 = 550.  needs: this flock 400 + sister (200 - 150) = 450.
+        self.assertEqual(row["balance_kg"], "550.00")
+        self.assertEqual(row["sibling_to_feed_kg"], "50.00")
+        self.assertEqual(row["suggested_dispatch_kg"], "0.00")
+
     # ---- the head count is the start of the day -----------------------------
 
     def test_the_count_is_the_flock_at_the_start_of_the_day(self):
@@ -191,3 +203,4 @@ class FeedPlanScopeTests(TestCase):
         self.assertEqual(row["required_kg"], "80.00")
         self.assertEqual(row["fed_kg"], "300.00")
         self.assertEqual(row["to_feed_kg"], "0.00")
+
