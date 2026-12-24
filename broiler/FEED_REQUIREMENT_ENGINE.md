@@ -23,6 +23,8 @@ Code: `broiler/services/feed_requirement.py` (pure arithmetic), gathered and ser
 - Suggested Dispatch is worked out for the whole farm (every active batch's To Feed less the farm's stock) and each
   batch is shown its share pro rata to its own To Feed, so sibling batches never each subtract the same stock.
   One batch on a farm: simply max(0, To Feed - Balance). Sent, Fed and Balance are unchanged.
+  A sister batch's feed saved on the entry day counts on both sides (out of the stock, off its own need); before
+  24-12-2026 it counted only against the stock, which overstated the farm's dispatch by that day's kilos.
 - One rule, three copies: `row_position` (server), `feedRowPosition` (phone), `feedRowPosition` (web panel),
   all held to `mobile/src/domain/feedSummaryVectors.json` (Jest, `broiler/test_feed_row_rule.py`). With nothing typed
   the clients show the server's own `to_feed_kg` / `suggested_dispatch_kg`.

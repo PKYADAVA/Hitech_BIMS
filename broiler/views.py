@@ -3650,7 +3650,9 @@ def _sibling_to_feed(batch, farm_id, entry_date):
             phase_lines_for(sib, entry_date), counts["placed"],
             _departures_by_age(sib, entry_date, sib_placed_on), std, max(std) if std else None)
         fed = {}
-        for e in DailyEntry.objects.filter(batch=sib, date__lt=entry_date):
+        # Through the entry date, like the store: the sister's feed saved today has
+        # already left the stock, so it must also come off what she still needs.
+        for e in DailyEntry.objects.filter(batch=sib, date__lte=entry_date):
             for iid, q in ((e.feed_1_id, e.feed_1_qty), (e.feed_2_id, e.feed_2_qty)):
                 if iid:
                     fed[iid] = fed.get(iid, Decimal("0")) + _num(q)
