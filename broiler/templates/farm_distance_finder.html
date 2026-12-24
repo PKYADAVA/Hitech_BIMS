@@ -188,6 +188,8 @@
             <label class="form-check small mb-0"><input class="form-check-input" type="checkbox" id="fd-show-route" checked> Show Route</label>
             <label class="form-check small mb-0"><input class="form-check-input" type="checkbox" id="fd-show-fence"> Show Geofence</label>
             <span class="ms-auto d-flex gap-1">
+              <button type="button" class="btn btn-sm btn-outline-secondary" id="fd-reset" disabled
+                      title="Clear the pickup point, ticked farms, results, typed text and filters. Saved points, routes and farms are not touched."><i class="fas fa-rotate-left"></i> Clear</button>
               <button type="button" class="btn btn-sm btn-outline-secondary" id="fd-recenter" title="Recentre on pickup point"><i class="fas fa-location-crosshairs"></i></button>
               <button type="button" class="btn btn-sm btn-outline-secondary" id="fd-fit" title="Show everything"><i class="fas fa-expand-arrows-alt"></i></button>
               <button type="button" class="btn btn-sm btn-outline-secondary" id="fd-fullscreen" title="Full screen"><i class="fas fa-expand"></i></button>
@@ -259,5 +261,5 @@
 <script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
 <script src="{% static 'broiler/map_tags.js' %}?v=20261222"></script>
 <script src="{% static 'broiler/farm_geo.js' %}?v=20261225a"></script>
-<script src="{% static 'broiler/farm_distance_finder.js' %}?v=20261225"></script>
+<script src="{% static 'broiler/farm_distance_finder.js' %}?v=20261225b"></script>
 {% endblock %}

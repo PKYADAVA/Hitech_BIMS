@@ -60,7 +60,9 @@
      data-leaflet="{% static 'vendor/leaflet/leaflet.js' %}">
   <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
     <span><i class="fas fa-location-dot"></i> Farm Distance Finder</span>
-    <span class="d-flex gap-2">
+    <span class="d-flex flex-wrap gap-2">
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="fdw-clear" disabled
+              title="Clear the start point, farm, range and results. Saved points, routes and farms are not touched."><i class="fas fa-rotate-left"></i> Clear</button>
       <a href="{% url 'farm_map_planner' %}" class="btn btn-sm btn-outline-secondary">
         <i class="fas fa-route"></i> Route Planner</a>
       <a href="{% url 'farm_distance_finder' %}" class="btn btn-sm btn-outline-primary">
