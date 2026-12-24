@@ -21,6 +21,7 @@ from django.utils import timezone
 from rest_framework import serializers, status as http
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.renderers import BaseRenderer
 from rest_framework.response import Response
 
 from api.serializers import serializer_factory
@@ -178,6 +179,21 @@ class LiftingPhotoSerializer(serializer_factory(LiftingPhoto)):
 
 
 # --- viewset behaviour ---------------------------------------------------
+
+class _AnyAccept(BaseRenderer):
+    """Lets the print sheet be asked for with any Accept header.
+
+    The action returns a ready-made HttpResponse, which DRF never renders, but it still negotiates the
+    Accept header first and answers 406 when no renderer matches. The API's renderers speak JSON only,
+    so a caller asking for text/html would be refused before the view ran.
+    """
+
+    media_type = "*/*"
+    format = "html"
+
+    def render(self, data, accepted_media_type=None, renderer_context=None):
+        return data if isinstance(data, (bytes, str)) else b""
+
 
 class _ChallanActions:
     """Mixed ahead of the generic viewset for ``broiler/lifting-challans``."""
@@ -369,6 +385,27 @@ class _ChallanActions:
         return Response({"saved": saved, "conflicts": conflicts,
                          "total_birds": challan.total_birds, "total_weight": str(challan.total_weight),
                          "avg_weight": str(challan.avg_weight), "status": challan.status})
+
+    @action(detail=True, methods=["get"], url_path="print-html", renderer_classes=[_AnyAccept])
+    def print_html(self, request, pk=None):
+        """The Ready Bird Delivery Challan exactly as the website prints it, for the phone's Print and Share.
+
+        One template (``lifting_print.html``) draws the pink form for both, so the paper from the phone and
+        from the website cannot drift apart. It is the page without its Print/Close bar. A cancelled challan
+        has nothing to print, as on the website.
+        """
+        from django.http import Http404, HttpResponse
+        from django.template.loader import render_to_string
+
+        from .lifting_web import _challan_context
+
+        challan = self.get_object()
+        if challan.status == LiftingChallan.STATUS_CANCELLED:
+            raise Http404("This challan was cancelled.")
+        context = _challan_context(request, challan)
+        context["hide_toolbar"] = True
+        html = render_to_string("lifting_print.html", context, request=request)
+        return HttpResponse(html, content_type="text/html; charset=utf-8")
 
     @action(detail=False, methods=["get"])
     def stock(self, request):

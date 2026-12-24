@@ -66,6 +66,43 @@ class LiftingWebTests(TestCase):
         self.assertContains(r, c.challan_no)
         self.assertContains(r, str(c.birds_after))
 
+    def test_the_phone_gets_the_same_pink_challan_without_the_print_bar(self):
+        c = self.posted()
+        web = self.client.get(reverse("ready_bird_lifting_print", args=[c.id]))
+        phone = self.client.get(f"{CH}{c.id}/print-html/")
+        self.assertEqual(phone.status_code, 200, phone.content)
+        self.assertTrue(phone["Content-Type"].startswith("text/html"))
+        self.assertContains(phone, "Ready Bird Delivery Challan")
+        self.assertContains(phone, c.challan_no)
+        self.assertContains(phone, str(c.birds_after))
+        self.assertNotContains(phone, 'class="btn-print"')      # no Print/Close bar inside the app
+        self.assertContains(web, 'class="btn-print"')            # the website keeps it
+        # Everything else is the one template: the sheets are the same.
+        sheet = lambda r: r.content.decode().split('<div class="sheet">', 1)[1].split("Printed ", 1)[0]
+        self.assertEqual(sheet(phone), sheet(web))
+
+    def test_the_phone_print_answers_whatever_the_app_says_it_accepts(self):
+        c = self.posted()
+        for accept in ("text/html", "application/json", "application/json, text/plain, */*", "*/*"):
+            r = self.client.get(f"{CH}{c.id}/print-html/", HTTP_ACCEPT=accept)
+            self.assertEqual(r.status_code, 200, accept)
+            self.assertContains(r, "Ready Bird Delivery Challan")
+
+    def test_a_draft_prints_to_the_phone_marked_as_a_preview(self):
+        c = self.make()
+        self.weigh(c, 1, 20, "40.000")
+        self.assertContains(self.client.get(f"{CH}{c.id}/print-html/"), "PREVIEW")
+
+    def test_a_cancelled_challan_has_nothing_to_print_on_the_phone_either(self):
+        c = self.make()
+        self.assertEqual(self.act(c, "cancel", reason="wrong farm").status_code, 200)
+        self.assertEqual(self.client.get(f"{CH}{c.id}/print-html/").status_code, 404)
+
+    def test_the_phone_print_needs_a_sign_in(self):
+        c = self.make()
+        self.client.logout()
+        self.assertIn(self.client.get(f"{CH}{c.id}/print-html/").status_code, (401, 403))
+
     def test_nothing_opens_without_the_lifting_tab(self):
         user = get_user_model().objects.create_user("clerk", password="x")
         group = Group.objects.create(name="Clerks")

@@ -1,4 +1,5 @@
 import { CHALLANS, PHOTOS } from "@/api/lifting";
+import { removeDraft } from "@/offline/liftingDraft";
 import { deleteEntry, listEntries } from "@/offline/queue";
 import { OfflineEntry } from "@/offline/types";
 
@@ -20,4 +21,13 @@ export async function discardStepsOfChallan(serverId: number): Promise<number> {
   const mine = entries.filter((e) => e.sync_status !== "synced" && isStepOfChallan(e, serverId));
   for (const e of mine) await deleteEntry(e.local_id);
   return mine.length;
+}
+
+/**
+ * Clear everything this phone still holds for a lifting the website has deleted: its saved copy and
+ * its waiting sync steps. Either may be absent (a row that only ever came from the server list).
+ */
+export async function forgetGoneLifting(serverId: number | null, uuid: string | null): Promise<void> {
+  if (serverId != null) await discardStepsOfChallan(serverId);
+  if (uuid) await removeDraft(uuid);
 }

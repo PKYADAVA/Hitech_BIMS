@@ -1,15 +1,16 @@
 import React, { useState } from "react";
 
-import { cancelOnServer, deleteOnServer, draftFromServer, errorText, reopenOnServer } from "@/api/lifting";
-import { challanHtml } from "@/domain/liftingChallanHtml";
+import {
+  cancelOnServer, deleteOnServer, errorText, isGoneOnServer, reopenOnServer,
+} from "@/api/lifting";
 import { liftActions } from "@/domain/liftingActions";
 import { patchDraft } from "@/domain/liftingDraft";
 import { loadDraft, removeDraft, saveDraft } from "@/offline/liftingDraft";
-import { discardStepsOfChallan } from "@/offline/liftingQueue";
+import { forgetGoneLifting } from "@/offline/liftingQueue";
 import { queryClient } from "@/query/queryClient";
 import { usePermissionsStore } from "@/store/permissionsStore";
 import { confirm, notify } from "@/ui/confirm";
-import { docFromDraft } from "./doc";
+import { challanSheet } from "./doc";
 import { CardAction, LiftItem } from "./LiftingRowCard";
 import { ReasonModal } from "./ReasonModal";
 
@@ -43,15 +44,12 @@ export function useLiftingActions(navigation: Nav, refresh: () => Promise<void> 
     return navigation.navigate("LiftingWizard", { serverRow: item.serverRow, uuid: item.uuid || undefined });
   };
 
-  /** The challan as the printed sheet: this phone's copy if it has one (it holds the signatures), else the server's. */
+  /** The challan as the printed sheet: the server's own page when it can be had (same as the website), else this phone's copy. */
   const printIt = async (item: LiftItem) => {
-    const now = new Date().toISOString();
     const mine = item.uuid ? await loadDraft(item.uuid) : null;
-    const draft = mine ?? (item.serverRow ? await draftFromServer(item.serverRow, now) : null);
-    if (!draft) throw new Error("This lifting is no longer on this phone.");
-    navigation.navigate("DocumentPrint", {
-      html: challanHtml(docFromDraft(draft, item.serverRow)), title: item.challanNo, action: "print",
-    });
+    // A challan only the server holds needs no phone copy to print.
+    const html = await challanSheet(mine, item.serverRow, item.serverId);
+    navigation.navigate("DocumentPrint", { html, title: item.challanNo, action: "print" });
   };
 
   const cancelIt = async (item: LiftItem, reason: string) => {
@@ -73,12 +71,10 @@ export function useLiftingActions(navigation: Nav, refresh: () => Promise<void> 
     if (!yes) return;
     // A challan already deleted on the website counts as deleted (deleteOnServer accepts that), so the
     // phone's copy always goes too instead of being stuck behind a refusal.
-    if (item.serverId) {
-      await deleteOnServer(item.serverId);
-      // Steps still waiting to sync for it could only come back 404.
-      if (item.gone) await discardStepsOfChallan(item.serverId);
-    }
-    if (item.uuid) await removeDraft(item.uuid);
+    if (item.serverId) await deleteOnServer(item.serverId);
+    // Steps still waiting to sync for a challan the website deleted could only come back 404.
+    if (item.gone) await forgetGoneLifting(item.serverId, item.uuid || null);
+    else if (item.uuid) await removeDraft(item.uuid);
   };
 
   /** The reason is asked for by the box below; this does the reopening once it is written. */
@@ -98,6 +94,17 @@ export function useLiftingActions(navigation: Nav, refresh: () => Promise<void> 
         await refresh();
       }
     } catch (e) {
+      // Any action on a challan the website has deleted gets "not found". The list on screen was just
+      // an out-of-date copy, so clear the leftovers and refresh it instead of reporting a failure.
+      if (isGoneOnServer(e)) {
+        try {
+          await forgetGoneLifting(item.serverId, item.uuid || null);
+          queryClient.invalidateQueries({ queryKey: ["lifting"] });
+          await refresh();
+        } catch { /* the list refreshes on the next open */ }
+        notify("Already deleted", `${item.challanNo} was deleted on the website, so it has been removed from this phone.`);
+        return;
+      }
       const what = { print: "print", cancel: "cancel", reopen: "reopen", delete: "delete" }[key] ?? "do that";
       notify(`Could not ${what}`, errorText(e));
     } finally {
