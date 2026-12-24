@@ -81,14 +81,26 @@ def standard_version(daily_std, lines):
     return hashlib.sha256(blob.encode()).hexdigest()
 
 
-def _desired(batch):
+def master_date(as_of=None):
+    """The date the Feed Phase Master is read as of.
+
+    One rule for the ledger, the reconciliation and any replay: the master in
+    force on the day of the calculation (today unless a date is given). The
+    Daily Entry lookup reads it as of the entry date, which is the same thing
+    whenever the entry is today's; for a backfilled date it is the program that
+    applied then. Whatever the ledger used is captured in ``standard_version``.
+    """
+    from django.utils.timezone import localdate
+    return as_of or localdate()
+
+
+def _desired(batch, as_of=None):
     """{(type, id, item, phase_from): row-data} the ledger should hold now."""
     from broiler.views import _placement_date, phase_lines_for
-    from django.utils.timezone import localdate
     placed_on = _placement_date(batch)
     if not placed_on:
         return {}, "", None
-    lines = phase_lines_for(batch, localdate())
+    lines = phase_lines_for(batch, master_date(as_of))
     daily_std, last_age = standard_for(batch)
     sver = standard_version(daily_std, lines)
     want = {}
@@ -111,12 +123,36 @@ def _desired(batch):
     return want, sver, getattr(batch, "breed_id", None)
 
 
-def _actor():
+REASON_KEYS = ("reason", "change_reason", "edit_reason", "correction_reason")
+
+
+def _request_reason(request):
+    """A correction reason the person typed, where the request carries one:
+    the ``X-Change-Reason`` header, or a ``reason``-style form/query field.
+    (The Daily Entry edit screens have no such field today; this picks one up
+    as soon as they do, and ``alerts.context.add_extra_meta(reason=...)``
+    stays the explicit way to set it from server code.)"""
     try:
-        from alerts.context import get_current_user, get_extra_meta
+        v = request.META.get("HTTP_X_CHANGE_REASON", "")
+        if v:
+            return v
+        for src in (getattr(request, "POST", None), getattr(request, "GET", None)):
+            for k in REASON_KEYS:
+                if src is not None and src.get(k):
+                    return src.get(k)
+    except Exception:  # pragma: no cover - never let a lookup break a save
+        pass
+    return ""
+
+
+def _actor():
+    """(user, reason) for whoever caused the change, from the request context."""
+    try:
+        from alerts.context import get_current_request, get_current_user, get_extra_meta
         user = get_current_user()
-        return (user if user is not None and getattr(user, "pk", None) else None,
-                str(get_extra_meta().get("reason", ""))[:255])
+        reason = str(get_extra_meta().get("reason", "")) or str(
+            _request_reason(get_current_request()) if get_current_request() is not None else "")
+        return (user if user is not None and getattr(user, "pk", None) else None), reason[:255]
     except Exception:  # pragma: no cover - context is optional
         return None, ""
 
@@ -126,9 +162,9 @@ def sync_batch(batch_id, reason="", user=None):
     from broiler.models import BroilerBatch, FeedRequirementLedger as L
     ctx_user, ctx_reason = _actor()
     user = user or ctx_user
-    # A reason given in the request context (a correction note) wins over the
-    # automatic description of what triggered the sync.
-    reason = (ctx_reason or reason or "Recalculated from records")[:255]
+    # An explicit reason from the caller wins; then one found in the request
+    # context (a correction note); then a generic description.
+    reason = (reason or ctx_reason or "Recalculated from records")[:255]
     wrote = {"adjustments": 0, "reversals": 0}
     with transaction.atomic():
         batch = BroilerBatch.objects.select_for_update().get(pk=batch_id)
@@ -176,33 +212,68 @@ def sync_batch(batch_id, reason="", user=None):
                       entry_kind=L.KIND_ADJUSTMENT, revision=revs.get(key, 0) + 1,
                       fingerprint=new["fingerprint"]).save()
                 wrote["adjustments"] += 1
+        from broiler.models import FeedLedgerIssue
+        FeedLedgerIssue.resolve(batch.pk, FeedLedgerIssue.KIND_SYNC_FAILED)
     return wrote
 
 
-def sync_batch_safely(batch_id, reason=""):
+def sync_batch_safely(batch_id, reason="", user=None):
     """For signal receivers: a ledger fault must never block the operational
-    save that triggered it. Runs in a savepoint so a DB error here does not
-    poison the caller's transaction."""
+    save that triggered it — but it must not vanish either. The attempt runs in
+    a savepoint; on failure the error is logged and an open ``sync_failed``
+    issue is raised for the batch, which ``reconcile_feed_ledger --retry``
+    re-attempts and the next successful sync closes."""
     try:
         with transaction.atomic():
-            return sync_batch(batch_id, reason)
-    except Exception:
+            return sync_batch(batch_id, reason, user)
+    except Exception as exc:
         log.exception("feed ledger sync failed for batch %s", batch_id)
+        try:
+            from broiler.models import FeedLedgerIssue
+            FeedLedgerIssue.raise_issue(batch_id, FeedLedgerIssue.KIND_SYNC_FAILED,
+                                        f"{type(exc).__name__}: {exc}")
+        except Exception:  # pragma: no cover - last resort: the log line above
+            log.exception("could not record the feed ledger failure for batch %s", batch_id)
         return None
 
 
-def adjustments_as_of(batch, moment=None):
-    """{item_id: kg} the ledger said at ``moment`` (default: now).
+def adjustments_as_of(batch, moment=None, through_date=None):
+    """{item_id: kg} of adjustments, replayed on two independent clocks.
 
-    A row counts from its creation; a reversal cancels it from the reversal's
-    creation. Replaying an earlier moment returns the figures as they stood
-    then, whatever has been corrected since.
+    ``moment``       ledger time: what the ledger *said* at that instant. A row
+                     counts from its creation and a reversal cancels it from
+                     the reversal's creation, so a later correction does not
+                     change an earlier replay.
+    ``through_date`` transaction time: only departures dated *before* this day
+                     (the Daily Entry lookup's cut-off for an entry on that
+                     day). Reversal rows carry their original's date, so the
+                     two clocks combine cleanly.
+
+    Both omitted: the current total across all dates.
     """
     from broiler.models import FeedRequirementLedger as L
     qs = L.objects.filter(batch=batch)
     if moment is not None:
         qs = qs.filter(created_at__lte=moment)
+    if through_date is not None:
+        qs = qs.filter(source_date__lt=through_date)
     out = {}
     for r in qs.values("feed_item_id", "adjustment_kg"):
         out[r["feed_item_id"]] = out.get(r["feed_item_id"], Decimal("0")) + r["adjustment_kg"]
     return {k: v for k, v in out.items() if v != 0}
+
+
+def late_placements(batch):
+    """Dates chicks were placed on, when there is more than one.
+
+    Age is measured from the first placement (``_placement_date``). Chicks
+    placed later are younger than that, so their entitlement is aged too far
+    and deaths among them give back too little. Reported, not corrected: the
+    usual batch is placed in one day.
+    """
+    from broiler.views import chick_items
+    from inventory.models import StockTransfer
+    dates = sorted(set(StockTransfer.objects.filter(
+        to_batch=batch, item_id__in=list(chick_items().values_list("id", flat=True)))
+        .values_list("date", flat=True)))
+    return dates if len(dates) > 1 else []

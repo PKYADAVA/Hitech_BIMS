@@ -99,6 +99,27 @@ function fedByItem(rows) {
   return fed;
 }
 
+// FEED-ROW-RULE-BEGIN
+// One feed line's To Feed and Suggested Dispatch -- the single rule. A copy of
+// row_position() in broiler/services/feed_requirement.py and feedRowPosition()
+// in mobile/src/domain/dailyEntry.ts, all held to the same vectors
+// (mobile/src/domain/feedSummaryVectors.json, run by broiler/test_feed_row_rule.py).
+//  - no live birds after this row's losses -> nothing to feed, no dispatch;
+//  - farm stock is one pile: the farm's need (this batch + its siblings) less
+//    the stock is the farm's dispatch, and this batch shows its pro-rata share.
+function feedRowPosition(i) {
+  const lost = i.lost || 0, typed = i.typed || 0, sibling = i.sibling || 0;
+  const required = i.required - lost * i.future;
+  const fed = i.fed + typed;
+  const balance = i.balance - typed;
+  const toFeed = (i.live - lost) > 0 ? Math.max(0, required - fed) : 0;
+  const farmNeed = toFeed + sibling;
+  const farmDispatch = Math.max(0, farmNeed - balance);
+  const dispatch = farmNeed > 0 ? farmDispatch * toFeed / farmNeed : 0;
+  return { toFeed, dispatch, required, fed, balance };
+}
+// FEED-ROW-RULE-END
+
 // Per feed type: what the phase needs for this flock, what has reached the
 // farm, what has been fed, and what is left — recomputed as the kilos are
 // typed, so the balance on screen is the balance after this entry rather than
@@ -137,9 +158,20 @@ function feedPlanTable(tr) {
   const ownEarlier = earlierRows(tr, true);
   const flockFed = fedByItem(ownEarlier);
   const storeTaken = fedByItem(earlierRows(tr, false));
-  const lostBefore = ownEarlier.reduce((n, r) => n
-    + (Number(r.querySelector('.mortality')?.value) || 0)
-    + (Number(r.querySelector('.culls')?.value) || 0), 0);
+  // Each earlier unsaved row's losses are priced at that row's own age, from
+  // the server's curve (future_by_age), not at today's age.
+  const feedStart = tr.dataset.feedStart ? new Date(tr.dataset.feedStart + 'T00:00:00') : null;
+  const ageOf = r => {
+    const d = r.querySelector('.date')?.value;
+    return (feedStart && d) ? Math.round((new Date(d + 'T00:00:00') - feedStart) / 86400000) : null;
+  };
+  const earlierLosses = ownEarlier.map(r => ({
+    age: ageOf(r),
+    lost: (Number(r.querySelector('.mortality')?.value) || 0)
+        + (Number(r.querySelector('.culls')?.value) || 0),
+  })).filter(x => x.lost > 0);
+  const lostBefore = earlierLosses.reduce((n, x) => n + x.lost, 0);
+  const liveNow = openingBirds(tr);       // server count less earlier unsaved rows' losses
   const cell = (v, cls) => `<div class="fp-num ${cls || ''}">${v.toFixed(1)}</div>`;
   // Summed as the rows are built: the whole flock's feed, which is the figure
   // an order is actually placed against.
@@ -155,14 +187,33 @@ function feedPlanTable(tr) {
     // Only this row's own losses are applied here, because they are the part
     // the server has not seen: a bird booked as lost now gives back the
     // allowance it had not eaten yet, and keeps what it had.
-    const unspent = (p.future_per_bird_kg !== undefined && p.future_per_bird_kg !== null)
+    const futureNow = (p.future_per_bird_kg !== undefined && p.future_per_bird_kg !== null)
       ? Number(p.future_per_bird_kg)
       : Number(p.cap_per_bird_kg) - Number(p.per_bird_fed_kg || 0);
-    const required = Number(p.required_kg) - (lostBefore + lostNow) * unspent;
+    const curve = p.future_by_age || {};
+    const futureAt = age => (age !== null && curve[String(age)] !== undefined)
+      ? Number(curve[String(age)]) : futureNow;
+    // Earlier unsaved rows' losses, each at its own age; folded into the saved
+    // requirement so feedRowPosition only has to price this row's own.
+    const earlierGiveBack = earlierLosses.reduce((n, x) => n + x.lost * futureAt(x.age), 0);
     // The farm's store, less what the rows ahead and this one take out of it.
-    const balance = Number(p.balance_kg) - (storeTaken[String(p.item)] || 0) - now;
-    const remaining = required - fed;
+    const stockLeft = Number(p.balance_kg) - (storeTaken[String(p.item)] || 0);
+    const pos = feedRowPosition({
+      required: Number(p.required_kg) - earlierGiveBack,
+      fed: Number(p.fed_kg) + (flockFed[String(p.item)] || 0),
+      balance: stockLeft, future: futureNow,
+      live: isNaN(liveNow) ? Infinity : liveNow,   // before this row's own losses
+      lost: lostNow, typed: now,
+      sibling: Number(p.sibling_to_feed_kg) || 0,
+    });
+    const required = pos.required, balance = pos.balance, remaining = required - fed;
     const spare = balance - Math.max(remaining, 0);
+    // Nothing typed anywhere ahead of or on this row: show the server's own figures.
+    const pristine = !now && !lostNow && !earlierLosses.length && !lostBefore
+      && !Object.keys(flockFed).length && !storeTaken[String(p.item)]
+      && p.to_feed_kg !== undefined && p.suggested_dispatch_kg !== undefined;
+    const toFeed = pristine ? Number(p.to_feed_kg) : pos.toFeed;
+    const dispatch = pristine ? Number(p.suggested_dispatch_kg) : pos.dispatch;
 
     // One flag per row, worst first: fed feed that never arrived, fed past the
     // phase cap, or more in the store than this flock still needs.
@@ -172,16 +223,16 @@ function feedPlanTable(tr) {
     else if (spare > 0) flag = `<span class="text-warning-emphasis" title="On the farm beyond what this flock still needs">${spare.toFixed(0)} spare</span>`;
 
     sum.required += required; sum.sent += Number(p.sent_kg); sum.fed += fed;
-    sum.balance += balance; sum.remaining += Math.max(remaining, 0);
+    sum.balance += balance; sum.remaining += toFeed;
     // Suggested dispatch: a calculation, not an issue. Nothing is sent until a feed issue is posted.
-    sum.dispatch += Math.max(0, Math.max(remaining, 0) - balance);
+    sum.dispatch += dispatch;
 
     return `<div class="fp-name">${escapeHtml(p.name)}</div>`
       + cell(required)
       + cell(Number(p.sent_kg))
       + cell(fed)
       + cell(balance, balance < 0 ? 'text-danger fw-bold' : '')
-      + cell(Math.max(remaining, 0), '')
+      + cell(toFeed, '')
       + `<div class="fp-flag">${flag}</div>`;
   }).join('');
 
