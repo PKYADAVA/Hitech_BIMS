@@ -1,0 +1,57 @@
+# Nightly check of the feed requirement ledger against the records.
+#
+# The Feed Summary is computed from the operational records; the ledger is the
+# append-only audit shadow of it. This asks the server once a night whether the
+# two still agree. A difference opens (or counts another sighting of) a "Feed
+# Ledger issue", which raises an alert the first time and not again while it
+# stays open. It only LOOKS: repairing the ledger (reconcile_feed_ledger --fix)
+# is a person's decision and is never called from here.
+#
+# Same arrangement as the alert scan and the idempotency purge — App Platform
+# has no cron, so an outside clock calls a token-guarded URL — and the same
+# token: ALERT_SCAN_TOKEN as a repository secret and as the app's environment
+# variable. See alert-scan.yml for the one-time setup.
+name: Reconcile feed ledger
+
+on:
+  schedule:
+    # 21:10 UTC = 02:40 IST, when nobody is entering the day's figures.
+    - cron: "10 21 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: reconcile-feed-ledger
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the ledger (detect only)
+        env:
+          TOKEN: ${{ secrets.ALERT_SCAN_TOKEN }}
+          URL: https://hitechfarms.co.in/tasks/reconcile-feed-ledger/
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::ALERT_SCAN_TOKEN is not set in this repository, so the feed ledger was not checked. Set it as a repository secret and as the app's ALERT_SCAN_TOKEN — see alert-scan.yml."
+            exit 1
+          fi
+          code=$(curl -sS -o body.txt -w '%{http_code}' \
+                   --max-time 600 --retry 2 --retry-delay 30 \
+                   -X POST "$URL" -H "X-Alert-Scan-Token: $TOKEN")
+          echo "HTTP $code"
+          cat body.txt; echo
+          if [ "$code" = "404" ]; then
+            echo "::error::404 — the server has no ALERT_SCAN_TOKEN set, or it does not match this repository's secret, or it has not been given this endpoint yet."
+            exit 1
+          fi
+          if [ "$code" = "409" ]; then
+            echo "::warning::another check was already running; this one was skipped."
+            exit 0
+          fi
+          [ "$code" = "200" ] || { echo "::error::the check returned $code — some batches could not be checked"; exit 1; }
+          # A mismatch is reported by the alert it raises, not by a red run:
+          # the run stays green so a real failure of the scheduler stands out.
+          if grep -q '"ok": *false' body.txt; then
+            echo "::warning::the ledger differs from the records for some batches — see the Feed Ledger issues in the admin and the alert."
+          fi

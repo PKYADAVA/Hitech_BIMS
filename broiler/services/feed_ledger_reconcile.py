@@ -100,9 +100,18 @@ def reconcile_batch(batch, as_of=None, fix=False):
 
 def reconcile_all(fix=False, retry=False, only_open=True):
     """Reconcile every batch that is open or has ledger rows; with ``retry``
-    first re-attempt batches whose last sync failed."""
+    first re-attempt batches whose last sync failed.
+
+    A batch that cannot be checked is counted and logged and the rest carry on:
+    one broken flock must not hide the state of every other one."""
+    import logging
+    import time
+
     from broiler.models import BroilerBatch, FeedLedgerIssue as I
-    out = {"checked": 0, "mismatched": 0, "fixed": 0, "retried": 0, "results": []}
+    log = logging.getLogger(__name__)
+    started = time.monotonic()
+    out = {"checked": 0, "mismatched": 0, "fixed": 0, "retried": 0, "failed": 0,
+           "mismatched_batches": [], "failed_batches": [], "results": []}
     if retry:
         for bid in I.objects.filter(kind=I.KIND_SYNC_FAILED, resolved_at__isnull=True) \
                 .values_list("batch_id", flat=True).distinct():
@@ -112,9 +121,54 @@ def reconcile_all(fix=False, retry=False, only_open=True):
     if only_open:
         qs = qs.filter(Q(is_closed=False) | Q(feed_ledger__isnull=False)).distinct()
     for b in qs:
-        r = reconcile_batch(b, fix=fix)
+        try:
+            r = reconcile_batch(b, fix=fix)
+        except Exception:
+            log.exception("feed ledger reconcile: batch %s could not be checked", b.pk)
+            out["failed"] += 1
+            out["failed_batches"].append(b.pk)
+            continue
         out["checked"] += 1
         out["mismatched"] += (not r["ok"])
+        if not r["ok"]:
+            out["mismatched_batches"].append(b.pk)
         out["fixed"] += bool(r["fixed"] and r["ok"])
         out["results"].append(r)
+    out["seconds"] = round(time.monotonic() - started, 2)
+    return out
+
+
+#: Arbitrary constant naming the database lock that keeps two reconciliations
+#: from running at once (two could each open the same issue).
+_LOCK_KEY = 70_452_001
+
+
+def detect_only():
+    """The scheduled run: look, record what differs, change nothing else.
+
+    Never fixes and never retries a failed sync — both write to the ledger, and
+    repairing the audit trail is a decision for a person. Opening or counting a
+    ``FeedLedgerIssue`` is all it writes. Returns the ``reconcile_all`` summary,
+    or ``None`` when another run holds the lock.
+    """
+    import logging
+
+    from django.db import connection
+    log = logging.getLogger(__name__)
+    with connection.cursor() as cur:
+        cur.execute("SELECT pg_try_advisory_lock(%s)", [_LOCK_KEY])
+        if not cur.fetchone()[0]:
+            log.warning("feed ledger reconcile: another run is in progress, skipped")
+            return None
+    try:
+        out = reconcile_all(fix=False, retry=False, only_open=True)
+    finally:
+        with connection.cursor() as cur:
+            cur.execute("SELECT pg_advisory_unlock(%s)", [_LOCK_KEY])
+    log.info("feed ledger reconcile (detect only): checked %d batches, %d mismatched, "
+             "%d could not be checked, in %.2fs", out["checked"], out["mismatched"],
+             out["failed"], out["seconds"])
+    if out["mismatched"]:
+        log.warning("feed ledger reconcile: batches differing from the records: %s",
+                    out["mismatched_batches"])
     return out

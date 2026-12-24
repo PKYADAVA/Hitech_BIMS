@@ -25,5 +25,7 @@ class Command(BaseCommand):
                 self.stderr.write(f"batch {x['batch']}: differs {x['differences']} stale={x['stale_rows']}")
         self.stdout.write(f"checked {r['checked']}, differing {r['mismatched']}, "
                           f"fixed {r['fixed']}, retried {r['retried']}")
-        if r["mismatched"]:
+        if r["failed"]:
+            self.stderr.write(f"could not check batches {r['failed_batches']}")
+        if r["mismatched"] or r["failed"]:
             raise SystemExit(1)

@@ -65,8 +65,12 @@ need its own migration design and approval. To keep the shadow honest:
 * **Reconciliation** (`services/feed_ledger_reconcile.py`, `manage.py reconcile_feed_ledger [--fix] [--retry]`):
   re-derives the adjustments from the records through the engine and compares them with the ledger (totals and the
   fingerprints of the active rows). Differences raise a `mismatch` issue; `--fix` re-syncs (append-only); `--retry`
-  re-attempts failed syncs. Exit status 1 while anything differs. **Schedule it daily** (the same external scheduler
-  that runs the alert check can call it); nothing in the repository schedules it.
+  re-attempts failed syncs. Exit status 1 while anything differs. **Scheduled nightly (detect only)**: the
+  GitHub workflow `reconcile-feed-ledger.yml` (02:40 IST) POSTs to `/tasks/reconcile-feed-ledger/` with the same
+  `X-Alert-Scan-Token` as the alert scan (404 on a bad or missing token, POST only). That endpoint never fixes or
+  retries: it opens an issue (one alert, then only a sighting count while it stays open) and closes it once the
+  records agree again. It answers counts and batch numbers only, 500 if some batch could not be checked, 409 if a run
+  is already in progress. `--fix` stays a person's command.
 * **Master date**: the ledger, the reconciliation and the lookup all read the Feed Phase Master through
   `phase_lines_for(batch, date)`. The ledger uses the master in force today (`master_date`), the lookup the master in
   force on the entry date; they are the same for today's entries. A program replaced since the last sync shows up as
@@ -80,5 +84,7 @@ need its own migration design and approval. To keep the shadow honest:
 * **Reasons and attribution**: the user comes from the request context (checked with a real bearer token). The reason
   is, in order: an explicit one passed to the sync, `alerts.context.add_extra_meta(reason=...)`, an `X-Change-Reason`
   header or a `reason`/`change_reason`/`edit_reason`/`correction_reason` form field, then an automatic
-  "Daily Entry edited" style note. The Daily Entry edit screens have no reason field today, so real correction reasons
-  appear only once one is added.
+  "Daily Entry edited" style note. When a reviewer approves a **change request**, the requester's own note is set as the
+  reason ("Change request #N: <note>", or "Change request #N approved" if there is none) for that approval only, so the
+  reversal and replacement rows carry it. Direct edits keep the automatic note; the Daily Entry edit screens still have
+  no reason field.
