@@ -1082,3 +1082,49 @@ export function createLeaveGuard(opts: {
     },
   };
 }
+
+/** Messages the API sends when it has nothing specific to say. */
+const GENERIC_REFUSAL = new Set(["", "validation failed.", "validation failed", "request failed"]);
+
+/** `avg_weight_gms` -> `Avg weight gms`. Only used to name a field in a refusal. */
+function fieldLabel(key: string): string {
+  if (key === "non_field_errors" || key === "detail") return "";
+  const words = key.replace(/_/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * Why a save was refused, in words the supervisor can act on.
+ *
+ * The API answers a refused record with the generic message "Validation failed."
+ * and puts the real reasons in `fields`. Showing only the message told people
+ * nothing, so when the message is generic the field reasons are used instead.
+ * A specific message from the server is kept as it is.
+ */
+export function saveRefusalText(e: unknown): string {
+  const err = (e ?? {}) as { message?: string; fields?: Record<string, unknown> };
+  const message = (err.message ?? "").trim();
+  const lines: string[] = [];
+  for (const [key, value] of Object.entries(err.fields ?? {})) {
+    const text = (Array.isArray(value) ? value : [value])
+      .map((v) => String(v ?? "").trim()).filter(Boolean).join(" ");
+    if (!text) continue;
+    const label = fieldLabel(key);
+    lines.push(label ? `${label}: ${text}` : text);
+  }
+  if (GENERIC_REFUSAL.has(message.toLowerCase())) {
+    return lines.length ? lines.join("; ") : message || "Could not save.";
+  }
+  return message;
+}
+
+/** The banner after a save where some rows went through and some did not. */
+export function partialSaveMessage(saved: number, total: number, failed: string[]): string {
+  return `Saved ${saved} of ${total}. These were not saved:\n${failed.join("\n")}`;
+}
+
+/** After a save, only the rows that failed stay on screen: the saved ones are
+ *  on the server (or queued) and must not be posted again by a retry. */
+export function keepFailedRows<T extends { key: string }>(rows: T[], failed: ReadonlySet<string>): T[] {
+  return rows.filter((r) => failed.has(r.key));
+}

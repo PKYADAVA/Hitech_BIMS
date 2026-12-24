@@ -22,6 +22,7 @@ import {
   feedPerBirdG, feedPlanLines, FeedPlanRow, feedStandard, feedTone, FeedRow, lastWeightNote,
   typedFeed,
   createLeaveGuard, entryFormIsDirty, EntryRowShape,
+  keepFailedRows, partialSaveMessage, saveRefusalText,
   flockSummary, Hint,
   priorListFeed, PriorFeed,
   todayISO, Tone,
@@ -996,11 +997,11 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
         navigation.goBack();
       } catch (e) {
         setSaving(false);
-        setFormError(
-          e instanceof ApiError
-            ? e.message || Object.values(e.fields || {}).flat().join(" ")
-            : (e as Error)?.message ?? "Could not save the changes."
-        );
+        const reason = e instanceof ApiError
+          ? saveRefusalText(e)
+          : (e as Error)?.message ?? "Could not save the changes.";
+        setFormError(reason);
+        void notify("Could not save the changes", reason);
       }
       return;
     }
@@ -1031,10 +1032,9 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
         const missed = await uploadPhotos(entryId, r);
         if (missed.length) photoTrouble.push(`${farmLabel(r)}: ${missed.join(", ")}`);
       } catch (e) {
-        const msg =
-          e instanceof ApiError
-            ? e.message || Object.values(e.fields || {}).flat().join(" ")
-            : (e as Error)?.message ?? "Failed";
+        const msg = e instanceof ApiError
+          ? saveRefusalText(e)
+          : (e as Error)?.message ?? "Failed";
         failures.set(r.key, `${farmLabel(r)}: ${msg}`);
       }
     }
@@ -1070,10 +1070,12 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
     }
     // Saved rows stay saved — say so plainly rather than implying a rollback,
     // and keep only the failed rows on screen so a retry can't double-post one.
-    setFormError(
-      `Saved ${saved} of ${filled.length}. These were not saved:\n${[...failures.values()].join("\n")}`
-    );
-    setRows((cur) => cur.filter((r) => failures.has(r.key)));
+    const report = partialSaveMessage(saved, filled.length, [...failures.values()]);
+    setFormError(report);
+    setRows((cur) => keepFailedRows(cur, new Set(failures.keys())));
+    // The banner sits at the top of a long form and Submit is at the bottom, so
+    // it can be out of sight. A dialog stays until it is read.
+    void notify(saved ? "Some rows were not saved" : "Not saved", report);
   };
 
   const farmNameOf = (r: GridRow): string =>

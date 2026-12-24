@@ -986,3 +986,82 @@ describe("the leave guard", () => {
     expect(replay).toHaveBeenCalledWith(2);
   });
 });
+
+// ---------------------------------------------------------------------------
+// A save where some rows go through and some are refused
+// ---------------------------------------------------------------------------
+import { keepFailedRows, partialSaveMessage, saveRefusalText } from "./dailyEntry";
+
+describe("why a row was refused", () => {
+  it("uses the field reasons when the API only says 'Validation failed.'", () => {
+    const e = { message: "Validation failed.", fields: { mortality: ["Ensure this value is less than or equal to 2147483647."] } };
+    expect(saveRefusalText(e)).toBe("Mortality: Ensure this value is less than or equal to 2147483647.");
+  });
+  it("names several fields and turns snake_case into words", () => {
+    const e = { message: "Validation failed.", fields: { avg_weight_gms: ["Too many digits."], culls: ["Must be a whole number."] } };
+    expect(saveRefusalText(e)).toBe("Avg weight gms: Too many digits.; Culls: Must be a whole number.");
+  });
+  it("keeps a specific message the server wrote", () => {
+    const e = { message: "Pre-Starter Feed is short by 5 kg.", fields: { feed_1_qty: ["x"] } };
+    expect(saveRefusalText(e)).toBe("Pre-Starter Feed is short by 5 kg.");
+  });
+  it("a whole-record rule reads without a field name", () => {
+    expect(saveRefusalText({ message: "Validation failed.", fields: { non_field_errors: ["Entry already exists."] } }))
+      .toBe("Entry already exists.");
+  });
+  it("falls back to the message, then to a plain sentence", () => {
+    expect(saveRefusalText({ message: "Validation failed.", fields: {} })).toBe("Validation failed.");
+    expect(saveRefusalText({ message: "", fields: {} })).toBe("Could not save.");
+    expect(saveRefusalText(undefined)).toBe("Could not save.");
+  });
+  it("ignores empty reasons", () => {
+    expect(saveRefusalText({ message: "Validation failed.", fields: { mortality: [""], culls: ["Bad."] } })).toBe("Culls: Bad.");
+  });
+});
+
+describe("partial multi-row save", () => {
+  const rowsFor = (...keys: string[]) => keys.map((key) => ({ key, ...typed({ mortality: "1" }) }));
+
+  it("says how many saved and which row was refused, with the reason", () => {
+    const text = partialSaveMessage(1, 2, ["FARMDE2-1: Mortality: Too large."]);
+    expect(text).toBe("Saved 1 of 2. These were not saved:\nFARMDE2-1: Mortality: Too large.");
+  });
+  it("lists every refused row", () => {
+    expect(partialSaveMessage(1, 3, ["A: x", "B: y"]).split("\n")).toEqual(["Saved 1 of 3. These were not saved:", "A: x", "B: y"]);
+  });
+  it("only the refused rows stay on screen, values intact", () => {
+    const rows = rowsFor("r1", "r2", "r3");
+    const kept = keepFailedRows(rows, new Set(["r2"]));
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toBe(rows[1]);                       // the same row, untouched
+    expect(kept[0].values.mortality).toBe("1");
+  });
+  it("saved rows are not offered to a retry, so they cannot be posted twice", () => {
+    let rows = rowsFor("r1", "r2");
+    const posted: string[] = [];
+    const submit = () => {
+      const failed = new Set<string>();
+      for (const r of rows) {
+        posted.push(r.key);
+        if (r.key === "r2") failed.add(r.key);           // the server refuses r2 every time
+      }
+      rows = keepFailedRows(rows, failed);
+    };
+    submit();
+    submit();
+    expect(posted).toEqual(["r1", "r2", "r2"]);          // r1 exactly once
+  });
+  it("when nothing is refused no row is kept", () => {
+    expect(keepFailedRows(rowsFor("r1", "r2"), new Set())).toEqual([]);
+  });
+  it("the refused row is still unsaved work: the form stays dirty and Back asks", async () => {
+    const kept = keepFailedRows(rowsFor("r1", "r2"), new Set(["r2"]));
+    expect(entryFormIsDirty(kept, [blankShape()])).toBe(true);
+    const ask = jest.fn(() => Promise.resolve(false));
+    const guard = createLeaveGuard({ isDirty: () => entryFormIsDirty(kept, [blankShape()]), ask, replay: jest.fn() });
+    const e = { preventDefault: jest.fn(), data: { action: 1 } };
+    guard.handle(e);
+    expect(e.preventDefault).toHaveBeenCalled();
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+});
