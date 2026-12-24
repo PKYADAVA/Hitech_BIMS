@@ -763,3 +763,81 @@ describe("lastWeightNote — the line under the weight box", () => {
     expect(n!.text.split("·")).toHaveLength(2);   // weight and date only
   });
 });
+
+// ---- Feed Summary: the single To Feed / Suggested Dispatch rule ---------------
+
+import vectors from "./feedSummaryVectors.json";
+import { feedRowPosition, type FeedPlanRow } from "./dailyEntry";
+
+describe("feedRowPosition — shared vectors (same file the server and web are held to)", () => {
+  for (const c of (vectors as any).cases) {
+    it(c.name, () => {
+      const i = c.in;
+      const r = feedRowPosition({
+        required: i.required, fed: i.fed, balance: i.balance, future: i.future,
+        live: i.live, lost: i.lost, typed: i.typed, sibling: i.sibling,
+      });
+      expect(r.toFeed).toBeCloseTo(c.out.to_feed, 2);
+      expect(r.dispatch).toBeCloseTo(c.out.dispatch, 2);
+    });
+  }
+});
+
+describe("feedPlanLines — server figures and typed rows", () => {
+  const row = (o: Partial<FeedPlanRow> = {}): FeedPlanRow => ({
+    item: 13, name: "Pre-Starter Feed", cap_per_bird_kg: "0.4", per_bird_fed_kg: "0.05",
+    required_kg: "1000.00", sent_kg: "900.00", fed_kg: "300.00", balance_kg: "200.00",
+    remaining_kg: "700.00", excess_kg: null, future_per_bird_kg: "0.4",
+    to_feed_kg: "700.00", suggested_dispatch_kg: "500.00", ...o,
+  });
+
+  it("shows the server's To Feed and dispatch when nothing is typed", () => {
+    const { lines } = feedPlanLines([row({ to_feed_kg: "123.45", suggested_dispatch_kg: "67.89" })], {}, 0, 1000);
+    expect(lines[0].toFeed).toBe(123.45);          // the server's own, not recomputed
+    expect(lines[0].dispatch).toBe(67.89);
+  });
+
+  it("follows typed feed", () => {
+    const { lines } = feedPlanLines([row()], { "13": 50 }, 0, 1000);
+    expect(lines[0].toFeed).toBeCloseTo(650, 2);
+    expect(lines[0].balance).toBeCloseTo(150, 2);
+    expect(lines[0].dispatch).toBeCloseTo(500, 2);
+  });
+
+  it("gives back the server's future entitlement for typed mortality", () => {
+    const { lines } = feedPlanLines([row()], {}, 10, 1000);
+    expect(lines[0].required).toBeCloseTo(996, 2);   // 1000 - 10 x 0.4
+    expect(lines[0].toFeed).toBeCloseTo(696, 2);
+  });
+
+  it("zeroes To Feed and dispatch when the typed loss takes the last birds", () => {
+    const { lines, total } = feedPlanLines([row()], {}, 10, 10);
+    expect(lines[0].toFeed).toBe(0);
+    expect(lines[0].dispatch).toBe(0);
+    expect(total.toFeed).toBe(0);
+  });
+
+  it("is zero for a batch with no live birds even though required exceeds fed", () => {
+    // What the server sends for such a flock is already zero ...
+    const gone = row({ to_feed_kg: "0.00", suggested_dispatch_kg: "0.00" });
+    const a = feedPlanLines([gone], {}, 0, 0).lines[0];
+    expect([a.toFeed, a.dispatch]).toEqual([0, 0]);
+    // ... and typing on the row does not bring a requirement back.
+    const b = feedPlanLines([gone], { "13": 5 }, 0, 0).lines[0];
+    expect([b.toFeed, b.dispatch]).toEqual([0, 0]);
+  });
+
+  it("works against an older server that sends neither new field nor live count", () => {
+    const old = row({ to_feed_kg: undefined, suggested_dispatch_kg: undefined, future_per_bird_kg: undefined });
+    const { lines } = feedPlanLines([old], {}, 0);
+    expect(lines[0].toFeed).toBeCloseTo(700, 2);
+  });
+
+  it("splits dispatch with a sibling batch instead of subtracting the stock twice", () => {
+    const { lines } = feedPlanLines(
+      [row({ required_kg: "1000", fed_kg: "0", balance_kg: "600", sibling_to_feed_kg: "500" })],
+      { "13": 1 }, 0, 500);
+    // farm need 1499 + ... typed 1 kg: balance 599; farm need (999+500) - 599 = 900; share 900 x 999/1499
+    expect(lines[0].dispatch).toBeCloseTo((900 * 999) / 1499, 2);
+  });
+});

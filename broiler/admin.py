@@ -416,3 +416,36 @@ class RoutingUserUsageAdmin(_ReadOnly):
 class RoutingCacheEntryAdmin(_ReadOnly):
     list_display = ("key", "created_at", "expires_at")
     exclude = ("payload",)
+
+
+# --- Feed requirement ledger: read-only windows --------------------------------
+from .models import FeedLedgerIssue, FeedRequirementLedger  # noqa: E402
+
+
+@admin.register(FeedRequirementLedger)
+class FeedRequirementLedgerAdmin(admin.ModelAdmin):
+    list_display = ("id", "batch", "source_type", "source_id", "feed_item", "entry_kind",
+                    "revision", "birds", "adjustment_kg", "created_at", "created_by_label", "reason")
+    list_filter = ("entry_kind", "source_type")
+    search_fields = ("batch__batch_name", "reason", "created_by_label")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(FeedLedgerIssue)
+class FeedLedgerIssueAdmin(admin.ModelAdmin):
+    list_display = ("id", "batch", "kind", "occurrences", "first_seen", "last_seen", "resolved_at")
+    list_filter = ("kind", "resolved_at")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

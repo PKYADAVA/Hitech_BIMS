@@ -61,18 +61,90 @@ def future_entitlement_per_bird(cap, from_age, to_age, left_on_age, daily_std=No
     if left_on_age >= end:
         return ZERO
     days = range(from_age, end + 1)
-    weights = {}
-    for a in days:
-        w = _dec((daily_std or {}).get(a))
-        weights[a] = w if w > 0 else None
-    if any(w is None for w in weights.values()):
-        # A gap in the standard: do not mix measured and invented days.
+    if daily_std:
+        weights = {a: _dec(daily_std.get(a)) for a in days}
+        if any(w <= 0 for w in weights.values()):
+            # A standard exists but has a hole inside this phase. Measured and
+            # invented days are never mixed, and an even spread is not
+            # substituted silently: the line is reported unresolved (None) and
+            # left unadjusted until the standard is completed.
+            return None
+    else:
+        # No standard at all for the breed: an explicit, flagged basis
+        # ("even_spread" in ``line_basis``), not a silent fallback.
         weights = {a: Decimal(1) for a in days}
     total = sum(weights.values(), ZERO)
     if total <= 0:
         return ZERO
     after = sum((w for a, w in weights.items() if a > left_on_age), ZERO)
     return cap * after / total
+
+
+def standard_gaps(from_age, to_age, daily_std, last_age):
+    """Ages inside the phase the standard has no usable figure for ([] if the
+    standard is complete, or if the breed has no standard at all)."""
+    end = to_age if to_age is not None else last_age
+    if not daily_std or end is None:
+        return []
+    return [a for a in range(from_age, end + 1) if _dec(daily_std.get(a)) <= 0]
+
+
+def line_basis(line, daily_std, last_age):
+    """How a phase line's daily weights are known: ``standard`` (complete),
+    ``even_spread`` (breed has no standard rows) or ``unresolved`` (a hole in
+    the standard, or an open-ended phase with nothing to bound it)."""
+    if not daily_std:
+        return "unresolved" if line["to_age"] is None and last_age is None else "even_spread"
+    if standard_gaps(line["from_age"], line["to_age"], daily_std, last_age):
+        return "unresolved"
+    return "standard"
+
+
+def future_curve(cap, from_age, to_age, daily_std, last_age, up_to_age):
+    """{age: kg per bird given back if a bird leaves that day}, ages 0..up_to_age.
+
+    Lets a client price an unsaved loss on an earlier day with the server's
+    own figures instead of re-deriving the standard."""
+    out = {}
+    for a in range(0, up_to_age + 1):
+        f = future_entitlement_per_bird(cap, from_age, to_age, a, daily_std, last_age)
+        out[a] = ZERO if f is None else f
+    return out
+
+
+def row_position(required, fed, balance, future_per_bird, live, lost=0, typed=0,
+                 sibling_to_feed=0):
+    """One feed line's To Feed and Suggested Dispatch — the single rule.
+
+    ``required``/``fed``/``balance`` are the saved figures; ``lost`` birds booked
+    as dead or culled on the unsaved row give back ``future_per_bird`` kg each;
+    ``typed`` kg is about to be fed; ``live`` is the flock before this row's
+    losses. ``sibling_to_feed`` is what the farm's other active batches still
+    need of the same feed.
+
+    * No live birds after the losses -> nothing left to feed, so To Feed and
+      dispatch are both zero.
+    * Farm stock is one pile. Dispatch is worked out for the whole farm
+      (all batches' To Feed less the stock) and this batch is shown its share,
+      pro rata to its To Feed, so sibling batches never each subtract the same
+      stock. With no siblings this is simply max(0, To Feed - Balance).
+
+    The server uses this function for saved rows; the web panel and the phone
+    carry a line-for-line copy, checked against the same test vectors
+    (mobile/src/domain/feedSummaryVectors.json).
+    """
+    required, fed, balance = _dec(required), _dec(fed), _dec(balance)
+    live_after = _dec(live) - _dec(lost)
+    required_after = required - _dec(lost) * _dec(future_per_bird)
+    fed_after = fed + _dec(typed)
+    balance_after = balance - _dec(typed)
+    to_feed_kg = max(ZERO, required_after - fed_after) if live_after > 0 else ZERO
+    farm_to_feed = to_feed_kg + _dec(sibling_to_feed)
+    farm_dispatch = max(ZERO, farm_to_feed - balance_after)
+    share = farm_dispatch * to_feed_kg / farm_to_feed if farm_to_feed > 0 else ZERO
+    return {"to_feed": to_feed_kg, "dispatch": share, "farm_dispatch": farm_dispatch,
+            "farm_to_feed": farm_to_feed, "required": required_after,
+            "fed": fed_after, "balance": balance_after}
 
 
 def mortality_adjustment(lines, departures, daily_std, last_age):

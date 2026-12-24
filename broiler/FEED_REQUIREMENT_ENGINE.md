@@ -20,10 +20,21 @@ Code: `broiler/services/feed_requirement.py` (pure arithmetic), gathered and ser
   top level: feed_plan_totals (from unrounded rows), feed_adjustment_ledger (age, item, birds, per-bird, kg).
 - Corrections need no reversal logic: the figure is recomputed from the records each time, so a corrected
   mortality replaces its old effect.
+- Suggested Dispatch is worked out for the whole farm (every active batch's To Feed less the farm's stock) and each
+  batch is shown its share pro rata to its own To Feed, so sibling batches never each subtract the same stock.
+  One batch on a farm: simply max(0, To Feed - Balance). Sent, Fed and Balance are unchanged.
+- One rule, three copies: `row_position` (server), `feedRowPosition` (phone), `feedRowPosition` (web panel),
+  all held to `mobile/src/domain/feedSummaryVectors.json` (Jest, `broiler/test_feed_row_rule.py`). With nothing typed
+  the clients show the server's own `to_feed_kg` / `suggested_dispatch_kg`.
 
 ## Known limits
 - Open-ended last phase with no breed standard and a bird leaving inside it: left unadjusted, flagged
   `requirement_unresolved`.
+- A hole in the daily standard inside a phase: that phase is left unadjusted for deaths inside it and flagged
+  (`requirement_basis: unresolved`, `standard_gap_ages`, a `standard_gap` issue). A breed with no standard rows at all
+  is labelled `even_spread`. Neither is silent.
+- Age is measured from the first chick placement. If chicks were placed on several dates the batch is flagged
+  (`late_placement` issue); entitlement is not re-aged per placement.
 - An item on several phase lines sums the lines (the old code used the largest cap for display only).
 - A flock with no live birds shows To Feed 0 and Suggested Dispatch 0 (the shortfall is history, not a dispatch).
 
@@ -39,3 +50,35 @@ constraint is the backstop. `adjustments_as_of(batch, moment)` replays the ledge
 The existing `alerts.AuditLog` was inspected first: it records who edited a source record, but holds no calculation
 snapshot, so it could not answer "what did the engine say then, from which standard". The ledger is excluded from the
 alert stream to avoid duplicating itself there. Standard Master, Feed Phase Master and transaction tables are unchanged.
+
+## Decision: the ledger is an audit shadow, not the source of truth
+Operational records (Daily Entry, Bird Sale, Lifting Challan, stock transfers) stay authoritative. The Feed Summary
+is computed from them; the ledger records what that computation said and why. Making the ledger authoritative would
+need its own migration design and approval. To keep the shadow honest:
+
+* **Sync on commit** (`feed_ledger_signals.py`): a record's save schedules one sync per affected batch after the
+  transaction commits, so a Bird Sale and the challan it takes over are seen together and the same birds are never
+  briefly adjusted twice, a rollback writes nothing, and a ledger fault cannot affect the save. A record moved to
+  another batch syncs both. `LiftingChallan.recompute_totals` (queryset `update()`, no signal) schedules a sync itself.
+* **Failures are visible**: a failed sync is logged and raises a `FeedLedgerIssue` (`sync_failed`), counted on repeat,
+  shown in the admin and announced by the alerts stream; the next successful sync closes it.
+* **Reconciliation** (`services/feed_ledger_reconcile.py`, `manage.py reconcile_feed_ledger [--fix] [--retry]`):
+  re-derives the adjustments from the records through the engine and compares them with the ledger (totals and the
+  fingerprints of the active rows). Differences raise a `mismatch` issue; `--fix` re-syncs (append-only); `--retry`
+  re-attempts failed syncs. Exit status 1 while anything differs. **Schedule it daily** (the same external scheduler
+  that runs the alert check can call it); nothing in the repository schedules it.
+* **Master date**: the ledger, the reconciliation and the lookup all read the Feed Phase Master through
+  `phase_lines_for(batch, date)`. The ledger uses the master in force today (`master_date`), the lookup the master in
+  force on the entry date; they are the same for today's entries. A program replaced since the last sync shows up as
+  drift in reconciliation and is re-synced under a new `standard_version`.
+* **Replay clocks** (`adjustments_as_of(batch, moment, through_date)`): `moment` is ledger time (what the ledger said
+  then); `through_date` is transaction time (departures dated before that day, as the lookup does for an entry on that
+  day). They combine. The lookup's own history is not replayed from the ledger.
+* **Database protection** (migration 0094, PostgreSQL): a trigger refuses UPDATE and DELETE on the ledger table;
+  check constraints (0093) tie the sign of `adjustment_kg` to the entry kind and forbid negative entitlements. Users
+  who wrote ledger rows can no longer be deleted (deactivate them).
+* **Reasons and attribution**: the user comes from the request context (checked with a real bearer token). The reason
+  is, in order: an explicit one passed to the sync, `alerts.context.add_extra_meta(reason=...)`, an `X-Change-Reason`
+  header or a `reason`/`change_reason`/`edit_reason`/`correction_reason` form field, then an automatic
+  "Daily Entry edited" style note. The Daily Entry edit screens have no reason field today, so real correction reasons
+  appear only once one is added.

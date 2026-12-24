@@ -128,6 +128,10 @@ export interface FeedPlanRow {
   future_per_bird_kg?: string;
   to_feed_kg?: string;
   suggested_dispatch_kg?: string;
+  /** What the farm's other active batches still need of this feed. */
+  sibling_to_feed_kg?: string;
+  /** "standard" | "even_spread" | "unresolved" — how the daily weights are known. */
+  requirement_basis?: string;
 }
 
 /**
@@ -190,27 +194,64 @@ export interface FeedPlanLine {
  * this row's own losses are applied here, because they are the part the server
  * has not seen yet.
  */
+/**
+ * One feed line's To Feed and Suggested Dispatch — the single rule.
+ *
+ * This is a line-for-line copy of `row_position` in
+ * broiler/services/feed_requirement.py (the server's own calculation), and the
+ * web panel carries the same copy; all three are held to the same vectors in
+ * feedSummaryVectors.json. It exists so a figure can follow what is being typed
+ * on a row; with nothing typed, `feedPlanLines` shows the server's own answer.
+ *
+ *  - No live birds after the row's losses -> nothing to feed, no dispatch.
+ *  - Farm stock is one pile: the farm's need (this batch's To Feed plus its
+ *    siblings') less the stock is the farm's dispatch, and this batch is shown
+ *    its share in proportion to its own To Feed.
+ */
+export function feedRowPosition(i: {
+  required: number; fed: number; balance: number; future: number; live: number;
+  lost?: number; typed?: number; sibling?: number;
+}): { toFeed: number; dispatch: number; required: number; fed: number; balance: number } {
+  const lost = i.lost ?? 0, typed = i.typed ?? 0, sibling = i.sibling ?? 0;
+  const required = i.required - lost * i.future;
+  const fed = i.fed + typed;
+  const balance = i.balance - typed;
+  const toFeed = i.live - lost > 0 ? Math.max(0, required - fed) : 0;
+  const farmNeed = toFeed + sibling;
+  const farmDispatch = Math.max(0, farmNeed - balance);
+  const dispatch = farmNeed > 0 ? (farmDispatch * toFeed) / farmNeed : 0;
+  return { toFeed, dispatch, required, fed, balance };
+}
+
 export function feedPlanLines(
   plan: FeedPlanRow[],
   typed: Record<string, number>,
-  lost: number
+  lost: number,
+  /** The flock before this row's losses; unknown from an older server. */
+  live?: number
 ): { lines: FeedPlanLine[];
      total: Omit<FeedPlanLine, "item" | "name" | "flag" | "flagOn" | "warn"> } {
   const total = { required: 0, sent: 0, fed: 0, balance: 0, remaining: 0, toFeed: 0, dispatch: 0 };
   const lines = plan.map((p) => {
     const now = typed[String(p.item)] ?? 0;
-    const fed = num(p.fed_kg) + now;
     // A bird lost on this row gives back the allowance it had not eaten yet,
     // and keeps what it had.
-    const unspent = p.future_per_bird_kg != null && p.future_per_bird_kg !== ""
+    const future = p.future_per_bird_kg != null && p.future_per_bird_kg !== ""
       ? num(p.future_per_bird_kg)
       : num(p.cap_per_bird_kg) - num(p.per_bird_fed_kg);
-    const required = num(p.required_kg) - lost * unspent;
+    const pos = feedRowPosition({
+      required: num(p.required_kg), fed: num(p.fed_kg), balance: num(p.balance_kg),
+      future, live: live ?? Number.POSITIVE_INFINITY, lost, typed: now,
+      sibling: num(p.sibling_to_feed_kg),
+    });
+    const { required, fed, balance } = pos;
     const sent = num(p.sent_kg);
-    // The farm's store — every flock on it eats from the same pile — less what
-    // this row is about to take out.
-    const balance = num(p.balance_kg) - now;
     const remaining = required - fed;
+    // Nothing typed or lost on this row: the server's own figures, not ours.
+    const pristine = now === 0 && lost === 0
+      && p.to_feed_kg != null && p.suggested_dispatch_kg != null;
+    const toFeed = pristine ? num(p.to_feed_kg) : pos.toFeed;
+    const dispatch = pristine ? num(p.suggested_dispatch_kg) : pos.dispatch;
     const spare = balance - Math.max(remaining, 0);
 
     let flag = "";
@@ -227,8 +268,6 @@ export function feedPlanLines(
     }
 
     total.required += required; total.sent += sent; total.fed += fed;
-    const toFeed = Math.max(0, remaining);
-    const dispatch = Math.max(0, toFeed - balance);
     total.balance += balance; total.remaining += remaining;
     total.toFeed += toFeed; total.dispatch += dispatch;
     return { item: p.item, name: p.name, required, sent, fed, balance, remaining, toFeed, dispatch,

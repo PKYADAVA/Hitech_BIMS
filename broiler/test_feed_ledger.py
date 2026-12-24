@@ -67,6 +67,13 @@ class Base:
 
 class LedgerTests(Base, TestCase):
     def setUp(self):
+        # The ledger syncs on commit; a TestCase never commits, so run the
+        # deferred sync at once. (test_feed_ledger_hardening tests the deferral.)
+        from unittest import mock
+        p = mock.patch("broiler.feed_ledger_signals.transaction.on_commit",
+                       side_effect=lambda f, *a, **k: f())
+        p.start()
+        self.addCleanup(p.stop)
         self.build()
 
     # ---- what is recorded ---------------------------------------------------

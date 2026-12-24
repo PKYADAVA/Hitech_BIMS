@@ -182,6 +182,11 @@ class LiftingChallan(models.Model):
         if save:
             LiftingChallan.objects.filter(pk=self.pk).update(
                 total_birds=self.total_birds, total_weight=self.total_weight, avg_weight=self.avg_weight)
+            # queryset.update() sends no signal, so a posted challan whose
+            # birds changed here would leave the feed ledger stale.
+            if self.status == self.STATUS_POSTED and self.batch_id:
+                from broiler.feed_ledger_signals import _schedule
+                _schedule([self.batch_id], "Lifting challan totals recalculated")
 
 
 class LiftingWeighment(models.Model):

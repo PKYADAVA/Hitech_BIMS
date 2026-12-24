@@ -72,7 +72,9 @@ class FeedRequirementLedger(models.Model):
     fingerprint = models.CharField(max_length=64)
 
     created_at = models.DateTimeField(default=now, db_index=True)
-    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+    # PROTECT, not SET_NULL: deleting a user would otherwise rewrite ledger
+    # rows, which the database now refuses. Deactivate users instead.
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
                                    null=True, blank=True, related_name="+")
     created_by_label = models.CharField(max_length=150, blank=True)
     reason = models.CharField(max_length=255, blank=True)
@@ -91,6 +93,16 @@ class FeedRequirementLedger(models.Model):
                 fields=["batch", "source_type", "source_id", "feed_item",
                         "phase_from_age", "revision", "entry_kind"],
                 name="feed_ledger_one_row_per_revision"),
+            # A reversal points at the row it cancels and takes kg off; an
+            # adjustment points at nothing and never takes kg off.
+            models.CheckConstraint(
+                check=(models.Q(entry_kind="adjustment", reverses__isnull=True, adjustment_kg__gte=0)
+                       | models.Q(entry_kind="reversal", reverses__isnull=False, adjustment_kg__lte=0)),
+                name="feed_ledger_kind_matches_sign"),
+            models.CheckConstraint(
+                check=models.Q(original_entitlement_kg__gte=0, future_entitlement_kg__gte=0,
+                               historical_entitlement_kg__gte=0),
+                name="feed_ledger_entitlements_not_negative"),
         ]
         indexes = [models.Index(fields=["batch", "created_at"])]
 
@@ -105,3 +117,47 @@ class FeedRequirementLedger(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError("Feed requirement ledger rows are append-only.")
+
+
+class FeedLedgerIssue(models.Model):
+    """A fault the ledger found in itself — kept so it can be seen and retried.
+
+    Not part of the audit trail (that is the ledger); this is the work list:
+    a sync that failed, a ledger that no longer matches the records, a phase
+    whose standard has a hole. Raising one also notifies through the alerts
+    stream, because that tracks every model's creation.
+    """
+    KIND_SYNC_FAILED, KIND_MISMATCH = "sync_failed", "mismatch"
+    KIND_STANDARD_GAP, KIND_LATE_PLACEMENT = "standard_gap", "late_placement"
+    KIND_CHOICES = [(KIND_SYNC_FAILED, "Sync failed"), (KIND_MISMATCH, "Ledger differs from records"),
+                    (KIND_STANDARD_GAP, "Gap in the daily standard"),
+                    (KIND_LATE_PLACEMENT, "Chicks placed on more than one date")]
+
+    batch = models.ForeignKey("broiler.BroilerBatch", on_delete=models.CASCADE, related_name="feed_ledger_issues")
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES)
+    detail = models.TextField(blank=True)
+    occurrences = models.PositiveIntegerField(default=1)
+    first_seen = models.DateTimeField(default=now)
+    last_seen = models.DateTimeField(default=now)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-last_seen"]
+        verbose_name = "Feed Ledger issue"
+
+    def __str__(self):
+        return f"{self.kind} batch {self.batch_id}" + (" (resolved)" if self.resolved_at else "")
+
+    @classmethod
+    def raise_issue(cls, batch_id, kind, detail=""):
+        """Open the issue, or note one more sighting of an open one."""
+        cur = cls.objects.filter(batch_id=batch_id, kind=kind, resolved_at__isnull=True).first()
+        if cur:
+            cls.objects.filter(pk=cur.pk).update(
+                occurrences=cur.occurrences + 1, last_seen=now(), detail=detail[:4000] or cur.detail)
+            return cur
+        return cls.objects.create(batch_id=batch_id, kind=kind, detail=detail[:4000])
+
+    @classmethod
+    def resolve(cls, batch_id, kind):
+        return cls.objects.filter(batch_id=batch_id, kind=kind, resolved_at__isnull=True).update(resolved_at=now())

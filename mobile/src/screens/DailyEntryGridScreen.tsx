@@ -1292,6 +1292,7 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
                 stock={r.lookup?.farm_feed_stock ?? []}
                 typed={typedFeed(r.values)}
                 lost={num(r.values.mortality) + num(r.values.culls)}
+                live={r.lookup?.live_birds}
               />
 
               <Text style={styles.slotHead}>Optional Feed</Text>
@@ -1628,7 +1629,7 @@ function SectionHead({
  * to a flock.
  */
 function FeedPlanTable({
-  plan, stock, typed, lost,
+  plan, stock, typed, lost, live,
 }: {
   plan: FeedPlanRow[];
   stock: { item: number; name: string; kg: string }[];
@@ -1637,12 +1638,14 @@ function FeedPlanTable({
   /** Birds booked as dead or culled on this row — the only part of the
    *  requirement the server has not already accounted for. */
   lost: number;
+  /** The flock before this row's losses (the server's live count). */
+  live?: number;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
   if (!plan.length && !stock.length) return null;
 
-  const { lines: rows, total: sum } = feedPlanLines(plan, typed, lost);
+  const { lines: rows, total: sum } = feedPlanLines(plan, typed, lost, live);
 
   // `signed` colours a figure by which side of zero it falls, the same way the
   // Stock box does — the balance columns are the ones read for that.
@@ -1664,10 +1667,10 @@ function FeedPlanTable({
     <View style={styles.fpWrap}>
       <View style={styles.fpRow}>
         <Text style={[styles.fpHead, styles.fpName]} numberOfLines={1}>Feed</Text>
-        {(["Req", "Sent", "Fed", "Bal", "Left"] as const).map((h) => (
+        {(["Req", "Sent", "Fed", "Bal", "To feed"] as const).map((h) => (
           <Text key={h} style={[styles.fpHead, styles.fpNum]} numberOfLines={1}>
             {h}
-            <Text style={styles.fpUnit}> kg</Text>
+            {h === "To feed" ? null : <Text style={styles.fpUnit}> kg</Text>}
           </Text>
         ))}
       </View>

@@ -3626,6 +3626,39 @@ def _departures_by_age(batch, before_date, placed_on):
     return out
 
 
+def _sibling_to_feed(batch, farm_id, entry_date):
+    """What the farm's *other* active batches still have to be fed, per feed item.
+
+    Farm stock is one pile shared by every flock on the farm, so a batch's
+    Suggested Dispatch cannot subtract the whole pile from its own To Feed
+    while each sibling does the same. The caller adds these to its own To Feed
+    to get the farm's need and splits the dispatch between the batches.
+    Computed exactly as the batch's own row is (same engine, same cut-off).
+    """
+    from broiler.services import feed_requirement as fr
+    out = {}
+    for sib in BroilerBatch.objects.filter(broiler_farm_id=farm_id, is_closed=False).exclude(pk=batch.pk):
+        sib_placed_on = _placement_date(sib)
+        if not sib_placed_on:
+            continue
+        counts = _flock_counts(sib, as_of=entry_date, losses_to=entry_date - timedelta(days=1))
+        if counts["live"] <= 0:
+            continue
+        std = ({a: _num(v) for a, v in BreedStandard.objects.filter(breed_id=sib.breed_id)
+                .values_list("age", "feed_intake")} if sib.breed_id else {})
+        required, _l, _u = fr.required_by_item(
+            phase_lines_for(sib, entry_date), counts["placed"],
+            _departures_by_age(sib, entry_date, sib_placed_on), std, max(std) if std else None)
+        fed = {}
+        for e in DailyEntry.objects.filter(batch=sib, date__lt=entry_date):
+            for iid, q in ((e.feed_1_id, e.feed_1_qty), (e.feed_2_id, e.feed_2_qty)):
+                if iid:
+                    fed[iid] = fed.get(iid, Decimal("0")) + _num(q)
+        for iid, req in required.items():
+            out[iid] = out.get(iid, Decimal("0")) + fr.to_feed(req, fed.get(iid, Decimal("0")))
+    return out
+
+
 def daily_entry_lookup_payload(farm_id, date_str=None, batch_id=None):
     """Returns the active batch/age for a farm, for the Add form's
     auto-filled Batch/Age fields as soon as a Farm is picked. ``next_date``
@@ -3842,12 +3875,26 @@ def daily_entry_lookup_payload(farm_id, date_str=None, batch_id=None):
             phase_lines, counts["placed"], departures, daily_std, last_std_age)
         # What a bird lost on the day being typed would hand back — the forms
         # use this for the unsaved row instead of "cap less fed so far".
-        future_today = {}
+        future_today, future_curves, basis, gap_ages = {}, {}, {}, {}
         for ln in phase_lines:
             f = fr.future_entitlement_per_bird(ln["cap"], ln["from_age"], ln["to_age"],
                                                age_days, daily_std, last_std_age)
             future_today[ln["item"]] = future_today.get(ln["item"], Decimal("0")) + (f or Decimal("0"))
-        tot ={"required": Decimal("0"), "fed": Decimal("0"), "balance": Decimal("0"),
+            curve = fr.future_curve(ln["cap"], ln["from_age"], ln["to_age"], daily_std,
+                                    last_std_age, age_days)
+            acc = future_curves.setdefault(ln["item"], {})
+            for a, v in curve.items():
+                acc[a] = acc.get(a, Decimal("0")) + v
+            b = fr.line_basis(ln, daily_std, last_std_age)
+            # worst basis wins across an item's lines
+            rank = {"standard": 0, "even_spread": 1, "unresolved": 2}
+            if rank[b] >= rank[basis.get(ln["item"], "standard")]:
+                basis[ln["item"]] = b
+            g = fr.standard_gaps(ln["from_age"], ln["to_age"], daily_std, last_std_age)
+            if g:
+                gap_ages.setdefault(ln["item"], []).extend(g)
+        sibling_need = _sibling_to_feed(batch, farm_id, entry_date)
+        tot = {"required": Decimal("0"), "fed": Decimal("0"), "balance": Decimal("0"),
                "sent": Decimal("0"), "to_feed": Decimal("0"), "dispatch": Decimal("0")}
 
         for item_id, info in wanted.items():
@@ -3857,16 +3904,17 @@ def daily_entry_lookup_payload(farm_id, date_str=None, batch_id=None):
                 required_raw = cap_per_bird * Decimal(live) + departed_charge.get(item_id, Decimal("0"))
             required = required_raw.quantize(Decimal("0.01"))
             sent = _num(farm_receipts_balance(farm_id, item_id, entry_date)).quantize(Decimal("0.01"))
-            fed = fed_by_item.get(item_id, Decimal("0")).quantize(Decimal("0.01"))
+            fed_raw = fed_by_item.get(item_id, Decimal("0"))
+            fed = fed_raw.quantize(Decimal("0.01"))
             balance_raw = on_hand_of(item_id)
-            # A flock with no birds left has nothing more to feed, however far
-            # it fell short of the standard: the shortfall is history, not a
-            # dispatch.
-            to_feed_raw = (fr.to_feed(required_raw, fed_by_item.get(item_id, Decimal("0")))
-                           if live > 0 else Decimal("0"))
-            dispatch_raw = (fr.suggested_dispatch(to_feed_raw, balance_raw)
-                            if live > 0 else Decimal("0"))
-            tot["required"] += required_raw; tot["fed"] += fed_by_item.get(item_id, Decimal("0"))
+            # The one rule (fr.row_position): no live birds -> nothing to feed;
+            # dispatch is the farm's need less the farm's stock, shared out
+            # between the active batches in proportion to what each still needs.
+            pos = fr.row_position(required_raw, fed_raw, balance_raw,
+                                  future_today.get(item_id, Decimal("0")), live,
+                                  sibling_to_feed=sibling_need.get(item_id, Decimal("0")))
+            to_feed_raw, dispatch_raw = pos["to_feed"], pos["dispatch"]
+            tot["required"] += required_raw; tot["fed"] += fed_raw
             tot["balance"] += balance_raw; tot["sent"] += _num(farm_receipts_balance(farm_id, item_id, entry_date))
             tot["to_feed"] += to_feed_raw; tot["dispatch"] += dispatch_raw
             feed_plan.append({
@@ -3874,6 +3922,12 @@ def daily_entry_lookup_payload(farm_id, date_str=None, batch_id=None):
                 "suggested_dispatch_kg": str(dispatch_raw.quantize(Decimal("0.01"))),
                 "future_per_bird_kg": str(future_today.get(item_id, Decimal("0")).quantize(Decimal("0.0001"))),
                 "requirement_unresolved": item_id in unresolved,
+                "requirement_basis": basis.get(item_id, "standard"),
+                "standard_gap_ages": sorted(set(gap_ages.get(item_id, []))),
+                "future_by_age": {str(a): str(v.quantize(Decimal("0.0001")))
+                                  for a, v in future_curves.get(item_id, {}).items()},
+                "sibling_to_feed_kg": str(sibling_need.get(item_id, Decimal("0")).quantize(Decimal("0.01"))),
+                "farm_suggested_dispatch_kg": str(pos["farm_dispatch"].quantize(Decimal("0.01"))),
                 "item": item_id,
                 "name": info.get("name") or "",
                 "seq": info.get("seq"),
