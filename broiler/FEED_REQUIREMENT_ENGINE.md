@@ -40,7 +40,7 @@ Code: `broiler/services/feed_requirement.py` (pure arithmetic), gathered and ser
 - An item on several phase lines sums the lines (the old code used the largest cap for display only).
 - A flock with no live birds shows To Feed 0 and Suggested Dispatch 0 (the shortfall is history, not a dispatch).
 
-## Adjustment ledger (migration 0092)
+## Adjustment ledger (migration 0095)
 Table `broiler_feedrequirementledger`, append-only (model and queryset refuse update/delete). Written only by
 `broiler/services/feed_ledger.sync_batch`, triggered by saves/deletes of Daily Entry, Bird Sale and Lifting Challan
 (`feed_ledger_signals.py`) and by `manage.py sync_feed_ledger` (backfill, bulk edits). One row per source
@@ -80,8 +80,8 @@ need its own migration design and approval. To keep the shadow honest:
 * **Replay clocks** (`adjustments_as_of(batch, moment, through_date)`): `moment` is ledger time (what the ledger said
   then); `through_date` is transaction time (departures dated before that day, as the lookup does for an entry on that
   day). They combine. The lookup's own history is not replayed from the ledger.
-* **Database protection** (migration 0094, PostgreSQL): a trigger refuses UPDATE and DELETE on the ledger table;
-  check constraints (0093) tie the sign of `adjustment_kg` to the entry kind and forbid negative entitlements. Users
+* **Database protection** (migration 0097, PostgreSQL): a trigger refuses UPDATE and DELETE on the ledger table;
+  check constraints (0096) tie the sign of `adjustment_kg` to the entry kind and forbid negative entitlements. Users
   who wrote ledger rows can no longer be deleted (deactivate them).
 * **Reasons and attribution**: the user comes from the request context (checked with a real bearer token). The reason
   is, in order: an explicit one passed to the sync, `alerts.context.add_extra_meta(reason=...)`, an `X-Change-Reason`
