@@ -124,6 +124,10 @@ export interface FeedPlanRow {
   balance_kg: string;
   remaining_kg: string;
   excess_kg: string | null;
+  /** Server: kg per bird a bird lost today hands back (future standard entitlement). */
+  future_per_bird_kg?: string;
+  to_feed_kg?: string;
+  suggested_dispatch_kg?: string;
 }
 
 /**
@@ -157,6 +161,10 @@ export interface FeedPlanLine {
   balance: number;
   /** Required less fed — what is still owed to the phase. */
   remaining: number;
+  /** Never negative: required less fed. */
+  toFeed: number;
+  /** Suggested dispatch: to feed less the farm balance. A calculation, not an issue. */
+  dispatch: number;
   /** The one thing worth saying about this row, worst first; "" when fine. */
   flag: string;
   /** Which figure the flag is about, so a marker can sit against that column
@@ -188,13 +196,15 @@ export function feedPlanLines(
   lost: number
 ): { lines: FeedPlanLine[];
      total: Omit<FeedPlanLine, "item" | "name" | "flag" | "flagOn" | "warn"> } {
-  const total = { required: 0, sent: 0, fed: 0, balance: 0, remaining: 0 };
+  const total = { required: 0, sent: 0, fed: 0, balance: 0, remaining: 0, toFeed: 0, dispatch: 0 };
   const lines = plan.map((p) => {
     const now = typed[String(p.item)] ?? 0;
     const fed = num(p.fed_kg) + now;
     // A bird lost on this row gives back the allowance it had not eaten yet,
     // and keeps what it had.
-    const unspent = num(p.cap_per_bird_kg) - num(p.per_bird_fed_kg);
+    const unspent = p.future_per_bird_kg != null && p.future_per_bird_kg !== ""
+      ? num(p.future_per_bird_kg)
+      : num(p.cap_per_bird_kg) - num(p.per_bird_fed_kg);
     const required = num(p.required_kg) - lost * unspent;
     const sent = num(p.sent_kg);
     // The farm's store — every flock on it eats from the same pile — less what
@@ -217,8 +227,11 @@ export function feedPlanLines(
     }
 
     total.required += required; total.sent += sent; total.fed += fed;
+    const toFeed = Math.max(0, remaining);
+    const dispatch = Math.max(0, toFeed - balance);
     total.balance += balance; total.remaining += remaining;
-    return { item: p.item, name: p.name, required, sent, fed, balance, remaining,
+    total.toFeed += toFeed; total.dispatch += dispatch;
+    return { item: p.item, name: p.name, required, sent, fed, balance, remaining, toFeed, dispatch,
              flag, flagOn, warn: balance < 0 || remaining < 0 };
   });
   return { lines, total };

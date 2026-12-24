@@ -130,6 +130,9 @@ DEFAULT_IGNORE_APP_LABELS: frozenset[str] = frozenset(
 DEFAULT_IGNORE_MODELS: frozenset[str] = frozenset(
     {
         "user.webaccessaudit",
+        # The feed ledger is its own append-only audit; mirroring each row into
+        # the alert stream would only duplicate it as noise.
+        "broiler.feedrequirementledger",
     }
 )
 

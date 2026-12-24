@@ -1678,8 +1678,7 @@ function FeedPlanTable({
           <Cell v={r.sent} mark={r.flagOn === "sent"} />
           <Cell v={r.fed} />
           <Cell v={r.balance} bad={r.balance < 0} signed mark={r.flagOn === "balance"} />
-          <Cell v={r.remaining} bad={r.remaining < 0} signed
-                mark={r.flagOn === "remaining"} />
+          <Cell v={r.toFeed} mark={r.flagOn === "remaining"} />
         </View>
       ))}
       {rows.length > 1 ? (
@@ -1703,10 +1702,13 @@ function FeedPlanTable({
             {sum.balance.toFixed(1)}
           </Text>
           <Text style={[styles.fpNum, styles.fpTotal]} numberOfLines={1}>
-            {sum.remaining.toFixed(1)}
+            {sum.toFeed.toFixed(1)}
           </Text>
         </View>
       ) : null}
+      <Text style={styles.fpStock}>
+        Suggested dispatch (not an issue): {sum.dispatch.toFixed(1)} kg
+      </Text>
       {rows.some((r) => r.flag) ? (
         <Text style={styles.fpLegend} numberOfLines={2}>
           {rows.filter((r) => r.flag).map((r) => `* ${r.name}: ${r.flag}`).join("   ")}
