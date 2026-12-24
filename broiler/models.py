@@ -3844,3 +3844,5 @@ from .lifting_models import (  # noqa: E402,F401
 
 from .distance_models import (FarmPickupPoint, RoutingCacheEntry, RoutingUsage,  # noqa: E402,F401
                               RoutingUserUsage)
+# Append-only feed requirement adjustment ledger.
+from .feed_ledger_models import FeedRequirementLedger  # noqa: E402,F401

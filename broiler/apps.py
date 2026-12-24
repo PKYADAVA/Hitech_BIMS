@@ -7,3 +7,5 @@ class BroilerConfig(AppConfig):
 
     def ready(self):
         from broiler import checks  # noqa: F401  (registers the deploy check)
+        from . import feed_ledger_signals
+        feed_ledger_signals.connect()

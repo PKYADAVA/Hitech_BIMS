@@ -3352,11 +3352,9 @@ class DailyEntryAPI(BaseAPIView):
             return self.handle_exception(e)
 
 
-def resolve_feed_phase(batch, on_date, age_days):
-    """The feed-phase line applicable to a batch at `age_days` on `on_date`.
-    Matches the active Feed Phase Master by the batch's breed (then its bird
-    category), whose effective window covers the date, then the phase whose
-    From/To age range contains age_days. Returns a dict or None."""
+def _phase_master(batch, on_date):
+    """The active Feed Phase Master that applies to a batch on a date, by the
+    batch's breed and then its bird category, or None."""
     if not batch or not batch.breed_id:
         return None
     breed = batch.breed
@@ -3373,6 +3371,26 @@ def resolve_feed_phase(batch, on_date, age_days):
     master = next((m for m in masters.filter(breed=breed) if eff_ok(m)), None)
     if not master and breed.bird_category_id:
         master = next((m for m in masters.filter(bird_category_id=breed.bird_category_id) if eff_ok(m)), None)
+    return master
+
+
+def phase_lines_for(batch, on_date):
+    """Every phase line of the master that applies on ``on_date``, whatever the
+    bird's age — what the lifetime requirement is measured against."""
+    master = _phase_master(batch, on_date)
+    if not master:
+        return []
+    return [{"item": x.feed_item_id, "from_age": x.from_age, "to_age": x.to_age,
+             "cap": str(x.max_feed_qty)}
+            for x in sorted(master.lines.all(), key=lambda x: x.from_age) if x.feed_item_id]
+
+
+def resolve_feed_phase(batch, on_date, age_days):
+    """The feed-phase line applicable to a batch at `age_days` on `on_date`.
+    Matches the active Feed Phase Master by the batch's breed (then its bird
+    category), whose effective window covers the date, then the phase whose
+    From/To age range contains age_days. Returns a dict or None."""
+    master = _phase_master(batch, on_date)
     if not master:
         return None
 
@@ -3408,6 +3426,12 @@ def resolve_feed_phase(batch, on_date, age_days):
             nxt = lines[i + 1] if i + 1 < len(lines) else None
             return {
                 "program": master.program,
+                # Every phase line, for the lifetime-requirement engine
+                # (broiler.services.feed_requirement) — the same master the
+                # rest of this dict was read from, so they cannot disagree.
+                "lines": [{"item": x.feed_item_id, "from_age": x.from_age,
+                           "to_age": x.to_age, "cap": str(x.max_feed_qty)}
+                          for x in lines if x.feed_item_id],
                 "phase_name": l.feed_item.description if l.feed_item_id else "",
                 "phase_code": l.phase_code,
                 "feed_item": l.feed_item_id,
@@ -3581,6 +3605,27 @@ def _departed_feed_charge(batch, before_date, placed, with_per_bird=False):
     return charged, {k: v for k, v in cum_per_bird.items()}
 
 
+def _departures_by_age(batch, before_date, placed_on):
+    """{age: birds} of every bird that has left the flock before ``before_date``.
+
+    Deaths and culls from the daily entries, birds on Bird Sales, and posted
+    lifting challans no sale has taken over yet — the same three sources, with
+    the same de-duplication, as ``_flock_counts``, so a bird is counted once
+    however it left. Age is days since placement (placement day is age 0).
+    """
+    if not batch or not placed_on:
+        return {}
+    from broiler.services.feed_ledger import departure_sources
+    by_date = {}
+    for src in departure_sources(batch, before_date):
+        by_date[src["date"]] = by_date.get(src["date"], 0) + src["birds"]
+    out = {}
+    for d, n in by_date.items():
+        age = max((d - placed_on).days, 0)
+        out[age] = out.get(age, 0) + n
+    return out
+
+
 def daily_entry_lookup_payload(farm_id, date_str=None, batch_id=None):
     """Returns the active batch/age for a farm, for the Add form's
     auto-filled Batch/Age fields as soon as a Farm is picked. ``next_date``
@@ -3725,6 +3770,7 @@ def daily_entry_lookup_payload(farm_id, date_str=None, batch_id=None):
     # "Sent" is farm-level, because a delivery is booked to the farm and not to
     # a flock; the label on the form says so rather than implying otherwise.
     feed_plan, farm_feed_stock = [], []
+    feed_plan_totals, adjustment_ledger = None, []
     if batch:
         from inventory.services.item_summary import farm_receipts_balance
 
@@ -3782,14 +3828,52 @@ def daily_entry_lookup_payload(farm_id, date_str=None, batch_id=None):
             return (_num(farm_receipts_balance(farm_id, item_id, entry_date))
                     - farm_used.get(item_id, Decimal("0"))).quantize(Decimal("0.01"))
 
+        # REQUIRED is now the mortality-adjusted lifetime requirement, worked
+        # out centrally in broiler.services.feed_requirement: placed x phase
+        # cap, less each departure group's *future* standard entitlement.
+        from broiler.services import feed_requirement as fr
+        std_rows = (dict(BreedStandard.objects.filter(breed_id=batch.breed_id)
+                         .values_list("age", "feed_intake")) if batch.breed_id else {})
+        daily_std = {a: _num(v) for a, v in std_rows.items()}
+        last_std_age = max(daily_std) if daily_std else None
+        phase_lines = phase_lines_for(batch, entry_date)
+        departures = _departures_by_age(batch, entry_date, placed_on)
+        required_map, adj_ledger, unresolved = fr.required_by_item(
+            phase_lines, counts["placed"], departures, daily_std, last_std_age)
+        # What a bird lost on the day being typed would hand back — the forms
+        # use this for the unsaved row instead of "cap less fed so far".
+        future_today = {}
+        for ln in phase_lines:
+            f = fr.future_entitlement_per_bird(ln["cap"], ln["from_age"], ln["to_age"],
+                                               age_days, daily_std, last_std_age)
+            future_today[ln["item"]] = future_today.get(ln["item"], Decimal("0")) + (f or Decimal("0"))
+        tot ={"required": Decimal("0"), "fed": Decimal("0"), "balance": Decimal("0"),
+               "sent": Decimal("0"), "to_feed": Decimal("0"), "dispatch": Decimal("0")}
+
         for item_id, info in wanted.items():
             cap_per_bird = Decimal(str(info.get("max") or 0))
-            required = ((cap_per_bird * Decimal(live))
-                        + departed_charge.get(item_id, Decimal("0"))
-                        ).quantize(Decimal("0.01"))
+            required_raw = required_map.get(item_id)
+            if required_raw is None:       # no phase line (cannot happen) — old rule
+                required_raw = cap_per_bird * Decimal(live) + departed_charge.get(item_id, Decimal("0"))
+            required = required_raw.quantize(Decimal("0.01"))
             sent = _num(farm_receipts_balance(farm_id, item_id, entry_date)).quantize(Decimal("0.01"))
             fed = fed_by_item.get(item_id, Decimal("0")).quantize(Decimal("0.01"))
+            balance_raw = on_hand_of(item_id)
+            # A flock with no birds left has nothing more to feed, however far
+            # it fell short of the standard: the shortfall is history, not a
+            # dispatch.
+            to_feed_raw = (fr.to_feed(required_raw, fed_by_item.get(item_id, Decimal("0")))
+                           if live > 0 else Decimal("0"))
+            dispatch_raw = (fr.suggested_dispatch(to_feed_raw, balance_raw)
+                            if live > 0 else Decimal("0"))
+            tot["required"] += required_raw; tot["fed"] += fed_by_item.get(item_id, Decimal("0"))
+            tot["balance"] += balance_raw; tot["sent"] += _num(farm_receipts_balance(farm_id, item_id, entry_date))
+            tot["to_feed"] += to_feed_raw; tot["dispatch"] += dispatch_raw
             feed_plan.append({
+                "to_feed_kg": str(to_feed_raw.quantize(Decimal("0.01"))),
+                "suggested_dispatch_kg": str(dispatch_raw.quantize(Decimal("0.01"))),
+                "future_per_bird_kg": str(future_today.get(item_id, Decimal("0")).quantize(Decimal("0.0001"))),
+                "requirement_unresolved": item_id in unresolved,
                 "item": item_id,
                 "name": info.get("name") or "",
                 "seq": info.get("seq"),
@@ -3828,7 +3912,19 @@ def daily_entry_lookup_payload(farm_id, date_str=None, batch_id=None):
                 farm_feed_stock.append({"item": item.id, "name": item.description,
                                         "kg": str(on_hand)})
 
+        # Totals from the unrounded phase figures; the displayed phase rows are
+        # rounded on their own, so a total can differ from the sum of the
+        # displayed rows by a rounding step — never forced to match.
+        q2 = Decimal("0.01")
+        feed_plan_totals = {k: str(v.quantize(q2)) for k, v in tot.items()}
+        adjustment_ledger = [
+            {"age": r["age"], "item": r["item"], "birds": r["birds"],
+             "per_bird_kg": str(r["per_bird_kg"].quantize(Decimal("0.0001"))),
+             "kg": str(r["kg"].quantize(Decimal("0.0001")))} for r in adj_ledger]
+
     return {
+        "feed_plan_totals": feed_plan_totals,
+        "feed_adjustment_ledger": adjustment_ledger,
         "batch": batch.id if batch else None,
         "batch_name": batch.batch_name if batch else "",
         "shed_name": (shed.shed_name or shed.shed_no or shed.shed_code) if shed else "",

@@ -143,7 +143,7 @@ function feedPlanTable(tr) {
   const cell = (v, cls) => `<div class="fp-num ${cls || ''}">${v.toFixed(1)}</div>`;
   // Summed as the rows are built: the whole flock's feed, which is the figure
   // an order is actually placed against.
-  const sum = { required: 0, sent: 0, fed: 0, balance: 0, remaining: 0 };
+  const sum = { required: 0, sent: 0, fed: 0, balance: 0, remaining: 0, dispatch: 0 };
   const body = plan.map(p => {
     const now = typing[String(p.item)] || 0;
     const fed = Number(p.fed_kg) + (flockFed[String(p.item)] || 0) + now;
@@ -155,7 +155,9 @@ function feedPlanTable(tr) {
     // Only this row's own losses are applied here, because they are the part
     // the server has not seen: a bird booked as lost now gives back the
     // allowance it had not eaten yet, and keeps what it had.
-    const unspent = Number(p.cap_per_bird_kg) - Number(p.per_bird_fed_kg || 0);
+    const unspent = (p.future_per_bird_kg !== undefined && p.future_per_bird_kg !== null)
+      ? Number(p.future_per_bird_kg)
+      : Number(p.cap_per_bird_kg) - Number(p.per_bird_fed_kg || 0);
     const required = Number(p.required_kg) - (lostBefore + lostNow) * unspent;
     // The farm's store, less what the rows ahead and this one take out of it.
     const balance = Number(p.balance_kg) - (storeTaken[String(p.item)] || 0) - now;
@@ -170,14 +172,16 @@ function feedPlanTable(tr) {
     else if (spare > 0) flag = `<span class="text-warning-emphasis" title="On the farm beyond what this flock still needs">${spare.toFixed(0)} spare</span>`;
 
     sum.required += required; sum.sent += Number(p.sent_kg); sum.fed += fed;
-    sum.balance += balance; sum.remaining += remaining;
+    sum.balance += balance; sum.remaining += Math.max(remaining, 0);
+    // Suggested dispatch: a calculation, not an issue. Nothing is sent until a feed issue is posted.
+    sum.dispatch += Math.max(0, Math.max(remaining, 0) - balance);
 
     return `<div class="fp-name">${escapeHtml(p.name)}</div>`
       + cell(required)
       + cell(Number(p.sent_kg))
       + cell(fed)
       + cell(balance, balance < 0 ? 'text-danger fw-bold' : '')
-      + cell(remaining, remaining < 0 ? 'text-danger fw-bold' : '')
+      + cell(Math.max(remaining, 0), '')
       + `<div class="fp-flag">${flag}</div>`;
   }).join('');
 
@@ -209,7 +213,7 @@ function feedPlanTable(tr) {
       <div class="fp-total fp-num ${sum.balance < 0 ? 'text-danger' : ''}">${sum.balance.toFixed(1)}</div>
       <div class="fp-total fp-num">${sum.remaining.toFixed(1)}</div>
       <div class="fp-total"></div>
-    </div>${stockLine}`;
+    </div><div class="fp-stock"><i class="fas fa-truck me-1"></i>Suggested dispatch (not an issue): <strong>${sum.dispatch.toFixed(1)}</strong> kg</div>${stockLine}`;
 }
 
 
