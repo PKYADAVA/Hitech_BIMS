@@ -10,7 +10,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
-        ('broiler', '0092_feed_requirement_ledger'),
+        ('broiler', '0095_feed_requirement_ledger'),
     ]
 
     operations = [
