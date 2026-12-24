@@ -984,3 +984,101 @@ export function farmFeedBalance(
   }
   return balance;
 }
+
+// ---------------------------------------------------------------------------
+// Leaving the Daily Entry form with something typed
+// ---------------------------------------------------------------------------
+
+/** The part of a form row that a person types, picks or photographs. */
+export interface EntryRowShape {
+  values: Record<string, string | undefined>;
+  photos: Record<string, string[] | undefined>;
+}
+
+/** Numbers compare as numbers ("0", "", "0.00" are all nothing typed). */
+const TYPED_NUMBERS = ["mortality", "culls", "feed_1_qty", "feed_2_qty", "avg_weight_gms"] as const;
+/** Text and choices compare as trimmed text. */
+const TYPED_TEXT = ["feed_1", "feed_2", "remarks", "diseases", "disease_remarks"] as const;
+
+const typedNumber = (v?: string): number => Number(v) || 0;
+const typedText = (v?: string): string => (v ?? "").trim();
+
+/**
+ * True when a row holds something the person put there that the baseline does
+ * not: a figure, a feed item, a remark, a disease or a photo. Positions the
+ * phone captures by itself, and a farm or batch that was only picked, do not
+ * count — losing those costs a few taps, not an entry.
+ */
+export function rowHasUnsavedEntry(row: EntryRowShape, baseline?: EntryRowShape): boolean {
+  const base = baseline ?? { values: {}, photos: {} };
+  for (const k of TYPED_NUMBERS) {
+    if (typedNumber(row.values[k]) !== typedNumber(base.values[k])) return true;
+  }
+  for (const k of TYPED_TEXT) {
+    if (typedText(row.values[k]) !== typedText(base.values[k])) return true;
+  }
+  const kinds = new Set([...Object.keys(row.photos), ...Object.keys(base.photos)]);
+  for (const kind of kinds) {
+    const now = row.photos[kind] ?? [];
+    const was = base.photos[kind] ?? [];
+    if (now.length !== was.length || now.some((p, i) => p !== was[i])) return true;
+  }
+  return false;
+}
+
+/** Any row changed from what the form opened with (a blank row for a new
+ *  entry, the saved record for a correction), or rows added/removed with data. */
+export function entryFormIsDirty(rows: EntryRowShape[], baseline: EntryRowShape[]): boolean {
+  return rows.some((r, i) => rowHasUnsavedEntry(r, baseline[i]))
+    || baseline.some((_, i) => rows[i] === undefined);
+}
+
+/** What the navigator hands a `beforeRemove` listener. */
+export interface RemoveEvent {
+  preventDefault(): void;
+  data: { action: unknown };
+}
+
+/**
+ * Decides what happens when something asks to leave the form.
+ *
+ * - Nothing typed: leave at once.
+ * - Something typed: stop the exit and ask, once. Pressing Back again while
+ *   the question is on screen does not stack a second one.
+ * - "Continue editing": stay; nothing was touched, and the next Back asks again.
+ * - "Discard entry": leave, replaying the action that was stopped.
+ * - `allowLeave()`: the entry is saved or durably queued, so leaving is fine
+ *   and nothing is asked. Called by the save path just before it navigates.
+ *
+ * It owns no form state and no queue: the screen passes in how to tell whether
+ * the form is dirty, how to ask, and how to replay the navigation.
+ */
+export function createLeaveGuard(opts: {
+  isDirty: () => boolean;
+  ask: () => Promise<boolean>;
+  replay: (action: unknown) => void;
+}) {
+  let allowed = false;
+  let asking = false;
+  return {
+    allowLeave() { allowed = true; },
+    /** For tests and the screen: is a question on screen right now? */
+    get asking() { return asking; },
+    handle(e: RemoveEvent): void {
+      if (allowed || !opts.isDirty()) return;
+      e.preventDefault();
+      if (asking) return;
+      asking = true;
+      opts.ask().then(
+        (discard) => {
+          asking = false;
+          if (discard) {
+            allowed = true;
+            opts.replay(e.data.action);
+          }
+        },
+        () => { asking = false; },
+      );
+    },
+  };
+}

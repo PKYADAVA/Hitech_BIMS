@@ -21,6 +21,7 @@ import {
   addDays, Advice, adviseDailyEntry, ageOnDate, CapProgress, DailyEntryLookup, farmFeedBalance,
   feedPerBirdG, feedPlanLines, FeedPlanRow, feedStandard, feedTone, FeedRow, lastWeightNote,
   typedFeed,
+  createLeaveGuard, entryFormIsDirty, EntryRowShape,
   flockSummary, Hint,
   priorListFeed, PriorFeed,
   todayISO, Tone,
@@ -250,6 +251,27 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
   // Read inside async callbacks, which would otherwise close over a stale list.
   const rowsRef = useRef<GridRow[]>(rows);
   rowsRef.current = rows;
+  // What the form opened with, so "has anything been typed?" means anything
+  // beyond it (a blank row for a new round, the saved record for a correction).
+  const openedWith = useRef<EntryRowShape[]>(rows);
+  // Leaving with something typed asks first — see createLeaveGuard. Held in a
+  // ref and hooked to the navigator's own "about to leave" event, so Android
+  // Back, the header arrow and Cancel all pass through the one question, and a
+  // save that navigates straight after setting it cannot race a re-render.
+  const leaveGuard = useRef(createLeaveGuard({
+    isDirty: () => entryFormIsDirty(rowsRef.current, openedWith.current),
+    ask: () => confirm({
+      title: "Discard this entry?",
+      message: "What you have typed on this form has not been saved.",
+      confirmLabel: "Discard entry",
+      cancelLabel: "Continue editing",
+      destructive: true,
+    }),
+    replay: (action) => navigation.dispatch(action as never),
+  })).current;
+  useEffect(
+    () => navigation.addListener("beforeRemove", (e) => leaveGuard.handle(e)),
+    [navigation, leaveGuard]);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -957,6 +979,9 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
           method: "PATCH",
           path: `${PATH}${editing.id}/`, body: buildBody(r, fixes.get(r.key)),
         });
+        // Saved (or durably queued): leaving is fine from here, whatever the
+        // photos do, so nothing may ask "discard?" about an entry that is kept.
+        leaveGuard.allowLeave();
         const failedPhotos = await uploadPhotos(editing.id as number, r);
         queryClient.invalidateQueries({ queryKey: ["list", PATH] });
         setSaving(false);
@@ -1017,6 +1042,8 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
     queryClient.invalidateQueries({ queryKey: ["list", PATH] });
 
     if (!failures.size) {
+      // Every row is saved or durably queued; the form has nothing left to lose.
+      leaveGuard.allowLeave();
       if (queued) {
         // A queued save is on the phone and nowhere else. Going straight back
         // with the usual silence would read as "filed on the ERP", and the

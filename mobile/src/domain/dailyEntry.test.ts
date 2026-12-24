@@ -841,3 +841,148 @@ describe("feedPlanLines — server figures and typed rows", () => {
     expect(lines[0].dispatch).toBeCloseTo((900 * 999) / 1499, 2);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Leaving the form with something typed
+// ---------------------------------------------------------------------------
+import { createLeaveGuard, entryFormIsDirty, rowHasUnsavedEntry } from "./dailyEntry";
+
+const blankShape = () => ({
+  values: { mortality: "0", culls: "0" } as Record<string, string>,
+  photos: { mortality: [], culls: [], feed: [], feed_2: [] } as Record<string, string[]>,
+});
+const typed = (values: Record<string, string>, photos: Record<string, string[]> = {}) => {
+  const r = blankShape();
+  return { values: { ...r.values, ...values }, photos: { ...r.photos, ...photos } };
+};
+
+describe("what counts as something typed", () => {
+  it("a form left as it opened is clean", () => {
+    expect(entryFormIsDirty([blankShape()], [blankShape()])).toBe(false);
+  });
+  it("zero, empty and 0.00 are all nothing", () => {
+    expect(rowHasUnsavedEntry(typed({ mortality: "", culls: "0.00", feed_1_qty: "0" }), blankShape())).toBe(false);
+  });
+  it("typed mortality, culls, feed, weight, remarks, disease each count", () => {
+    const cases: Record<string, string>[] = [{ mortality: "3" }, { culls: "1" }, { feed_1_qty: "50" }, { feed_2_qty: "5" },
+      { avg_weight_gms: "120" }, { remarks: "wet litter" }, { diseases: "ND" }, { disease_remarks: "x" },
+      { feed_1: "7" }];
+    for (const v of cases) {
+      expect(entryFormIsDirty([typed(v)], [blankShape()])).toBe(true);
+    }
+  });
+  it("blank spaces in a remark are nothing", () => {
+    expect(rowHasUnsavedEntry(typed({ remarks: "   " }), blankShape())).toBe(false);
+  });
+  it("a photo taken counts", () => {
+    expect(entryFormIsDirty([typed({}, { mortality: ["file:///a.jpg"] })], [blankShape()])).toBe(true);
+  });
+  it("only picking a farm or taking the phone's own position is not an entry", () => {
+    expect(rowHasUnsavedEntry(typed({ farm: "21", batch: "25", entry_latitude: "26.7" }), blankShape())).toBe(false);
+  });
+  it("a correction is dirty only when it differs from the saved record", () => {
+    const saved = typed({ mortality: "5", feed_1_qty: "40" });
+    expect(entryFormIsDirty([typed({ mortality: "5", feed_1_qty: "40.00" })], [saved])).toBe(false);
+    expect(entryFormIsDirty([typed({ mortality: "6", feed_1_qty: "40" })], [saved])).toBe(true);
+  });
+  it("a second row with data is dirty even though the first row is clean", () => {
+    expect(entryFormIsDirty([blankShape(), typed({ mortality: "2" })], [blankShape()])).toBe(true);
+  });
+});
+
+describe("the leave guard", () => {
+  const setup = (dirty: boolean) => {
+    let release!: (discard: boolean) => void;
+    const ask = jest.fn(() => new Promise<boolean>((r) => { release = r; }));
+    const replay = jest.fn();
+    const state = { dirty };
+    const guard = createLeaveGuard({ isDirty: () => state.dirty, ask, replay });
+    const press = (action: unknown = { type: "GO_BACK" }) => {
+      const e = { preventDefault: jest.fn(), data: { action } };
+      guard.handle(e);
+      return e;
+    };
+    return { guard, ask, replay, state, press, answer: (d: boolean) => release(d) };
+  };
+  const flush = () => new Promise((r) => setImmediate(r));
+
+  it("lets a clean form go with no question", () => {
+    const t = setup(false);
+    const e = t.press();
+    expect(e.preventDefault).not.toHaveBeenCalled();
+    expect(t.ask).not.toHaveBeenCalled();
+  });
+
+  it("stops a dirty form and asks", () => {
+    const t = setup(true);
+    const e = t.press();
+    expect(e.preventDefault).toHaveBeenCalled();
+    expect(t.ask).toHaveBeenCalledTimes(1);
+    expect(t.replay).not.toHaveBeenCalled();
+  });
+
+  it("repeated Back presses while the question is open stay blocked and do not stack dialogs", () => {
+    const t = setup(true);
+    const events = [t.press(), t.press(), t.press()];
+    events.forEach((e) => expect(e.preventDefault).toHaveBeenCalled());
+    expect(t.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("Continue editing keeps the form, replays nothing, and asks again next time", async () => {
+    const t = setup(true);
+    t.press();
+    t.answer(false);
+    await flush();
+    expect(t.replay).not.toHaveBeenCalled();
+    expect(t.state.dirty).toBe(true);                // the guard never touches the form
+    t.press();
+    expect(t.ask).toHaveBeenCalledTimes(2);
+  });
+
+  it("Discard entry replays the stopped navigation once, and then lets it through", async () => {
+    const t = setup(true);
+    const action = { type: "GO_BACK", source: "header" };
+    t.press(action);
+    t.answer(true);
+    await flush();
+    expect(t.replay).toHaveBeenCalledTimes(1);
+    expect(t.replay).toHaveBeenCalledWith(action);
+    const e = t.press(action);                        // the replayed action arrives
+    expect(e.preventDefault).not.toHaveBeenCalled();
+    expect(t.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("a saved or durably queued entry never asks", () => {
+    const t = setup(true);
+    t.guard.allowLeave();                             // the save path calls this just before goBack
+    const e = t.press();
+    expect(e.preventDefault).not.toHaveBeenCalled();
+    expect(t.ask).not.toHaveBeenCalled();
+  });
+
+  it("allowing the leave while a question is open does not strand the person", async () => {
+    const t = setup(true);
+    t.press();
+    t.guard.allowLeave();                             // a queued save finished underneath the dialog
+    const e = t.press();
+    expect(e.preventDefault).not.toHaveBeenCalled();
+    t.answer(false);
+    await flush();
+    expect(t.replay).not.toHaveBeenCalled();
+  });
+
+  it("a dialog that fails to show does not leave the form locked", async () => {
+    const replay = jest.fn();
+    let n = 0;
+    const guard = createLeaveGuard({
+      isDirty: () => true, replay,
+      ask: () => (n++ === 0 ? Promise.reject(new Error("no ui")) : Promise.resolve(true)),
+    });
+    guard.handle({ preventDefault: jest.fn(), data: { action: 1 } });
+    await flush();
+    expect(guard.asking).toBe(false);
+    guard.handle({ preventDefault: jest.fn(), data: { action: 2 } });
+    await flush();
+    expect(replay).toHaveBeenCalledWith(2);
+  });
+});
