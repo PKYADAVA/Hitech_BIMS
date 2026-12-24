@@ -24,6 +24,9 @@
   var matrix = null;
   var sortKey = "distance_km", sortDown = false;
   var stamp = 0;              // goes up when the pickup moves; late answers are dropped
+  var epoch = 0;              // goes up when the screen is cleared; a GPS fix or address list still on its way is dropped
+  var DEFAULT_CENTRE = [26.43, 82.53], DEFAULT_ZOOM = 8;
+  var CONFIRM_FARMS = 10;     // a longer hand-ticked list is asked about before it is cleared
 
   var map, bases = {}, farmLayer, routeLayer, fenceLayer, pickupMarker, testCircle;
 
@@ -59,8 +62,9 @@
     box.className = "alert py-2 alert-" + (tone || "warning");
     box.textContent = message;
     box.scrollIntoView({ block: "nearest" });
+    syncClear();
   }
-  function quiet() { el("fd-alert").className = "alert d-none"; }
+  function quiet() { el("fd-alert").className = "alert d-none"; syncClear(); }
 
   function csrf() {
     var field = document.querySelector("input[name=csrfmiddlewaretoken]");
@@ -462,9 +466,11 @@
       return;
     }
     var button = el("fd-gps");
+    var wanted = epoch;
     button.disabled = true;
     navigator.geolocation.getCurrentPosition(function (position) {
       button.disabled = false;
+      if (wanted !== epoch) return;     // the screen was cleared while the device was still looking
       if (!FarmGeo.validPoint(position.coords.latitude, position.coords.longitude)) {
         notify("The device gave a location that cannot be right. Try again, or use Select on Map.");
         return;
@@ -477,6 +483,7 @@
         " m. Drag the blue pin if it is not where you are.", "info");
     }, function (error) {
       button.disabled = false;
+      if (wanted !== epoch) return;
       // "Denied" is also what a browser says when the device's Location switch is off.
       // The site's own permission state, where the browser offers it, tells them apart.
       var permissions = navigator.permissions && navigator.permissions.query
@@ -490,7 +497,9 @@
     var list = el("fd-search-results");
     list.innerHTML = "";
     quiet();
+    var wanted = epoch;
     busy(el("fd-search-go"), api(cfg.urls.search, { q: el("fd-search").value }).then(function (data) {
+      if (wanted !== epoch) return;     // cleared while the lookup was out: its list is not wanted
       if (!data.results.length) {
         list.innerHTML = '<div class="list-group-item text-muted">Nothing found. Try the village or town name alone.</div>';
         return;
@@ -507,7 +516,7 @@
         });
         list.appendChild(item);
       });
-    }).catch(function (error) { throw new Error(FarmGeo.addressFailure(error)); }));
+    }).catch(function (error) { throw new Error(FarmGeo.addressFailure(error)); })).then(syncClear);
   }
 
   // ---- saved, recent and office points -------------------------------------
@@ -902,6 +911,7 @@
       "</b><br>" + Math.round(metres).toLocaleString("en-IN") +
       " m from " + esc(farm.name) + " in a straight line; radius " + radius + " m." +
       (verdict.accuracy ? " GPS accuracy about " + Math.round(verdict.accuracy) + " m." : "") + "</div>";
+    syncClear();
   }
 
   function readCoordinates(text) {
@@ -937,6 +947,7 @@
     var at = readCoordinates(el("fd-coords").value);
     if (!at || Math.abs(at[0]) > 90 || Math.abs(at[1]) > 180) {
       box.innerHTML = '<div class="text-danger">Could not read that. Give latitude then longitude, in decimal or degrees-minutes-seconds, or a Google Maps link.</div>';
+      syncClear();
       return;
     }
     var rows = [
@@ -961,6 +972,7 @@
       setPickup({ label: "Converted point", latitude: at[0], longitude: at[1] }, { lookUp: true, centre: true });
     });
     map.setView(at, 13);
+    syncClear();
   }
 
   // ---- views ---------------------------------------------------------------
@@ -977,6 +989,90 @@
     drawFarms();
     drawRoute();
     if (cfg.urls.planner) el("fd-open-planner").href = plannerLink(Array.from(picked));
+    syncClear();
+  }
+
+  // ---- clear ---------------------------------------------------------------
+  //
+  // Puts the screen back as it was when it opened: no pickup point, no ticked farms or
+  // pickup places, no result, no typed text, filters off, and the map framed on the farms.
+  // It changes nothing that is stored: saved points, the "recently used" list, saved
+  // routes, farms and their positions are all left as they are. The map's base layer and
+  // the Show/Farm Names/Route/Geofence switches are display choices, not a search, so
+  // they stay where the user set them.
+
+  function typedEdit() {
+    var open = !el("fd-pickup-edit").classList.contains("d-none");
+    if (!open) return false;
+    var label = el("fd-edit-label").value.trim(), lat = el("fd-edit-lat").value.trim(), lng = el("fd-edit-lng").value.trim();
+    if (!pickup) return !!(label || lat || lng);
+    return label !== pickup.label || lat !== String(pickup.latitude) || lng !== String(pickup.longitude);
+  }
+
+  function preferenceChanged() {
+    return all("input[name=fd-pref]").some(function (r) { return r.checked !== r.defaultChecked; });
+  }
+
+  /* Is there anything on the screen that Clear would take away? */
+  function hasWork() {
+    var radius = el("fd-fence-radius");
+    return !!(pickup || route || compared || matrix || picked.size || origins.size || testCircle ||
+      !el("fd-alert").classList.contains("d-none") ||
+      el("fd-search").value.trim() || el("fd-search-results").children.length || typedEdit() ||
+      el("fd-farm").value || el("fd-fence-farm").value || el("fd-places").value ||
+      el("fd-branch").value || el("fd-farm-search").value || el("fd-map-branch").value ||
+      el("fd-map-search").value || el("fd-table-search").value || el("fd-within").value ||
+      el("fd-show-inactive").checked || preferenceChanged() ||
+      el("fd-coords").value.trim() || el("fd-converted").innerHTML || el("fd-fence-result").innerHTML ||
+      radius.value !== radius.defaultValue);
+  }
+
+  function syncClear() {
+    var button = el("fd-reset");
+    if (button) button.disabled = !hasWork();
+  }
+
+  /* What would be hard to get back: coordinates typed but not yet applied, or a long list
+   * of ticked farms. A pickup point is not on this list: every point used is kept in
+   * "Recently used", and a calculation is only a button press away. */
+  function lossWorthAsking() {
+    var lost = [];
+    if (typedEdit()) lost.push("the coordinates you typed have not been applied");
+    if (picked.size >= CONFIRM_FARMS) lost.push(picked.size + " ticked farms will be unticked");
+    return lost;
+  }
+
+  function clearAll(confirmed) {
+    var lost = lossWorthAsking();
+    if (lost.length && !confirmed &&
+        !window.confirm("Clear this screen? " + lost.join(", and ") + ". " +
+                        "Saved points, saved routes and farm records are not touched.")) return false;
+    epoch += 1;
+    picked.clear();
+    origins.clear();
+    sortKey = "distance_km";
+    sortDown = false;
+    ["fd-search", "fd-edit-label", "fd-edit-lat", "fd-edit-lng", "fd-farm-search", "fd-map-search",
+     "fd-table-search", "fd-coords"].forEach(function (id) { el(id).value = ""; });
+    el("fd-search-results").innerHTML = "";
+    el("fd-search-box").classList.add("d-none");
+    el("fd-pickup-edit").classList.add("d-none");
+    el("fd-converted").innerHTML = "";
+    el("fd-fence-result").innerHTML = "";
+    if (testCircle) { map.removeLayer(testCircle); testCircle = null; }
+    el("fd-fence-radius").value = el("fd-fence-radius").defaultValue;
+    el("fd-show-inactive").checked = false;
+    all("input[name=fd-pref]").forEach(function (r) { r.checked = r.defaultChecked; });
+    fillFarmSelects();      // Inactive is off again, so the farm lists are the opening ones
+    ["fd-farm", "fd-fence-farm", "fd-places", "fd-branch", "fd-map-branch", "fd-within"].forEach(function (id) {
+      el(id).value = "";    // main.js keeps a searchable list in step with a value set here
+    });
+    el("fd-gps").disabled = false;
+    map.closePopup();
+    setPickup(null);        // quiets the message line, drops every result, redraws, and says "No pickup point"
+    map.setView(DEFAULT_CENTRE, DEFAULT_ZOOM, { animate: false });
+    fit();
+    return true;
   }
 
   function showView(name) {
@@ -1087,6 +1183,10 @@
       if (pickup) map.setView([pickup.latitude, pickup.longitude], Math.max(map.getZoom(), 12));
     });
     el("fd-fit").addEventListener("click", fit);
+    el("fd-reset").addEventListener("click", function () { clearAll(false); });
+    // Typing or choosing anywhere on the screen can give Clear something to do.
+    el("fd").addEventListener("input", syncClear);
+    el("fd").addEventListener("change", syncClear);
     el("fd-fullscreen").addEventListener("click", function () {
       if (document.fullscreenElement) document.exitFullscreen();
       else if (el("fd-map").requestFullscreen) el("fd-map").requestFullscreen();

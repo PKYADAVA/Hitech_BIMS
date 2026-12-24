@@ -22,6 +22,10 @@
   var nearby = null;         // {rows, basis}: the last "farms near the start" answer
   var range = null;          // {min, max} applied to nearby, or null
   var chosen = null;         // id of the farm being looked at
+  var epoch = 0;             // goes up when the card is cleared; an answer still on its way is dropped
+  var CANCELLED = { cancelled: true };
+  var resting = "";          // what the result line says when nothing has been asked
+  var DEFAULT_CENTRE = [26.43, 82.53], DEFAULT_ZOOM = 7;
 
   function esc(text) {
     var d = document.createElement("div");
@@ -31,10 +35,12 @@
   function say(text, tone) {
     result.className = "fdw-result small" + (tone ? " text-" + tone : "");
     result.textContent = text;
+    syncClear();
   }
   function noteSay(text, tone) {
     note.className = "small" + (tone ? " text-" + tone : "");
     note.textContent = text;
+    syncClear();
   }
   /* When the figure was measured. A shared answer keeps its original time, so a figure
    * that was remembered is never passed off as measured just now. */
@@ -122,7 +128,12 @@
     if (start) return Promise.resolve(start);
     var listed = fromList();
     if (listed) { setStart(listed); return Promise.resolve(start); }
-    return locate().then(function (here) { setStart(here); return here; });
+    var asked = epoch;
+    return locate().then(function (here) {
+      if (asked !== epoch) throw CANCELLED;     // cleared while the device was still looking
+      setStart(here);
+      return here;
+    });
   }
 
   // ---- the map ----------------------------------------------------------------
@@ -145,6 +156,7 @@
   }
 
   function drawFarms() {
+    syncClear();
     if (!map) return;
     farmLayer.clearLayers();
     farms.forEach(function (farm) {
@@ -270,15 +282,17 @@
 
   function measureChosen() {
     if (!farmSel.value) { say("Select a farm first.", "danger"); return Promise.resolve(); }
+    var asked = epoch;
     go.disabled = true;
     say("Calculating…", "muted");
     return ensureStart().then(function (origin) {
       return post(box.dataset.calculate, { origin: origin, farm_id: Number(farmSel.value) });
     }).then(function (data) {
+      if (asked !== epoch) throw CANCELLED;     // cleared while the road was being measured
       route = data; chosen = data.farm.id;
       show(data); drawRoute(); drawFarms(); markRows();
-    }).catch(function (error) { say(error.message, "danger"); })
-      .then(function () { go.disabled = false; });
+    }).catch(function (error) { if (error !== CANCELLED) say(error.message, "danger"); })
+      .then(function () { go.disabled = false; syncClear(); });
   }
 
   // ---- farms near the start point -----------------------------------------------
@@ -297,6 +311,7 @@
       return;
     }
     var button = $("fdw-near");
+    var asked = epoch;
     button.disabled = true;
     noteSay("Measuring the roads…", "muted");
     ensureStart().then(function (origin) {
@@ -316,6 +331,7 @@
       }
       return post(box.dataset.compare, { origin: origin, farm_ids: pool.map(function (f) { return f.id; }) });
     }).then(function (data) {
+      if (asked !== epoch) throw CANCELLED;     // cleared while the roads were being measured
       nearby = { rows: data.rows, basis: data.basis, estimate_reason: data.estimate_reason || "",
                  calculated_at: data.calculated_at || "" };
       range = wanted;
@@ -326,7 +342,7 @@
         bounds.extend([start.latitude, start.longitude]);
         map.fitBounds(bounds, { padding: [40, 40], maxZoom: 13 });
       }
-    }).catch(function (error) { noteSay(error.message, "danger"); })
+    }).catch(function (error) { if (error !== CANCELLED) noteSay(error.message, "danger"); })
       .then(function () { button.disabled = false; });
   }
 
@@ -368,6 +384,43 @@
     Array.prototype.forEach.call(listBox.querySelectorAll(".fdw-row"), function (row) {
       row.classList.toggle("is-on", String(row.dataset.id) === String(chosen));
     });
+  }
+
+  // ---- clear --------------------------------------------------------------------
+  //
+  // Puts the card back as it opened: no start point, farm, range, result or message, the
+  // idle-farm filter off, and the map framed on the farms. Nothing stored is touched:
+  // saved points, routes and farms are only read by this card. The Farm names switch is a
+  // display choice and stays as it is.
+
+  function hasWork() {
+    return !!(start || route || nearby || range || chosen !== null || picking ||
+      farmSel.value || fromSel.value !== "gps" || $("fdw-min").value || $("fdw-max").value ||
+      $("fdw-idle").checked || result.textContent !== resting || note.textContent);
+  }
+
+  function syncClear() {
+    var button = $("fdw-clear");
+    if (button) button.disabled = !hasWork();
+  }
+
+  function clearAll() {
+    epoch += 1;
+    if (picking) stopPicking();
+    hint.textContent = HINT;
+    chosen = null;
+    farmSel.value = "";
+    fromSel.value = "gps";
+    $("fdw-min").value = ""; $("fdw-max").value = ""; $("fdw-idle").checked = false;
+    go.disabled = false; $("fdw-near").disabled = false;
+    say(resting, resting ? "muted" : "");
+    noteSay("");
+    setStart(null);            // drops the start marker, route, list and plan link, and redraws the farms
+    if (map) {
+      map.setView(DEFAULT_CENTRE, DEFAULT_ZOOM, { animate: false });
+      fitFarms();
+    }
+    syncClear();
   }
 
   // ---- wiring -------------------------------------------------------------------
@@ -417,10 +470,13 @@
       else if (start && start.label !== "My Location" && start.label !== "Point on map") { setStart(null); }
     });
     $("fdw-locate").addEventListener("click", function () {
+      var asked = epoch;
       setSelect(fromSel, "gps");
       say("Finding your location…", "muted");
-      locate().then(function (here) { setStart(here); say("Start point set to your location.", "muted"); })
-        .catch(function (error) { say(error.message, "danger"); });
+      locate().then(function (here) {
+        if (asked !== epoch) return;
+        setStart(here); say("Start point set to your location.", "muted");
+      }).catch(function (error) { if (asked === epoch) say(error.message, "danger"); });
     });
     $("fdw-pick").addEventListener("click", function () {
       if (picking) { stopPicking(); return; }
@@ -435,6 +491,9 @@
     });
     go.addEventListener("click", measureChosen);
     $("fdw-near").addEventListener("click", findNearby);
+    $("fdw-clear").addEventListener("click", clearAll);
+    box.addEventListener("input", syncClear);
+    box.addEventListener("change", syncClear);
     ["fdw-min", "fdw-max"].forEach(function (id) {
       $(id).addEventListener("keydown", function (e) { if (e.key === "Enter") findNearby(); });
     });
@@ -464,7 +523,10 @@
     farms.filter(function (f) { return f.active; }).forEach(function (f) {
       option(farmSel, f.id, f.name + (f.code ? " (" + f.code + ")" : ""), f.latitude, f.longitude);
     });
-    if (farmSel.options.length === 1) say("No farm with an open batch has a GPS position.", "muted");
+    if (farmSel.options.length === 1) {
+      say("No farm with an open batch has a GPS position.", "muted");
+      resting = result.textContent;
+    }
     wire();
     whenLeaflet(startMap);
   }).catch(function (error) { farmSel.innerHTML = ""; say(error.message, "danger"); });
