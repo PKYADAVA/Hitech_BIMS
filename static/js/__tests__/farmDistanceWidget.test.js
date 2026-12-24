@@ -647,11 +647,215 @@ describe("on a narrow phone screen", () => {
     expect(TEMPLATE).toMatch(/#fdw \.fdw-range input \{ max-width:none; \}/);
   });
 
+  it("lets the body and the grid take the card's height, so the map is not left short in a tall card", () => {
+    expect(TEMPLATE).toMatch(/#fdw > \.card-body \{[^}]*display:flex;[^}]*flex-direction:column/);
+    expect(TEMPLATE).toMatch(/#fdw \.fdw-grid \{ flex:1 1 auto; \}/);
+    expect(TEMPLATE).toMatch(/#fdw \.fdw-mapcol #fdw-map \{ flex:1 1 auto; \}/);
+  });
+
   it("still measures from the narrow layout", async () => {
     const ui = await open({ width: 360, routes: [["/api/calculate", () => ok(road())]] });
     ui.$("fdw-from").value = "office:1"; ui.$("fdw-from").dispatchEvent(new Event("change", { bubbles: true }));
     ui.$("fdw-farm").value = "1";
     await button(ui.$("fdw-go"));
     expect(ui.$("fdw-result").textContent).toContain("12.3 km");
+  });
+});
+
+describe("Clear", () => {
+  const compareRows = (ids, distances) => ok({
+    rows: ids.map((id) => { const f = FARMS.find((x) => x.id === id); return { id, name: f.name, latitude: f.latitude, longitude: f.longitude, distance_km: distances[id], minutes: distances[id] * 2 }; }),
+    basis: "road", provider: "osrm", calculated_at: "2026-12-22T10:30:00+05:30", estimate_reason: "",
+  });
+  const routes = () => [["/api/calculate", () => ok(road())], ["/api/compare", (b) => compareRows(b.farm_ids, { 1: 6, 2: 31 })]];
+  const fromOffice = async (ui) => {
+    ui.$("fdw-from").value = "office:1";
+    ui.$("fdw-from").dispatchEvent(new Event("change", { bubbles: true }));
+    await flush();
+  };
+  const measureNear = async (ui) => {
+    ui.$("fdw-farm").value = "1";
+    ui.$("fdw-farm").dispatchEvent(new Event("change", { bubbles: true }));
+    await button(ui.$("fdw-go"));
+  };
+  const SKY = [26.43, 82.53];
+  const writes = (ui) => ui.fetchStub.log.filter((c) => c.method === "POST").map((c) => c.url);
+
+  it("sits in the card header, labelled, and is off while there is nothing to clear", async () => {
+    const ui = await open();
+    const clear = ui.$("fdw-clear");
+    expect(clear.closest(".card-header")).not.toBeNull();
+    expect(clear.textContent).toMatch(/clear/i);
+    expect(clear.disabled).toBe(true);
+    await fromOffice(ui);
+    expect(clear.disabled).toBe(false);
+    await button(clear);
+    expect(clear.disabled).toBe(true);
+  });
+
+  it("stays in the header on a narrow phone, beside the other two buttons", async () => {
+    const ui = await open({ width: 360 });
+    const header = ui.$("fdw").querySelector(".card-header");
+    expect(Array.from(header.querySelectorAll("button, a")).map((n) => n.id || n.textContent.trim()))
+      .toEqual(["fdw-clear", "Route Planner", "Open Finder"]);
+    expect(header.querySelector(".d-flex").className).toContain("flex-wrap");
+  });
+
+  it("clears a finished single-farm search: the answer, the road, the start point and the farm", async () => {
+    const ui = await open({ routes: routes() });
+    await fromOffice(ui);
+    await measureNear(ui);
+    expect(ui.$("fdw-result").textContent).toContain("12.3 km");
+    expect(ui.routeLayer.items).toHaveLength(1);
+    const removed = jest.spyOn(ui.map, "removeLayer");
+    ui.calls.setView.length = 0; ui.calls.fitBounds.length = 0;
+    await button(ui.$("fdw-clear"));
+
+    expect(ui.$("fdw-result").textContent).toBe("");
+    expect(ui.routeLayer.items).toHaveLength(0);
+    expect(removed).toHaveBeenCalledWith(expect.objectContaining({ opts: expect.objectContaining({ title: "Mau office" }) }));
+    expect(ui.$("fdw-farm").value).toBe("");
+    expect(ui.$("fdw-from").value).toBe("gps");
+    // No farm is picked out any more: every running farm is green again.
+    expect(farmPins(ui).filter((m) => m.opts.title !== "Idle Farm").map(pinColour)).toEqual(["#16a34a", "#16a34a", "#16a34a"]);
+    // The map goes back to its opening view and frames the farms again.
+    expect(ui.calls.setView[0]).toEqual([SKY, 7]);
+    expect(ui.calls.fitBounds.length).toBeGreaterThan(0);
+  });
+
+  it("clears a farms-in-range search: the list, the plan link, the note, the range and the idle switch", async () => {
+    const ui = await open({ routes: routes() });
+    await fromOffice(ui);
+    setField(ui.$("fdw-min"), "10");
+    setField(ui.$("fdw-max"), "40");
+    ui.$("fdw-idle").checked = true;
+    await button(ui.$("fdw-near"));
+    expect(ui.$("fdw-list").classList.contains("d-none")).toBe(false);
+    expect(ui.$("fdw-plan").classList.contains("d-none")).toBe(false);
+
+    await button(ui.$("fdw-clear"));
+    expect(ui.$("fdw-list").classList.contains("d-none")).toBe(true);
+    expect(ui.$("fdw-list").innerHTML).toBe("");
+    expect(ui.$("fdw-plan").classList.contains("d-none")).toBe(true);
+    expect(ui.$("fdw-near-note").textContent).toBe("");
+    expect(ui.$("fdw-min").value).toBe("");
+    expect(ui.$("fdw-max").value).toBe("");
+    expect(ui.$("fdw-idle").checked).toBe(false);
+    // Nothing is faded as "out of range" any more.
+    expect(farmPins(ui).filter((m) => m.opts.title !== "Idle Farm").map(pinColour)).toEqual(["#16a34a", "#16a34a", "#16a34a"]);
+    expect(ui.$("fdw-clear").disabled).toBe(true);
+  });
+
+  it("clears a start point taken from the device's GPS", async () => {
+    const geo = geolocation({ coords: { latitude: 26.52, longitude: 82.48, accuracy: 18 } });
+    const ui = await open({ geo });
+    await button(ui.$("fdw-locate"));
+    expect(ui.$("fdw-clear").disabled).toBe(false);
+    const removed = jest.spyOn(ui.map, "removeLayer");
+    await button(ui.$("fdw-clear"));
+    expect(removed).toHaveBeenCalledWith(expect.objectContaining({ opts: expect.objectContaining({ title: "My Location" }) }));
+    expect(ui.$("fdw-result").textContent).toBe("");
+    expect(ui.$("fdw-clear").disabled).toBe(true);
+    // Clear does not ask the device for anything.
+    expect(geo.getCurrentPosition).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears a point picked on the map, and ends pick mode if it was still on", async () => {
+    const ui = await open();
+    await button(ui.$("fdw-pick"));
+    ui.map.handlers.click({ latlng: { lat: 26.9, lng: 82.1 } });
+    await flush();
+    await button(ui.$("fdw-pick"));            // pick mode on again
+    expect(ui.$("fdw-hint").textContent).toMatch(/click the map/i);
+    await button(ui.$("fdw-clear"));
+    expect(ui.$("fdw-hint").textContent).toMatch(/orange dot/i);
+    expect(ui.$("fdw-pick").classList.contains("active")).toBe(false);
+    expect(ui.map.getContainer().style.cursor).toBe("");
+    ui.map.handlers.click({ latlng: { lat: 26.8, lng: 82.2 } });   // no longer picking: ignored
+    await flush();
+    expect(ui.$("fdw-clear").disabled).toBe(true);
+  });
+
+  it("clears a message such as 'Select a farm first'", async () => {
+    const ui = await open();
+    await button(ui.$("fdw-go"));
+    expect(ui.$("fdw-result").textContent).toMatch(/select a farm first/i);
+    expect(ui.$("fdw-clear").disabled).toBe(false);
+    await button(ui.$("fdw-clear"));
+    expect(ui.$("fdw-result").textContent).toBe("");
+    expect(ui.$("fdw-result").className).toBe("fdw-result small");
+  });
+
+  it("changes nothing stored: it posts nothing, and asks for no location or farm list", async () => {
+    const ui = await open({ routes: routes() });
+    await fromOffice(ui);
+    await measureNear(ui);
+    const posts = writes(ui), requests = ui.fetchStub.log.length;
+    await button(ui.$("fdw-clear"));
+    await button(ui.$("fdw-clear"));
+    expect(ui.fetchStub.log).toHaveLength(requests);
+    expect(writes(ui)).toEqual(posts);
+    // The farms themselves are all still on the map, and the card still works afterwards.
+    expect(farmPins(ui)).toHaveLength(4);
+    expect(Array.from(ui.$("fdw-farm").options).map((o) => o.text)).toEqual(["Select a farm", "Near Farm (F1)", "Middle Farm (F2)", "Far Farm (F3)"]);
+    await fromOffice(ui);
+    await measureNear(ui);
+    expect(ui.$("fdw-result").textContent).toContain("12.3 km");
+  });
+
+  it("leaves the Farm names switch where the user put it", async () => {
+    const ui = await open({ routes: routes() });
+    ui.$("fdw-names").checked = false;
+    await fromOffice(ui);
+    await button(ui.$("fdw-clear"));
+    expect(ui.$("fdw-names").checked).toBe(false);
+  });
+
+  it("does not let a road answer that was still on its way come back after Clear", async () => {
+    const ui = await open({ routes: routes() });
+    const original = global.fetch;
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    const slow = jest.fn(async (url, init) => { if (url === "/api/calculate") await held; return original(url, init); });
+    window.fetch = slow; global.fetch = slow;
+
+    await fromOffice(ui);
+    ui.$("fdw-farm").value = "1";
+    ui.$("fdw-farm").dispatchEvent(new Event("change", { bubbles: true }));
+    ui.$("fdw-go").click();
+    await flush();
+    expect(ui.$("fdw-result").textContent).toMatch(/calculating/i);
+    await button(ui.$("fdw-clear"));
+    release();
+    await flush();
+    expect(ui.$("fdw-result").textContent).toBe("");
+    expect(ui.routeLayer.items).toHaveLength(0);
+    expect(ui.$("fdw-go").disabled).toBe(false);
+    expect(ui.$("fdw-clear").disabled).toBe(true);
+  });
+
+  it("does not let a GPS fix that was still on its way set a start point after Clear", async () => {
+    let arrive;
+    const geo = { getCurrentPosition: jest.fn((good) => { arrive = good; }) };
+    const ui = await open({ geo });
+    ui.$("fdw-locate").click();
+    await flush();
+    expect(ui.$("fdw-result").textContent).toMatch(/finding your location/i);
+    await button(ui.$("fdw-clear"));
+    arrive({ coords: { latitude: 26.52, longitude: 82.48, accuracy: 18 } });
+    await flush();
+    expect(ui.$("fdw-result").textContent).toBe("");
+    expect(ui.calls.setView.some(([point]) => point[0] === 26.52)).toBe(false);
+    expect(ui.$("fdw-clear").disabled).toBe(true);
+  });
+
+  it("goes back to the opening message when no farm has a position", async () => {
+    const ui = await open({ farms: [FARMS[4], FARMS[5]] });
+    expect(ui.$("fdw-clear").disabled).toBe(true);        // that message is how the card opens, not something to clear
+    await fromOffice(ui);
+    expect(ui.$("fdw-clear").disabled).toBe(false);
+    await button(ui.$("fdw-clear"));
+    expect(ui.$("fdw-result").textContent).toMatch(/no farm with an open batch has a gps position/i);
+    expect(ui.$("fdw-clear").disabled).toBe(true);
   });
 });

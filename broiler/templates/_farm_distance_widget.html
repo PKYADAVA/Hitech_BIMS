@@ -21,6 +21,10 @@
   @container fdw (min-width: 640px) { #fdw .fdw-grid { grid-template-columns:minmax(0, 5fr) minmax(0, 7fr); } }
   #fdw .card-header { padding:.4rem .75rem; font-size:.9rem; }
   #fdw .card-body { padding:.6rem .75rem; }
+  /* The card is as tall as the card beside it. The body and the grid take that height, so
+     the map runs down to the bottom edge instead of stopping short and leaving a blank band. */
+  #fdw > .card-body { display:flex; flex-direction:column; min-height:0; }
+  #fdw .fdw-grid { flex:1 1 auto; }
   #fdw .form-label { font-size:.72rem; }
   #fdw .btn-sm, #fdw .form-select-sm, #fdw .form-control { font-size:.78rem; }
   #fdw .btn-sm { padding:.2rem .5rem; }
@@ -48,7 +52,9 @@
      data-leaflet="{% static 'vendor/leaflet/leaflet.js' %}">
   <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
     <span><i class="fas fa-location-dot"></i> Farm Distance Finder</span>
-    <span class="d-flex gap-2">
+    <span class="d-flex flex-wrap gap-2">
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="fdw-clear" disabled
+              title="Clear the start point, farm, range and results. Saved points, routes and farms are not touched."><i class="fas fa-rotate-left"></i> Clear</button>
       <a href="{% url 'farm_map_planner' %}" class="btn btn-sm btn-outline-secondary">
         <i class="fas fa-route"></i> Route Planner</a>
       <a href="{% url 'farm_distance_finder' %}" class="btn btn-sm btn-outline-primary">
@@ -112,4 +118,4 @@
 </div>
 <script src="{% static 'broiler/map_tags.js' %}?v=20261222" defer></script>
 <script src="{% static 'broiler/farm_geo.js' %}?v=20261225a" defer></script>
-<script src="{% static 'broiler/farm_distance_widget.js' %}?v=20261224" defer></script>
+<script src="{% static 'broiler/farm_distance_widget.js' %}?v=20261225" defer></script>
