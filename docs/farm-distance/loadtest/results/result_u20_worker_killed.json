@@ -1,0 +1,112 @@
+{
+ "label": "u20_worker_killed",
+ "config": {
+  "label": "u20_worker_killed",
+  "workers": 3,
+  "threads": 2,
+  "users": 20,
+  "seconds": 50,
+  "latency": 0.15,
+  "origins": 12,
+  "fail": 0.0,
+  "rpm": 100000,
+  "daily": 1000000,
+  "user_share": 100,
+  "max_concurrent": 0,
+  "timeout": 8,
+  "think": 0.5,
+  "kill_at": 15.0,
+  "greedy": false,
+  "out": null
+ },
+ "elapsed_s": 52.4,
+ "requests_total": 1021,
+ "throughput_rps": 19.49,
+ "by_kind": {
+  "compare": {
+   "n": 297,
+   "ok": 297,
+   "p50_ms": 400.8,
+   "p95_ms": 1205.2,
+   "max_ms": 4038.1,
+   "avg_queries": 21.2,
+   "road": 297,
+   "estimate": 0
+  },
+  "calculate": {
+   "n": 581,
+   "ok": 535,
+   "p50_ms": 380.2,
+   "p95_ms": 2027.3,
+   "max_ms": 4713.7,
+   "avg_queries": 13.8,
+   "road": 535,
+   "estimate": 0
+  },
+  "farms": {
+   "n": 143,
+   "ok": 143,
+   "p50_ms": 77.6,
+   "p95_ms": 574.4,
+   "max_ms": 2354.4,
+   "avg_queries": 2,
+   "road": 0,
+   "estimate": 0
+  }
+ },
+ "statuses": {
+  "200": 975,
+  "0": 46
+ },
+ "error_rate_pct": 4.51,
+ "throttled_429": 0,
+ "user0": {
+  "requests": 51,
+  "ok": 48,
+  "throttled_429": 0,
+  "road": 41,
+  "estimate": 0
+ },
+ "other_users": {
+  "requests": 970,
+  "ok": 927,
+  "throttled_429": 0,
+  "road": 791,
+  "estimate": 0
+ },
+ "errors": {
+  "ConnectionError": 46
+ },
+ "estimate_reasons": {},
+ "routing_answers": 832,
+ "provider_calls": 624,
+ "provider_peak_concurrent": 3,
+ "provider_calls_per_answer": 0.75,
+ "cache_hit_rate_pct": 25.0,
+ "probe_non_routing": {
+  "n": 59,
+  "p50_ms": 97.8,
+  "p95_ms": 2020.2,
+  "max_ms": 2216.4,
+  "failed": 3
+ },
+ "db": {
+  "xact_commit": 19051,
+  "xact_rollback": 1,
+  "deadlocks": 0,
+  "tup_updated": 4381,
+  "tup_inserted": 689,
+  "units": 2703,
+  "calls": 624,
+  "denied": 0,
+  "refunded": 0
+ },
+ "cpu_seconds": 20.8,
+ "worker_utilisation_pct": 13.2,
+ "recovery": {
+  "worker_down_s": 11.8,
+  "back_up": true,
+  "errors_after_restart": 15,
+  "errors_while_down": 31
+ }
+}

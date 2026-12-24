@@ -12,7 +12,7 @@ permission — because there is only one source for all three.
 """
 from django.urls import NoReverseMatch, reverse
 
-from user.access import MODULE_REGISTRY, allowed_view_tabs
+from user.access import MODULE_REGISTRY, allowed_view_tabs, section_title
 from user.services.nav_icons import DEFAULT_TAB_ICON, TAB_ICONS
 
 #: nav key -> Font Awesome icon, matched to the top navbar's own module icons
@@ -155,7 +155,7 @@ def sidebar_for(user, active_url_name=None):
                 # `active` so the sidebar can open the one section holding the
                 # page you are on, and leave the rest folded away.
                 sections.append({
-                    "label": section["label"],
+                    "label": section_title(module["nav"], section["label"]),
                     "items": items,
                     "icon": SECTION_ICONS.get(section["label"], DEFAULT_SECTION_ICON),
                     "active": any(i["active"] for i in items),

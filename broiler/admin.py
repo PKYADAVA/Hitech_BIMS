@@ -379,3 +379,40 @@ class GCPostingSettingsAdmin(admin.ModelAdmin):
         # Deleting it would silently switch posting off by making get_solo()
         # build a fresh, default row.
         return False
+
+
+# --- Road routing: usage records, read only ----------------------------------
+
+from .distance_models import RoutingCacheEntry, RoutingUsage, RoutingUserUsage  # noqa: E402
+
+
+class _ReadOnly(admin.ModelAdmin):
+    """Usage records are written by the routing code and are not edited by hand."""
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(RoutingUsage)
+class RoutingUsageAdmin(_ReadOnly):
+    list_display = ("day", "provider", "units", "calls", "refunded_units", "denied",
+                    "warned_percent")
+    list_filter = ("provider",)
+    date_hierarchy = "day"
+
+
+@admin.register(RoutingUserUsage)
+class RoutingUserUsageAdmin(_ReadOnly):
+    list_display = ("user", "window", "start", "units", "requests", "denied")
+    list_filter = ("window",)
+    search_fields = ("user__username",)
+    date_hierarchy = "start"
+
+
+@admin.register(RoutingCacheEntry)
+class RoutingCacheEntryAdmin(_ReadOnly):
+    list_display = ("key", "created_at", "expires_at")
+    exclude = ("payload",)

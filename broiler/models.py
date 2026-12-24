@@ -3841,3 +3841,6 @@ class GCPostingSettings(models.Model):
 from .lifting_models import (  # noqa: E402,F401
     LiftingChallan, LiftingLog, LiftingPhoto, LiftingWeighment,
 )
+
+from .distance_models import (FarmPickupPoint, RoutingCacheEntry, RoutingUsage,  # noqa: E402,F401
+                              RoutingUserUsage)

@@ -29,7 +29,7 @@ from .access import (MODULE_REGISTRY, ACTIONS, ALL_TAB_CODES,
                      UNENFORCED_ACTIONS, iter_tabs, row_grants,
                      ACTION_LABELS, action_applies, matrix_columns,
                      admin_role_ids, is_admin_role, is_protected_account,
-                     clean_menu_keys, menu_key, section_key, HIDDEN_COLUMNS)
+                     clean_menu_keys, menu_key, section_key, section_title, HIDDEN_COLUMNS)
 
 
 from django.contrib.auth import login as auth_login, logout as auth_logout
@@ -134,7 +134,8 @@ def _home_context(request):
     (cheap; harmless to compute even for users without access — both are
     permission-gated in the template)."""
     from broiler.models import BroilerFarm
-    from .services.dashboard_widgets import dashboard_panels, withheld_panels
+    from .services.dashboard_widgets import (SERVER_PANELS, dashboard_panels,
+                                              withheld_panels)
     from .services.scoping import (branches_for, farms_for, supervisors_for,
                                    warehouses_for)
 
@@ -144,8 +145,17 @@ def _home_context(request):
                               prefs_override=_preview_prefs(request))
     # The widget grid sits wherever its earliest card sits, so ordering one
     # card to the top brings the row with it.
-    card_positions = [v for k, v in panels.items()
-                      if k not in ("quick_actions", "field_team")]
+    card_positions = [v for k, v in panels.items() if k not in SERVER_PANELS]
+    widgets_order = min(card_positions) if card_positions else 99
+    # The alert panels are counted above although they are not data cards, so
+    # the card grid can sit ahead of a block that was placed before every card.
+    # The Farm Distance widget then borrows the grid's position and comes first.
+    distance_order = panels.get("farm_distance")
+    first_card = min((v for k, v in panels.items()
+                      if k not in SERVER_PANELS + ("action_required", "alerts_widget")),
+                     default=99)
+    if distance_order is not None and distance_order < first_card:
+        distance_order = min(distance_order, widgets_order)
 
     return {
         "dash_panels": panels,
@@ -160,7 +170,8 @@ def _home_context(request):
         # Chrome off inside the preview iframe: it is a picture of the page, not
         # a place to navigate from.
         "preview_mode": bool(preview) and request.GET.get("preview") == "1",
-        "dash_widgets_order": min(card_positions) if card_positions else 99,
+        "dash_widgets_order": widgets_order,
+        "farm_distance_order": distance_order,
         "trk_warehouses": warehouses_for(user, Warehouse.objects.all().order_by("name")),
         "trk_groups": HrGroup.objects.all().order_by("name"),
         "trk_designations": Designation.objects.all().order_by("title"),
@@ -1498,7 +1509,7 @@ def _permission_matrix(saved_perms, hidden=()):
                               for a in matrix_columns()],
                 })
             skey = menu_key("sec", section_key(module["nav"], section["label"]))
-            sections.append({"label": section["label"], "mid": f"{ci}-{si}",
+            sections.append({"label": section_title(module["nav"], section["label"]), "mid": f"{ci}-{si}",
                              "tabs": tabs, "key": skey, "hidden": skey in hidden})
         nkey = menu_key("nav", module["nav"])
         matrix.append({"category": module["label"], "cid": str(ci),
@@ -1715,7 +1726,7 @@ def build_web_access_context(selected_id):
                     }
                 )
             skey = menu_key("sec", section_key(module["nav"], section["label"]))
-            sections.append({"label": section["label"], "mid": mid, "tabs": tabs,
+            sections.append({"label": section_title(module["nav"], section["label"]), "mid": mid, "tabs": tabs,
                              "key": skey, "hidden": skey in hidden})
         nkey = menu_key("nav", module["nav"])
         matrix.append(

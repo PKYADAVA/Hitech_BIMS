@@ -1,0 +1,115 @@
+{% load static %}
+<!-- Farm Distance Finder: a working map on the dashboard. Nothing is measured, and no
+     location is asked for, until a button is pressed. -->
+<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
+<link rel="stylesheet" href="{% static 'broiler/map_tags.css' %}?v=20261222">
+<style>
+  #fdw .input-group { flex-wrap:nowrap; }
+  #fdw .input-group .form-select, #fdw .input-group .form-control { flex:1 1 0; width:1%; min-width:0; }
+  #fdw .input-group > .btn { flex:0 0 auto; }
+  #fdw .input-group .input-group-text { flex:0 0 auto; }
+  #fdw .fdw-mapcol { display:flex; flex-direction:column; }
+  #fdw .fdw-mapcol #fdw-map { flex:1 1 auto; }
+  /* Laid out by the room the card has, not the screen: it sits beside Duplicate
+     Entries (two thirds of a row) on a wide dashboard and alone on a narrow one. */
+  #fdw { font-size:.8rem; container:fdw / inline-size; height:100%; }
+  /* One above the other, unless there is room for both side by side. */
+  #fdw .fdw-pair { display:grid; gap:.35rem; grid-template-columns:minmax(0, 1fr); }
+  @container fdw (min-width: 460px) and (max-width: 639px) { #fdw .fdw-pair { grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); } }
+  @container fdw (min-width: 1000px) { #fdw .fdw-pair { grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); } }
+  #fdw .fdw-grid { display:grid; gap:.75rem; grid-template-columns:minmax(0, 1fr); }
+  @container fdw (min-width: 640px) { #fdw .fdw-grid { grid-template-columns:minmax(0, 5fr) minmax(0, 7fr); } }
+  #fdw .card-header { padding:.4rem .75rem; font-size:.9rem; }
+  #fdw .card-body { padding:.6rem .75rem; }
+  #fdw .form-label { font-size:.72rem; }
+  #fdw .btn-sm, #fdw .form-select-sm, #fdw .form-control { font-size:.78rem; }
+  #fdw .btn-sm { padding:.2rem .5rem; }
+  #fdw-map { min-height:300px; border-radius:.5rem; border:1px solid #e5e7eb; --tag-up:20px; --tag-side:13px; --tag-over:32px; }
+  #fdw .fdw-pin { background:none !important; border:none !important; line-height:0; filter:drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
+  #fdw .fdw-start { width:16px; height:16px; border-radius:50%; background:#f97316; border:3px solid #fff; box-shadow:0 0 0 2px #f97316, 0 1px 4px rgba(0,0,0,.4); }
+  #fdw .fdw-result .fdw-headline { font-size:1rem; font-weight:700; line-height:1.2; }
+  #fdw .fdw-list { max-height:150px; overflow:auto; border:1px solid #e5e7eb; border-radius:.4rem; }
+  #fdw .fdw-row { display:flex; gap:.5rem; align-items:center; width:100%; padding:.2rem .5rem; border:0; background:none; text-align:left; font-size:.78rem; }
+  #fdw .fdw-row + .fdw-row { border-top:1px solid #f1f5f9; }
+  #fdw .fdw-row:hover, #fdw .fdw-row.is-on { background:#eff6ff; }
+  #fdw .fdw-row .nm { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+  #fdw .fdw-row .km { font-weight:700; color:#1d4ed8; white-space:nowrap; }
+  #fdw .fdw-row .mn { color:#64748b; white-space:nowrap; font-size:.75rem; }
+  #fdw .fdw-range input { max-width:none; }
+  @container fdw (max-width: 639px) { #fdw-map { min-height:240px; height:240px; flex:none !important; } }
+</style>
+<div class="card mb-0" id="fdw"
+     data-farms="{% url 'farm_distance_farms' %}"
+     data-points="{% url 'farm_distance_point_list' %}"
+     data-calculate="{% url 'farm_distance_calculate' %}"
+     data-compare="{% url 'farm_distance_compare' %}"
+     data-finder="{% url 'farm_distance_finder' %}"
+     data-planner="{% url 'farm_map_planner' %}"
+     data-leaflet="{% static 'vendor/leaflet/leaflet.js' %}">
+  <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <span><i class="fas fa-location-dot"></i> Farm Distance Finder</span>
+    <span class="d-flex gap-2">
+      <a href="{% url 'farm_map_planner' %}" class="btn btn-sm btn-outline-secondary">
+        <i class="fas fa-route"></i> Route Planner</a>
+      <a href="{% url 'farm_distance_finder' %}" class="btn btn-sm btn-outline-primary">
+        <i class="fas fa-up-right-from-square"></i> Open Finder</a>
+    </span>
+  </div>
+  <div class="card-body">
+    {% csrf_token %}
+    <div class="fdw-grid">
+      <div class="d-flex flex-column gap-1">
+        <div class="fdw-pair">
+          <div>
+            <label class="form-label mb-0 small" for="fdw-from">From</label>
+            <select class="form-select form-select-sm" id="fdw-from">
+              <option value="gps">My Location (GPS)</option>
+              {% for b in dash_branches %}{% if b.latitude is not None and b.longitude is not None %}
+              <option value="office:{{ b.id }}" data-lat="{{ b.latitude|stringformat:'f' }}" data-lng="{{ b.longitude|stringformat:'f' }}">{{ b.branch_name }} office</option>
+              {% endif %}{% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="form-label mb-0 small" for="fdw-farm">Farm</label>
+            <select class="form-select form-select-sm" id="fdw-farm"><option value="">Loading farms…</option></select>
+          </div>
+        </div>
+        <div class="d-flex gap-1">
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="fdw-locate" title="Use my location" aria-label="Use my location">
+            <i class="fas fa-crosshairs"></i></button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="fdw-pick" title="Click the map to set the start point" aria-label="Set the start point on the map">
+            <i class="fas fa-location-crosshairs"></i></button>
+          <button type="button" class="btn btn-sm btn-primary flex-grow-1" id="fdw-go"><i class="fas fa-route"></i> Find Distance</button>
+        </div>
+        <div class="fdw-result small" id="fdw-result" aria-live="polite"></div>
+
+        <div class="border-top pt-1 mt-1">
+          <div class="small fw-semibold mb-1"><i class="fas fa-ruler-horizontal"></i> Farms near the start point
+            <span class="fw-normal text-muted">(one way, by road)</span></div>
+          <div class="input-group input-group-sm fdw-range">
+            <input type="number" class="form-control" id="fdw-min" min="0" step="any" placeholder="Nearest" aria-label="Nearest, one way, in km">
+            <span class="input-group-text">to</span>
+            <input type="number" class="form-control" id="fdw-max" min="0" step="any" placeholder="Farthest" aria-label="Farthest, one way, in km">
+            <span class="input-group-text">km</span>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline-primary w-100 mt-1" id="fdw-near">
+            <i class="fas fa-magnifying-glass-location"></i> Find Farms</button>
+          <label class="form-check small mb-0 mt-1"><input class="form-check-input" type="checkbox" id="fdw-idle"> Include idle farms (no running batch)</label>
+        </div>
+        <div class="small" id="fdw-near-note" aria-live="polite"></div>
+        <div class="fdw-list d-none" id="fdw-list"></div>
+        <a class="btn btn-sm btn-outline-success d-none" id="fdw-plan" href="#"><i class="fas fa-route"></i> Plan a route with these farms</a>
+      </div>
+      <div class="fdw-mapcol">
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-1 small">
+          <span class="text-muted" id="fdw-hint">Orange dot: start. Click a farm to measure it.</span>
+          <label class="form-check mb-0"><input class="form-check-input" type="checkbox" id="fdw-names" checked> Farm names</label>
+        </div>
+        <div id="fdw-map" role="region" aria-label="Farm map"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="{% static 'broiler/map_tags.js' %}?v=20261222" defer></script>
+<script src="{% static 'broiler/farm_geo.js' %}?v=20261225a" defer></script>
+<script src="{% static 'broiler/farm_distance_widget.js' %}?v=20261224" defer></script>
