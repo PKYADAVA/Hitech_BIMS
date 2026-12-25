@@ -233,6 +233,8 @@ def farm_distance_calculate(request):
     farm = _chosen_farms(request.user, _ids([payload.get("farm_id")], 1))[0]
     result = farm_distance.single(origin, farm_point(farm),
                                   str(payload.get("preference") or "fastest"))
+    if result.get("basis") != "road":
+        result = {**result, "minutes": None}        # a ruler gives no travel time: never invent one
     return JsonResponse({**result, "farm": _farm_row(farm)})
 
 
@@ -254,10 +256,19 @@ def _snap_fields(answer, index, name):
             "needs_correction": snap["status"] in ("review", "rejected")}
 
 
+def _without_invented_times(answer):
+    """A straight-line estimate has a distance (labelled) but no travel time: the ruler knows nothing
+    about roads or speed, so any minutes would be made up. Only a road answer keeps its minutes."""
+    if answer.get("basis") == "road":
+        return answer
+    return {**answer, "minutes": [[None for _ in row] for row in answer["minutes"]]}
+
+
 def _compare(user, payload):
     origin = _position(payload.get("origin") or {})
     farms = _chosen_farms(user, _ids(payload.get("farm_ids"), MAX_COMPARE_FARMS))
     answer = farm_distance.table([origin], [farm_point(f) for f in farms])
+    answer = _without_invented_times(answer)
     rows = [{**_farm_row(farm),
              "distance_km": answer["distance_km"][0][i],
              "straight_km": answer["straight_km"][0][i],
@@ -274,7 +285,8 @@ def _compare(user, payload):
             "nearest": reached[0]["id"],
             "farthest": reached[-1]["id"],
             "average_km": round(sum(r["distance_km"] for r in reached) / len(reached), 1),
-            "average_minutes": round(sum(r["minutes"] or 0 for r in reached) / len(reached)),
+            "average_minutes": (round(sum(r["minutes"] or 0 for r in reached) / len(reached))
+                                if answer["basis"] == "road" else None),
         }
     origin_snaps = answer.get("origin_snaps") or []
     return {"rows": rows, "summary": summary, "basis": answer["basis"],
@@ -306,6 +318,7 @@ def _matrix(user, payload):
     farms = _chosen_farms(user, _ids(payload.get("farm_ids"), MAX_MATRIX_FARMS))
     answer = farm_distance.table([p for _label, p in origins],
                                  [farm_point(f) for f in farms])
+    answer = _without_invented_times(answer)
     return {
         "origins": [label for label, _p in origins],
         "farms": [{**_farm_row(f), **_snap_fields(answer, i, f.farm_name)}
@@ -346,7 +359,8 @@ def _export_rows(user, payload):
         for i, label in enumerate(data["origins"]):
             cells = []
             for km, minutes in zip(data["distance_km"][i], data["minutes"][i]):
-                cells.append("No road" if km is None else f"{km:.1f} km / {minutes} min")
+                cells.append("No road" if km is None
+                             else f"{km:.1f} km" if minutes is None else f"{km:.1f} km / {minutes} min")
             rows.append([label] + cells)
         return "Farm Distance Matrix", columns, rows, _stamp(data)
     data = _compare(user, payload)

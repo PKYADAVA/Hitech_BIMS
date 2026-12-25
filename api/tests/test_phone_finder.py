@@ -97,6 +97,43 @@ class PhoneFinderTests(TestCase):
             ok = self.client.post(BASE + "search", {"q": "Tanda"}, format="json")
         self.assertEqual(found, ok.json()["data"]["results"])
 
+    # -- an estimate has no travel time ---------------------------------------------
+
+    def test_a_straight_line_estimate_never_carries_a_travel_time(self):
+        """The ruler knows distance only; any minutes would be an invented ETA."""
+        single = self.client.post(BASE + "calculate", {"origin": ORIGIN, "farm_id": self.near.id}, format="json").json()["data"]
+        self.assertEqual("straight", single["basis"])
+        self.assertIsNone(single["minutes"])
+        self.assertTrue(single["distance_km"] > 0)                      # the labelled estimate distance stays
+        many = self.client.post(BASE + "compare", {"origin": ORIGIN, "farm_ids": [self.near.id, self.far.id]},
+                                format="json").json()["data"]
+        self.assertEqual("straight", many["basis"])
+        self.assertTrue(many["estimate_reason"] or many["basis"] == "straight")
+        self.assertEqual([None, None], [r["minutes"] for r in many["rows"]])
+        self.assertIsNone(many["summary"]["average_minutes"])
+        self.assertTrue(many["summary"]["average_km"] > 0)
+        self.web()
+        matrix = self.client.post(reverse("farm_distance_matrix"),
+                                  {"origins": [dict(ORIGIN, label="P")], "farm_ids": [self.near.id, self.far.id]},
+                                  format="json").json()
+        self.assertEqual([[None, None]], matrix["minutes"])
+        export = self.client.post(reverse("farm_distance_export"),
+                                  {"kind": "matrix", "format": "xlsx", "origins": [dict(ORIGIN, label="P")],
+                                   "farm_ids": [self.near.id]}, format="json")
+        self.assertEqual(200, export.status_code, export.content[:200])
+
+    def test_a_road_answer_keeps_its_travel_time(self):
+        from broiler.services import farm_distance
+        road = {"distance_km": [[12.0, 40.0]], "minutes": [[20, 55]], "straight_km": [[8.0, 30.0]], "basis": "road",
+                "provider": "osrm", "calculated_at": "2026-12-25T10:00:00+00:00", "estimate_reason": "",
+                "origin_snaps": [], "destination_snaps": [], "invalid_destinations": {}}
+        with mock.patch.object(farm_distance, "table", return_value=road):
+            many = self.client.post(BASE + "compare", {"origin": ORIGIN, "farm_ids": [self.near.id, self.far.id]},
+                                    format="json").json()["data"]
+        self.assertEqual("road", many["basis"])
+        self.assertEqual([20, 55], sorted(r["minutes"] for r in many["rows"]))
+        self.assertEqual(38, many["summary"]["average_minutes"])
+
     # -- it writes nothing ---------------------------------------------------------
 
     def test_nothing_is_written_or_saved(self):
