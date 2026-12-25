@@ -736,6 +736,17 @@ class EndpointLimitTests(TestCase):
 class WorkersTests(TransactionTestCase):
     """Threads with their own connections stand in for separate web workers."""
 
+    def setUp(self):
+        # These tests ask how many units many workers can take from ONE minute and ONE day. On a slow
+        # machine a run can straddle a minute (or midnight) boundary, which legitimately opens a second
+        # window and admits a second allowance; that is not what is under test, so the window is held
+        # still. The limits and the assertions are unchanged.
+        super().setUp()
+        for name in ("minute_start", "day_start"):
+            patcher = mock.patch.object(control, name, return_value=getattr(control, name)())
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def run_workers(self, count, job):
         results, errors = [], []
 
