@@ -227,10 +227,12 @@
     result.innerHTML = "";
     var head = document.createElement("div");
     head.className = "fdw-headline";
-    head.textContent = (road ? "" : "Estimate only: ") + km(data.distance_km) + " · " + duration(data.minutes) + " one way";
+    // A straight-line estimate has no travel time (the server sends none): show the distance alone.
+    var timed = data.minutes !== null && data.minutes !== undefined;
+    head.textContent = (road ? "" : "Estimate only: ") + km(data.distance_km) + (timed ? " · " + duration(data.minutes) : "") + " one way";
     var back = document.createElement("div");
     back.className = "fw-semibold text-secondary";
-    back.textContent = "Round trip: " + km(data.distance_km * 2) + " · " + duration(data.minutes * 2);
+    back.textContent = "Round trip: " + km(data.distance_km * 2) + (timed ? " · " + duration(data.minutes * 2) : "");
     // The farm, the road and the straight line, on one muted paragraph.
     var detail = document.createElement("div");
     detail.className = "text-muted";
