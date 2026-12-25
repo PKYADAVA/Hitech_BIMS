@@ -84,7 +84,8 @@ Provider and cost:
 | `ROUTING_DAILY_LIMIT` | cost units a day for the whole company (a table counts each cell). **Must be above 0 for a paid provider** (`google`, hosted `openrouteservice`); the system will not start otherwise. For a self-hosted server 0 means no limit. | 0 |
 | `ROUTING_CACHE_SECONDS` | how long a road answer is kept and shared | 3600 |
 | `ROUTING_ALLOW_STRAIGHT_FALLBACK` | show labelled estimates when the provider fails | True |
-| `ROUTING_ALLOW_PUBLIC_SERVICE` | False refuses the public demo server | True |
+| `ROUTING_ALLOW_PUBLIC_SERVICE` | False refuses the public demo server. **Defaults to the DEBUG setting: on in development, off on a production server**, where with no private OSRM every distance is a labelled straight-line estimate | follows `DEBUG` |
+| `GEOCODING_PROVIDER` | `nominatim`, `google`, your own server, or `off`. **Defaults to `nominatim` in development and `off` on a production server** (the public server asks for an identifying contact in `GEOCODING_USER_AGENT`, which only the owner can give) | follows `DEBUG` |
 | `GEOCODING_DAILY_LIMIT` | address look-ups a day; **must be above 0 for `GEOCODING_PROVIDER=google`** | 0 |
 
 Per login (so one person cannot use the day's allowance up):
