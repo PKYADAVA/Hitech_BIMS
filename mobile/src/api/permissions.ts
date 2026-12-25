@@ -193,6 +193,7 @@ export const REPORT_TABS: Record<string, string> = {
   "batch-wise-feed-scheduling": "batch_wise_feed_scheduling_report",
   "gc-realization": "gc_realization_report",
   "farm-map-planner": "farm_map_planner",
+  "farm-distance-finder": "farm_distance_finder",
   "farm-route-history": "route_history",
   "farm-route-reports": "route_reports",
   "hatch-performance": "hatchery_report",

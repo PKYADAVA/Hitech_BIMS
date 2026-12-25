@@ -45,6 +45,7 @@ from broiler.api import (
 )
 from broiler.api import register as register_broiler
 from broiler.api_write import write_urls as broiler_write_urls
+from broiler.api_finder import finder_urls as broiler_finder_urls
 from broiler.api_planner import planner_urls as broiler_planner_urls
 from broiler.api_route import route_urls as broiler_route_urls
 from broiler.api_route_screens import route_screen_urls as broiler_route_screen_urls
@@ -459,6 +460,7 @@ urlpatterns = [
     # check-out at each farm on it.
     *broiler_route_urls(),
     *broiler_planner_urls(),
+    *broiler_finder_urls(),
     *broiler_route_screen_urls(),
     *hatchery_write_urls(),
     *hr_write_urls(),
