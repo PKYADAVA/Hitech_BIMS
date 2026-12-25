@@ -37,6 +37,17 @@ Code: `broiler/services/feed_requirement.py` (pure arithmetic), gathered and ser
   is labelled `even_spread`. Neither is silent.
 - Age is measured from the first chick placement. If chicks were placed on several dates the batch is flagged
   (`late_placement` issue); entitlement is not re-aged per placement.
+- **Zero adjustments, and no ledger rows, can be correct.** A departing bird only has entitlement to give back for days
+  *after* it leaves, inside a phase that has a cap. When the bird leaves after the last capped phase there is nothing
+  to give back, so no row is written and reconciliation agrees. Example from production (checked 25-12-2026): Batch 51
+  (BAH-1209-1) has seven Bird Sales, all at age 38 or later, and the Feed Phase Master's phases are 1-12, 13-26, 27-36 and
+  37+ with a cap of 0.000 on the last; every phase is already over for those birds, so the batch has no ledger rows.
+  Fifteen open batches are in this state, ten more have no departures yet, and three are empty; none is a fault.
+- **A flock whose birds have left but whose placement date is unknown cannot be aged**, so it also gets no rows. That is
+  not expected behaviour: reconciliation opens a `missing_placement` issue for an open batch that has departures
+  (sales, deaths, culls, posted lifting) and neither a Start Date nor a chick transfer into the batch. The issue names the
+  batch, counts the departures and says to set the Start Date or record the placement transfer. Nothing is guessed,
+  changed or written to the ledger; the issue closes by itself on the first check after the date exists.
 - An item on several phase lines sums the lines (the old code used the largest cap for display only).
 - A flock with no live birds shows To Feed 0 and Suggested Dispatch 0 (the shortfall is history, not a dispatch).
 
@@ -67,7 +78,8 @@ need its own migration design and approval. To keep the shadow honest:
 * **Reconciliation** (`services/feed_ledger_reconcile.py`, `manage.py reconcile_feed_ledger [--fix] [--retry]`):
   re-derives the adjustments from the records through the engine and compares them with the ledger (totals and the
   fingerprints of the active rows). Differences raise a `mismatch` issue; `--fix` re-syncs (append-only); `--retry`
-  re-attempts failed syncs. Exit status 1 while anything differs. **Scheduled nightly (detect only)**: the
+  re-attempts failed syncs. Exit status 1 while anything differs (`missing_placement`, `late_placement` and
+  `standard_gap` are diagnostics, not differences). **Scheduled nightly (detect only)**: the
   GitHub workflow `reconcile-feed-ledger.yml` (02:40 IST) POSTs to `/tasks/reconcile-feed-ledger/` with the same
   `X-Alert-Scan-Token` as the alert scan (404 on a bad or missing token, POST only). That endpoint never fixes or
   retries: it opens an issue (one alert, then only a sighting count while it stays open) and closes it once the

@@ -42,7 +42,8 @@ def records_adjustments(batch, as_of=None):
 def reconcile_batch(batch, as_of=None, fix=False):
     from broiler.models import FeedLedgerIssue as I, FeedRequirementLedger as L
     result = {"batch": batch.pk, "ok": True, "differences": {}, "stale_rows": 0,
-              "standard_gaps": [], "late_placements": [], "fixed": False}
+              "standard_gaps": [], "late_placements": [], "missing_placement": False,
+              "fixed": False}
 
     def compare():
         expected, lines = records_adjustments(batch, as_of)
@@ -95,7 +96,49 @@ def reconcile_batch(batch, as_of=None, fix=False):
                       "age is measured from the first.")
     else:
         I.resolve(batch.pk, I.KIND_LATE_PLACEMENT)
+
+    # An open flock whose birds have left but whose placement date is unknown:
+    # no age can be worked out, so the ledger holds nothing for it and the
+    # comparison above agrees with that silently. Say so instead. This is
+    # deliberately not a mismatch — nothing is invented, nothing is written to
+    # the ledger — it is a request for someone to supply the date.
+    evidence = missing_placement_evidence(batch)
+    result["missing_placement"] = bool(evidence)
+    if evidence:
+        I.raise_issue(batch.pk, I.KIND_MISSING_PLACEMENT, evidence)
+    else:
+        I.resolve(batch.pk, I.KIND_MISSING_PLACEMENT)
     return result
+
+
+def missing_placement_evidence(batch):
+    """Why this batch cannot be aged, in words — or "" when it can, is closed,
+    or has had no birds leave.
+
+    Placement is the batch's start date, else its earliest chick transfer
+    (``_placement_date``); when neither exists the age of every departing bird
+    is unknown. Read only: nothing here changes a record.
+    """
+    from broiler.views import _placement_date
+    if batch.is_closed or _placement_date(batch):
+        return ""
+    sources = fl.departure_sources(batch)
+    if not sources:
+        return ""
+    kinds = {"sale": "Bird Sales", "mortality": "Daily Entry deaths", "cull": "Daily Entry culls",
+             "lifting": "posted Lifting challans"}
+    parts = []
+    for t, label in kinds.items():
+        rows = [s for s in sources if s["type"] == t]
+        if rows:
+            parts.append(f"{len(rows)} {label} ({sum(s['birds'] for s in rows)} birds)")
+    first, last = min(s["date"] for s in sources), max(s["date"] for s in sources)
+    return (f"Batch {batch.batch_name} (id {batch.pk}) has birds leaving from {first} to {last}: "
+            + "; ".join(parts) + ". It has no start date and no chick transfer into the batch, so the "
+            "age of those birds cannot be worked out and the ledger holds nothing for it. "
+            "To fix: set the batch's Start Date, or record the chick placement as a stock "
+            "transfer into this batch. The ledger fills in on the next save or sync; nothing "
+            "is guessed meanwhile.")
 
 
 def reconcile_all(fix=False, retry=False, only_open=True):
