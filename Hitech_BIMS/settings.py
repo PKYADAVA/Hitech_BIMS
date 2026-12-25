@@ -481,10 +481,12 @@ ROUTING = {
     # A limit for one provider that differs from DAILY_LIMIT, e.g. {"google": 4000}.
     "PROVIDER_LIMITS": {},
     "CACHE_SECONDS": int(os.getenv("ROUTING_CACHE_SECONDS", "3600")),
-    # The OSRM project's public server is for development and testing. Set this
-    # False in production once a provider is configured; until then False leaves
-    # only labelled straight-line estimates. See broiler/ROUTING_PROVIDER.md.
-    "ALLOW_PUBLIC_SERVICE": env_bool("ROUTING_ALLOW_PUBLIC_SERVICE", True),
+    # The OSRM project's public server is for development and testing only. It is
+    # allowed by default only while DEBUG is on; a production server (DEBUG off) never
+    # sends a farm or pickup position to it unless someone sets this True on purpose.
+    # With it off and no private OSRM configured, every distance is a labelled
+    # straight-line estimate. See broiler/ROUTING_PROVIDER.md.
+    "ALLOW_PUBLIC_SERVICE": env_bool("ROUTING_ALLOW_PUBLIC_SERVICE", DEBUG),
     # Snap checks. A router answers "Ok" even when a point is nowhere near a road: it
     # moves the point to the closest road, however far. The distance moved is checked:
     # up to SNAP_WARN_M is normal, up to SNAP_REVIEW_M is shown with a warning, above
@@ -505,7 +507,10 @@ ROUTING = {
 #   google     needs GEOCODING_API_KEY, used server-side only.
 #   off        no address search; points are picked on the map.
 GEOCODING = {
-    "PROVIDER": os.getenv("GEOCODING_PROVIDER", "nominatim"),
+    # Public Nominatim is for light use and asks for an identifying contact in the
+    # User-Agent, which only the owner can supply, so a production server (DEBUG off)
+    # has address search off until GEOCODING_PROVIDER (and GEOCODING_USER_AGENT) are set.
+    "PROVIDER": os.getenv("GEOCODING_PROVIDER", "nominatim" if DEBUG else "off"),
     "API_KEY": os.getenv("GEOCODING_API_KEY", ""),
     "BASE_URL": os.getenv("GEOCODING_BASE_URL", ""),
     "COUNTRY": os.getenv("GEOCODING_COUNTRY", "in"),
