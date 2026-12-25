@@ -272,6 +272,7 @@ PHONE_REPORTS = [
     # The supervisor's route screens, drawn in the Broiler hub beside the reports. View-only: opening
     # one is all this page can decide; what is done inside (planning a round) follows the web.
     ("farm-map-planner", "farm_map_planner"),
+    ("farm-distance-finder", "farm_distance_finder"),
     ("farm-route-history", "route_history"),
     ("farm-route-reports", "route_reports"),
     # Hatchery

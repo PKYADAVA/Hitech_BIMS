@@ -635,7 +635,7 @@ class MobileModuleRegistryTests(TestCase):
         # The supervisor's route screens are view-only here too, and the web menu keeps them under Tools & Utilities.
         elsewhere = {"team_attendance": "Attendance", "daily_attendance": "Attendance",
                      "farm_map_planner": "Tools & Utilities", "route_history": "Tools & Utilities",
-                     "route_reports": "Tools & Utilities"}
+                     "route_reports": "Tools & Utilities", "farm_distance_finder": "Tools & Utilities"}
         for key, _title, groups in screen_tree():
             for label, rows in groups:
                 for row in rows:
