@@ -70,6 +70,7 @@ import { SecurityDeviceScreen } from "@/screens/SecurityDeviceScreen";
 import { SecurityDevicesScreen } from "@/screens/SecurityDevicesScreen";
 import { SecurityPolicyScreen } from "@/screens/SecurityPolicyScreen";
 import { SecurityRulesScreen } from "@/screens/SecurityRulesScreen";
+import { FarmFinderScreen } from "@/screens/FarmFinderScreen";
 import { FarmPlannerScreen } from "@/screens/FarmPlannerScreen";
 import { FarmRouteScreen } from "@/screens/FarmRouteScreen";
 import { RouteHistoryScreen } from "@/screens/RouteHistoryScreen";
@@ -179,6 +180,7 @@ const TabbedMarkAttendanceScreen = withSectionTabs(MarkAttendanceScreen);
 const TabbedPettyExpenseListScreen = withSectionTabs(PettyExpenseListScreen);
 const TabbedVoucherListScreen = withSectionTabs(VoucherListScreen);
 const TabbedFarmPlannerScreen = withSectionTabs(FarmPlannerScreen);
+const TabbedFarmFinderScreen = withSectionTabs(FarmFinderScreen);
 const TabbedRouteHistoryScreen = withSectionTabs(RouteHistoryScreen);
 const TabbedRouteReportsScreen = withSectionTabs(RouteReportsScreen);
 const TabbedVisitAnalyticsScreen = withSectionTabs(VisitAnalyticsScreen);
@@ -295,6 +297,8 @@ function ModuleStackScreen({ moduleKey }: { moduleKey: ModuleKey }) {
         options={{ title: "Petty Expenses" }} />
       <ModuleStack.Screen name="FarmPlanner" component={TabbedFarmPlannerScreen}
         options={{ title: "Map & Route Planner" }} />
+      <ModuleStack.Screen name="FarmFinder" component={TabbedFarmFinderScreen}
+        options={{ title: "Farm Distance Finder" }} />
       <ModuleStack.Screen name="RouteHistory" component={TabbedRouteHistoryScreen}
         options={{ title: "Route History" }} />
       <ModuleStack.Screen name="RouteReports" component={TabbedRouteReportsScreen}

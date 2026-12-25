@@ -51,6 +51,7 @@ export type ModuleStackParams = {
   FarmRoute: undefined;
   /** The Farm Map & Route Planner: laying a round out. */
   FarmPlanner: undefined;
+  FarmFinder: undefined;
   /** The rounds that have been saved, and the nine route and visit reports. */
   RouteHistory: undefined;
   RouteReports: undefined;

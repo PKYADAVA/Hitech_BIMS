@@ -2410,6 +2410,8 @@ export const MODULES: Record<ModuleKey, ModuleConfig> = {
         nativeScreen: "FarmRoute", section: "Tools & Utilities" },
       { key: "farm-map-planner", title: "Map & Route Planner", icon: "map-search-outline",
         nativeScreen: "FarmPlanner", section: "Tools & Utilities" },
+      { key: "farm-distance-finder", title: "Farm Distance Finder", icon: "map-marker-distance",
+        nativeScreen: "FarmFinder", section: "Tools & Utilities" },
       { key: "farm-route-history", title: "Route History", icon: "history",
         nativeScreen: "RouteHistory", section: "Tools & Utilities" },
       { key: "farm-route-reports", title: "Route & Visit Reports", icon: "clipboard-list-outline",
