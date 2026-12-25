@@ -37,5 +37,5 @@ def backwards(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [("broiler", "0093_feed_ledger_issues_and_constraints")]
+    dependencies = [("broiler", "0096_feed_ledger_issues_and_constraints")]
     operations = [migrations.RunPython(forwards, backwards)]

@@ -11,7 +11,7 @@ class Migration(migrations.Migration):
     dependencies = [
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
         ('inventory', '0043_stocktransferattachment_stockreceiveattachment_and_more'),
-        ('broiler', '0091_lifting_signatures'),
+        ('broiler', '0094_routing_shared_limits'),
     ]
 
     operations = [
