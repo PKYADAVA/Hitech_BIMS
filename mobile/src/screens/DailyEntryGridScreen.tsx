@@ -21,6 +21,8 @@ import {
   addDays, Advice, adviseDailyEntry, ageOnDate, CapProgress, DailyEntryLookup, farmFeedBalance,
   feedPerBirdG, feedPlanLines, FeedPlanRow, feedStandard, feedTone, FeedRow, lastWeightNote,
   typedFeed,
+  createLeaveGuard, entryFormIsDirty, EntryRowShape,
+  keepFailedRows, partialSaveMessage, saveRefusalText,
   flockSummary, Hint,
   priorListFeed, PriorFeed,
   todayISO, Tone,
@@ -250,6 +252,27 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
   // Read inside async callbacks, which would otherwise close over a stale list.
   const rowsRef = useRef<GridRow[]>(rows);
   rowsRef.current = rows;
+  // What the form opened with, so "has anything been typed?" means anything
+  // beyond it (a blank row for a new round, the saved record for a correction).
+  const openedWith = useRef<EntryRowShape[]>(rows);
+  // Leaving with something typed asks first — see createLeaveGuard. Held in a
+  // ref and hooked to the navigator's own "about to leave" event, so Android
+  // Back, the header arrow and Cancel all pass through the one question, and a
+  // save that navigates straight after setting it cannot race a re-render.
+  const leaveGuard = useRef(createLeaveGuard({
+    isDirty: () => entryFormIsDirty(rowsRef.current, openedWith.current),
+    ask: () => confirm({
+      title: "Discard this entry?",
+      message: "What you have typed on this form has not been saved.",
+      confirmLabel: "Discard entry",
+      cancelLabel: "Continue editing",
+      destructive: true,
+    }),
+    replay: (action) => navigation.dispatch(action as never),
+  })).current;
+  useEffect(
+    () => navigation.addListener("beforeRemove", (e) => leaveGuard.handle(e)),
+    [navigation, leaveGuard]);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -957,6 +980,9 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
           method: "PATCH",
           path: `${PATH}${editing.id}/`, body: buildBody(r, fixes.get(r.key)),
         });
+        // Saved (or durably queued): leaving is fine from here, whatever the
+        // photos do, so nothing may ask "discard?" about an entry that is kept.
+        leaveGuard.allowLeave();
         const failedPhotos = await uploadPhotos(editing.id as number, r);
         queryClient.invalidateQueries({ queryKey: ["list", PATH] });
         setSaving(false);
@@ -971,11 +997,11 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
         navigation.goBack();
       } catch (e) {
         setSaving(false);
-        setFormError(
-          e instanceof ApiError
-            ? e.message || Object.values(e.fields || {}).flat().join(" ")
-            : (e as Error)?.message ?? "Could not save the changes."
-        );
+        const reason = e instanceof ApiError
+          ? saveRefusalText(e)
+          : (e as Error)?.message ?? "Could not save the changes.";
+        setFormError(reason);
+        void notify("Could not save the changes", reason);
       }
       return;
     }
@@ -1006,10 +1032,9 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
         const missed = await uploadPhotos(entryId, r);
         if (missed.length) photoTrouble.push(`${farmLabel(r)}: ${missed.join(", ")}`);
       } catch (e) {
-        const msg =
-          e instanceof ApiError
-            ? e.message || Object.values(e.fields || {}).flat().join(" ")
-            : (e as Error)?.message ?? "Failed";
+        const msg = e instanceof ApiError
+          ? saveRefusalText(e)
+          : (e as Error)?.message ?? "Failed";
         failures.set(r.key, `${farmLabel(r)}: ${msg}`);
       }
     }
@@ -1017,6 +1042,8 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
     queryClient.invalidateQueries({ queryKey: ["list", PATH] });
 
     if (!failures.size) {
+      // Every row is saved or durably queued; the form has nothing left to lose.
+      leaveGuard.allowLeave();
       if (queued) {
         // A queued save is on the phone and nowhere else. Going straight back
         // with the usual silence would read as "filed on the ERP", and the
@@ -1043,10 +1070,12 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
     }
     // Saved rows stay saved — say so plainly rather than implying a rollback,
     // and keep only the failed rows on screen so a retry can't double-post one.
-    setFormError(
-      `Saved ${saved} of ${filled.length}. These were not saved:\n${[...failures.values()].join("\n")}`
-    );
-    setRows((cur) => cur.filter((r) => failures.has(r.key)));
+    const report = partialSaveMessage(saved, filled.length, [...failures.values()]);
+    setFormError(report);
+    setRows((cur) => keepFailedRows(cur, new Set(failures.keys())));
+    // The banner sits at the top of a long form and Submit is at the bottom, so
+    // it can be out of sight. A dialog stays until it is read.
+    void notify(saved ? "Some rows were not saved" : "Not saved", report);
   };
 
   const farmNameOf = (r: GridRow): string =>
@@ -1292,6 +1321,7 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
                 stock={r.lookup?.farm_feed_stock ?? []}
                 typed={typedFeed(r.values)}
                 lost={num(r.values.mortality) + num(r.values.culls)}
+                live={r.lookup?.live_birds}
               />
 
               <Text style={styles.slotHead}>Optional Feed</Text>
@@ -1628,7 +1658,7 @@ function SectionHead({
  * to a flock.
  */
 function FeedPlanTable({
-  plan, stock, typed, lost,
+  plan, stock, typed, lost, live,
 }: {
   plan: FeedPlanRow[];
   stock: { item: number; name: string; kg: string }[];
@@ -1637,12 +1667,14 @@ function FeedPlanTable({
   /** Birds booked as dead or culled on this row — the only part of the
    *  requirement the server has not already accounted for. */
   lost: number;
+  /** The flock before this row's losses (the server's live count). */
+  live?: number;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
   if (!plan.length && !stock.length) return null;
 
-  const { lines: rows, total: sum } = feedPlanLines(plan, typed, lost);
+  const { lines: rows, total: sum } = feedPlanLines(plan, typed, lost, live);
 
   // `signed` colours a figure by which side of zero it falls, the same way the
   // Stock box does — the balance columns are the ones read for that.
@@ -1664,10 +1696,10 @@ function FeedPlanTable({
     <View style={styles.fpWrap}>
       <View style={styles.fpRow}>
         <Text style={[styles.fpHead, styles.fpName]} numberOfLines={1}>Feed</Text>
-        {(["Req", "Sent", "Fed", "Bal", "Left"] as const).map((h) => (
+        {(["Req", "Sent", "Fed", "Bal", "To feed"] as const).map((h) => (
           <Text key={h} style={[styles.fpHead, styles.fpNum]} numberOfLines={1}>
             {h}
-            <Text style={styles.fpUnit}> kg</Text>
+            {h === "To feed" ? null : <Text style={styles.fpUnit}> kg</Text>}
           </Text>
         ))}
       </View>
@@ -1678,8 +1710,7 @@ function FeedPlanTable({
           <Cell v={r.sent} mark={r.flagOn === "sent"} />
           <Cell v={r.fed} />
           <Cell v={r.balance} bad={r.balance < 0} signed mark={r.flagOn === "balance"} />
-          <Cell v={r.remaining} bad={r.remaining < 0} signed
-                mark={r.flagOn === "remaining"} />
+          <Cell v={r.toFeed} mark={r.flagOn === "remaining"} />
         </View>
       ))}
       {rows.length > 1 ? (
@@ -1703,10 +1734,13 @@ function FeedPlanTable({
             {sum.balance.toFixed(1)}
           </Text>
           <Text style={[styles.fpNum, styles.fpTotal]} numberOfLines={1}>
-            {sum.remaining.toFixed(1)}
+            {sum.toFeed.toFixed(1)}
           </Text>
         </View>
       ) : null}
+      <Text style={styles.fpStock}>
+        Suggested dispatch (not an issue): {sum.dispatch.toFixed(1)} kg
+      </Text>
       {rows.some((r) => r.flag) ? (
         <Text style={styles.fpLegend} numberOfLines={2}>
           {rows.filter((r) => r.flag).map((r) => `* ${r.name}: ${r.flag}`).join("   ")}

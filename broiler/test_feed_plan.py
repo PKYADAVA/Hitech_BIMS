@@ -126,26 +126,23 @@ class FeedPlanTests(TestCase):
         self.assertEqual([r["name"] for r in payload["feed_plan"]],
                          ["Pre-Starter Feed", "Starter Feed", "Finisher Feed"])
 
-    def test_a_bird_that_ate_nothing_is_charged_nothing(self):
-        """The requirement is every surviving bird's full cap plus what the
-        departed actually ate. These hundred died before any feed was booked,
-        so they are owed nothing and the allowance drops to the survivors'.
-
-        This is the third rule this figure has had. It was cap x live, which
-        subtracted the whole flock's consumption from an allowance sized for
-        part of it; then cap x placed, which charged a bird that died on day
-        three an allowance it never lived to eat. Charging each departure its
-        own real consumption is what makes "required less fed" resolve to what
-        the birds still here are owed.
-        """
+    def test_a_death_gives_back_only_the_entitlement_after_its_day(self):
+        """Mortality-adjusted requirement. A bird that dies on age 1 keeps the
+        standard through age 1 and gives back the rest of the phase. With no
+        breed standard the 0.400 cap is spread evenly over the 12 days, so 11
+        of 12 days come back: 100 x 0.4 x 11/12 = 36.67 kg off 400."""
         DailyEntry.objects.create(farm=self.farm, batch=self.batch,
                                   supervisor=self.supervisor,
                                   date=self.today - timedelta(days=1), mortality=100)
         row, payload = self.plan()
         self.assertEqual(payload["live_birds"], 900)
-        self.assertEqual(row["required_kg"], "360.00")
+        self.assertEqual(row["required_kg"], "363.33")
 
-    def test_a_bird_that_ate_before_it_died_is_charged_what_it_ate(self):
+    def test_what_the_bird_actually_ate_does_not_move_the_requirement(self):
+        """The requirement follows the standard, not consumption: 100 kg fed
+        before the deaths changes FED, never REQUIRED. Deaths on the placement
+        day (age 0) are before the phase, so the whole cap comes back:
+        400 - 100 x 0.4 = 360."""
         DailyEntry.objects.create(farm=self.farm, batch=self.batch,
                                   supervisor=self.supervisor,
                                   date=self.today - timedelta(days=2),
@@ -153,9 +150,8 @@ class FeedPlanTests(TestCase):
                                   mortality=100)
         row, payload = self.plan()
         self.assertEqual(payload["live_birds"], 900)
-        # 0.4 x 900 alive = 360.00, plus 100 birds x the 0.1 kg/bird they had
-        # eaten by the day they went = 10.00.
-        self.assertEqual(row["required_kg"], "370.00")
+        self.assertEqual(row["required_kg"], "360.00")
+        self.assertEqual(row["fed_kg"], "100.00")
 
     # ---- sent, fed, balance -------------------------------------------------
 

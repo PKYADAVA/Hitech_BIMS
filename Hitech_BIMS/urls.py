@@ -11,7 +11,7 @@ from django.conf.urls.static import static
 from .admin_import_template import admin_import_template
 from .app_download import app_download
 from .duplicate_check import duplicate_check
-from api.tasks import purge_idempotency
+from api.tasks import purge_idempotency, reconcile_feed_ledger_task
 
 # Define URL patterns
 urlpatterns = [
@@ -24,6 +24,10 @@ urlpatterns = [
     # Routine cleanup an outside clock calls, beside /tasks/alert-scan/ and
     # guarded by the same token. See api/tasks.py.
     path("tasks/purge-idempotency/", purge_idempotency, name="purge_idempotency"),
+    # Nightly check of the feed requirement ledger against the records. Detect
+    # only; same token. See api/tasks.py.
+    path("tasks/reconcile-feed-ledger/", reconcile_feed_ledger_task,
+         name="reconcile_feed_ledger_task"),
     # Duplicate-entry alert the Add pages ask as a row is filled in.
     path("duplicate-check/<str:key>/", duplicate_check, name="duplicate_check"),
     path("", include("user.urls")),

@@ -763,3 +763,305 @@ describe("lastWeightNote — the line under the weight box", () => {
     expect(n!.text.split("·")).toHaveLength(2);   // weight and date only
   });
 });
+
+// ---- Feed Summary: the single To Feed / Suggested Dispatch rule ---------------
+
+import vectors from "./feedSummaryVectors.json";
+import { feedRowPosition, type FeedPlanRow } from "./dailyEntry";
+
+describe("feedRowPosition — shared vectors (same file the server and web are held to)", () => {
+  for (const c of (vectors as any).cases) {
+    it(c.name, () => {
+      const i = c.in;
+      const r = feedRowPosition({
+        required: i.required, fed: i.fed, balance: i.balance, future: i.future,
+        live: i.live, lost: i.lost, typed: i.typed, sibling: i.sibling,
+      });
+      expect(r.toFeed).toBeCloseTo(c.out.to_feed, 2);
+      expect(r.dispatch).toBeCloseTo(c.out.dispatch, 2);
+    });
+  }
+});
+
+describe("feedPlanLines — server figures and typed rows", () => {
+  const row = (o: Partial<FeedPlanRow> = {}): FeedPlanRow => ({
+    item: 13, name: "Pre-Starter Feed", cap_per_bird_kg: "0.4", per_bird_fed_kg: "0.05",
+    required_kg: "1000.00", sent_kg: "900.00", fed_kg: "300.00", balance_kg: "200.00",
+    remaining_kg: "700.00", excess_kg: null, future_per_bird_kg: "0.4",
+    to_feed_kg: "700.00", suggested_dispatch_kg: "500.00", ...o,
+  });
+
+  it("shows the server's To Feed and dispatch when nothing is typed", () => {
+    const { lines } = feedPlanLines([row({ to_feed_kg: "123.45", suggested_dispatch_kg: "67.89" })], {}, 0, 1000);
+    expect(lines[0].toFeed).toBe(123.45);          // the server's own, not recomputed
+    expect(lines[0].dispatch).toBe(67.89);
+  });
+
+  it("follows typed feed", () => {
+    const { lines } = feedPlanLines([row()], { "13": 50 }, 0, 1000);
+    expect(lines[0].toFeed).toBeCloseTo(650, 2);
+    expect(lines[0].balance).toBeCloseTo(150, 2);
+    expect(lines[0].dispatch).toBeCloseTo(500, 2);
+  });
+
+  it("gives back the server's future entitlement for typed mortality", () => {
+    const { lines } = feedPlanLines([row()], {}, 10, 1000);
+    expect(lines[0].required).toBeCloseTo(996, 2);   // 1000 - 10 x 0.4
+    expect(lines[0].toFeed).toBeCloseTo(696, 2);
+  });
+
+  it("zeroes To Feed and dispatch when the typed loss takes the last birds", () => {
+    const { lines, total } = feedPlanLines([row()], {}, 10, 10);
+    expect(lines[0].toFeed).toBe(0);
+    expect(lines[0].dispatch).toBe(0);
+    expect(total.toFeed).toBe(0);
+  });
+
+  it("is zero for a batch with no live birds even though required exceeds fed", () => {
+    // What the server sends for such a flock is already zero ...
+    const gone = row({ to_feed_kg: "0.00", suggested_dispatch_kg: "0.00" });
+    const a = feedPlanLines([gone], {}, 0, 0).lines[0];
+    expect([a.toFeed, a.dispatch]).toEqual([0, 0]);
+    // ... and typing on the row does not bring a requirement back.
+    const b = feedPlanLines([gone], { "13": 5 }, 0, 0).lines[0];
+    expect([b.toFeed, b.dispatch]).toEqual([0, 0]);
+  });
+
+  it("works against an older server that sends neither new field nor live count", () => {
+    const old = row({ to_feed_kg: undefined, suggested_dispatch_kg: undefined, future_per_bird_kg: undefined });
+    const { lines } = feedPlanLines([old], {}, 0);
+    expect(lines[0].toFeed).toBeCloseTo(700, 2);
+  });
+
+  it("splits dispatch with a sibling batch instead of subtracting the stock twice", () => {
+    const { lines } = feedPlanLines(
+      [row({ required_kg: "1000", fed_kg: "0", balance_kg: "600", sibling_to_feed_kg: "500" })],
+      { "13": 1 }, 0, 500);
+    // farm need 1499 + ... typed 1 kg: balance 599; farm need (999+500) - 599 = 900; share 900 x 999/1499
+    expect(lines[0].dispatch).toBeCloseTo((900 * 999) / 1499, 2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Leaving the form with something typed
+// ---------------------------------------------------------------------------
+import { createLeaveGuard, entryFormIsDirty, rowHasUnsavedEntry } from "./dailyEntry";
+
+const blankShape = () => ({
+  values: { mortality: "0", culls: "0" } as Record<string, string>,
+  photos: { mortality: [], culls: [], feed: [], feed_2: [] } as Record<string, string[]>,
+});
+const typed = (values: Record<string, string>, photos: Record<string, string[]> = {}) => {
+  const r = blankShape();
+  return { values: { ...r.values, ...values }, photos: { ...r.photos, ...photos } };
+};
+
+describe("what counts as something typed", () => {
+  it("a form left as it opened is clean", () => {
+    expect(entryFormIsDirty([blankShape()], [blankShape()])).toBe(false);
+  });
+  it("zero, empty and 0.00 are all nothing", () => {
+    expect(rowHasUnsavedEntry(typed({ mortality: "", culls: "0.00", feed_1_qty: "0" }), blankShape())).toBe(false);
+  });
+  it("typed mortality, culls, feed, weight, remarks, disease each count", () => {
+    const cases: Record<string, string>[] = [{ mortality: "3" }, { culls: "1" }, { feed_1_qty: "50" }, { feed_2_qty: "5" },
+      { avg_weight_gms: "120" }, { remarks: "wet litter" }, { diseases: "ND" }, { disease_remarks: "x" },
+      { feed_1: "7" }];
+    for (const v of cases) {
+      expect(entryFormIsDirty([typed(v)], [blankShape()])).toBe(true);
+    }
+  });
+  it("blank spaces in a remark are nothing", () => {
+    expect(rowHasUnsavedEntry(typed({ remarks: "   " }), blankShape())).toBe(false);
+  });
+  it("a photo taken counts", () => {
+    expect(entryFormIsDirty([typed({}, { mortality: ["file:///a.jpg"] })], [blankShape()])).toBe(true);
+  });
+  it("only picking a farm or taking the phone's own position is not an entry", () => {
+    expect(rowHasUnsavedEntry(typed({ farm: "21", batch: "25", entry_latitude: "26.7" }), blankShape())).toBe(false);
+  });
+  it("a correction is dirty only when it differs from the saved record", () => {
+    const saved = typed({ mortality: "5", feed_1_qty: "40" });
+    expect(entryFormIsDirty([typed({ mortality: "5", feed_1_qty: "40.00" })], [saved])).toBe(false);
+    expect(entryFormIsDirty([typed({ mortality: "6", feed_1_qty: "40" })], [saved])).toBe(true);
+  });
+  it("a second row with data is dirty even though the first row is clean", () => {
+    expect(entryFormIsDirty([blankShape(), typed({ mortality: "2" })], [blankShape()])).toBe(true);
+  });
+});
+
+describe("the leave guard", () => {
+  const setup = (dirty: boolean) => {
+    let release!: (discard: boolean) => void;
+    const ask = jest.fn(() => new Promise<boolean>((r) => { release = r; }));
+    const replay = jest.fn();
+    const state = { dirty };
+    const guard = createLeaveGuard({ isDirty: () => state.dirty, ask, replay });
+    const press = (action: unknown = { type: "GO_BACK" }) => {
+      const e = { preventDefault: jest.fn(), data: { action } };
+      guard.handle(e);
+      return e;
+    };
+    return { guard, ask, replay, state, press, answer: (d: boolean) => release(d) };
+  };
+  const flush = () => new Promise((r) => setImmediate(r));
+
+  it("lets a clean form go with no question", () => {
+    const t = setup(false);
+    const e = t.press();
+    expect(e.preventDefault).not.toHaveBeenCalled();
+    expect(t.ask).not.toHaveBeenCalled();
+  });
+
+  it("stops a dirty form and asks", () => {
+    const t = setup(true);
+    const e = t.press();
+    expect(e.preventDefault).toHaveBeenCalled();
+    expect(t.ask).toHaveBeenCalledTimes(1);
+    expect(t.replay).not.toHaveBeenCalled();
+  });
+
+  it("repeated Back presses while the question is open stay blocked and do not stack dialogs", () => {
+    const t = setup(true);
+    const events = [t.press(), t.press(), t.press()];
+    events.forEach((e) => expect(e.preventDefault).toHaveBeenCalled());
+    expect(t.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("Continue editing keeps the form, replays nothing, and asks again next time", async () => {
+    const t = setup(true);
+    t.press();
+    t.answer(false);
+    await flush();
+    expect(t.replay).not.toHaveBeenCalled();
+    expect(t.state.dirty).toBe(true);                // the guard never touches the form
+    t.press();
+    expect(t.ask).toHaveBeenCalledTimes(2);
+  });
+
+  it("Discard entry replays the stopped navigation once, and then lets it through", async () => {
+    const t = setup(true);
+    const action = { type: "GO_BACK", source: "header" };
+    t.press(action);
+    t.answer(true);
+    await flush();
+    expect(t.replay).toHaveBeenCalledTimes(1);
+    expect(t.replay).toHaveBeenCalledWith(action);
+    const e = t.press(action);                        // the replayed action arrives
+    expect(e.preventDefault).not.toHaveBeenCalled();
+    expect(t.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("a saved or durably queued entry never asks", () => {
+    const t = setup(true);
+    t.guard.allowLeave();                             // the save path calls this just before goBack
+    const e = t.press();
+    expect(e.preventDefault).not.toHaveBeenCalled();
+    expect(t.ask).not.toHaveBeenCalled();
+  });
+
+  it("allowing the leave while a question is open does not strand the person", async () => {
+    const t = setup(true);
+    t.press();
+    t.guard.allowLeave();                             // a queued save finished underneath the dialog
+    const e = t.press();
+    expect(e.preventDefault).not.toHaveBeenCalled();
+    t.answer(false);
+    await flush();
+    expect(t.replay).not.toHaveBeenCalled();
+  });
+
+  it("a dialog that fails to show does not leave the form locked", async () => {
+    const replay = jest.fn();
+    let n = 0;
+    const guard = createLeaveGuard({
+      isDirty: () => true, replay,
+      ask: () => (n++ === 0 ? Promise.reject(new Error("no ui")) : Promise.resolve(true)),
+    });
+    guard.handle({ preventDefault: jest.fn(), data: { action: 1 } });
+    await flush();
+    expect(guard.asking).toBe(false);
+    guard.handle({ preventDefault: jest.fn(), data: { action: 2 } });
+    await flush();
+    expect(replay).toHaveBeenCalledWith(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A save where some rows go through and some are refused
+// ---------------------------------------------------------------------------
+import { keepFailedRows, partialSaveMessage, saveRefusalText } from "./dailyEntry";
+
+describe("why a row was refused", () => {
+  it("uses the field reasons when the API only says 'Validation failed.'", () => {
+    const e = { message: "Validation failed.", fields: { mortality: ["Ensure this value is less than or equal to 2147483647."] } };
+    expect(saveRefusalText(e)).toBe("Mortality: Ensure this value is less than or equal to 2147483647.");
+  });
+  it("names several fields and turns snake_case into words", () => {
+    const e = { message: "Validation failed.", fields: { avg_weight_gms: ["Too many digits."], culls: ["Must be a whole number."] } };
+    expect(saveRefusalText(e)).toBe("Avg weight gms: Too many digits.; Culls: Must be a whole number.");
+  });
+  it("keeps a specific message the server wrote", () => {
+    const e = { message: "Pre-Starter Feed is short by 5 kg.", fields: { feed_1_qty: ["x"] } };
+    expect(saveRefusalText(e)).toBe("Pre-Starter Feed is short by 5 kg.");
+  });
+  it("a whole-record rule reads without a field name", () => {
+    expect(saveRefusalText({ message: "Validation failed.", fields: { non_field_errors: ["Entry already exists."] } }))
+      .toBe("Entry already exists.");
+  });
+  it("falls back to the message, then to a plain sentence", () => {
+    expect(saveRefusalText({ message: "Validation failed.", fields: {} })).toBe("Validation failed.");
+    expect(saveRefusalText({ message: "", fields: {} })).toBe("Could not save.");
+    expect(saveRefusalText(undefined)).toBe("Could not save.");
+  });
+  it("ignores empty reasons", () => {
+    expect(saveRefusalText({ message: "Validation failed.", fields: { mortality: [""], culls: ["Bad."] } })).toBe("Culls: Bad.");
+  });
+});
+
+describe("partial multi-row save", () => {
+  const rowsFor = (...keys: string[]) => keys.map((key) => ({ key, ...typed({ mortality: "1" }) }));
+
+  it("says how many saved and which row was refused, with the reason", () => {
+    const text = partialSaveMessage(1, 2, ["FARMDE2-1: Mortality: Too large."]);
+    expect(text).toBe("Saved 1 of 2. These were not saved:\nFARMDE2-1: Mortality: Too large.");
+  });
+  it("lists every refused row", () => {
+    expect(partialSaveMessage(1, 3, ["A: x", "B: y"]).split("\n")).toEqual(["Saved 1 of 3. These were not saved:", "A: x", "B: y"]);
+  });
+  it("only the refused rows stay on screen, values intact", () => {
+    const rows = rowsFor("r1", "r2", "r3");
+    const kept = keepFailedRows(rows, new Set(["r2"]));
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toBe(rows[1]);                       // the same row, untouched
+    expect(kept[0].values.mortality).toBe("1");
+  });
+  it("saved rows are not offered to a retry, so they cannot be posted twice", () => {
+    let rows = rowsFor("r1", "r2");
+    const posted: string[] = [];
+    const submit = () => {
+      const failed = new Set<string>();
+      for (const r of rows) {
+        posted.push(r.key);
+        if (r.key === "r2") failed.add(r.key);           // the server refuses r2 every time
+      }
+      rows = keepFailedRows(rows, failed);
+    };
+    submit();
+    submit();
+    expect(posted).toEqual(["r1", "r2", "r2"]);          // r1 exactly once
+  });
+  it("when nothing is refused no row is kept", () => {
+    expect(keepFailedRows(rowsFor("r1", "r2"), new Set())).toEqual([]);
+  });
+  it("the refused row is still unsaved work: the form stays dirty and Back asks", async () => {
+    const kept = keepFailedRows(rowsFor("r1", "r2"), new Set(["r2"]));
+    expect(entryFormIsDirty(kept, [blankShape()])).toBe(true);
+    const ask = jest.fn(() => Promise.resolve(false));
+    const guard = createLeaveGuard({ isDirty: () => entryFormIsDirty(kept, [blankShape()]), ask, replay: jest.fn() });
+    const e = { preventDefault: jest.fn(), data: { action: 1 } };
+    guard.handle(e);
+    expect(e.preventDefault).toHaveBeenCalled();
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+});

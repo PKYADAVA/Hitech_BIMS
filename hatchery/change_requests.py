@@ -352,6 +352,24 @@ class ChangeRequestAPI(BaseAPIView):
             return self.handle_exception(e)
 
 
+def change_reason(cr) -> str:
+    """The reason recorded against whatever an approved request changes: the
+    requester's own note, led by the request's number so the correction can be
+    traced back to it. Capped at the 255 characters the ledger stores."""
+    head = f"Change request #{cr.pk}"
+    note = " ".join((cr.note or "").split())
+    return (f"{head}: {note}" if note else f"{head} approved")[:255]
+
+
+def _set_change_reason(cr):
+    """Put the reason on the alerts context for the rest of this request and
+    return a function that puts back what was there."""
+    from alerts import context as actx
+    before = actx.get_extra_meta()
+    actx.add_extra_meta(reason=change_reason(cr))
+    return lambda: actx._extra_var.set(before)
+
+
 @method_decorator(login_required, name="dispatch")
 class ChangeRequestReviewAPI(BaseAPIView):
     """POST /change_request_api/<id>/approve|reject/ — reviewer must hold the
@@ -359,6 +377,7 @@ class ChangeRequestReviewAPI(BaseAPIView):
 
     @transaction.atomic
     def post(self, request, id, decision):
+        restore_reason = None
         try:
             cr = get_object_or_404(ChangeRequest, id=id)
             if cr.status != "pending":
@@ -379,6 +398,11 @@ class ChangeRequestReviewAPI(BaseAPIView):
                               "review a change to it."}, status=403)
             data = json.loads(request.body) if request.body else {}
             if decision == "approve":
+                # What the requester wrote travels with the change: records
+                # that keep a correction trail (the feed requirement ledger,
+                # the alerts stream) read it from this context instead of
+                # inventing "edited".
+                restore_reason = _set_change_reason(cr)
                 obj = handler["model"].objects.filter(id=cr.object_id).first()
                 if obj is None:
                     raise ValidationError("The record no longer exists.")
@@ -427,3 +451,6 @@ class ChangeRequestReviewAPI(BaseAPIView):
             return JsonResponse({"message": f"Request {cr.status}."})
         except Exception as e:
             return self.refuse(e)
+        finally:
+            if restore_reason is not None:
+                restore_reason()

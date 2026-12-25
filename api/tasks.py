@@ -27,6 +27,11 @@ and the history of the first one — green runs that quietly did nothing for
 weeks because it was unset — is the argument against adding another. What the
 token grants stays of one kind: routine maintenance nobody has to think about,
 never anything that reads or writes business data.
+
+The feed-ledger check (``reconcile_feed_ledger_task``) is the one task that
+looks at business records, so it is held to the strictest reading of that: it
+compares and reports, never repairs, and answers with counts and batch numbers
+only. Opening a Feed Ledger issue is all it writes.
 """
 from __future__ import annotations
 
@@ -86,3 +91,38 @@ def purge_idempotency(request):
     logger.info("idempotency purge: deleted %d, %d remain", deleted, remaining)
     return JsonResponse({"ok": True, "deleted": deleted,
                          "remaining": remaining, "days": days})
+
+
+@csrf_exempt
+@require_POST
+def reconcile_feed_ledger_task(request):
+    """POST /tasks/reconcile-feed-ledger/ — check the feed requirement ledger
+    against the records, once. Detect only.
+
+    A mismatch opens (or counts another sighting of) a Feed Ledger issue, which
+    announces itself through the alerts stream the first time and not again
+    while it stays open. Nothing is repaired here: ``--fix`` stays a person's
+    command. 200 means the check ran (``ok`` says whether everything agreed);
+    500 means some batch could not be checked, so the scheduler goes red;
+    409 means a run was already in progress.
+    """
+    if not _authorised(request):
+        raise Http404
+
+    from broiler.services.feed_ledger_reconcile import detect_only
+
+    try:
+        out = detect_only()
+    except Exception:
+        logger.exception("feed ledger reconcile failed")
+        return JsonResponse({"ok": False, "error": "The check failed; see the server log."},
+                            status=500)
+    if out is None:
+        return JsonResponse({"ok": False, "skipped": "A check is already running."}, status=409)
+    from broiler.models import FeedLedgerIssue
+    body = {"ok": not out["mismatched"] and not out["failed"],
+            "checked": out["checked"], "mismatched": out["mismatched"],
+            "failed": out["failed"], "mismatched_batches": out["mismatched_batches"],
+            "failed_batches": out["failed_batches"], "seconds": out["seconds"],
+            "open_issues": FeedLedgerIssue.objects.filter(resolved_at__isnull=True).count()}
+    return JsonResponse(body, status=500 if out["failed"] else 200)

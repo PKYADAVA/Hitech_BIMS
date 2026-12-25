@@ -409,6 +409,7 @@ function applyFeedPhase(tr, data) {
   tr.dataset.perBirdActual = (data.consumed_per_bird_actual_g ?? '');
   tr.dataset.liveBirds = data.live_birds || 0;
   tr.dataset.feedPlan = JSON.stringify(data.feed_plan || []);
+  tr.dataset.feedStart = data.start_date || '';
   tr.dataset.farmFeedStock = JSON.stringify(data.farm_feed_stock || []);
   tr.dataset.lastWeightG = data.last_weight_g || '';
   tr.dataset.lastWeightDate = data.last_weight_date || '';

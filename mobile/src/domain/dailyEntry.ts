@@ -124,6 +124,14 @@ export interface FeedPlanRow {
   balance_kg: string;
   remaining_kg: string;
   excess_kg: string | null;
+  /** Server: kg per bird a bird lost today hands back (future standard entitlement). */
+  future_per_bird_kg?: string;
+  to_feed_kg?: string;
+  suggested_dispatch_kg?: string;
+  /** What the farm's other active batches still need of this feed. */
+  sibling_to_feed_kg?: string;
+  /** "standard" | "even_spread" | "unresolved" — how the daily weights are known. */
+  requirement_basis?: string;
 }
 
 /**
@@ -157,6 +165,10 @@ export interface FeedPlanLine {
   balance: number;
   /** Required less fed — what is still owed to the phase. */
   remaining: number;
+  /** Never negative: required less fed. */
+  toFeed: number;
+  /** Suggested dispatch: to feed less the farm balance. A calculation, not an issue. */
+  dispatch: number;
   /** The one thing worth saying about this row, worst first; "" when fine. */
   flag: string;
   /** Which figure the flag is about, so a marker can sit against that column
@@ -182,25 +194,64 @@ export interface FeedPlanLine {
  * this row's own losses are applied here, because they are the part the server
  * has not seen yet.
  */
+/**
+ * One feed line's To Feed and Suggested Dispatch — the single rule.
+ *
+ * This is a line-for-line copy of `row_position` in
+ * broiler/services/feed_requirement.py (the server's own calculation), and the
+ * web panel carries the same copy; all three are held to the same vectors in
+ * feedSummaryVectors.json. It exists so a figure can follow what is being typed
+ * on a row; with nothing typed, `feedPlanLines` shows the server's own answer.
+ *
+ *  - No live birds after the row's losses -> nothing to feed, no dispatch.
+ *  - Farm stock is one pile: the farm's need (this batch's To Feed plus its
+ *    siblings') less the stock is the farm's dispatch, and this batch is shown
+ *    its share in proportion to its own To Feed.
+ */
+export function feedRowPosition(i: {
+  required: number; fed: number; balance: number; future: number; live: number;
+  lost?: number; typed?: number; sibling?: number;
+}): { toFeed: number; dispatch: number; required: number; fed: number; balance: number } {
+  const lost = i.lost ?? 0, typed = i.typed ?? 0, sibling = i.sibling ?? 0;
+  const required = i.required - lost * i.future;
+  const fed = i.fed + typed;
+  const balance = i.balance - typed;
+  const toFeed = i.live - lost > 0 ? Math.max(0, required - fed) : 0;
+  const farmNeed = toFeed + sibling;
+  const farmDispatch = Math.max(0, farmNeed - balance);
+  const dispatch = farmNeed > 0 ? (farmDispatch * toFeed) / farmNeed : 0;
+  return { toFeed, dispatch, required, fed, balance };
+}
+
 export function feedPlanLines(
   plan: FeedPlanRow[],
   typed: Record<string, number>,
-  lost: number
+  lost: number,
+  /** The flock before this row's losses; unknown from an older server. */
+  live?: number
 ): { lines: FeedPlanLine[];
      total: Omit<FeedPlanLine, "item" | "name" | "flag" | "flagOn" | "warn"> } {
-  const total = { required: 0, sent: 0, fed: 0, balance: 0, remaining: 0 };
+  const total = { required: 0, sent: 0, fed: 0, balance: 0, remaining: 0, toFeed: 0, dispatch: 0 };
   const lines = plan.map((p) => {
     const now = typed[String(p.item)] ?? 0;
-    const fed = num(p.fed_kg) + now;
     // A bird lost on this row gives back the allowance it had not eaten yet,
     // and keeps what it had.
-    const unspent = num(p.cap_per_bird_kg) - num(p.per_bird_fed_kg);
-    const required = num(p.required_kg) - lost * unspent;
+    const future = p.future_per_bird_kg != null && p.future_per_bird_kg !== ""
+      ? num(p.future_per_bird_kg)
+      : num(p.cap_per_bird_kg) - num(p.per_bird_fed_kg);
+    const pos = feedRowPosition({
+      required: num(p.required_kg), fed: num(p.fed_kg), balance: num(p.balance_kg),
+      future, live: live ?? Number.POSITIVE_INFINITY, lost, typed: now,
+      sibling: num(p.sibling_to_feed_kg),
+    });
+    const { required, fed, balance } = pos;
     const sent = num(p.sent_kg);
-    // The farm's store — every flock on it eats from the same pile — less what
-    // this row is about to take out.
-    const balance = num(p.balance_kg) - now;
     const remaining = required - fed;
+    // Nothing typed or lost on this row: the server's own figures, not ours.
+    const pristine = now === 0 && lost === 0
+      && p.to_feed_kg != null && p.suggested_dispatch_kg != null;
+    const toFeed = pristine ? num(p.to_feed_kg) : pos.toFeed;
+    const dispatch = pristine ? num(p.suggested_dispatch_kg) : pos.dispatch;
     const spare = balance - Math.max(remaining, 0);
 
     let flag = "";
@@ -218,7 +269,8 @@ export function feedPlanLines(
 
     total.required += required; total.sent += sent; total.fed += fed;
     total.balance += balance; total.remaining += remaining;
-    return { item: p.item, name: p.name, required, sent, fed, balance, remaining,
+    total.toFeed += toFeed; total.dispatch += dispatch;
+    return { item: p.item, name: p.name, required, sent, fed, balance, remaining, toFeed, dispatch,
              flag, flagOn, warn: balance < 0 || remaining < 0 };
   });
   return { lines, total };
@@ -931,4 +983,148 @@ export function farmFeedBalance(
     if (r.feed_2 === item) balance -= Number(r.feed_2_qty) || 0;
   }
   return balance;
+}
+
+// ---------------------------------------------------------------------------
+// Leaving the Daily Entry form with something typed
+// ---------------------------------------------------------------------------
+
+/** The part of a form row that a person types, picks or photographs. */
+export interface EntryRowShape {
+  values: Record<string, string | undefined>;
+  photos: Record<string, string[] | undefined>;
+}
+
+/** Numbers compare as numbers ("0", "", "0.00" are all nothing typed). */
+const TYPED_NUMBERS = ["mortality", "culls", "feed_1_qty", "feed_2_qty", "avg_weight_gms"] as const;
+/** Text and choices compare as trimmed text. */
+const TYPED_TEXT = ["feed_1", "feed_2", "remarks", "diseases", "disease_remarks"] as const;
+
+const typedNumber = (v?: string): number => Number(v) || 0;
+const typedText = (v?: string): string => (v ?? "").trim();
+
+/**
+ * True when a row holds something the person put there that the baseline does
+ * not: a figure, a feed item, a remark, a disease or a photo. Positions the
+ * phone captures by itself, and a farm or batch that was only picked, do not
+ * count — losing those costs a few taps, not an entry.
+ */
+export function rowHasUnsavedEntry(row: EntryRowShape, baseline?: EntryRowShape): boolean {
+  const base = baseline ?? { values: {}, photos: {} };
+  for (const k of TYPED_NUMBERS) {
+    if (typedNumber(row.values[k]) !== typedNumber(base.values[k])) return true;
+  }
+  for (const k of TYPED_TEXT) {
+    if (typedText(row.values[k]) !== typedText(base.values[k])) return true;
+  }
+  const kinds = new Set([...Object.keys(row.photos), ...Object.keys(base.photos)]);
+  for (const kind of kinds) {
+    const now = row.photos[kind] ?? [];
+    const was = base.photos[kind] ?? [];
+    if (now.length !== was.length || now.some((p, i) => p !== was[i])) return true;
+  }
+  return false;
+}
+
+/** Any row changed from what the form opened with (a blank row for a new
+ *  entry, the saved record for a correction), or rows added/removed with data. */
+export function entryFormIsDirty(rows: EntryRowShape[], baseline: EntryRowShape[]): boolean {
+  return rows.some((r, i) => rowHasUnsavedEntry(r, baseline[i]))
+    || baseline.some((_, i) => rows[i] === undefined);
+}
+
+/** What the navigator hands a `beforeRemove` listener. */
+export interface RemoveEvent {
+  preventDefault(): void;
+  data: { action: unknown };
+}
+
+/**
+ * Decides what happens when something asks to leave the form.
+ *
+ * - Nothing typed: leave at once.
+ * - Something typed: stop the exit and ask, once. Pressing Back again while
+ *   the question is on screen does not stack a second one.
+ * - "Continue editing": stay; nothing was touched, and the next Back asks again.
+ * - "Discard entry": leave, replaying the action that was stopped.
+ * - `allowLeave()`: the entry is saved or durably queued, so leaving is fine
+ *   and nothing is asked. Called by the save path just before it navigates.
+ *
+ * It owns no form state and no queue: the screen passes in how to tell whether
+ * the form is dirty, how to ask, and how to replay the navigation.
+ */
+export function createLeaveGuard(opts: {
+  isDirty: () => boolean;
+  ask: () => Promise<boolean>;
+  replay: (action: unknown) => void;
+}) {
+  let allowed = false;
+  let asking = false;
+  return {
+    allowLeave() { allowed = true; },
+    /** For tests and the screen: is a question on screen right now? */
+    get asking() { return asking; },
+    handle(e: RemoveEvent): void {
+      if (allowed || !opts.isDirty()) return;
+      e.preventDefault();
+      if (asking) return;
+      asking = true;
+      opts.ask().then(
+        (discard) => {
+          asking = false;
+          if (discard) {
+            allowed = true;
+            opts.replay(e.data.action);
+          }
+        },
+        () => { asking = false; },
+      );
+    },
+  };
+}
+
+/** Messages the API sends when it has nothing specific to say. */
+const GENERIC_REFUSAL = new Set(["", "validation failed.", "validation failed", "request failed"]);
+
+/** `avg_weight_gms` -> `Avg weight gms`. Only used to name a field in a refusal. */
+function fieldLabel(key: string): string {
+  if (key === "non_field_errors" || key === "detail") return "";
+  const words = key.replace(/_/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * Why a save was refused, in words the supervisor can act on.
+ *
+ * The API answers a refused record with the generic message "Validation failed."
+ * and puts the real reasons in `fields`. Showing only the message told people
+ * nothing, so when the message is generic the field reasons are used instead.
+ * A specific message from the server is kept as it is.
+ */
+export function saveRefusalText(e: unknown): string {
+  const err = (e ?? {}) as { message?: string; fields?: Record<string, unknown> };
+  const message = (err.message ?? "").trim();
+  const lines: string[] = [];
+  for (const [key, value] of Object.entries(err.fields ?? {})) {
+    const text = (Array.isArray(value) ? value : [value])
+      .map((v) => String(v ?? "").trim()).filter(Boolean).join(" ");
+    if (!text) continue;
+    const label = fieldLabel(key);
+    lines.push(label ? `${label}: ${text}` : text);
+  }
+  if (GENERIC_REFUSAL.has(message.toLowerCase())) {
+    return lines.length ? lines.join("; ") : message || "Could not save.";
+  }
+  return message;
+}
+
+/** The banner after a save where some rows went through and some did not. */
+export function partialSaveMessage(saved: number, total: number, failed: string[]): string {
+  return `Saved ${saved} of ${total}. These were not saved:\n${failed.join("\n")}`;
+}
+
+/** After a save, only the rows that failed stay on screen: the saved ones are
+ *  on the server (or queued) and must not be posted again by a retry. */
+export function keepFailedRows<T extends { key: string }>(rows: T[], failed: ReadonlySet<string>): T[] {
+  return rows.filter((r) => failed.has(r.key));
 }
