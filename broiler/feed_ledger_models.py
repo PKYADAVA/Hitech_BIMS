@@ -129,9 +129,13 @@ class FeedLedgerIssue(models.Model):
     """
     KIND_SYNC_FAILED, KIND_MISMATCH = "sync_failed", "mismatch"
     KIND_STANDARD_GAP, KIND_LATE_PLACEMENT = "standard_gap", "late_placement"
+    #: Birds have left but there is no placement date to age them from. The
+    #: stored name stays inside the column's 20 characters.
+    KIND_MISSING_PLACEMENT = "missing_placement"
     KIND_CHOICES = [(KIND_SYNC_FAILED, "Sync failed"), (KIND_MISMATCH, "Ledger differs from records"),
                     (KIND_STANDARD_GAP, "Gap in the daily standard"),
-                    (KIND_LATE_PLACEMENT, "Chicks placed on more than one date")]
+                    (KIND_LATE_PLACEMENT, "Chicks placed on more than one date"),
+                    (KIND_MISSING_PLACEMENT, "Missing placement date")]
 
     batch = models.ForeignKey("broiler.BroilerBatch", on_delete=models.CASCADE, related_name="feed_ledger_issues")
     kind = models.CharField(max_length=20, choices=KIND_CHOICES)
