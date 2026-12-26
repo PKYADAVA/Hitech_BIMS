@@ -9,6 +9,7 @@
  * pure functions and is checked here.
  */
 import {
+  feedAnalysis,
   addDays, adviseDailyEntry, ageOnDate, farmFeedBalance, feedPerBirdG, feedPlanLines,
   feedStandard, feedTone, lastWeightNote, typedFeed,
   flockSummary, interpCurve, priorListFeed, todayISO, type DailyEntryLookup, type FeedRow,
@@ -1063,5 +1064,52 @@ describe("partial multi-row save", () => {
     guard.handle(e);
     expect(e.preventDefault).toHaveBeenCalled();
     expect(ask).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+describe("feedAnalysis", () => {
+  const curve = [
+    { a: 4, w: 100, cf: 90 },
+    { a: 6, w: 150, cf: 160 },
+  ];
+  const look = (over: Record<string, unknown> = {}) =>
+    ({
+      age_days: 5,
+      live_birds: 1000,
+      bs_curve: curve,
+      consumed_per_bird_actual_g: "120",
+      last_weight_g: "80",
+      ...over,
+    }) as unknown as DailyEntryLookup;
+
+  it("reads the standard at this age off the breed curve", () => {
+    const a = feedAnalysis(look(), 0, 0)!;
+    expect(a.standardG).toBeCloseTo(125);
+    expect(a.varianceG).toBeCloseTo(-5);
+    expect(a.variancePct).toBeCloseTo(-4);
+    expect(a.fcrTarget).toBeCloseTo(125 / 125);
+  });
+
+  it("works FCR from the weight typed today, else the last weighing", () => {
+    expect(feedAnalysis(look(), 0, 0)!.weightSource).toBe("last");
+    expect(feedAnalysis(look(), 0, 100)!.weightSource).toBe("today");
+    expect(feedAnalysis(look(), 0, 100)!.fcrActual).toBeCloseTo(1.2);
+  });
+
+  it("counts feed typed today into the figure", () => {
+    expect(feedAnalysis(look(), 10, 0)!.actualG).toBeCloseTo(130);
+  });
+
+  it("stays hidden with no curve, no birds or no feed history", () => {
+    expect(feedAnalysis(look({ bs_curve: [] }), 0, 0)).toBeNull();
+    expect(feedAnalysis(look({ live_birds: 0 }), 0, 0)).toBeNull();
+    expect(feedAnalysis(look({ consumed_per_bird_actual_g: null }), 0, 0)).toBeNull();
+  });
+
+  it("gives no FCR when no weight is on hand", () => {
+    const a = feedAnalysis(look({ last_weight_g: null }), 0, 0)!;
+    expect(a.fcrActual).toBeNull();
+    expect(a.varianceG).not.toBeNull();
   });
 });

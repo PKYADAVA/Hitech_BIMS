@@ -378,6 +378,83 @@ export function interpCurve(
 
 const num = (s?: string | null): number => Number(s) || 0;
 
+export interface FeedAnalysis {
+  /** Grams per bird eaten to date (bird-day weighted, today's typed feed included). */
+  actualG: number;
+  /** What the breed standard says a bird should have eaten by this age. */
+  standardG: number | null;
+  varianceG: number | null;
+  variancePct: number | null;
+  /** Cumulative feed per bird over body weight, from the weight on hand. */
+  fcrActual: number | null;
+  /** The standard's own ratio at this age. */
+  fcrTarget: number | null;
+  /** FCR against target: negative is better than the standard. */
+  fcrPct: number | null;
+  /** Which weight FCR was worked from: typed today, the last weighing, or none. */
+  weightSource: "today" | "last" | null;
+  weightG: number | null;
+  /** Day of the last weighing, when FCR leans on it rather than today's weight. */
+  weightDate: string | null;
+  ageDays: number;
+}
+
+/**
+ * The reference's Performance and Feed Analysis cards, from what the phone
+ * already holds: the breed curve, feed eaten per surviving bird, and the
+ * weight on hand. Null when the flock has no curve or no live birds, so the
+ * cards stay hidden rather than showing invented figures.
+ */
+export function feedAnalysis(
+  lookup: DailyEntryLookup | null,
+  typedKg: number,
+  typedWeightG: number
+): FeedAnalysis | null {
+  if (!lookup) return null;
+  const curve = lookup.bs_curve ?? [];
+  const birds = lookup.live_birds || 0;
+  if (!curve.length || !birds || lookup.consumed_per_bird_actual_g == null) return null;
+  const age = lookup.age_days;
+  const actualG = num(lookup.consumed_per_bird_actual_g) + (typedKg / birds) * 1000;
+  const at = (key: "a", out: "w" | "cf") => {
+    const c = curve as { a: number; w: number; cf: number }[];
+    return interpCurveBy(c, key, age, out);
+  };
+  const standardG = at("a", "cf");
+  const stdWeightG = at("a", "w");
+  const varianceG = standardG != null ? actualG - standardG : null;
+  const variancePct = standardG ? ((actualG - standardG) / standardG) * 100 : null;
+  const lastW = num(lookup.last_weight_g);
+  const weightG = typedWeightG > 0 ? typedWeightG : lastW > 0 ? lastW : null;
+  const weightSource = typedWeightG > 0 ? "today" : lastW > 0 ? "last" : null;
+  const fcrActual = weightG && actualG > 0 ? actualG / weightG : null;
+  const fcrTarget = standardG && stdWeightG ? standardG / stdWeightG : null;
+  const fcrPct = fcrActual != null && fcrTarget ? ((fcrActual - fcrTarget) / fcrTarget) * 100 : null;
+  return { actualG, standardG, varianceG, variancePct, fcrActual, fcrTarget, fcrPct,
+           weightSource, weightG, ageDays: age,
+           weightDate: weightSource === "last" ? lookup.last_weight_date ?? null : null };
+}
+
+/** Linear lookup on any column of the curve (age, weight or cumulative feed). */
+function interpCurveBy(
+  curve: { a: number; w: number; cf: number }[],
+  key: "a" | "w" | "cf",
+  target: number,
+  out: "a" | "w" | "cf"
+): number | null {
+  if (!curve.length) return null;
+  if (target <= curve[0][key]) return curve[0][out];
+  for (let i = 1; i < curve.length; i++) {
+    if (target <= curve[i][key]) {
+      const p = curve[i - 1], q = curve[i];
+      const span = q[key] - p[key];
+      const frac = span ? (target - p[key]) / span : 0;
+      return p[out] + frac * (q[out] - p[out]);
+    }
+  }
+  return curve[curve.length - 1][out];
+}
+
 /** The feed program entry for a selected item id, or null if it isn't in one. */
 export const phaseOf = (lookup: DailyEntryLookup | null, itemId: string): FeedPhaseItem | null =>
   (itemId && lookup?.feed_phase?.phase_by_item?.[itemId]) || null;
