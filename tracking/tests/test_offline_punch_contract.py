@@ -29,6 +29,7 @@ WHERE = {"latitude": "26.43", "longitude": "82.53"}
 class OfflinePunchContractTests(shift.ShiftBase):
     def setUp(self):
         super().setUp()
+        self.pin_clock()   # the shift below must sit inside one local day at any hour
         self.select()
         self.start = timezone.now() - timedelta(hours=3)
         self.record = self.check_in()

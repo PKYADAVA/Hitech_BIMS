@@ -2,6 +2,7 @@
 """Location and internet going off during a shift, and a punch out sent late."""
 import json
 from datetime import timedelta
+from unittest import mock
 
 from django.contrib.auth.models import User
 from django.utils import timezone
@@ -16,6 +17,23 @@ PUNCH = "/api/v1/hr/my-attendance/check_out"
 
 class ShiftBase(PhoneTests):
     """The helpers of PhoneTests, without running its tests again."""
+
+    def pin_clock(self, hour=12):
+        """Make the clock read the middle of the local day, and keep it ticking from there.
+
+        Several tests build a shift from "now minus a few hours" and then punch in or out "now" through
+        the real routes. Run in the small hours (local time is IST), that start falls on the previous
+        calendar day, so the second punch opens a new day's record instead of continuing the first and
+        the test fails for a reason that has nothing to do with the code. With the clock pinned at midday
+        the whole shift always sits inside one local day, whatever time the suite runs. The clock still
+        moves forward in real time, so a later punch is still later than an earlier one.
+        """
+        real_now = timezone.now
+        noon = timezone.localtime(real_now()).replace(hour=hour, minute=0, second=0, microsecond=0)
+        shift = noon - real_now()
+        patcher = mock.patch.object(timezone, "now", lambda: real_now() + shift)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def event(self, seconds, kind, **extra):
         return {"event": kind, "recorded_at": (self.start + timedelta(seconds=seconds)).isoformat(),
