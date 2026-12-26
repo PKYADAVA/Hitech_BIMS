@@ -47,7 +47,7 @@ def _collect(from_date=None, to_date=None, category_id=None, item_id=None,
     moves = []
 
     def add(date, loc_type, loc_id, item_pk, direction, qty, cost=None, order=0,
-            src=""):
+            src="", batch=None):
         qty = _d(qty)
         if not date or not loc_id or not item_pk or qty <= 0:
             return
@@ -59,7 +59,7 @@ def _collect(from_date=None, to_date=None, category_id=None, item_id=None,
             return
         moves.append({"date": date, "loc": (loc_type, loc_id), "item": item_pk,
                       "dir": direction, "qty": qty, "cost": _d(cost),
-                      "order": order, "src": src})
+                      "order": order, "src": src, "batch": batch})
 
     def scope(qs, field="item_id"):
         if item_id:
@@ -82,17 +82,21 @@ def _collect(from_date=None, to_date=None, category_id=None, item_id=None,
         loc_id = r.farm_id or r.farm_warehouse_id
         if not loc_id:
             continue          # no destination at all; the DB refuses these now
-        add(r.purchase.date, loc_type, loc_id, r.item_id, "in", qty, cost, 0, src="purchase")
+        add(r.purchase.date, loc_type, loc_id, r.item_id, "in", qty, cost, 0, src="purchase",
+            batch=getattr(r, "batch_id", None))
 
     for r in scope(StockTransfer.objects.all()):
         to_id = r.to_farm_id if r.to_location_type == "farm" else r.to_warehouse_id
-        add(r.date, r.to_location_type, to_id, r.item_id, "in", r.quantity, r.rate, 1, src="stock_transfer_in")
+        add(r.date, r.to_location_type, to_id, r.item_id, "in", r.quantity, r.rate, 1, src="stock_transfer_in",
+            batch=r.to_batch_id if r.to_location_type == "farm" else None)
         from_id = r.from_farm_id if r.from_location_type == "farm" else r.from_warehouse_id
-        add(r.date, r.from_location_type, from_id, r.item_id, "out", r.quantity, None, 5, src="stock_transfer_out")
+        add(r.date, r.from_location_type, from_id, r.item_id, "out", r.quantity, None, 5, src="stock_transfer_out",
+            batch=r.from_batch_id if r.from_location_type == "farm" else None)
 
     for r in scope(StockReceiveItem.objects.all()).select_related("receive"):
         loc_id = r.farm_id if r.location_type == "farm" else r.warehouse_id
-        add(r.receive.date, r.location_type, loc_id, r.item_id, "in", r.quantity, r.rate, 2, src="stock_receive")
+        add(r.receive.date, r.location_type, loc_id, r.item_id, "in", r.quantity, r.rate, 2, src="stock_receive",
+            batch=r.batch_id if r.location_type == "farm" else None)
 
     for r in scope(InventoryAdjustmentItem.objects.all()).select_related("adjustment"):
         adj = r.adjustment
@@ -100,7 +104,8 @@ def _collect(from_date=None, to_date=None, category_id=None, item_id=None,
         direction = "in" if r.adjustment_type == "Add" else "out"
         add(adj.date, adj.location_type, loc_id, r.item_id, direction, r.quantity,
             r.rate if direction == "in" else None,
-            3 if direction == "in" else 6, src="adjustment")
+            3 if direction == "in" else 6, src="adjustment",
+            batch=adj.batch_id if adj.location_type == "farm" else None)
 
     for r in scope(MedicineTransferItem.objects.all()).select_related("transfer"):
         t = r.transfer
@@ -130,7 +135,8 @@ def _collect(from_date=None, to_date=None, category_id=None, item_id=None,
     # ---------------- outflows ----------------
     for r in scope(StockIssueItem.objects.all()).select_related("issue"):
         loc_id = r.farm_id if r.location_type == "farm" else r.warehouse_id
-        add(r.issue.date, r.location_type, loc_id, r.item_id, "out", r.quantity, None, 8, src="stock_issue")
+        add(r.issue.date, r.location_type, loc_id, r.item_id, "out", r.quantity, None, 8, src="stock_issue",
+            batch=r.batch_id if r.location_type == "farm" else None)
 
     # Farm consumption: feed fed on a daily entry, and medicine/vaccine issued.
     daily = DailyEntry.objects.all()
@@ -399,6 +405,23 @@ def balance_excluding(location_type, location_id, item_id, as_of_date,
                       location_id, exclude_sources=set(exclude_sources)):
         balance = balance + m["qty"] if m["dir"] == "in" else balance - m["qty"]
     return balance
+
+
+def farm_receipts_by_batch(farm_id, item_id, as_of_date=None):
+    """What reached a farm of an item, split by the batch each movement was
+    booked to (``None`` for movements booked to no batch).
+
+    The same movements as ``farm_receipts_balance`` — daily-entry feeding left
+    out — so the values add back up to it. On a farm running two flocks the
+    plan shows each flock the deliveries made to it, rather than the whole
+    farm's total under both.
+    """
+    out = {}
+    for m in _collect(None, as_of_date, None, item_id, "farm", farm_id,
+                      exclude_sources={"daily_entry"}):
+        out[m["batch"]] = out.get(m["batch"], Z) + (
+            m["qty"] if m["dir"] == "in" else -m["qty"])
+    return out
 
 
 def farm_receipts_balance(farm_id, item_id, as_of_date=None):
