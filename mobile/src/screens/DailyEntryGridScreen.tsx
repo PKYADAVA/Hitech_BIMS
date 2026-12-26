@@ -23,7 +23,7 @@ import {
   typedFeed, feedAnalysis,
   createLeaveGuard, entryFormIsDirty, EntryRowShape,
   keepFailedRows, partialSaveMessage, saveRefusalText,
-  flockSummary, Hint,
+  flockSummary, Hint, lookupForPickedBatch,
   priorListFeed, PriorFeed,
   todayISO, Tone,
 } from "@/domain/dailyEntry";
@@ -836,9 +836,10 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
   const advice = useMemo(
     () =>
       new Map(
-        rows.map((r) =>
-          [r.key, adviseDailyEntry(r.lookup, r.values, openingFor(r), priorFor(r), r.date || undefined)] as const
-        )
+        rows.map((row) => {
+          const r = shownRow(row);
+          return [r.key, adviseDailyEntry(r.lookup, r.values, openingFor(r), priorFor(r), r.date || undefined)] as const;
+        })
       ),
     [rows, priorFor]
   );
@@ -1183,7 +1184,8 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
           </Text>
         </View>
 
-        {rows.map((r, i) => {
+        {rows.map((row, i) => {
+          const r = shownRow(row);
           const a = advice.get(r.key);
           const flock = flockSummary(r.lookup, r.values);
           const feed = feedStandard(r.lookup, r.values);
@@ -1463,6 +1465,11 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
     </View>
   );
 }
+
+/** The row as the screen should show it: with two open batches, nothing that
+ *  belongs to one flock appears until that flock has been picked. */
+const shownRow = (r: GridRow): GridRow =>
+  r.lookup ? { ...r, lookup: lookupForPickedBatch(r.lookup, r.values.batch) } : r;
 
 const farmLabel = (r: GridRow): string => r.lookup?.batch_name || `Farm ${r.values.farm}`;
 

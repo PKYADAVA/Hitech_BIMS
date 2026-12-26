@@ -12,7 +12,7 @@ import {
   feedAnalysis,
   addDays, adviseDailyEntry, ageOnDate, farmFeedBalance, feedPerBirdG, feedPlanLines,
   feedStandard, feedTone, lastWeightNote, typedFeed,
-  flockSummary, interpCurve, priorListFeed, todayISO, type DailyEntryLookup, type FeedRow,
+  flockSummary, interpCurve, lookupForPickedBatch, priorListFeed, todayISO, type DailyEntryLookup, type FeedRow,
 } from "./dailyEntry";
 
 describe("addDays", () => {
@@ -1111,5 +1111,53 @@ describe("feedAnalysis", () => {
     const a = feedAnalysis(look({ last_weight_g: null }), 0, 0)!;
     expect(a.fcrActual).toBeNull();
     expect(a.varianceG).not.toBeNull();
+  });
+});
+
+describe("lookupForPickedBatch", () => {
+  const one = { id: 25, name: "FARMDE2-1", placed_on: "2026-07-21" };
+  const two = { id: 30, name: "B-DASHBOARD-CHECK", placed_on: null };
+  const full = (over: Partial<DailyEntryLookup> = {}): DailyEntryLookup => ({
+    batch: 30, batch_name: "B-DASHBOARD-CHECK", batches: [two, one],
+    age_days: 4, start_date: "2026-07-21", next_date: "2026-07-25",
+    feed_phase: null, std_feed_kg: "0.02", std_weight_g: "56", std_note: null,
+    bs_curve: [], cum_feed_before_kg: null, consumed_by_item: [],
+    consumed_total_kg: null, consumed_per_bird_actual_g: null, live_birds: 2284,
+    opening_birds: 2289, gps_notice: "notice",
+    feed_plan: [{ item: 1, name: "Pre-Starter Feed" } as never],
+    ...over,
+  });
+
+  it("shows nothing of the server's default batch until one is picked", () => {
+    const v = lookupForPickedBatch(full(), "")!;
+    expect(v.batch).toBeNull();
+    expect(v.live_birds).toBe(0);
+    expect(v.opening_birds).toBeUndefined();
+    expect(v.feed_plan).toBeUndefined();
+    // the picker, the day and the farm's notice survive
+    expect(v.batches).toHaveLength(2);
+    expect(v.next_date).toBe("2026-07-25");
+    expect(v.gps_notice).toBe("notice");
+  });
+
+  it("hides the old batch's figures while the picked batch is still loading", () => {
+    const v = lookupForPickedBatch(full({ batch: 30 }), "25")!;
+    expect(v.batch).toBeNull();
+    expect(v.feed_plan).toBeUndefined();
+  });
+
+  it("shows the lookup once it is the picked batch's own", () => {
+    const l = full({ batch: 25, batch_name: "FARMDE2-1" });
+    expect(lookupForPickedBatch(l, "25")).toBe(l);
+  });
+
+  it("never touches a farm with a single open batch", () => {
+    const l = full({ batches: [one], batch: 25 });
+    expect(lookupForPickedBatch(l, "")).toBe(l);
+    expect(lookupForPickedBatch(l, undefined)).toBe(l);
+  });
+
+  it("passes a missing lookup through", () => {
+    expect(lookupForPickedBatch(null, "25")).toBeNull();
   });
 });
