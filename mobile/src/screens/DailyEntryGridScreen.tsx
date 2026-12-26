@@ -1,6 +1,6 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Alert, Image, Linking, Pressable, Text, View } from "react-native";
+import { Alert, Image, Linking, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { listResource } from "@/api/resources";
@@ -20,7 +20,7 @@ import { dailyEntryLookup, dailyEntryStock, FormField } from "@/config/forms";
 import {
   addDays, Advice, adviseDailyEntry, ageOnDate, CapProgress, DailyEntryLookup, farmFeedBalance,
   feedPerBirdG, feedPlanLines, FeedPlanRow, feedStandard, feedTone, FeedRow, lastWeightNote,
-  typedFeed,
+  typedFeed, feedAnalysis,
   createLeaveGuard, entryFormIsDirty, EntryRowShape,
   keepFailedRows, partialSaveMessage, saveRefusalText,
   flockSummary, Hint,
@@ -699,6 +699,13 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
    */
   const [opening, setOpening] = useState<Record<string, number>>({});
   const stockKey = (farm: string, item: string, on: string) => `${farm}:${item}:${on}`;
+  // Reads that failed, and a counter that asks again. A failed read used to
+  // leave the box on "Auto" for good, which looks like "no stock set up".
+  const [stockFailed, setStockFailed] = useState<Record<string, boolean>>({});
+  const [stockRetry, setStockRetry] = useState(0);
+  // Rows whose Optional Feed slot the user opened. A slot that already holds
+  // something is always shown, whatever this says.
+  const [optOpen, setOptOpen] = useState<Record<string, boolean>>({});
 
   const needStock = useMemo(() => {
     const wanted: string[] = [];
@@ -718,22 +725,31 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
     let live = true;
     (async () => {
       const found: Record<string, number> = {};
+      const failed: Record<string, boolean> = {};
       for (const key of new Set(missing)) {
         const [farm, item, on] = key.split(":");
         try {
           found[key] = Number(await dailyEntryStock(farm, item, on)) || 0;
         } catch {
           // Advisory, like the rest of this screen: a stock read that fails
-          // must not stop the round being recorded.
+          // must not stop the round being recorded. The box says so instead.
+          failed[key] = true;
         }
       }
-      if (live && Object.keys(found).length) setOpening((cur) => ({ ...cur, ...found }));
+      if (!live) return;
+      if (Object.keys(found).length) setOpening((cur) => ({ ...cur, ...found }));
+      setStockFailed((cur) => {
+        const next = { ...cur };
+        for (const k of Object.keys(found)) delete next[k];
+        Object.assign(next, failed);
+        return next;
+      });
     })();
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needStock.join("|")]);
+  }, [needStock.join("|"), stockRetry]);
 
   /**
    * Balance left on the farm for a row's feed slot: what was there before the
@@ -750,6 +766,15 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
       if (r.values.farm === row.values.farm) above.push(r.values as unknown as FeedRow);
     }
     return above;
+  };
+
+  /** "failed" once a read gave up, "loading" while one is pending. */
+  const stockStateFor = (row: GridRow, slot: "feed_1" | "feed_2"): "failed" | "loading" | "idle" => {
+    const item = row.values[slot];
+    if (!item || !row.values.farm || !row.date) return "idle";
+    const key = stockKey(row.values.farm, item, row.date);
+    if (key in opening) return "idle";
+    return stockFailed[key] ? "failed" : "loading";
   };
 
   const balanceFor = (row: GridRow, slot: "feed_1" | "feed_2"): number | null => {
@@ -1154,7 +1179,7 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
           <Text style={styles.headerNote}>
             {editing
               ? "Correcting a saved entry. Farm, batch and date identify the record and cannot be changed here."
-              : "Applied to every farm below. Each row is dated the day after that farm's last entry."}
+              : "Applies to every farm below."}
           </Text>
         </View>
 
@@ -1166,10 +1191,15 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
           return (
             <View key={r.key} style={styles.card}>
               <View style={styles.rowHead}>
-                <Text style={styles.rowTitle}>
-                  {farmNameOf(r) || `Farm ${i + 1}`}
-                  {r.date ? `  ·  ${formatDate(r.date)}` : ""}
-                </Text>
+                {/* Name on one line, the date beneath it, so a long farm name
+                    ends in an ellipsis rather than pushing the date onto a
+                    ragged second line beside the pill. */}
+                <View style={styles.rowTitleBox}>
+                  <Text style={styles.rowTitle} numberOfLines={1}>
+                    {farmNameOf(r) || `Farm ${i + 1}`}
+                  </Text>
+                  {r.date ? <Text style={styles.rowDate}>{formatDate(r.date)}</Text> : null}
+                </View>
                 <View style={styles.rowHeadRight}>
                   {/* The web grid's row pill — the one-word verdict on the row. */}
                   {a?.statusLabel && r.values.farm ? (
@@ -1224,7 +1254,7 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
 
               {flock ? <MortalityPanel flock={flock} /> : null}
 
-              <SectionHead n={1} title="Mortality, Culls & Weight" icon="scale-balance" />
+              <SectionHead n={1} title="Mortality, Culls & Weight" icon="scale-balance" tone="bad" />
               {/* The day's three figures on one line: they are counted in the
                   same walk of the shed and are read together afterwards. */}
               <View style={styles.tripleRow}>
@@ -1259,63 +1289,114 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
                   phone, and is right-aligned so it still reads as the weight
                   column's rather than the mortality box's. */}
               <LastWeightLine lookup={r.lookup} />
-              <PhotoStrip
+              <View style={styles.photoPair}>
+              <View style={styles.photoCol}>
+                <PhotoStrip
                 label="Photos (Mortality)"
                 uris={r.photos.mortality}
                 canAdd={canUpload}
                 onAdd={() => addPhoto(r.key, "mortality")}
                 onRemove={(u) => removePhoto(r.key, "mortality", u)}
-              />
-              <PhotoStrip
+                />
+              </View>
+              <View style={styles.photoCol}>
+                <PhotoStrip
                 label="Photos (Culls)"
                 uris={r.photos.culls}
                 canAdd={canUpload}
                 onAdd={() => addPhoto(r.key, "culls")}
                 onRemove={(u) => removePhoto(r.key, "culls", u)}
+                />
+              </View>
+              </View>
+
+              <SectionHead n={2} title="Feed Consumption" icon="sack" tone="ok" />
+              <FeedPlanSummary
+                plan={r.lookup?.feed_plan ?? []}
+                opening={r.lookup?.opening_birds}
+                sold={r.lookup?.sold_to_date}
+                typed={typedFeed(r.values)}
+                lost={num(r.values.mortality) + num(r.values.culls)}
+                live={r.lookup?.live_birds}
               />
+              {/* Each slot is one row: which feed, what is left of it, how
+                  much. Its photograph and per-bird figure sit just beneath.
+                  The plan table that decides whether the optional slot is
+                  needed follows both, across the full width. */}
+              {([1, 2] as const).map((n) => {
+                const fk = `feed_${n}` as "feed_1" | "feed_2";
+                const qk = `feed_${n}_qty` as "feed_1_qty" | "feed_2_qty";
+                const pk = n === 1 ? "feed" : "feed_2";
+                if (
+                  n === 2 &&
+                  !optOpen[r.key] &&
+                  !r.values.feed_2 &&
+                  !r.values.feed_2_qty &&
+                  !r.photos.feed_2.length
+                ) {
+                  return (
+                    <Pressable
+                      key={n}
+                      onPress={() => setOptOpen((c) => ({ ...c, [r.key]: true }))}
+                      style={styles.optLink}
+                      hitSlop={6}
+                    >
+                      <AppIcon name="plus-circle-outline" size={16} color={colors.tint} />
+                      <Text style={styles.optLinkText}>Add optional feed</Text>
+                    </Pressable>
+                  );
+                }
+                return (
+                  <View key={n}>
+                    <Text style={styles.slotHead}>{n === 1 ? "Primary Feed" : "Optional Feed"}</Text>
+                    <View style={styles.slotRow}>
+                      <View style={[styles.slotCol, { flex: 1.4 }]}>
+                        <FormControl
+                          field={n === 1 ? F_FEED_1 : F_FEED_2}
+                          value={r.values[fk] ?? ""}
+                          values={r.values}
+                          onChange={setRowValue(r.key, fk)}
+                        />
+                      </View>
+                      <View style={[styles.slotCol, { flex: 0.9 }]}>
+                        <StockCell
+                          label={`Stock-${n}`}
+                          value={balanceFor(r, fk)}
+                          state={stockStateFor(r, fk)}
+                          onRetry={() => setStockRetry((c) => c + 1)}
+                        />
+                      </View>
+                      <View style={[styles.slotCol, { flex: 1.1 }]}>
+                        <FormControl
+                          field={n === 1 ? F_FEED_1_QTY : F_FEED_2_QTY}
+                          value={r.values[qk] ?? ""}
+                          onChange={setRowValue(r.key, qk)}
+                        />
+                      </View>
+                    </View>
+                    <View style={styles.photoRow}>
+                      <Text style={styles.photoRowLabel} numberOfLines={1}>
+                        Photos
+                        <Text style={styles.stripCount}>{"  "}{r.photos[pk].length}/{MAX_PHOTOS_PER_KIND}</Text>
+                      </Text>
+                      <View style={styles.photoRowBody}>
+                        <PhotoStrip
+                          inline
+                          label=""
+                          uris={r.photos[pk]}
+                          canAdd={canUpload}
+                          onAdd={() => addPhoto(r.key, pk)}
+                          onRemove={(u) => removePhoto(r.key, pk, u)}
+                        />
+                      </View>
+                    </View>
+                    {a?.fieldHints[fk] ? <HintLine hint={a.fieldHints[fk]} /> : null}
+                    <PerBirdLine qty={num(r.values[qk])} birds={birds} />
+                    {a?.fieldHints[qk] ? <HintLine hint={a.fieldHints[qk]} /> : null}
+                  </View>
+                );
+              })}
 
-              <SectionHead n={2} title="Feed Consumption" icon="sack" />
-              <Text style={styles.slotHead}>Primary Feed</Text>
-              {/* Which feed beside what is left of it — the pair a decision is
-                  made from — then how much was fed beside the photograph of it
-                  being fed. */}
-              <View style={styles.pairRow}>
-                <View style={styles.pairCell}>
-                  <FormControl
-                    field={F_FEED_1}
-                    value={r.values.feed_1 ?? ""}
-                    values={r.values}
-                    onChange={setRowValue(r.key, "feed_1")}
-                  />
-                </View>
-                <View style={styles.pairCell}>
-                  <StockCell label="Stock-1 (kg)" value={balanceFor(r, "feed_1")} />
-                </View>
-              </View>
-              {a?.fieldHints.feed_1 ? <HintLine hint={a.fieldHints.feed_1} /> : null}
-              <View style={styles.pairRow}>
-                <View style={styles.pairCell}>
-                  <FormControl
-                    field={F_FEED_1_QTY}
-                    value={r.values.feed_1_qty ?? ""}
-                    onChange={setRowValue(r.key, "feed_1_qty")}
-                  />
-                </View>
-                <View style={styles.pairCell}>
-                  <PhotoStrip
-                    label="Photos (Feed)"
-                    uris={r.photos.feed}
-                    canAdd={canUpload}
-                    onAdd={() => addPhoto(r.key, "feed")}
-                    onRemove={(u) => removePhoto(r.key, "feed", u)}
-                  />
-                </View>
-              </View>
-              <PerBirdLine qty={num(r.values.feed_1_qty)} birds={birds} />
-              {a?.fieldHints.feed_1_qty ? <HintLine hint={a.fieldHints.feed_1_qty} /> : null}
-
-              {/* Between the two slots: the figures that decide whether the
-                  optional slot is needed at all. */}
               <FeedPlanTable
                 plan={r.lookup?.feed_plan ?? []}
                 stock={r.lookup?.farm_feed_stock ?? []}
@@ -1324,43 +1405,14 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
                 live={r.lookup?.live_birds}
               />
 
-              <Text style={styles.slotHead}>Optional Feed</Text>
-              {/* Same shape as the primary slot, so the eye reads both the same
-                  way. This slot carries no photograph of its own — the one on
-                  the primary slot evidences the day's feeding. */}
-              <View style={styles.pairRow}>
-                <View style={styles.pairCell}>
-                  <FormControl
-                    field={F_FEED_2}
-                    value={r.values.feed_2 ?? ""}
-                    values={r.values}
-                    onChange={setRowValue(r.key, "feed_2")}
-                  />
-                </View>
-                <View style={styles.pairCell}>
-                  <StockCell label="Stock-2 (kg)" value={balanceFor(r, "feed_2")} />
-                </View>
-              </View>
-              {a?.fieldHints.feed_2 ? <HintLine hint={a.fieldHints.feed_2} /> : null}
-              <View style={styles.pairRow}>
-                <View style={styles.pairCell}>
-                  <FormControl
-                    field={F_FEED_2_QTY}
-                    value={r.values.feed_2_qty ?? ""}
-                    onChange={setRowValue(r.key, "feed_2_qty")}
-                  />
-                </View>
-                <View style={styles.pairCell}>
-                  <PhotoStrip
-                    label="Photos (Feed 2)"
-                    uris={r.photos.feed_2}
-                    canAdd={canUpload}
-                    onAdd={() => addPhoto(r.key, "feed_2")}
-                    onRemove={(u) => removePhoto(r.key, "feed_2", u)}
-                  />
-                </View>
-              </View>
-              <PerBirdLine qty={num(r.values.feed_2_qty)} birds={birds} />
+              <FeedAnalysisCards
+                analysis={feedAnalysis(
+                  r.lookup,
+                  num(r.values.feed_1_qty) + num(r.values.feed_2_qty),
+                  num(r.values.avg_weight_gms)
+                )}
+                phase={r.lookup?.feed_phase?.phase_name}
+              />
 
               {feed ? <FeedBar feed={feed} /> : null}
 
@@ -1368,7 +1420,7 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
                 <ValidationSummary issues={a.issues} notes={a.notes} label={farmLabel(r)} />
               ) : null}
 
-              <SectionHead n={3} title="Geo Positioning" icon="map-marker-outline" required={needsFix(r)} />
+              <SectionHead n={3} title="Geo Positioning" icon="map-marker-outline" required={needsFix(r)} tone="info" />
               <LocationPanel
                 row={r}
                 needed={needsFix(r)}
@@ -1431,9 +1483,13 @@ function PhotoStrip({
   canAdd = true,
   onAdd,
   onRemove,
+  inline = false,
 }: {
   label: string;
   uris: string[];
+  /** Sits in a form row: a short label, and thumbnails scroll sideways inside
+   *  the cell instead of wrapping onto more lines. */
+  inline?: boolean;
   /** False when the user has no Upload right: thumbnails stay, the camera goes. */
   canAdd?: boolean;
   onAdd: () => void;
@@ -1453,36 +1509,63 @@ function PhotoStrip({
     }
   };
 
+  const thumbs = uris.map((uri) => (
+    <View key={uri} style={styles.stripItem}>
+      <Image source={{ uri }} style={styles.stripThumb} />
+      {isLocalCapture(uri) ? (
+        <Pressable onPress={() => onRemove(uri)} hitSlop={6} style={styles.stripRemove}>
+          <AppIcon name="close-circle" size={18} color={colors.danger} />
+        </Pressable>
+      ) : null}
+    </View>
+  ));
+  const noRole =
+    !canAdd && !uris.length ? <Text style={styles.stripCount}>Your role cannot attach photos</Text> : null;
+  const addTile =
+    full || !canAdd ? null : (
+      <Pressable
+        style={[styles.stripAdd, inline ? styles.stripAddInline : null]}
+        onPress={add}
+        disabled={busy}
+      >
+        <AppIcon name="camera-plus-outline" size={16} color={colors.tint} />
+        <Text style={styles.stripAddText}>{busy ? "Opening…" : "Add"}</Text>
+      </Pressable>
+    );
   return (
-    <View style={styles.strip}>
-      <Text style={styles.stripLabel}>
-        {label}
-        <Text style={styles.stripCount}>
-          {"  "}
-          {uris.length}/{MAX_PHOTOS_PER_KIND}
+    <View style={inline ? styles.stripInline : styles.strip}>
+      {label ? (
+        <Text style={styles.stripLabel} numberOfLines={1}>
+          {label}
+          <Text style={styles.stripCount}>
+            {"  "}
+            {uris.length}/{MAX_PHOTOS_PER_KIND}
+          </Text>
         </Text>
-      </Text>
-      <View style={styles.stripRow}>
-        {uris.map((uri) => (
-          <View key={uri} style={styles.stripItem}>
-            <Image source={{ uri }} style={styles.stripThumb} />
-            {isLocalCapture(uri) ? (
-              <Pressable onPress={() => onRemove(uri)} hitSlop={6} style={styles.stripRemove}>
-                <AppIcon name="close-circle" size={18} color={colors.danger} />
-              </Pressable>
-            ) : null}
-          </View>
-        ))}
-        {!canAdd && !uris.length ? (
-          <Text style={styles.stripCount}>Your role cannot attach photos</Text>
-        ) : null}
-        {full || !canAdd ? null : (
-          <Pressable style={styles.stripAdd} onPress={add} disabled={busy}>
-            <AppIcon name="camera-plus-outline" size={20} color={colors.tint} />
-            <Text style={styles.stripAddText}>{busy ? "Opening…" : "Add"}</Text>
-          </Pressable>
-        )}
-      </View>
+      ) : null}
+      {inline ? (
+        // Add stays put at the left of the cell; the pictures taken so far
+        // scroll beside it, so a new capture never pushes the button away.
+        <View style={styles.stripInlineRow}>
+          {addTile}
+          {noRole}
+          <ScrollView
+            horizontal
+            nestedScrollEnabled
+            showsHorizontalScrollIndicator={false}
+            style={styles.stripInlineScroll}
+            contentContainerStyle={styles.stripRowInline}
+          >
+            {thumbs}
+          </ScrollView>
+        </View>
+      ) : (
+        <View style={styles.stripRow}>
+          {thumbs}
+          {noRole}
+          {addTile}
+        </View>
+      )}
     </View>
   );
 }
@@ -1512,30 +1595,32 @@ function LockedField({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** Who this flock is — the facts the supervisor checks before typing anything. */
+/** Who this flock is — the facts the supervisor checks before typing anything.
+ *  Laid out as the reference card: a round farm badge and name, then each fact
+ *  as a small icon with its label over its value, three to a row, so a long shed
+ *  or breed name wraps instead of being cut to "Bree…". */
 function FlockPanel({ row, farmName }: { row: GridRow; farmName: string }) {
   const styles = useStyles();
   const { colors } = useTheme();
   const l = row.lookup!;
   return (
-    <View style={styles.panel}>
-      <View style={styles.panelHead}>
-        <AppIcon name="home-outline" size={18} color={colors.broiler} />
-        <Text style={styles.panelTitle}>{farmName || l.batch_name}</Text>
-      </View>
+    <View style={styles.flockCard}>
       <View style={styles.factGrid}>
+        {/* What decides today's entry first: age, phase, live birds. The
+            identifying details follow, the rarely-read ones last. */}
+        <Fact icon="calendar-clock" label="Age (Today)" value={`Day ${l.age_days}`} strong />
+        <Fact icon="chart-line" label="Phase" value={l.feed_phase?.phase_name || "—"} wrap />
+        <Fact icon="heart-outline" label="Live Birds" value={fmtInt(l.live_birds)} strong />
         <Fact icon="home-outline" label="Batch" value={l.batch_name} />
-        <Fact icon="account-group-outline" label="Opening Birds" value={fmtInt(l.opening_birds)} />
-        <Fact icon="warehouse" label="Shed No." value={l.shed_name || "—"} />
-        <Fact icon="calendar-clock" label="Age" value={`Day ${l.age_days}`} />
-        <Fact icon="dna" label="Breed" value={l.breed_name || "—"} />
-        <Fact icon="chart-line" label="Phase" value={l.feed_phase?.phase_name || "—"} />
-        <Fact icon="bird" label="Bird Type" value={l.bird_type || "—"} />
         <Fact
           icon="calendar-outline"
           label="Placement"
           value={l.start_date ? formatDate(l.start_date) : "—"}
         />
+        <Fact icon="account-group-outline" label="Opening Birds" value={fmtInt(l.opening_birds)} />
+        <Fact icon="dna" label="Breed" value={l.breed_name || "—"} wrap />
+        <Fact icon="bird" label="Bird Type" value={l.bird_type || "—"} />
+        <Fact icon="warehouse" label="Shed" value={l.shed_name || "—"} />
       </View>
     </View>
   );
@@ -1553,24 +1638,25 @@ function MortalityPanel({
     <View style={styles.panel}>
       <View style={styles.panelHead}>
         <AppIcon name="heart-pulse" size={18} color={colors.danger} />
-        <Text style={[styles.panelTitle, { color: colors.danger }]}>Mortality Summary</Text>
+        <Text style={[styles.panelTitle, { color: colors.danger, fontSize: 14 }]}>Mortality Summary</Text>
+        <Text style={styles.statLabel}>birds · % of opening</Text>
       </View>
       <View style={styles.statRow}>
         <Stat
           label="Total Mortality"
-          value={`${fmtInt(flock.mortality)} birds`}
+          value={fmtInt(flock.mortality)}
           pct={flock.mortalityPct}
           tone="bad"
         />
         <Stat
           label="Total Culls"
-          value={`${fmtInt(flock.culls)} birds`}
+          value={fmtInt(flock.culls)}
           pct={flock.cullsPct}
           tone="info"
         />
         <Stat
           label="Live Birds"
-          value={`${fmtInt(flock.live)} birds`}
+          value={fmtInt(flock.live)}
           pct={flock.livePct}
           tone="ok"
         />
@@ -1596,24 +1682,31 @@ function Stat({
       <Text style={styles.statLabel}>{label}</Text>
       <Text style={styles.statValue}>{value}</Text>
       <Text style={[styles.statPill, styles[`pill_${tone}`]]}>
-        {pct.toFixed(2)}% of Opening Birds
+        {pct.toFixed(2)}%
       </Text>
     </View>
   );
 }
 
-function Fact({ icon, label, value }: { icon: IconName; label: string; value: string }) {
+function Fact({ icon, label, value, strong, wrap }: { icon: IconName; label: string; value: string; strong?: boolean; wrap?: boolean }) {
   const styles = useStyles();
   const { colors } = useTheme();
   return (
     <View style={styles.fact}>
-      <AppIcon name={icon} size={14} color={colors.textMuted} />
-      <Text style={styles.factLabel} numberOfLines={1}>
-        {label} :
-      </Text>
-      <Text style={styles.factValue} numberOfLines={1}>
-        {value}
-      </Text>
+      <AppIcon name={icon} size={16} color={colors.broiler} />
+      <View style={styles.factText}>
+        <Text style={styles.factLabel} numberOfLines={1}>
+          {label}
+        </Text>
+        <Text
+          style={[styles.factValue, strong ? styles.factValueStrong : null]}
+          numberOfLines={wrap ? 2 : 1}
+          adjustsFontSizeToFit={!wrap}
+          minimumFontScale={0.75}
+        >
+          {value}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -1623,16 +1716,18 @@ function SectionHead({
   title,
   icon,
   required,
+  tone,
 }: {
   n: number;
   title: string;
   icon: IconName;
   required?: boolean;
+  tone?: "bad" | "ok" | "info";
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
   return (
-    <View style={styles.sectionHead}>
+    <View style={[styles.sectionHead, tone ? styles[`sectionTint_${tone}`] : null]}>
       <Text style={styles.sectionNum}>{n}</Text>
       <Text style={styles.sectionTitle}>
         {title.toUpperCase()}
@@ -1645,6 +1740,131 @@ function SectionHead({
 
 /** Feed store left on the farm after this row — the web grid's Stock column.
  *  Read-only: it is derived from the opening balance and the kgs entered. */
+/**
+ * The reference's Performance and Feed Analysis cards: FCR against the breed
+ * standard, and feed per bird against the standard's. All figures come from the
+ * breed curve and the feed already booked, so they move as feed is typed.
+ * FCR needs a weight; when it comes from the last weighing rather than today's
+ * the card says so, so an old weight is never passed off as fresh.
+ */
+function FeedAnalysisCards({
+  analysis: a,
+  phase,
+}: {
+  analysis: ReturnType<typeof feedAnalysis>;
+  phase?: string;
+}) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  if (!a) return null;
+  const two = (n: number | null) => (n == null ? "—" : n.toFixed(2));
+  const grams = (n: number | null) => (n == null ? "—" : `${n.toFixed(1)} g`);
+  const pct = (n: number | null) => (n == null ? "" : `${n > 0 ? "+" : ""}${n.toFixed(1)}%`);
+  const within = a.fcrPct != null && a.fcrPct <= 0;
+  const cell = (label: string, value: string, tone?: string, sub?: string) => (
+    <View style={styles.fsTile4} key={label}>
+      <Text style={styles.fsLabel} numberOfLines={1}>{label}</Text>
+      <Text style={[styles.fsValue, tone ? { color: tone } : null]} numberOfLines={1}>{value}</Text>
+      {sub ? <Text style={[styles.fsLabel, tone ? { color: tone } : null]} numberOfLines={1}>{sub}</Text> : null}
+    </View>
+  );
+  const varTone = a.varianceG == null ? undefined : a.varianceG <= 0 ? colors.success : colors.danger;
+  return (
+    <>
+      <View style={[styles.fsCard, { backgroundColor: "#EEE9FB" }]}>
+        <View style={styles.panelHead}>
+          <AppIcon name="chart-line" size={16} color="#5B3FA8" />
+          <Text style={[styles.panelTitle, { color: "#5B3FA8", fontSize: 14 }]}>
+            Performance (Upto Day {a.ageDays})
+          </Text>
+        </View>
+        <View style={styles.fsGrid}>
+          {cell("FCR Actual", two(a.fcrActual), "#5B3FA8")}
+          {cell("FCR Target", two(a.fcrTarget))}
+          {cell("Cum/Bird", a.actualG ? `${(a.actualG / 1000).toFixed(3)} kg` : "—")}
+          {cell("Std Cum", a.standardG != null ? `${(a.standardG / 1000).toFixed(3)} kg` : "—")}
+        </View>
+        {a.fcrPct != null ? (
+          <Text style={{ color: a.weightSource === "last" ? colors.warning : within ? colors.success : colors.danger, fontWeight: "700", fontSize: 12 }}>
+            {within ? "✓ FCR is within target" : "▲ FCR is above target"} ({pct(a.fcrPct)})
+            {a.weightSource === "last"
+              ? `  · weight of ${a.weightDate ? formatDate(a.weightDate) : "last weighing"}`
+              : ""}
+          </Text>
+        ) : (
+          <Text style={styles.fsLabel}>FCR needs a body weight — enter Avg. Weight.</Text>
+        )}
+      </View>
+      <View style={[styles.fsCard, { backgroundColor: colors.infoLight }]}>
+        <View style={styles.panelHead}>
+          <AppIcon name="sack" size={16} color={colors.info} />
+          <Text style={[styles.panelTitle, { color: colors.info, fontSize: 14 }]}>
+            Feed Analysis{phase ? ` (${phase})` : ""}
+          </Text>
+        </View>
+        <View style={styles.fsGrid}>
+          {cell("Actual/Bird", grams(a.actualG))}
+          {cell("Std/Bird", grams(a.standardG))}
+          {cell("Variance", a.varianceG == null ? "—" : `${a.varianceG > 0 ? "+" : ""}${a.varianceG.toFixed(1)} g`, varTone, pct(a.variancePct))}
+          {cell("FCR So Far", two(a.fcrActual))}
+        </View>
+      </View>
+    </>
+  );
+}
+
+/**
+ * The reference's "Feed Plan & Consumption" strip: what the flock was owed to
+ * begin with, what its losses gave back, what is owed now, and how much of that
+ * has been fed. Original is cap x opening birds; Revised is the server's
+ * mortality-adjusted requirement (less anything typed on this row); Remaining is
+ * the To Feed figure, never below nought. Hidden when the server sent no plan.
+ */
+function FeedPlanSummary({
+  plan, opening, sold, typed, lost, live,
+}: {
+  plan: FeedPlanRow[];
+  opening?: number;
+  /** Birds already sold: their unused allowance is given back too, so the
+   *  adjustment is no longer deaths alone and says so. */
+  sold?: number;
+  typed: Record<string, number>;
+  lost: number;
+  live?: number;
+}) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  if (!plan.length) return null;
+  const { total } = feedPlanLines(plan, typed, lost, live);
+  const original = opening != null
+    ? plan.reduce((a, p) => a + num(p.cap_per_bird_kg) * opening, 0)
+    : null;
+  const adj = original != null ? total.required - original : null;
+  const kg = (n: number | null) => (n == null ? "—" : `${n.toFixed(2)} kg`);
+  const tile = (label: string, value: string, tone?: string) => (
+    <View style={styles.fsTile} key={label}>
+      <Text style={styles.fsLabel} numberOfLines={1}>{label}</Text>
+      <Text style={[styles.fsValue, tone ? { color: tone } : null]} numberOfLines={1}>{value}</Text>
+    </View>
+  );
+  return (
+    <View style={styles.fsCard}>
+      <View style={styles.panelHead}>
+        <AppIcon name="target" size={16} color={colors.success} />
+        <Text style={[styles.panelTitle, { color: colors.success, fontSize: 14 }]}>Feed Plan & Consumption</Text>
+      </View>
+      <View style={styles.fsGrid}>
+        {tile("Original Req.", kg(original))}
+        {tile((sold ?? 0) > 0 ? "Mort/Sale Adj." : "Mort. Adj.", kg(adj), adj != null && adj < 0 ? colors.danger : undefined)}
+        {tile("Revised Req.", kg(total.required), colors.success)}
+        {tile("Consumed", kg(total.fed))}
+        {tile("Farm Stock", kg(total.balance), total.balance < 0 ? colors.danger : undefined)}
+        {tile("Remaining", kg(total.toFeed), colors.info)}
+      </View>
+    </View>
+  );
+}
+
 /**
  * What each feed still needs, what has reached the farm, and what is left.
  *
@@ -1756,7 +1976,12 @@ function FeedPlanTable({
   );
 }
 
-function StockCell({ label, value }: { label: string; value: number | null }) {
+function StockCell({ label, value, state = "idle", onRetry }: {
+  label: string;
+  value: number | null;
+  state?: "failed" | "loading" | "idle";
+  onRetry?: () => void;
+}) {
   const styles = useStyles();
   // Three states, not two: short is a warning, in-hand is a reassurance, and
   // not yet known is neither. Colouring only the bad one left "you have feed"
@@ -1765,16 +1990,23 @@ function StockCell({ label, value }: { label: string; value: number | null }) {
   const inHand = value != null && value > 0;
   return (
     <View style={styles.stockCell}>
-      <Text style={styles.stockLabel}>{label}</Text>
+      <Text style={styles.stockLabel} numberOfLines={1}>{label}</Text>
+      {value == null && state === "failed" ? (
+        <Pressable onPress={onRetry} style={[styles.stockBox, styles.stockBoxShort]}>
+          <Text numberOfLines={1} style={[styles.stockValue, styles.stockValueShort]}>Retry</Text>
+        </Pressable>
+      ) : (
       <View style={[styles.stockBox,
                     short ? styles.stockBoxShort : null,
                     inHand ? styles.stockBoxOk : null]}>
-        <Text style={[styles.stockValue,
+        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
+              style={[styles.stockValue,
                       short ? styles.stockValueShort : null,
                       inHand ? styles.stockValueOk : null]}>
-          {value == null ? "Auto" : value.toFixed(1)}
+          {value == null ? (state === "loading" ? "…" : "Auto") : value.toFixed(1)}
         </Text>
       </View>
+      )}
     </View>
   );
 }
@@ -2073,7 +2305,9 @@ const useStyles = makeStyles((colors) => ({
     alignItems: "center",
     marginBottom: spacing.sm,
   },
-  rowTitle: { ...type.h3, color: colors.text, flexShrink: 1 },
+  rowTitleBox: { flex: 1, minWidth: 0, marginRight: spacing.sm },
+  rowTitle: { ...type.h3, color: colors.text },
+  rowDate: { ...type.caption, color: colors.textMuted },
   remove: { ...type.label, color: colors.danger },
 
   panel: {
@@ -2085,10 +2319,44 @@ const useStyles = makeStyles((colors) => ({
   },
   panelHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   panelTitle: { ...type.title, color: colors.broiler },
-  factGrid: { flexDirection: "row", flexWrap: "wrap", rowGap: spacing.xs },
-  fact: { flexDirection: "row", alignItems: "center", gap: spacing.xs, width: "50%", paddingRight: spacing.sm },
-  factLabel: { ...type.caption, color: colors.textMuted, flexShrink: 1 },
-  factValue: { ...type.caption, color: colors.text, fontWeight: "700", flexShrink: 1 },
+  flockCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    marginBottom: spacing.sm,
+    gap: spacing.sm,
+  },
+  flockHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  flockBadge: {
+    width: 34, height: 34, borderRadius: 17, backgroundColor: colors.broiler,
+    alignItems: "center", justifyContent: "center",
+  },
+  flockHeadText: { flex: 1, minWidth: 0 },
+  flockName: { ...type.h3, color: colors.text },
+  flockSub: { ...type.caption, color: colors.textMuted },
+  factGrid: { flexDirection: "row", flexWrap: "wrap", rowGap: spacing.sm },
+  fact: { flexDirection: "row", alignItems: "flex-start", gap: spacing.xs, width: "33.33%", paddingRight: spacing.xs },
+  factText: { flex: 1, minWidth: 0 },
+  factLabel: { ...type.caption, color: colors.textMuted },
+  factValue: { ...type.caption, color: colors.text, fontWeight: "700" },
+  factValueStrong: { ...type.body, fontWeight: "800", color: colors.broiler },
+
+  fsCard: {
+    backgroundColor: colors.successLight,
+    borderRadius: radius.md,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    marginBottom: spacing.sm,
+    gap: spacing.xs,
+  },
+  fsGrid: { flexDirection: "row", flexWrap: "wrap", rowGap: spacing.xs },
+  fsTile4: { width: "25%", paddingRight: spacing.xs },
+  fsTile: { width: "33.33%", paddingRight: spacing.xs },
+  fsLabel: { ...type.caption, color: colors.textMuted },
+  fsValue: { ...type.label, color: colors.text, fontWeight: "700" },
 
   statRow: { flexDirection: "row", gap: spacing.sm },
   stat: { flex: 1, gap: 2 },
@@ -2153,7 +2421,13 @@ const useStyles = makeStyles((colors) => ({
     alignItems: "center",
     gap: spacing.sm,
     marginBottom: spacing.sm,
+    borderRadius: radius.sm,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
   },
+  sectionTint_bad: { backgroundColor: colors.dangerLight },
+  sectionTint_ok: { backgroundColor: colors.successLight },
+  sectionTint_info: { backgroundColor: colors.infoLight },
   sectionNum: {
     ...type.caption,
     color: colors.onDark,
@@ -2168,14 +2442,27 @@ const useStyles = makeStyles((colors) => ({
   sectionTitle: { ...type.label, color: colors.text, letterSpacing: 0.5, flex: 1 },
   slotHead: { ...type.caption, color: colors.broiler, marginBottom: spacing.xs },
 
-  strip: { marginBottom: spacing.lg },
-  stripLabel: { ...type.label, color: colors.text, marginBottom: spacing.xs },
+  slotRow: { flexDirection: "row", gap: spacing.sm },
+  photoCellLabel: { ...type.label, color: colors.text, marginBottom: spacing.xs },
+  photoCellBody: { minHeight: 50, justifyContent: "center", marginBottom: spacing.lg },
+  slotCol: { flex: 1, minWidth: 0 },
+  photoRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginTop: spacing.xs, marginBottom: spacing.sm },
+  photoRowLabel: { ...type.label, color: colors.text, width: 84 },
+  photoRowBody: { flex: 1, minWidth: 0 },
+  photoPair: { flexDirection: "row", gap: spacing.md },
+  photoCol: { flex: 1, minWidth: 0 },
+  strip: { marginBottom: spacing.sm },
+  stripInline: { flex: 1, minWidth: 0 },
+  stripInlineRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  stripInlineScroll: { flex: 1 },
+  stripRowInline: { flexDirection: "row", gap: spacing.sm, alignItems: "center", paddingRight: spacing.sm },
+  stripLabel: { ...type.label, color: colors.text, marginBottom: 2 },
   stripCount: { ...type.caption, color: colors.textMuted },
   stripRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   stripItem: { position: "relative" },
   stripThumb: {
-    width: 64,
-    height: 64,
+    width: 48,
+    height: 48,
     borderRadius: radius.md,
     backgroundColor: colors.surfaceAlt,
   },
@@ -2187,8 +2474,8 @@ const useStyles = makeStyles((colors) => ({
     borderRadius: radius.pill,
   },
   stripAdd: {
-    width: 64,
-    height: 64,
+    width: 48,
+    height: 48,
     borderWidth: 1,
     borderStyle: "dashed",
     borderColor: colors.borderStrong,
@@ -2198,6 +2485,9 @@ const useStyles = makeStyles((colors) => ({
     justifyContent: "center",
     gap: 2,
   },
+  optLink: { flexDirection: "row", alignItems: "center", gap: spacing.xs, paddingVertical: spacing.sm },
+  optLinkText: { ...type.label, color: colors.tint },
+  stripAddInline: { width: 84, height: 40, flexDirection: "row", gap: spacing.xs },
   stripAddText: { ...type.caption, fontSize: 10, color: colors.tint },
 
   locked: { marginBottom: spacing.lg },
@@ -2228,7 +2518,7 @@ const useStyles = makeStyles((colors) => ({
   },
   stockBoxShort: { borderColor: colors.danger, backgroundColor: colors.dangerLight },
   stockBoxOk: { borderColor: colors.success, backgroundColor: colors.successLight },
-  stockValue: { ...type.body, color: colors.textMuted },
+  stockValue: { ...type.body, color: colors.textMuted, textAlignVertical: "center" },
   stockValueShort: { color: colors.danger, fontWeight: "700" },
   stockValueOk: { color: colors.success, fontWeight: "700" },
   perBird: { ...type.caption, color: colors.textMuted, marginTop: -spacing.sm, marginBottom: spacing.md },
