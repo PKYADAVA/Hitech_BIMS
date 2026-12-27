@@ -24,7 +24,7 @@ import {
   chicksPurchaseCard, generalPurchaseCard, supplierCard, supplierNoteCard, supplierPaymentCard,
 } from "./purchaseCards";
 import { customerCard, customerNoteCard, salesInvoiceCard, salesReceiptCard } from "./salesCards";
-import { dailyEntryCard } from "./dailyEntryCard";
+import { dailyEntryCard, dailyEntryGroupSubtitle, dailyEntryGroupTitle } from "./dailyEntryCard";
 import { medicineCard } from "./medicineCard";
 import { farmCaptureCard } from "./farmCaptureCard";
 import { setupRequestCard } from "./setupRequestCard";
@@ -231,16 +231,8 @@ const broilerResources: ResourceConfig[] = [
     // same key the web list groups on, so both read the same way.
     group: {
       key: (r) => (r.batch ? `batch-${r.batch}` : `farm-${r.farm}`),
-      title: (r) =>
-        joinParts([pick(r, ["farm_label"]), pick(r, ["batch_label"], "No Active Batch")]) ||
-        `Entry #${r.id}`,
-      subtitle: (rows) => {
-        const last = rows[rows.length - 1];
-        const days = `${rows.length} ${rows.length === 1 ? "day" : "days"}`;
-        const mortality = rows.reduce((t, r) => t + (Number(r.mortality) || 0), 0);
-        return joinParts([days, `to ${formatDate(last.date)}`,
-          mortality ? `${mortality} mort` : ""]);
-      },
+      title: dailyEntryGroupTitle,
+      subtitle: dailyEntryGroupSubtitle,
     },
     filterOptionsPath: "/broiler/daily-entry-filters",
     placeFilters: FARM_ENTRY_FILTERS,
