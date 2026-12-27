@@ -358,7 +358,7 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
         if (!batch && (base.batches?.length ?? 0) > 1) {
           setRows((cur) =>
             cur.map((r) =>
-              r.key === key
+              r.key === key && r.values.farm === farm
                 ? { ...r, lookup: base, date: target <= todayISO() ? target : "" }
                 : r
             )
@@ -383,7 +383,7 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
         const open = lookup.batches ?? [];
         setRows((cur) =>
           cur.map((r) =>
-            r.key === key
+            r.key === key && r.values.farm === farm
               ? {
                   ...r,
                   lookup,
@@ -497,7 +497,16 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
 
   const setRowValue = (key: string, name: string) => (val: string) => {
     setRows((cur) =>
-      cur.map((r) => (r.key === key ? { ...r, values: { ...r.values, [name]: val } } : r))
+      cur.map((r) =>
+        r.key !== key
+          ? r
+          : name === "farm"
+            // A new farm owns none of the old farm's flock: drop its lookup,
+            // date and batch now, or the previous farm's birds, shed and feed
+            // stay on screen under the new name until the answer arrives.
+            ? { ...r, lookup: null, date: "", values: { ...r.values, farm: val, batch: "" } }
+            : { ...r, values: { ...r.values, [name]: val } }
+      )
     );
     if (name === "farm") {
       loadLookup(key, val);
