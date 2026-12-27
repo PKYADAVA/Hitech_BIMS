@@ -24,9 +24,13 @@ class ServerRuleTests(SimpleTestCase):
         for c in VECTORS:
             i = c["in"]
             r = fr.row_position(i["required"], i["fed"], i["balance"], i["future"], i["live"],
-                                i.get("lost", 0), i.get("typed", 0), i.get("sibling", 0))
+                                i.get("lost", 0), i.get("typed", 0), i.get("sibling", 0),
+                                i.get("carry", 0))
             self.assertAlmostEqual(float(r["to_feed"]), c["out"]["to_feed"], places=2, msg=c["name"])
             self.assertAlmostEqual(float(r["dispatch"]), c["out"]["dispatch"], places=2, msg=c["name"])
+            for key in ("carry_out", "extra"):
+                if key in c["out"]:
+                    self.assertAlmostEqual(float(r[key]), c["out"][key], places=2, msg=c["name"] + " " + key)
 
     def test_shares_across_batches_sum_to_the_farm_dispatch(self):
         a = fr.row_position(990.4, 0, 600, 0.1, 100, sibling_to_feed=400)
@@ -43,11 +47,14 @@ class WebPanelRuleTests(SimpleTestCase):
         m = re.search(r"// FEED-ROW-RULE-BEGIN(.*?)// FEED-ROW-RULE-END", src, re.S)
         self.assertIsNotNone(m, "rule markers missing from _feed_plan_panel.html")
         script = m.group(1) + "\nconst cases = " + json.dumps(VECTORS) + """;
-console.log(JSON.stringify(cases.map(c => { const r = feedRowPosition(c.in); return [r.toFeed, r.dispatch]; })));
+console.log(JSON.stringify(cases.map(c => { const r = feedRowPosition(c.in); return [r.toFeed, r.dispatch, r.carryOut, r.extra]; })));
 """
         out = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
         got = json.loads(out.stdout)
-        for c, (to_feed, dispatch) in zip(VECTORS, got):
+        for c, (to_feed, dispatch, carry_out, extra) in zip(VECTORS, got):
             self.assertAlmostEqual(to_feed, c["out"]["to_feed"], places=2, msg=c["name"])
             self.assertAlmostEqual(dispatch, c["out"]["dispatch"], places=2, msg=c["name"])
+            if "carry_out" in c["out"]:
+                self.assertAlmostEqual(carry_out, c["out"]["carry_out"], places=2, msg=c["name"])
+                self.assertAlmostEqual(extra, c["out"]["extra"], places=2, msg=c["name"])

@@ -1896,6 +1896,33 @@ function FeedPlanSummary({
 }
 
 /**
+ * One thin bar per feed: green is what has been consumed within the
+ * requirement, red what was fed past it (or taken off this feed because an
+ * earlier one was over-fed), blue what is still to feed, amber stock beyond need.
+ * The segments add up to the larger of Required and Sent, so the bar is to scale.
+ */
+function FeedPlanBar({ line }: { line: { required: number; fed: number; toFeed: number;
+                                      extra: number; carryIn: number } }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const within = Math.max(0, Math.min(line.fed, line.required));
+  const over = Math.max(0, line.fed - line.required) + Math.max(0, line.carryIn);
+  const segs = [
+    { v: within, c: colors.success },
+    { v: over, c: colors.danger },
+    { v: Math.max(0, line.toFeed), c: colors.info },
+    { v: Math.max(0, line.extra), c: colors.warning },
+  ].filter((x) => x.v > 0.005);
+  return (
+    <View style={styles.fpBar}>
+      {segs.length ? segs.map((x, i) => (
+        <View key={i} style={{ flex: x.v, backgroundColor: x.c }} />
+      )) : <View style={{ flex: 1 }} />}
+    </View>
+  );
+}
+
+/**
  * What each feed still needs, what has reached the farm, and what is left.
  *
  * A table rather than the run of sentences it started as: five numbers about
@@ -1928,12 +1955,13 @@ function FeedPlanTable({
 
   // `signed` colours a figure by which side of zero it falls, the same way the
   // Stock box does — the balance columns are the ones read for that.
-  const Cell = ({ v, bad, mark, signed }: {
-    v: number; bad?: boolean; mark?: boolean; signed?: boolean;
+  const Cell = ({ v, bad, mark, signed, warn }: {
+    v: number; bad?: boolean; mark?: boolean; signed?: boolean; warn?: boolean;
   }) => (
     <Text
       style={[styles.fpNum,
               bad && styles.fpBad,
+              warn && !bad && styles.fpWarn,
               signed && !bad && v > 0 && styles.fpOk]}
       numberOfLines={1}
     >
@@ -1944,23 +1972,30 @@ function FeedPlanTable({
 
   return (
     <View style={styles.fpWrap}>
-      <View style={styles.fpRow}>
-        <Text style={[styles.fpHead, styles.fpName]} numberOfLines={1}>Feed</Text>
-        {(["Req", "Sent", "Fed", "Bal", "To feed"] as const).map((h) => (
-          <Text key={h} style={[styles.fpHead, styles.fpNum]} numberOfLines={1}>
-            {h}
-            {h === "To feed" ? null : <Text style={styles.fpUnit}> kg</Text>}
-          </Text>
+      <View style={[styles.fpRow, styles.fpHeadRow]}>
+        <Text style={[styles.fpHead, styles.fpName]} numberOfLines={1}>Feed (kg)</Text>
+        {(["Req", "Sent", "Consumed", "Extra", "Remaining"] as const).map((h) => (
+          <Text key={h} style={[styles.fpHead, styles.fpNum, styles.fpHeadCell]} numberOfLines={1}>{h}</Text>
         ))}
       </View>
       {rows.map((r) => (
-        <View key={r.item} style={styles.fpRow}>
-          <Text style={[styles.fpCell, styles.fpName]} numberOfLines={1}>{r.name}</Text>
-          <Cell v={r.required} />
-          <Cell v={r.sent} mark={r.flagOn === "sent"} />
-          <Cell v={r.fed} />
-          <Cell v={r.balance} bad={r.balance < 0} signed mark={r.flagOn === "balance"} />
-          <Cell v={r.toFeed} mark={r.flagOn === "remaining"} />
+        <View key={r.item}>
+          <View style={styles.fpRow}>
+            <Text style={[styles.fpCell, styles.fpName]} numberOfLines={1}>{r.name}</Text>
+            <Cell v={r.required} />
+            <Cell v={r.sent} mark={r.flagOn === "sent"} />
+            <Cell v={r.fed} bad={r.remaining < 0} />
+            <Cell v={r.extra} warn={r.extra > 0} />
+            <Cell v={r.toFeed} mark={r.flagOn === "remaining"} />
+          </View>
+          <FeedPlanBar line={r} />
+          {r.balance !== 0 || r.carryIn > 0 ? (
+            <Text style={[styles.fpSub, r.balance < 0 && styles.fpBad]} numberOfLines={1}>
+              {r.balance !== 0 ? `In store ${r.balance.toFixed(1)}` : ""}
+              {r.balance !== 0 && r.carryIn > 0 ? "  ·  " : ""}
+              {r.carryIn > 0 ? `${r.carryIn.toFixed(1)} over-fed earlier, taken off` : ""}
+            </Text>
+          ) : null}
         </View>
       ))}
       {rows.length > 1 ? (
@@ -1977,23 +2012,29 @@ function FeedPlanTable({
           <Text style={[styles.fpNum, styles.fpTotal]} numberOfLines={1}>
             {sum.fed.toFixed(1)}
           </Text>
-          <Text style={[styles.fpNum, styles.fpTotal,
-                        sum.balance < 0 && styles.fpBad,
-                        sum.balance > 0 && styles.fpOk]}
+          <Text style={[styles.fpNum, styles.fpTotal, sum.extra > 0 && styles.fpWarn]}
                 numberOfLines={1}>
-            {sum.balance.toFixed(1)}
+            {sum.extra.toFixed(1)}
           </Text>
           <Text style={[styles.fpNum, styles.fpTotal]} numberOfLines={1}>
             {sum.toFeed.toFixed(1)}
           </Text>
         </View>
       ) : null}
+      <View style={styles.fpKey}>
+        {([["Consumed", colors.success], ["Remaining", colors.info],
+           ["Extra", colors.warning], ["Over-fed", colors.danger]] as const).map(([t, c]) => (
+          <Text key={t} style={styles.fpKeyText}>
+            <Text style={{ color: c }}>{"\u25A0 "}</Text>{t}
+          </Text>
+        ))}
+      </View>
       <Text style={styles.fpStock}>
         Suggested dispatch (not an issue): {sum.dispatch.toFixed(1)} kg
       </Text>
-      {rows.some((r) => r.flag) ? (
+      {rows.some((r) => r.flag && !r.flag.endsWith("spare")) ? (
         <Text style={styles.fpLegend} numberOfLines={2}>
-          {rows.filter((r) => r.flag).map((r) => `* ${r.name}: ${r.flag}`).join("   ")}
+          {rows.filter((r) => r.flag && !r.flag.endsWith("spare")).map((r) => `* ${r.name}: ${r.flag}`).join("   ")}
         </Text>
       ) : null}
       {stock.length ? (
@@ -2419,17 +2460,35 @@ const useStyles = makeStyles((colors) => ({
   // No fixed heights anywhere: a row is as tall as its text, which is what
   // lets the type size change without the layout having to be retuned.
   fpRow: { flexDirection: "row", alignItems: "center", paddingVertical: 2 },
+  // Title case, not capitals: "CONSUMED" and "REMAINING" in capitals were wider
+  // than their columns and ran into the heading beside them.
   fpHead: {
-    ...type.caption, fontSize: 9, color: colors.textMuted, fontWeight: "700",
-    textTransform: "uppercase", letterSpacing: 0,
+    ...type.caption, fontSize: 8, color: colors.text, fontWeight: "800",
+    letterSpacing: 0,
   },
+  // A tinted band with a firm rule under it, so the headings read as headings
+  // and not as another row of figures.
+  fpHeadCell: { textAlign: "center", borderLeftWidth: 1, borderLeftColor: colors.textFaint, paddingLeft: 1, paddingRight: 1, minWidth: 50 },
+  fpHeadRow: {
+    backgroundColor: colors.surfaceAlt, borderRadius: 4, paddingVertical: 4,
+    paddingHorizontal: 2, marginBottom: 3,
+    borderBottomWidth: 2, borderBottomColor: colors.textFaint,
+  },
+  fpBar: {
+    flexDirection: "row", height: 5, borderRadius: 3, overflow: "hidden",
+    backgroundColor: colors.border, marginTop: 1, marginBottom: 2,
+  },
+  fpKeyText: { ...type.caption, fontSize: 9, color: colors.textMuted },
+  fpKey: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 3 },
+  fpSub: { ...type.caption, fontSize: 8, color: colors.textFaint, paddingBottom: 2 },
+  fpWarn: { color: colors.warning, fontWeight: "700" },
   fpCell: { ...type.caption, fontSize: 10, color: colors.text },
   // The columns size themselves: the figures share the width evenly but never
   // squash below what "3426.0*" needs, and the name takes whatever is left and
   // gives it back first when the screen is narrow. Same rule on every row, so
   // they stay in line whatever each one happens to contain.
-  fpName: { flex: 2, minWidth: 58, flexShrink: 1, paddingRight: 2 },
-  fpNum: { flex: 1, minWidth: 40, textAlign: "right", ...type.caption,
+  fpName: { flex: 1.25, minWidth: 50, flexShrink: 1, paddingRight: 2 },
+  fpNum: { flex: 1, minWidth: 46, textAlign: "center", ...type.caption,
            fontSize: 10, color: colors.text, paddingLeft: 2 },
   fpBad: { color: colors.danger, fontWeight: "700" },
   fpOk: { color: colors.success, fontWeight: "700" },

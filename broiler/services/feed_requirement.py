@@ -113,7 +113,7 @@ def future_curve(cap, from_age, to_age, daily_std, last_age, up_to_age):
 
 
 def row_position(required, fed, balance, future_per_bird, live, lost=0, typed=0,
-                 sibling_to_feed=0):
+                 sibling_to_feed=0, carry_in=0):
     """One feed line's To Feed and Suggested Dispatch — the single rule.
 
     ``required``/``fed``/``balance`` are the saved figures; ``lost`` birds booked
@@ -129,13 +129,20 @@ def row_position(required, fed, balance, future_per_bird, live, lost=0, typed=0,
       pro rata to its To Feed, so sibling batches never each subtract the same
       stock. With no siblings this is simply max(0, To Feed - Balance).
 
+    * ``carry_in`` is what the earlier feeds of the programme were fed past
+      their own requirement (Pre Starter, then Starter, then Finisher). That
+      over-feeding is the flock's feed already eaten, so it comes off this
+      feed's requirement; ``carry_out`` hands on whatever is still unabsorbed.
+    * ``extra`` is the stock at the farm beyond what the farm still needs of
+      this feed: max(0, balance - farm To Feed).
+
     The server uses this function for saved rows; the web panel and the phone
     carry a line-for-line copy, checked against the same test vectors
     (mobile/src/domain/feedSummaryVectors.json).
     """
     required, fed, balance = _dec(required), _dec(fed), _dec(balance)
     live_after = _dec(live) - _dec(lost)
-    required_after = required - _dec(lost) * _dec(future_per_bird)
+    required_after = required - _dec(lost) * _dec(future_per_bird) - _dec(carry_in)
     fed_after = fed + _dec(typed)
     balance_after = balance - _dec(typed)
     to_feed_kg = max(ZERO, required_after - fed_after) if live_after > 0 else ZERO
@@ -144,7 +151,9 @@ def row_position(required, fed, balance, future_per_bird, live, lost=0, typed=0,
     share = farm_dispatch * to_feed_kg / farm_to_feed if farm_to_feed > 0 else ZERO
     return {"to_feed": to_feed_kg, "dispatch": share, "farm_dispatch": farm_dispatch,
             "farm_to_feed": farm_to_feed, "required": required_after,
-            "fed": fed_after, "balance": balance_after}
+            "fed": fed_after, "balance": balance_after,
+            "carry_out": max(ZERO, fed_after - required_after),
+            "extra": max(ZERO, balance_after - farm_to_feed)}
 
 
 def mortality_adjustment(lines, departures, daily_std, last_age):

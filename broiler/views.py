@@ -3646,8 +3646,9 @@ def _sibling_to_feed(batch, farm_id, entry_date):
             continue
         std = ({a: _num(v) for a, v in BreedStandard.objects.filter(breed_id=sib.breed_id)
                 .values_list("age", "feed_intake")} if sib.breed_id else {})
+        sib_lines = phase_lines_for(sib, entry_date)
         required, _l, _u = fr.required_by_item(
-            phase_lines_for(sib, entry_date), counts["placed"],
+            sib_lines, counts["placed"],
             _departures_by_age(sib, entry_date, sib_placed_on), std, max(std) if std else None)
         fed = {}
         # Through the entry date, like the store: the sister's feed saved today has
@@ -3656,8 +3657,17 @@ def _sibling_to_feed(batch, farm_id, entry_date):
             for iid, q in ((e.feed_1_id, e.feed_1_qty), (e.feed_2_id, e.feed_2_qty)):
                 if iid:
                     fed[iid] = fed.get(iid, Decimal("0")) + _num(q)
-        for iid, req in required.items():
-            out[iid] = out.get(iid, Decimal("0")) + fr.to_feed(req, fed.get(iid, Decimal("0")))
+        # Programme order: a feed fed past its own requirement is feed the
+        # flock already ate, so it comes off the next feed's requirement.
+        first_age = {}
+        for ln in sib_lines:
+            first_age[ln["item"]] = min(first_age.get(ln["item"], 10**6), ln["from_age"] if ln["from_age"] is not None else 10**6)
+        carry = Decimal("0")
+        for iid in sorted(required, key=lambda i: (first_age.get(i, 10**6), i)):
+            adj = required[iid] - carry
+            f = fed.get(iid, Decimal("0"))
+            out[iid] = out.get(iid, Decimal("0")) + fr.to_feed(adj, f)
+            carry = max(Decimal("0"), f - adj)
     return out
 
 
@@ -3915,7 +3925,12 @@ def daily_entry_lookup_payload(farm_id, date_str=None, batch_id=None):
         tot = {"required": Decimal("0"), "fed": Decimal("0"), "balance": Decimal("0"),
                "sent": Decimal("0"), "to_feed": Decimal("0"), "dispatch": Decimal("0")}
 
-        for item_id, info in wanted.items():
+        carry = Decimal("0")
+        tot["extra"] = Decimal("0")
+        for item_id, info in sorted(
+                wanted.items(),
+                key=lambda kv: (kv[1].get("from_age") if kv[1].get("from_age") is not None else 10**6,
+                                kv[0])):
             cap_per_bird = Decimal(str(info.get("max") or 0))
             required_raw = required_map.get(item_id)
             if required_raw is None:       # no phase line (cannot happen) — old rule
@@ -3931,13 +3946,18 @@ def daily_entry_lookup_payload(farm_id, date_str=None, batch_id=None):
             # between the active batches in proportion to what each still needs.
             pos = fr.row_position(required_raw, fed_raw, balance_raw,
                                   future_today.get(item_id, Decimal("0")), live,
-                                  sibling_to_feed=sibling_need.get(item_id, Decimal("0")))
+                                  sibling_to_feed=sibling_need.get(item_id, Decimal("0")),
+                                  carry_in=carry)
             to_feed_raw, dispatch_raw = pos["to_feed"], pos["dispatch"]
+            carry_in_raw, carry = carry, pos["carry_out"]
+            tot["extra"] += pos["extra"]
             tot["required"] += required_raw; tot["fed"] += fed_raw
             tot["balance"] += balance_raw; tot["sent"] += sent_raw
             tot["to_feed"] += to_feed_raw; tot["dispatch"] += dispatch_raw
             feed_plan.append({
                 "to_feed_kg": str(to_feed_raw.quantize(Decimal("0.01"))),
+                "extra_kg": str(pos["extra"].quantize(Decimal("0.01"))),
+                "carry_in_kg": str(carry_in_raw.quantize(Decimal("0.01"))),
                 "suggested_dispatch_kg": str(dispatch_raw.quantize(Decimal("0.01"))),
                 "future_per_bird_kg": str(future_today.get(item_id, Decimal("0")).quantize(Decimal("0.0001"))),
                 "requirement_unresolved": item_id in unresolved,
