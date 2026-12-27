@@ -309,6 +309,23 @@ class DailyEntryLookupTests(APITestCase):
                     "consumed_total_kg", "consumed_per_bird_actual_g", "live_birds"):
             self.assertIn(key, data)
 
+    def test_light_lookup_gives_only_the_batch_list_and_the_day_due(self):
+        """The phone's first, quick read: batches and the next day, none of the
+        heavy feed plan / standards / bird-count work, and the same day due as
+        the full read."""
+        light = self.client.get(
+            "/api/v1/broiler/daily-entry-lookup", {"farm": self.farm.id, "light": 1})
+        full = self.client.get(
+            "/api/v1/broiler/daily-entry-lookup", {"farm": self.farm.id})
+        self.assertEqual(light.status_code, 200, light.content)
+        data = light.json()["data"]
+        self.assertEqual(data["next_date"], full.json()["data"]["next_date"])
+        self.assertEqual([b["id"] for b in data["batches"]], [self.batch.id])
+        self.assertIn("gps_notice", data)
+        self.assertIn("gps_distance", data)
+        for heavy in ("feed_plan", "farm_feed_stock", "bs_curve", "live_birds"):
+            self.assertNotIn(heavy, data)
+
     def test_lookup_matches_the_web_form_payload(self):
         """The endpoint must not drift from what the web form renders."""
         from broiler.views import daily_entry_lookup_payload

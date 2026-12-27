@@ -345,7 +345,7 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
         return;
       }
       try {
-        const base = await dailyEntryLookup(farm, undefined, batch);
+        const base = await dailyEntryLookup(farm, undefined, batch, true);
         // Earlier rows on the same farm each push this one a day further on.
         const earlier = rowsRef.current.filter(
           (r) => r.key !== key && r.values.farm === farm

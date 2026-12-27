@@ -214,13 +214,19 @@ export const dailyEntryLookup = async (
   /** Which flock, when the farm is running more than one. Left out, the server
    *  answers for the batch it picks itself — and the age, phase and standards
    *  that come back would then describe the other flock. */
-  batchId?: string
+  batchId?: string,
+  /** Ask only for the open batches and the day due — a quick first read. The
+   *  answer lacks the feed plan, standards and bird counts, so use it for
+   *  nothing but the batch list and the date. An older server ignores this and
+   *  sends the whole payload, which is still fine. */
+  light?: boolean
 ): Promise<DailyEntryLookup> =>
   (await http.get<Envelope<DailyEntryLookup>>("/broiler/daily-entry-lookup", {
     params: {
       farm: farmId,
       ...(date ? { date } : {}),
       ...(batchId ? { batch: batchId } : {}),
+      ...(light ? { light: 1 } : {}),
     },
   })).data.data;
 
