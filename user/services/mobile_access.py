@@ -469,7 +469,7 @@ def web_screen_rows():
 
     ``module`` is the phone module whose hub shows it. A page the registry does not know, or one whose
     module has no home on the phone, is left out rather than shown unplaced."""
-    from user.access import iter_tabs
+    from user.access import iter_tabs, section_title
 
     wanted = WEB_SCREEN_URLS
     rows = []
@@ -479,7 +479,11 @@ def web_screen_rows():
         module = NAV_MODULE.get(WEB_HOME_NAV.get(nav, nav))
         if module is None:
             continue
-        rows.append({"tab": code, "url_name": wanted[code], "title": label, "section": section,
+        # The title people read, as the app's own menu and the permission screens use it: the phone
+        # drops a page its own tile already covers only when the section names match, so a stored
+        # label ("Utilities") against the phone's "Tools & Utilities" listed the page a second time.
+        rows.append({"tab": code, "url_name": wanted[code], "title": label,
+                     "section": section_title(nav, section),
                      "module": module, "icon": _web_screen_icon(label)})
     return rows
 

@@ -53,6 +53,14 @@ class WebScreenListTests(TestCase):
                 self.assertIn(row["module"], ALL_KEYS)
                 self.assertTrue(row["title"] and row["section"] and row["icon"])
 
+    def test_a_page_is_filed_under_the_section_name_people_read(self):
+        """Visit Analytics is a web page here and a tile of the app's own "Tools & Utilities" section.
+        The app skips a page only when the section names match, so the server must not send the
+        registry's stored "Utilities" or the page shows up twice."""
+        rows = {r["tab"]: r for r in web_screen_rows()}
+        self.assertEqual(rows["visit_analytics"]["section"], "Tools & Utilities")
+        self.assertNotIn("Utilities", {r["section"] for r in rows.values()})
+
     def test_alerts_pages_sit_under_users(self):
         for row in web_screen_rows():
             if row["tab"] in ("alert_rule_list", "send_notification", "alert_catalog"):
