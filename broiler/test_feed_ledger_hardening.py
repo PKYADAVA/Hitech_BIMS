@@ -306,7 +306,11 @@ class SiblingBatchTests(Hard, TestCase):
         self.stock(600)
         self.entry(1, feed_1=self.pre, feed_1_qty=100)
         r, _ = self.row()
-        self.assertEqual((r["sent_kg"], r["fed_kg"], r["balance_kg"]), ("600.00", "100.00", "500.00"))
+        # Two flocks are open and the 600 kg was booked to no batch: neither
+        # flock's Sent claims it (it is reported apart); the farm's one store
+        # still holds 500 after this flock's 100.
+        self.assertEqual((r["sent_kg"], r["fed_kg"], r["balance_kg"]), ("0.00", "100.00", "500.00"))
+        self.assertEqual(r["sent_unassigned_kg"], "600.00")
 
 
 class SaleChallanTests(Hard, TestCase):
