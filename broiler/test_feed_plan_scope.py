@@ -69,11 +69,11 @@ class FeedPlanScopeTests(TestCase):
             to_location_type="farm", to_farm=self.farm, to_batch=batch)
         return batch
 
-    def send(self, kg, when=None):
+    def send(self, kg, when=None, batch=None):
         StockTransfer.objects.create(
             date=when or self.today - timedelta(days=10), item=self.pre, quantity=kg,
             from_location_type="warehouse", from_warehouse=self.warehouse,
-            to_location_type="farm", to_farm=self.farm)
+            to_location_type="farm", to_farm=self.farm, to_batch=batch)
 
     def entry(self, batch, when, kg=0, mortality=0):
         return DailyEntry.objects.create(
@@ -99,10 +99,42 @@ class FeedPlanScopeTests(TestCase):
         row, _ = self.plan()
         # 1,000 delivered, 600 eaten by the other flock, 100 by this one.
         self.assertEqual(row["balance_kg"], "300.00")
-        # SENT stays farm-level and unchanged — a delivery is booked to a farm.
-        self.assertEqual(row["sent_kg"], "1000.00")
+        # SENT is what was booked to this batch. The delivery here was booked to
+        # no batch, so neither open flock claims it — it is reported apart.
+        self.assertEqual(row["sent_kg"], "0.00")
+        self.assertEqual(row["sent_unassigned_kg"], "1000.00")
         # FED stays this flock's own.
         self.assertEqual(row["fed_kg"], "100.00")
+
+    def test_sent_is_each_flock_s_own_when_two_are_open(self):
+        """Two open flocks no longer both show the farm's whole delivery."""
+        older = self.place("B-0", 500, self.today - timedelta(days=40))
+        self.send(700, batch=self.batch)
+        self.send(300, batch=older)
+        self.send(50)                                   # booked to no batch
+
+        mine, _ = self.plan()
+        theirs, _ = self.plan(batch=older)
+        self.assertEqual(mine["sent_kg"], "700.00")
+        self.assertEqual(theirs["sent_kg"], "300.00")
+        self.assertEqual(mine["sent_unassigned_kg"], "50.00")
+        # They add back up to the farm: 700 + 300 + 50.
+        # The store itself is still the one farm-wide pile.
+        self.assertEqual(mine["balance_kg"], theirs["balance_kg"])
+        self.assertEqual(mine["balance_kg"], "1050.00")
+
+    def test_a_farm_with_one_open_flock_still_shows_the_farm_total(self):
+        """Feed booked to an earlier, closed batch is still this flock's feed."""
+        earlier = self.place("B-0", 500, self.today - timedelta(days=90))
+        earlier.end_date = self.today - timedelta(days=50)
+        earlier.is_closed = True
+        earlier.save()
+        self.send(400, batch=earlier)
+        self.send(600, batch=self.batch)
+        self.send(50)
+        row, _ = self.plan()
+        self.assertEqual(row["sent_kg"], "1050.00")
+        self.assertIsNone(row["sent_unassigned_kg"])
 
     def test_the_balance_agrees_with_the_panel_s_own_stock_line(self):
         """The card used to contradict itself: the table said one figure for

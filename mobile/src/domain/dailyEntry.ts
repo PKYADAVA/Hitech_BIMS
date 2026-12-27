@@ -858,6 +858,46 @@ export interface FlockSummary {
   livePct: number;
 }
 
+/**
+ * What to show for a farm that has more than one open batch, before the person
+ * has said which one they mean (or while the one they picked is still loading).
+ *
+ * The server answers a farm-only lookup with its default batch, so showing it
+ * would put one flock's age, birds, mortality and feed plan on screen under an
+ * empty "Select batch" box. Only the picker's own data survives: the open
+ * batches, the day to be recorded, and the farm's GPS notice. A farm with one
+ * open batch is never touched — that batch is settled and shown at once.
+ */
+export function lookupForPickedBatch(
+  lookup: DailyEntryLookup | null,
+  picked: string | null | undefined
+): DailyEntryLookup | null {
+  if (!lookup) return null;
+  const open = lookup.batches ?? [];
+  if (open.length < 2) return lookup;
+  if (picked && String(lookup.batch ?? "") === String(picked)) return lookup;
+  return {
+    batch: null,
+    batch_name: "",
+    batches: open,
+    gps_notice: lookup.gps_notice,
+    gps_distance: lookup.gps_distance,
+    age_days: 0,
+    start_date: null,
+    next_date: lookup.next_date,
+    feed_phase: null,
+    std_feed_kg: null,
+    std_weight_g: null,
+    std_note: null,
+    bs_curve: [],
+    cum_feed_before_kg: null,
+    consumed_by_item: [],
+    consumed_total_kg: null,
+    consumed_per_bird_actual_g: null,
+    live_birds: 0,
+  };
+}
+
 export function flockSummary(
   lookup: DailyEntryLookup | null,
   values: Record<string, string>
