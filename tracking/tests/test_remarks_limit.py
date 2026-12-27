@@ -95,6 +95,7 @@ class RepeatedLatePunchOutTests(shift.ShiftBase):
 
     def setUp(self):
         super().setUp()
+        self.pin_clock()   # ten hours back plus six of punch-outs must not cross local midnight
         self.select()
         config = TrackingSettings.get_solo()
         config.attendance_auto_approve = True      # so that the HR row mirrors the day, as in the live test

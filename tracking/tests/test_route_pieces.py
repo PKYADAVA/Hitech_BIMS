@@ -112,6 +112,9 @@ class RouteMapApiTests(ShiftBase):
 
     def test_a_punch_out_and_back_in_leaves_the_stretch_unmarked(self):
         from tracking.models import EmployeeAttendanceBreak
+        # A fixed mid-morning yesterday, as in the test above: a start of "half an hour ago" pushes the
+        # break and the points across local midnight whenever this runs just after it.
+        self.start = timezone.make_aware(datetime.combine(timezone.localdate() - timedelta(days=1), time(9, 0)))
         record = self.check_in(start=self.start)
         for minutes, lat in [(0, 26.40), (1, 26.401), (60, 26.50), (61, 26.501)]:
             EmployeeLocationHistory.objects.create(

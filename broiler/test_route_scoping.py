@@ -6,6 +6,7 @@ object must answer "not found" or "not yours" and leave the object untouched; an
 not mention the other branch at all. The word that would give a leak away is "Zeta".
 """
 import json
+import re
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -80,8 +81,15 @@ class CrossBranchTests(TestCase):
         return self.client.post(reverse(name, args=args), data=json.dumps(body),
                                 content_type="application/json")
 
+    # A page carries random CSRF tokens (a 64-character masked token, or the 32-character secret). Read as
+    # text, one can contain the marker by chance (roughly 1 token in 15,000), which says nothing about a leak.
+    # Only runs of exactly 32 or 64 letters and digits are blanked; every name, label, address and number a
+    # real leak would show stays in the text that is searched.
+    CSRF_TOKEN = re.compile(r"(?<![A-Za-z0-9])[A-Za-z0-9]{32}(?:[A-Za-z0-9]{32})?(?![A-Za-z0-9])")
+
     def no_leak(self, reply, what):
-        self.assertNotIn("zeta", reply.content.decode().lower(), f"{what} mentions the other branch")
+        text = self.CSRF_TOKEN.sub("", reply.content.decode())
+        self.assertNotIn("zeta", text.lower(), f"{what} mentions the other branch")
 
     def refused(self, reply, what):
         self.assertIn(reply.status_code, REFUSED, f"{what} answered {reply.status_code}")
