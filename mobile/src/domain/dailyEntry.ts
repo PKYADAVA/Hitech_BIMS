@@ -165,8 +165,13 @@ export interface FeedPlanLine {
   balance: number;
   /** Required less fed — what is still owed to the phase. */
   remaining: number;
-  /** Never negative: required less fed. */
+  /** Never negative: required less fed, after taking off what earlier feeds
+   *  were over-fed. This is the "Remaining" column. */
   toFeed: number;
+  /** Stock at the farm beyond what it still needs of this feed. */
+  extra: number;
+  /** Kg fed past the earlier feeds' requirements, taken off this feed. */
+  carryIn: number;
   /** Suggested dispatch: to feed less the farm balance. A calculation, not an issue. */
   dispatch: number;
   /** The one thing worth saying about this row, worst first; "" when fine. */
@@ -210,17 +215,19 @@ export interface FeedPlanLine {
  */
 export function feedRowPosition(i: {
   required: number; fed: number; balance: number; future: number; live: number;
-  lost?: number; typed?: number; sibling?: number;
-}): { toFeed: number; dispatch: number; required: number; fed: number; balance: number } {
-  const lost = i.lost ?? 0, typed = i.typed ?? 0, sibling = i.sibling ?? 0;
-  const required = i.required - lost * i.future;
+  lost?: number; typed?: number; sibling?: number; carry?: number;
+}): { toFeed: number; dispatch: number; required: number; fed: number; balance: number;
+      carryOut: number; extra: number } {
+  const lost = i.lost ?? 0, typed = i.typed ?? 0, sibling = i.sibling ?? 0, carry = i.carry ?? 0;
+  const required = i.required - lost * i.future - carry;
   const fed = i.fed + typed;
   const balance = i.balance - typed;
   const toFeed = i.live - lost > 0 ? Math.max(0, required - fed) : 0;
   const farmNeed = toFeed + sibling;
   const farmDispatch = Math.max(0, farmNeed - balance);
   const dispatch = farmNeed > 0 ? (farmDispatch * toFeed) / farmNeed : 0;
-  return { toFeed, dispatch, required, fed, balance };
+  return { toFeed, dispatch, required, fed, balance,
+           carryOut: Math.max(0, fed - required), extra: Math.max(0, balance - farmNeed) };
 }
 
 export function feedPlanLines(
@@ -231,7 +238,14 @@ export function feedPlanLines(
   live?: number
 ): { lines: FeedPlanLine[];
      total: Omit<FeedPlanLine, "item" | "name" | "flag" | "flagOn" | "warn"> } {
-  const total = { required: 0, sent: 0, fed: 0, balance: 0, remaining: 0, toFeed: 0, dispatch: 0 };
+  const total = { required: 0, sent: 0, fed: 0, balance: 0, remaining: 0, toFeed: 0, dispatch: 0,
+                  extra: 0, carryIn: 0 };
+  // Programme order (the plan arrives sorted): kg fed past an earlier feed's
+  // requirement is feed already eaten, so it comes off the next feed's.
+  let carry = 0;
+  // Anything typed on any feed changes what the later feeds carry in, so the
+  // server's own figures are shown only while the row is untouched.
+  const changed = lost !== 0 || Object.values(typed).some((v) => v !== 0);
   const lines = plan.map((p) => {
     const now = typed[String(p.item)] ?? 0;
     // A bird lost on this row gives back the allowance it had not eaten yet,
@@ -242,17 +256,22 @@ export function feedPlanLines(
     const pos = feedRowPosition({
       required: num(p.required_kg), fed: num(p.fed_kg), balance: num(p.balance_kg),
       future, live: live ?? Number.POSITIVE_INFINITY, lost, typed: now,
-      sibling: num(p.sibling_to_feed_kg),
+      sibling: num(p.sibling_to_feed_kg), carry,
     });
-    const { required, fed, balance } = pos;
+    const carryIn = carry;
+    carry = pos.carryOut;
+    // The row shows the feed's own requirement; what earlier feeds were
+    // over-fed is shown against Remaining, not hidden inside Required.
+    const required = pos.required + carryIn;
+    const { fed, balance } = pos;
     const sent = num(p.sent_kg);
     const remaining = required - fed;
+    const spare = balance - Math.max(remaining, 0);
     // Nothing typed or lost on this row: the server's own figures, not ours.
-    const pristine = now === 0 && lost === 0
+    const pristine = !changed
       && p.to_feed_kg != null && p.suggested_dispatch_kg != null;
     const toFeed = pristine ? num(p.to_feed_kg) : pos.toFeed;
     const dispatch = pristine ? num(p.suggested_dispatch_kg) : pos.dispatch;
-    const spare = balance - Math.max(remaining, 0);
 
     let flag = "";
     let flagOn: FeedPlanLine["flagOn"] = null;
@@ -263,6 +282,7 @@ export function feedPlanLines(
       flag = `${Math.abs(remaining).toFixed(0)} over cap`;
       flagOn = "remaining";
     } else if (spare > 0) {
+      // Still reported here; the card draws it as the Extra column instead.
       flag = `${spare.toFixed(0)} spare`;
       flagOn = "balance";
     }
@@ -270,7 +290,9 @@ export function feedPlanLines(
     total.required += required; total.sent += sent; total.fed += fed;
     total.balance += balance; total.remaining += remaining;
     total.toFeed += toFeed; total.dispatch += dispatch;
+    total.extra += pos.extra; total.carryIn += carryIn;
     return { item: p.item, name: p.name, required, sent, fed, balance, remaining, toFeed, dispatch,
+             extra: pos.extra, carryIn,
              flag, flagOn, warn: balance < 0 || remaining < 0 };
   });
   return { lines, total };

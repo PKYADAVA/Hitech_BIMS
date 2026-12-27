@@ -13,14 +13,21 @@
   .fp-split { display:flex; gap:1rem; align-items:flex-start; flex-wrap:wrap; }
   .fp-left { flex:0 1 auto; max-width:52rem; }
   .fp-right { flex:0 1 auto; }
-  .fp-grid { display:grid; grid-template-columns:auto repeat(5, auto) auto;
+  .fp-grid { display:grid; grid-template-columns:auto repeat(6, auto) auto;
              gap:0 .55rem; font-size:.68rem; line-height:1.4; background:#fff;
              border:1px solid #e2e8f0; border-radius:6px; padding:.3rem .5rem; }
   .fp-grid > div { white-space:nowrap; }
-  .fp-head { color:#64748b; font-weight:600; font-size:.62rem;
-             text-transform:uppercase; letter-spacing:.02em;
-             border-bottom:1px solid #f1f5f9; padding-bottom:.15rem; }
-  .fp-num { text-align:right; }
+  .fp-bar { grid-column:1 / -1; display:flex; height:5px; border-radius:3px; overflow:hidden;
+            background:#e2e8f0; margin:1px 0 4px; }
+  .fp-bar > i { display:block; height:100%; }
+  .fp-key { font-size:.6rem; color:#64748b; margin-top:2px; }
+  .fp-key b { font-size:.7rem; }
+  .fp-head { color:#1e293b; font-weight:700; font-size:.64rem;
+             text-transform:uppercase; letter-spacing:.03em;
+             background:#e2e8f0; border-bottom:2px solid #94a3b8;
+             padding:.2rem .3rem; margin-bottom:.15rem; }
+  .fp-head.fp-num { text-align:center; }
+  .fp-num { text-align:center; }
   /* Every figure in the grid is kilograms; saying so once per column beats
      repeating "kg" on 20 numbers. */
   .fp-unit { color:#94a3b8; font-weight:500; text-transform:none; }
@@ -108,15 +115,16 @@ function fedByItem(rows) {
 //  - farm stock is one pile: the farm's need (this batch + its siblings) less
 //    the stock is the farm's dispatch, and this batch shows its pro-rata share.
 function feedRowPosition(i) {
-  const lost = i.lost || 0, typed = i.typed || 0, sibling = i.sibling || 0;
-  const required = i.required - lost * i.future;
+  const lost = i.lost || 0, typed = i.typed || 0, sibling = i.sibling || 0, carry = i.carry || 0;
+  const required = i.required - lost * i.future - carry;
   const fed = i.fed + typed;
   const balance = i.balance - typed;
   const toFeed = (i.live - lost) > 0 ? Math.max(0, required - fed) : 0;
   const farmNeed = toFeed + sibling;
   const farmDispatch = Math.max(0, farmNeed - balance);
   const dispatch = farmNeed > 0 ? farmDispatch * toFeed / farmNeed : 0;
-  return { toFeed, dispatch, required, fed, balance };
+  return { toFeed, dispatch, required, fed, balance,
+           carryOut: Math.max(0, fed - required), extra: Math.max(0, balance - farmNeed) };
 }
 // FEED-ROW-RULE-END
 
@@ -131,6 +139,22 @@ function feedRowPosition(i) {
 //
 // "Sent" is farm-level: a delivery is booked to the farm, not to a flock, and
 // the header says so rather than implying the figure is the batch's own.
+// One thin bar per feed: green consumed within the requirement, red fed past it
+// (or taken off this feed because an earlier one was over-fed), blue still to
+// feed, amber stock beyond need. The segments add up to the whole bar.
+function feedBar(required, fed, toFeed, extra, carryIn) {
+  const segs = [
+    [Math.max(0, Math.min(fed, required)), '#16a34a', 'Consumed'],
+    [Math.max(0, fed - required) + Math.max(0, carryIn), '#dc2626', 'Over-fed / taken off'],
+    [Math.max(0, toFeed), '#2563eb', 'Remaining'],
+    [Math.max(0, extra), '#f59e0b', 'Extra'],
+  ].filter(x => x[0] > 0.005);
+  const inner = segs.length
+    ? segs.map(x => `<i style="flex:${x[0]};background:${x[1]}" title="${x[2]} ${x[0].toFixed(1)} kg"></i>`).join('')
+    : '<i style="flex:1"></i>';
+  return `<div class="fp-bar">${inner}</div>`;
+}
+
 function feedPlanTable(tr) {
   const plan = JSON.parse(tr.dataset.feedPlan || '[]');
   const stock = JSON.parse(tr.dataset.farmFeedStock || '[]');
@@ -175,7 +199,10 @@ function feedPlanTable(tr) {
   const cell = (v, cls) => `<div class="fp-num ${cls || ''}">${v.toFixed(1)}</div>`;
   // Summed as the rows are built: the whole flock's feed, which is the figure
   // an order is actually placed against.
-  const sum = { required: 0, sent: 0, fed: 0, balance: 0, remaining: 0, dispatch: 0 };
+  const sum = { required: 0, sent: 0, fed: 0, balance: 0, remaining: 0, dispatch: 0, extra: 0 };
+  // Programme order (the plan arrives sorted): kg fed past an earlier feed's
+  // requirement is feed already eaten, so it comes off the next feed's.
+  let carry = 0;
   const body = plan.map(p => {
     const now = typing[String(p.item)] || 0;
     const fed = Number(p.fed_kg) + (flockFed[String(p.item)] || 0) + now;
@@ -204,12 +231,16 @@ function feedPlanTable(tr) {
       balance: stockLeft, future: futureNow,
       live: isNaN(liveNow) ? Infinity : liveNow,   // before this row's own losses
       lost: lostNow, typed: now,
-      sibling: Number(p.sibling_to_feed_kg) || 0,
+      sibling: Number(p.sibling_to_feed_kg) || 0, carry,
     });
-    const required = pos.required, balance = pos.balance, remaining = required - fed;
-    const spare = balance - Math.max(remaining, 0);
+    const carryIn = carry;
+    carry = pos.carryOut;
+    // The row shows the feed's own requirement; the earlier feeds' over-feeding
+    // is shown against To feed, not hidden inside Required.
+    const required = pos.required + carryIn, balance = pos.balance, remaining = required - fed;
     // Nothing typed anywhere ahead of or on this row: show the server's own figures.
-    const pristine = !now && !lostNow && !earlierLosses.length && !lostBefore
+    const anyTyped = Object.keys(typing).length > 0;
+    const pristine = !anyTyped && !lostNow && !earlierLosses.length && !lostBefore
       && !Object.keys(flockFed).length && !storeTaken[String(p.item)]
       && p.to_feed_kg !== undefined && p.suggested_dispatch_kg !== undefined;
     const toFeed = pristine ? Number(p.to_feed_kg) : pos.toFeed;
@@ -220,10 +251,10 @@ function feedPlanTable(tr) {
     let flag = '';
     if (balance < 0) flag = `<span class="text-danger" title="Fed but never received">${Math.abs(balance).toFixed(0)} unreceived</span>`;
     else if (remaining < 0) flag = `<span class="text-danger" title="Past the phase cap">${Math.abs(remaining).toFixed(0)} over cap</span>`;
-    else if (spare > 0) flag = `<span class="text-warning-emphasis" title="On the farm beyond what this flock still needs">${spare.toFixed(0)} spare</span>`;
+    else if (carryIn > 0) flag = `<span class="text-primary" title="Fed past an earlier feed's requirement, taken off this feed">${carryIn.toFixed(0)} taken off</span>`;
 
     sum.required += required; sum.sent += Number(p.sent_kg); sum.fed += fed;
-    sum.balance += balance; sum.remaining += toFeed;
+    sum.balance += balance; sum.remaining += toFeed; sum.extra += pos.extra;
     // Suggested dispatch: a calculation, not an issue. Nothing is sent until a feed issue is posted.
     sum.dispatch += dispatch;
 
@@ -231,9 +262,11 @@ function feedPlanTable(tr) {
       + cell(required)
       + cell(Number(p.sent_kg))
       + cell(fed)
+      + cell(pos.extra, pos.extra > 0 ? 'text-warning-emphasis fw-bold' : '')
       + cell(balance, balance < 0 ? 'text-danger fw-bold' : '')
       + cell(toFeed, '')
-      + `<div class="fp-flag">${flag}</div>`;
+      + `<div class="fp-flag">${flag}</div>`
+      + feedBar(required, fed, toFeed, pos.extra, carryIn);
   }).join('');
 
   const stockLine = stock.length ? `<div class="fp-stock">
@@ -252,19 +285,21 @@ function feedPlanTable(tr) {
       <div class="fp-head">Feed</div>
       <div class="fp-head fp-num">Required <span class="fp-unit">kg</span></div>
       <div class="fp-head fp-num">Sent <span class="fp-unit">kg</span></div>
-      <div class="fp-head fp-num">Fed <span class="fp-unit">kg</span></div>
+      <div class="fp-head fp-num">Consumed <span class="fp-unit">kg</span></div>
+      <div class="fp-head fp-num">Extra <span class="fp-unit">kg</span></div>
       <div class="fp-head fp-num">Balance <span class="fp-unit">kg</span></div>
-      <div class="fp-head fp-num">To feed <span class="fp-unit">kg</span></div>
+      <div class="fp-head fp-num">Remaining <span class="fp-unit">kg</span></div>
       <div class="fp-head"></div>
       ${body}
       <div class="fp-total fp-name">All feed</div>
       <div class="fp-total fp-num">${sum.required.toFixed(1)}</div>
       <div class="fp-total fp-num">${sum.sent.toFixed(1)}</div>
       <div class="fp-total fp-num">${sum.fed.toFixed(1)}</div>
+      <div class="fp-total fp-num">${sum.extra.toFixed(1)}</div>
       <div class="fp-total fp-num ${sum.balance < 0 ? 'text-danger' : ''}">${sum.balance.toFixed(1)}</div>
       <div class="fp-total fp-num">${sum.remaining.toFixed(1)}</div>
       <div class="fp-total"></div>
-    </div><div class="fp-stock"><i class="fas fa-truck me-1"></i>Suggested dispatch (not an issue): <strong>${sum.dispatch.toFixed(1)}</strong> kg</div>${stockLine}`;
+    </div><div class="fp-key"><b style="color:#16a34a">&#9632;</b> Consumed &nbsp;<b style="color:#2563eb">&#9632;</b> Remaining &nbsp;<b style="color:#f59e0b">&#9632;</b> Extra &nbsp;<b style="color:#dc2626">&#9632;</b> Over-fed</div><div class="fp-stock"><i class="fas fa-truck me-1"></i>Suggested dispatch (not an issue): <strong>${sum.dispatch.toFixed(1)}</strong> kg</div>${stockLine}`;
 }
 
 

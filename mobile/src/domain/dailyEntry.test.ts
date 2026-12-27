@@ -776,10 +776,14 @@ describe("feedRowPosition — shared vectors (same file the server and web are h
       const i = c.in;
       const r = feedRowPosition({
         required: i.required, fed: i.fed, balance: i.balance, future: i.future,
-        live: i.live, lost: i.lost, typed: i.typed, sibling: i.sibling,
+        live: i.live, lost: i.lost, typed: i.typed, sibling: i.sibling, carry: i.carry,
       });
       expect(r.toFeed).toBeCloseTo(c.out.to_feed, 2);
       expect(r.dispatch).toBeCloseTo(c.out.dispatch, 2);
+      if (c.out.carry_out !== undefined) {
+        expect(r.carryOut).toBeCloseTo(c.out.carry_out, 2);
+        expect(r.extra).toBeCloseTo(c.out.extra, 2);
+      }
     });
   }
 });
@@ -1159,5 +1163,36 @@ describe("lookupForPickedBatch", () => {
 
   it("passes a missing lookup through", () => {
     expect(lookupForPickedBatch(null, "25")).toBeNull();
+  });
+});
+
+describe("feedPlanLines — over-fed feed comes off the next one", () => {
+  const mk = (item: number, name: string, req: string, sent: string, fed: string, bal: string) => ({
+    item, name, cap_per_bird_kg: "1", per_bird_fed_kg: "0", future_per_bird_kg: "0.1",
+    required_kg: req, sent_kg: sent, fed_kg: fed, balance_kg: bal, remaining_kg: "0", excess_kg: null,
+  }) as any;
+  const plan = [
+    mk(1, "Pre Starter", "750.50", "710.00", "710.00", "0.00"),
+    mk(2, "Starter", "2055.80", "2535.00", "2400.00", "135.00"),
+    mk(3, "Finisher", "2530.50", "0.00", "0.00", "0.00"),
+  ];
+  const { lines, total } = feedPlanLines(plan, {}, 0, 1000);
+
+  it("takes Starter's 344.2 over-feeding off Finisher", () => {
+    expect(lines.map((l) => l.toFeed.toFixed(1))).toEqual(["40.5", "0.0", "2186.3"]);
+    expect(lines[2].carryIn).toBeCloseTo(344.2, 1);
+    expect(lines[2].required).toBeCloseTo(2530.5, 1);   // its own requirement stays visible
+  });
+
+  it("totals remaining as required less consumed", () => {
+    expect(total.required).toBeCloseTo(5336.8, 1);
+    expect(total.fed).toBeCloseTo(3110, 1);
+    expect(total.toFeed).toBeCloseTo(2226.8, 1);
+    expect(total.dispatch).toBeCloseTo(2226.8, 1);
+  });
+
+  it("shows the 135 kg still in store as Extra", () => {
+    expect(lines.map((l) => l.extra)).toEqual([0, 135, 0]);
+    expect(total.extra).toBeCloseTo(135, 1);
   });
 });

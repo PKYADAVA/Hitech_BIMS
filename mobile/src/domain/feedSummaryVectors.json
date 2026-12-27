@@ -11,6 +11,11 @@
     {"name": "fed but never received (negative balance)", "in": {"required": 1000, "fed": 300, "balance": -50, "future": 0.1, "live": 500}, "out": {"to_feed": 700, "dispatch": 750}},
     {"name": "sibling batch shares the same stock", "in": {"required": 1000, "fed": 0, "balance": 600, "future": 0.1, "live": 500, "sibling": 500}, "out": {"to_feed": 1000, "dispatch": 600}},
     {"name": "this batch needs nothing, sibling does", "in": {"required": 100, "fed": 100, "balance": 100, "future": 0.1, "live": 500, "sibling": 500}, "out": {"to_feed": 0, "dispatch": 0}},
-    {"name": "farm stock covers both batches", "in": {"required": 400, "fed": 0, "balance": 800, "future": 0.1, "live": 500, "sibling": 300}, "out": {"to_feed": 400, "dispatch": 0}}
+    {"name": "farm stock covers both batches", "in": {"required": 400, "fed": 0, "balance": 800, "future": 0.1, "live": 500, "sibling": 300}, "out": {"to_feed": 400, "dispatch": 0}},
+    {"name": "over-fed earlier feed comes off this one", "in": {"required": 2530.5, "fed": 0, "balance": 0, "future": 0.1, "live": 500, "carry": 344.2}, "out": {"to_feed": 2186.3, "dispatch": 2186.3, "carry_out": 0, "extra": 0}},
+    {"name": "over-fed feed hands its surplus on and keeps the stock as extra", "in": {"required": 2055.8, "fed": 2400, "balance": 135, "future": 0.1, "live": 500}, "out": {"to_feed": 0, "dispatch": 0, "carry_out": 344.2, "extra": 135}},
+    {"name": "carry larger than this feed passes the rest on", "in": {"required": 100, "fed": 0, "balance": 0, "future": 0.1, "live": 500, "carry": 150}, "out": {"to_feed": 0, "dispatch": 0, "carry_out": 50, "extra": 0}},
+    {"name": "extra is stock beyond the farm need", "in": {"required": 1000, "fed": 400, "balance": 900, "future": 0.1, "live": 500}, "out": {"to_feed": 600, "dispatch": 0, "carry_out": 0, "extra": 300}},
+    {"name": "extra counts the sibling need too", "in": {"required": 400, "fed": 0, "balance": 800, "future": 0.1, "live": 500, "sibling": 300}, "out": {"to_feed": 400, "dispatch": 0, "carry_out": 0, "extra": 100}}
   ]
 }
