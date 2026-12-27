@@ -123,8 +123,10 @@ class FeedPlanScopeTests(TestCase):
         self.assertEqual(mine["balance_kg"], theirs["balance_kg"])
         self.assertEqual(mine["balance_kg"], "1050.00")
 
-    def test_a_farm_with_one_open_flock_still_shows_the_farm_total(self):
-        """Feed booked to an earlier, closed batch is still this flock's feed."""
+    def test_a_single_open_flock_is_not_shown_the_feed_of_earlier_closed_flocks(self):
+        """Sent is this flock's own: the farm's lifetime total would add up
+        every earlier round (15 t sent against 1.3 t fed on a live farm).
+        Feed booked to no batch can only be this flock's, so it counts."""
         earlier = self.place("B-0", 500, self.today - timedelta(days=90))
         earlier.end_date = self.today - timedelta(days=50)
         earlier.is_closed = True
@@ -133,7 +135,7 @@ class FeedPlanScopeTests(TestCase):
         self.send(600, batch=self.batch)
         self.send(50)
         row, _ = self.plan()
-        self.assertEqual(row["sent_kg"], "1050.00")
+        self.assertEqual(row["sent_kg"], "650.00")
         self.assertIsNone(row["sent_unassigned_kg"])
 
     def test_the_balance_agrees_with_the_panel_s_own_stock_line(self):

@@ -3810,18 +3810,20 @@ def daily_entry_lookup_payload(farm_id, date_str=None, batch_id=None):
         from inventory.services.item_summary import (
             farm_receipts_balance, farm_receipts_by_batch)
 
-        # Two flocks on one farm share one store, but a delivery is booked to a
-        # batch. With more than one batch open, "Sent" is what was booked to
-        # *this* batch, not the farm's total shown identically under both. A
-        # farm with a single open batch keeps the farm total, as before:
-        # deliveries booked to an earlier, closed batch are still its feed.
+        # A delivery is booked to a batch, so "Sent" is what was booked to
+        # *this* batch, never the farm's lifetime total: that would add up the
+        # feed of every earlier, closed flock (a farm's fourth round showed 15 t
+        # sent against 1.3 t fed). Feed booked to no batch is shown apart when
+        # two flocks are open, as nobody can say whose it is; with a single open
+        # flock it can only be that flock's, so it is counted in.
         split_sent = _open_batches_for_farm(farm_id).count() > 1
 
         def sent_to_batch(item_id):
-            """(sent to this batch, sent to no batch) in kg, when split."""
+            """(sent to this batch, sent to no batch) in kg."""
             by_batch = farm_receipts_by_batch(farm_id, item_id, entry_date)
-            return (_num(by_batch.get(batch.id, Decimal("0"))),
-                    _num(by_batch.get(None, Decimal("0"))))
+            own = _num(by_batch.get(batch.id, Decimal("0")))
+            unbooked = _num(by_batch.get(None, Decimal("0")))
+            return (own, unbooked) if split_sent else (own + unbooked, Decimal("0"))
 
         live = counts["live"] or 0
         # The phase allowance: every surviving bird's full cap, plus the feed
@@ -3919,11 +3921,7 @@ def daily_entry_lookup_payload(farm_id, date_str=None, batch_id=None):
             if required_raw is None:       # no phase line (cannot happen) — old rule
                 required_raw = cap_per_bird * Decimal(live) + departed_charge.get(item_id, Decimal("0"))
             required = required_raw.quantize(Decimal("0.01"))
-            sent_unassigned = Decimal("0")
-            if split_sent:
-                sent_raw, sent_unassigned = sent_to_batch(item_id)
-            else:
-                sent_raw = _num(farm_receipts_balance(farm_id, item_id, entry_date))
+            sent_raw, sent_unassigned = sent_to_batch(item_id)
             sent = sent_raw.quantize(Decimal("0.01"))
             fed_raw = fed_by_item.get(item_id, Decimal("0"))
             fed = fed_raw.quantize(Decimal("0.01"))
