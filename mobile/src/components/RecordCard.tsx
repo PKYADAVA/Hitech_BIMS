@@ -132,12 +132,16 @@ export function RecordCard({
   accent,
   onPress,
   actions,
+  compact,
 }: {
   view: CardView;
   icon: string;
   accent: string;
   onPress?: () => void;
   actions?: RecordAction[];
+  /** Tighter spacing for a long list of day-by-day rows: less padding, a
+   *  picture box only when there is a picture, smaller buttons. */
+  compact?: boolean;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -148,12 +152,27 @@ export function RecordCard({
 
   // The record's papers, between its number and its amount.
   // A list that takes attachments keeps the box even when a record has none yet.
-  const pictures = view.pictures ? (
+  const pictures = view.pictures && !(compact && !view.pictures.length) ? (
     <PictureBox pictures={view.pictures} accent={accent}
                 onOpen={(picture, all) => setViewing({ picture, all })} />
   ) : null;
 
-  const heading = (
+  const heading = compact ? (
+    <View style={styles.compactHead}>
+      <Text style={styles.compactTitle} numberOfLines={1}>{view.title}</Text>
+      {view.subtitle ? <Text style={styles.compactDate} numberOfLines={1}>{view.subtitle}</Text> : null}
+      {pictures}
+      <View style={styles.compactEnd}>
+        {view.trailing ? (
+          <Text style={styles.compactWeight} numberOfLines={1}>
+            {view.trailing.value}
+            <Text style={styles.compactUnit}> {view.trailing.caption?.replace(/^Avg Wt/i, "g avg").replace(/\(g\)/i, "")}</Text>
+          </Text>
+        ) : null}
+        {view.badge ? <Badge label={view.badge.label} tone={view.badge.tone} /> : null}
+      </View>
+    </View>
+  ) : (
     <View style={styles.main}>
       {/* A detailed card gives the icon's room to the pictures: it is the same on every row. */}
       {rich ? null : <IconCircle icon={icon} color={accent} />}
@@ -191,10 +210,21 @@ export function RecordCard({
   );
 
   return (
-    <Card onPress={onPress} style={actions?.length || rich ? styles.cardStacked : styles.card}>
+    <Card onPress={onPress}
+          style={compact ? styles.cardCompact
+            : actions?.length || rich ? styles.cardStacked : styles.card}>
       {heading}
-      {view.fields?.length ? (
-        <View style={styles.fields}>
+      {compact && view.fields?.length ? (
+        <Text style={styles.compactFields} numberOfLines={3}>
+          {view.fields.map((f, i) => (
+            <Text key={f.label}>
+              {i ? "   " : ""}<Text style={styles.compactLabel}>{f.label} </Text>{f.value}
+            </Text>
+          ))}
+        </Text>
+      ) : null}
+      {!compact && view.fields?.length ? (
+        <View style={[styles.fields, compact && styles.fieldsCompact]}>
           {view.fields.map((field) => (
             <View key={field.label} style={styles.field}>
               <Text style={styles.fieldLabel}>{field.label}</Text>
@@ -204,11 +234,20 @@ export function RecordCard({
         </View>
       ) : null}
       {view.figures?.length ? (
-        <View style={[styles.figures, { backgroundColor: accent + "12" }]}>
+        <View style={[styles.figures, compact && styles.figuresCompact,
+                      { backgroundColor: accent + "12" }]}>
           {view.figures.map(([label, value], i) => (
             <View key={label} style={[styles.figure, i > 0 && styles.figureRule]}>
-              <Text style={styles.figureValue} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-              <Text style={styles.figureLabel} numberOfLines={1}>{label}</Text>
+              {compact ? (
+                <Text style={styles.figureInline} numberOfLines={1}>
+                  <Text style={styles.figureValueCompact}>{value}</Text> {label}
+                </Text>
+              ) : (
+                <>
+                  <Text style={styles.figureValue} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+                  <Text style={styles.figureLabel} numberOfLines={1}>{label}</Text>
+                </>
+              )}
             </View>
           ))}
         </View>
@@ -216,7 +255,8 @@ export function RecordCard({
       <PictureViewer picture={viewing?.picture ?? null} pictures={viewing?.all}
                      onClose={() => setViewing(null)} />
       {actions?.length ? (
-        <View style={[styles.actions, actions.length > ROOMY && styles.actionsTight]}>
+        <View style={[styles.actions, actions.length > ROOMY && styles.actionsTight,
+                      compact && styles.actionsCompact]}>
           {actions.map((a) => {
             const colour = actionColour(a, colors);
             return (
@@ -228,12 +268,12 @@ export function RecordCard({
                                                   pressed && styles.actionPressed]}>
                 {/* The module grid's icon: a wash of the action's own colour, no box round it all. */}
                 <View style={[styles.actionIcon, actions.length > ROOMY && styles.actionIconTight,
-                              { backgroundColor: colour + "1f" }]}>
-                  <AppIcon name={a.icon} size={actions.length > ROOMY ? 16 : 18} color={colour} />
+                              compact && styles.actionIconCompact, { backgroundColor: colour + "1f" }]}>
+                  <AppIcon name={a.icon} size={compact ? 15 : actions.length > ROOMY ? 16 : 18} color={colour} />
                 </View>
                 <Text
                   style={[styles.actionText, actions.length > ROOMY && styles.actionTextTight,
-                          { color: colour }]}
+                          compact && styles.actionTextCompact, { color: colour }]}
                   numberOfLines={actions.length > ROOMY ? 1 : 2}
                   adjustsFontSizeToFit={actions.length > ROOMY} minimumFontScale={0.8}
                 >
@@ -253,6 +293,22 @@ const useStyles = makeStyles((colors) => ({
   // With actions or details the card is stacked rows, so the record and what
   // sits under it cannot fight for the same width on a narrow phone.
   cardStacked: { padding: spacing.md },
+  cardCompact: { paddingVertical: spacing.sm, paddingHorizontal: spacing.md },
+  fieldsCompact: { marginTop: spacing.xs, rowGap: 2, paddingTop: spacing.xs },
+  figuresCompact: { marginTop: spacing.xs, paddingVertical: 2 },
+  figureValueCompact: { ...type.label, fontSize: 14, lineHeight: 18, fontWeight: "700", color: colors.text },
+  actionsCompact: { marginTop: spacing.xs, paddingTop: spacing.xs },
+  actionIconCompact: { width: 24, height: 24, borderRadius: 8 },
+  actionTextCompact: { fontSize: 10, lineHeight: 12 },
+  compactHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  compactTitle: { ...type.label, fontWeight: "700", color: colors.text },
+  compactDate: { ...type.caption, color: colors.textMuted, flex: 1 },
+  compactEnd: { alignItems: "flex-end" },
+  compactWeight: { ...type.label, fontWeight: "700", color: colors.text },
+  compactUnit: { ...type.caption, fontSize: 10, color: colors.textFaint },
+  compactFields: { ...type.caption, color: colors.text, marginTop: 2 },
+  compactLabel: { color: colors.textFaint, fontSize: 10, textTransform: "uppercase" },
+  figureInline: { ...type.caption, fontSize: 12, color: colors.textMuted },
   fields: {
     flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between",
     rowGap: spacing.sm, marginTop: spacing.md,

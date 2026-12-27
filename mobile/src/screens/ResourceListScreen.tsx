@@ -334,13 +334,21 @@ export function ResourceListScreen({ route, navigation }: Props) {
    * shot regardless of the tail-only rule on individual rows: nothing is
    * left behind still chained to what's being removed.
    */
+  /** The wipe-everything action sits behind a menu, not on the row, so a
+   *  stray tap while scrolling never reaches it; the confirm still follows. */
+  const openGroupMenu = (group: GroupItem) =>
+    Alert.alert(group.title, group.subtitle, [
+      { text: "Delete all entries", style: "destructive", onPress: () => confirmGroupDelete(group) },
+      { text: "Cancel", style: "cancel" },
+    ]);
+
   const confirmGroupDelete = async (group: GroupItem) => {
     const sample = group.rows[0];
     const batchId = sample.batch;
     const farmId = sample.farm;
     if (!(await confirm({
       title: "Delete all entries?",
-      message: `This will permanently delete every entry for ${group.title}, `
+      message: `This will permanently delete every entry for ${group.title}${sample.batch_label ? ` (${sample.batch_label})` : ""}, `
              + "including any outside the dates and filters shown. This cannot be undone.",
       confirmLabel: "Delete All",
       destructive: true,
@@ -387,6 +395,9 @@ export function ResourceListScreen({ route, navigation }: Props) {
    * days oldest-first — the order the web list uses, so a flock reads top to
    * bottom and the most recently worked flock is the one in reach.
    */
+  // Day-by-day entries run to dozens a flock, so their rows are drawn tighter.
+  const compactRows = config.key === "broiler-daily-entries";
+
   const groups = useMemo(
     () => (config.group ? buildGroups(data, config.group) : null),
     [data, config.group]
@@ -550,9 +561,9 @@ export function ResourceListScreen({ route, navigation }: Props) {
                   accessibilityLabel={`${item.title}, ${item.rows.length} entries`}
                 >
                   <View style={styles.groupText}>
-                    <Text style={styles.groupTitle} numberOfLines={1}>{item.title}</Text>
+                    <Text style={styles.groupTitle} numberOfLines={2}>{item.title}</Text>
                     {item.subtitle ? (
-                      <Text style={styles.groupSubtitle} numberOfLines={1}>{item.subtitle}</Text>
+                      <Text style={styles.groupSubtitle} numberOfLines={2}>{item.subtitle}</Text>
                     ) : null}
                   </View>
                   <AppIcon
@@ -567,19 +578,21 @@ export function ResourceListScreen({ route, navigation }: Props) {
                 {canDelete ? (
                   <Pressable
                     style={styles.groupDelete}
-                    onPress={() => confirmGroupDelete(item)}
+                    onPress={() => openGroupMenu(item)}
                     hitSlop={8}
                     accessibilityRole="button"
-                    accessibilityLabel={`Delete all entries for ${item.title}`}
+                    accessibilityLabel={`More actions for ${item.title}`}
                   >
-                    <AppIcon name="trash-can-outline" size={18} color={colors.danger} />
+                    <AppIcon name="dots-vertical" size={20} color={colors.textMuted} />
                   </Pressable>
                 ) : null}
               </View>
               {open
                 ? item.rows.map((row) => (
-                    <View key={String(row.id)} style={styles.groupChild}>
+                    <View key={String(row.id)}
+                          style={[styles.groupChild, compactRows && styles.groupChildCompact]}>
                       <RecordCard
+                        compact={compactRows}
                         view={config.card(row)}
                         icon={config.icon}
                         accent={config.accent}
@@ -630,7 +643,7 @@ const useStyles = makeStyles((colors) => ({
     backgroundColor: colors.surface,
     borderRadius: radius.md,
     borderLeftWidth: 3,
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
   },
   groupHeadMain: { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.sm },
@@ -640,6 +653,7 @@ const useStyles = makeStyles((colors) => ({
   groupSubtitle: { ...type.caption, color: colors.textMuted, marginTop: 2 },
   // Indented so an opened group reads as belonging to its heading.
   groupChild: { marginTop: spacing.sm, marginLeft: spacing.md },
+  groupChildCompact: { marginTop: spacing.xs, marginLeft: spacing.sm },
   fab: {
     position: "absolute",
     right: spacing.lg,

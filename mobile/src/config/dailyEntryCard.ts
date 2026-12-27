@@ -66,3 +66,36 @@ export function dailyEntryCard(r: Row): CardView {
     pictures: entryPictures(r),
   };
 }
+
+/**
+ * A flock's heading on the Daily Entries list. The farm is the title, so a
+ * long farm name wraps instead of hiding the batch behind a cut-off; the batch
+ * leads the line under it.
+ */
+export function dailyEntryGroupTitle(r: Row): string {
+  return text(r.farm_label) || text(r.batch_label) || `Entry #${r.id}`;
+}
+
+/** The batch label ends with its farm in brackets, which the heading above
+ *  already says; drop it when it only repeats that farm. */
+function withoutFarm(batch: string, farm: string): string {
+  const m = batch.match(/^(.*?)\s*\(([^)]*)\)\s*$/);
+  if (!m || !farm.toLowerCase().includes(m[2].trim().toLowerCase())) return batch;
+  return m[1].trim();
+}
+
+/** Batch, how many days are listed, the last day, and the totals worth a glance. */
+export function dailyEntryGroupSubtitle(rows: Row[]): string {
+  const last = rows[rows.length - 1];
+  const sum = (f: (r: Row) => number) => rows.reduce((t, r) => t + (f(r) || 0), 0);
+  const mortality = sum((r) => Number(r.mortality));
+  const feed = sum((r) => Number(r.feed_1_qty) + Number(r.feed_2_qty));
+  const batch = withoutFarm(text(last.batch_label), text(last.farm_label)) || "No Active Batch";
+  return [
+    batch,
+    `${rows.length} ${rows.length === 1 ? "day" : "days"}`,
+    `to ${formatDate(last.date)}`,
+    mortality ? `${formatNumber(mortality)} mort` : "",
+    feed ? `${formatNumber(Math.round(feed))} kg feed` : "",
+  ].filter(Boolean).join(" · ");
+}
