@@ -1549,14 +1549,32 @@ class DailyEntryLookupView(V1ViewMixin, APIView):
             return refused
         from .services.entry_geofence import farm_notice, farm_position_only
 
-        payload = daily_entry_lookup_payload(
-            request.query_params.get("farm"),
-            request.query_params.get("date"),
-            # A farm running two flocks is asked which one; without passing the
-            # answer on, age, phase and standards would come back for whichever
-            # batch the server picked by default.
-            request.query_params.get("batch"),
-        )
+        if request.query_params.get("light"):
+            # Just enough to list the open batches and say which day is due: the
+            # phone asks this first, and only then, once a flock is settled, for
+            # the heavy read (feed plan, standards, bird counts). Skipping that
+            # read here is what lets the batch list appear at once.
+            from .views import _batch_options, placement_context
+
+            farm = request.query_params.get("farm")
+            ctx = placement_context(farm, request.query_params.get("date"),
+                                    request.query_params.get("batch"))
+            batch = ctx["batch"]
+            payload = {
+                "batch": batch.id if batch else None,
+                "batch_name": batch.batch_name if batch else "",
+                "batches": _batch_options(farm),
+                "next_date": ctx["next_date"].isoformat(),
+            }
+        else:
+            payload = daily_entry_lookup_payload(
+                request.query_params.get("farm"),
+                request.query_params.get("date"),
+                # A farm running two flocks is asked which one; without passing
+                # the answer on, age, phase and standards would come back for
+                # whichever batch the server picked by default.
+                request.query_params.get("batch"),
+            )
         payload["gps_notice"] = farm_notice(
             request.user, request.query_params.get("farm"), channel="phone")
         # False: the rule only wants the farm's own position on file, so the phone
