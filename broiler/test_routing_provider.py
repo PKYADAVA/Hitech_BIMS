@@ -127,6 +127,16 @@ class PublicServiceTests(Base):
         with self.assertRaises(RoutingError):
             get_provider()
 
+    @routing(PROVIDER="osrm", API_KEY="", ALLOW_PUBLIC_SERVICE=False)
+    def test_the_message_people_read_names_no_setting(self):
+        # It reaches the Finder on the website and the phone, where nobody can act on a setting name.
+        with self.assertRaises(RoutingError) as caught:
+            get_provider()
+        text = str(caught.exception)
+        self.assertIn("public routing service is switched off", text)
+        self.assertIn("administrator", text)
+        self.assertNotIn("ROUTING_", text)
+
     @routing(PROVIDER="osrm", BASE_URL="http://osrm.internal:5000", ALLOW_PUBLIC_SERVICE=False)
     def test_your_own_server_is_allowed(self):
         self.assertEqual("osrm", get_provider().name)

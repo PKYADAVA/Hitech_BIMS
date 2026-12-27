@@ -993,8 +993,10 @@ def get_provider(name=None):
         return StraightLineProvider()
     if (not conf.get("ALLOW_PUBLIC_SERVICE", True)
             and is_public_service({**conf, "PROVIDER": name})):
-        raise RoutingError("The public routing service is switched off on this server. "
-                           "Set ROUTING_PROVIDER and its key.")
+        # Read by the people using the Finder, on the website and the phone, so no setting names here:
+        # the deployment check (broiler/checks.py) tells the administrator exactly what to set.
+        raise RoutingError("The public routing service is switched off on this server, so road routes "
+                           "are not available yet. Ask your administrator to set up road routing.")
     if name == "osrm":
         return OSRMProvider(base_url=base, timeout=timeout)
     if not key:
