@@ -68,6 +68,11 @@ CACHE_SECONDS = 60 * 60
 PUBLIC_OSRM_HOST = "router.project-osrm.org"
 #: How long to leave a provider alone after it says it has had enough.
 COOL_OFF_SECONDS = 60
+#: openrouteservice's hosted service. The old address (api.openrouteservice.org) was switched off
+#: in 2026 and now answers "410 Deprecated HeiGIT API URL"; the same API lives at the new one.
+#: Both count as the hosted, metered service, so the daily limit is still demanded for either.
+ORS_HOSTED_URL = "https://api.heigit.org/openrouteservice"
+ORS_HOSTED_HOSTS = ("api.heigit.org", "api.openrouteservice.org")
 
 
 def _conf():
@@ -98,7 +103,8 @@ def is_paid(conf=None):
     if name not in PAID_PROVIDERS:
         return False
     base = (conf.get("BASE_URL") or "").strip().lower()
-    return not (name == "openrouteservice" and base and "api.openrouteservice.org" not in base)
+    return not (name == "openrouteservice" and base
+                and not any(host in base for host in ORS_HOSTED_HOSTS))
 
 
 def config_problems(conf=None):
@@ -795,7 +801,7 @@ class OpenRouteServiceProvider(BaseProvider):
 
     def __init__(self, api_key, base_url=None, timeout=None):
         self.api_key = api_key
-        self.base_url = (base_url or "https://api.openrouteservice.org").rstrip("/")
+        self.base_url = (base_url or ORS_HOSTED_URL).rstrip("/")
         self.timeout = timeout or _timeout()
 
     def _post(self, path, payload, units=1):

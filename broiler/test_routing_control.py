@@ -380,6 +380,18 @@ class PaidProviderTests(TestCase):
         with self.assertRaises(RoutingConfigError):
             get_provider()
 
+    @routing(PROVIDER="openrouteservice", API_KEY="k", BASE_URL="https://api.heigit.org/openrouteservice",
+             DAILY_LIMIT=0)
+    def test_the_new_hosted_address_is_metered_and_needs_a_limit_too(self):
+        # The old address was switched off; naming the new one must not look like "a server of your own".
+        self.assertTrue(is_paid())
+        with self.assertRaises(RoutingConfigError):
+            get_provider()
+
+    @routing(PROVIDER="openrouteservice", API_KEY="k", BASE_URL="", DAILY_LIMIT=1000)
+    def test_with_no_address_set_the_provider_talks_to_the_new_hosted_one(self):
+        self.assertEqual("https://api.heigit.org/openrouteservice", get_provider().base_url)
+
     @routing(PROVIDER="openrouteservice", API_KEY="", BASE_URL="http://ors.internal:8082",
              DAILY_LIMIT=0)
     def test_your_own_openrouteservice_is_not_metered_by_anybody_else(self):
