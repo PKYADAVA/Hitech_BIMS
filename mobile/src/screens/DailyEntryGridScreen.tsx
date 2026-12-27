@@ -351,6 +351,20 @@ export function DailyEntryGridScreen({ navigation, route }: Props) {
           (r) => r.key !== key && r.values.farm === farm
         ).length;
         const target = earlier ? addDays(base.next_date, earlier) : base.next_date;
+        // Two or more open flocks and none chosen: nothing of a flock is shown
+        // until the user picks one, so the second, date-specific read would only
+        // be thrown away. Show the batch list as soon as the first answer is in;
+        // picking a batch runs the full read for that flock.
+        if (!batch && (base.batches?.length ?? 0) > 1) {
+          setRows((cur) =>
+            cur.map((r) =>
+              r.key === key
+                ? { ...r, lookup: base, date: target <= todayISO() ? target : "" }
+                : r
+            )
+          );
+          return;
+        }
         if (target > todayISO()) {
           Alert.alert(
             "Nothing left to record",
