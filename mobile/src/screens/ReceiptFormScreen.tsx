@@ -20,6 +20,8 @@ import { queryClient } from "@/query/queryClient";
 import { useTheme } from "@/theme";
 import { notify } from "@/ui/confirm";
 import { localDay } from "@/utils/format";
+import { goAheadDespiteTwins } from "@/ui/askAboutDuplicates";
+import { receiptProbes } from "@/domain/duplicateProbes";
 
 /**
  * Add Receipt — the web page's one date and location over any number of customer payments,
@@ -153,6 +155,9 @@ export function makeReceiptScreen(config: ReceiptConfig) {
           if (await submitEditProposal(config.resourceKey, editing, rows[0])) navigation.goBack();
           return;
         }
+        if (!(await goAheadDespiteTwins(
+          receiptProbes(config.resourceKey, rows, editing ? Number(editing.id) : null),
+          config.title.toLowerCase()))) return;
         const written = await writeThrough({
           label: config.title,
           method: editing ? "PUT" : "POST",

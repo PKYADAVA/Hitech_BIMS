@@ -27,6 +27,8 @@ import {
 import { FormField } from "@/config/forms";
 import { ModuleStackParams } from "@/navigation/types";
 import { submitEditProposal } from "@/net/proposeEdit";
+import { DOCUMENT_PROBES, probesForDocument } from "@/domain/duplicateProbes";
+import { goAheadDespiteTwins } from "@/ui/askAboutDuplicates";
 import { writeThrough } from "@/net/writeThrough";
 import { queryClient } from "@/query/queryClient";
 import { usePickerOptions } from "@/query/usePickerOptions";
@@ -664,6 +666,10 @@ export function DocumentFormScreen({ route, navigation }: Props) {
         }
         return;
       }
+      // The website warns when what is being saved is already on the books. Same question here,
+      // asked of the same rules; it only ever asks, and a phone with no signal just saves.
+      if (!(await goAheadDespiteTwins(
+        probesForDocument(resourceKey, payload, editId), DOCUMENT_PROBES[resourceKey]?.noun ?? "entry"))) return;
       const written = await writeThrough(
         editId != null
           ? { label: doc.title, method: "PUT",

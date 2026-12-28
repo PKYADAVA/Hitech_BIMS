@@ -18,6 +18,8 @@ import { queryClient } from "@/query/queryClient";
 import { useTheme } from "@/theme";
 import { notify } from "@/ui/confirm";
 import { localDay } from "@/utils/format";
+import { goAheadDespiteTwins } from "@/ui/askAboutDuplicates";
+import { noteProbes } from "@/domain/duplicateProbes";
 
 /**
  * Add Customer Debit / Credit Note — the web grid: every row is a note of its own (date,
@@ -111,6 +113,9 @@ export function makeNoteScreen(config: NoteConfig) {
           if (await submitEditProposal(config.resourceKey, editing, rows[0])) navigation.goBack();
           return;
         }
+        if (!(await goAheadDespiteTwins(
+          noteProbes(config.resourceKey, rows, editing ? Number(editing.id) : null),
+          config.title.toLowerCase()))) return;
         const written = await writeThrough({
           label: config.title,
           method: editing ? "PUT" : "POST",

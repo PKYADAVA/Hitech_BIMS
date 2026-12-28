@@ -14,6 +14,8 @@ import { ModuleStackParams } from "@/navigation/types";
 import { queryClient } from "@/query/queryClient";
 import { makeStyles, radius, spacing, type, useTheme } from "@/theme";
 import { localDay } from "@/utils/format";
+import { goAheadDespiteTwins } from "@/ui/askAboutDuplicates";
+import { medicineEntryProbes } from "@/domain/duplicateProbes";
 
 type Props = NativeStackScreenProps<ModuleStackParams, "MedicineEntryForm">;
 
@@ -237,6 +239,7 @@ export function MedicineEntryFormScreen({ navigation }: Props) {
 
     setSaving(true);
     try {
+      if (!(await goAheadDespiteTwins(medicineEntryProbes({ ...head }, filled.map((l) => ({ ...l }))), "medicine entry"))) return;
       // The position is read as the entry is made. If it cannot be read nothing is
       // sent, and the server decides what that means under the company's rule.
       const fix = positionFields(await captureLocation({ high: true }));

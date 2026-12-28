@@ -12,6 +12,7 @@ from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from rest_framework.routers import DefaultRouter
 
+from api.duplicate_api import DuplicateCheckView
 from account.api import register as register_account
 from account.api_write import write_urls as account_write_urls
 from account.models import ChartOfAccount
@@ -237,6 +238,8 @@ urlpatterns = [
     path("health", HealthView.as_view(), name="health"),
     path("ready", ReadyView.as_view(), name="ready"),
     path("search", GlobalSearchView.as_view(), name="search"),
+    # "Is this already on the books?" for the phone's entry screens: the website's rules, advisory.
+    path("duplicate-check/<str:key>", DuplicateCheckView.as_view(), name="duplicate-check"),
     # OpenAPI schema + interactive docs (source of the generated mobile client).
     path("schema", SpectacularAPIView.as_view(), name="schema"),
     path("docs", SpectacularSwaggerView.as_view(url_name="api:schema"), name="docs"),

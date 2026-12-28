@@ -12,6 +12,8 @@ import { submitEditProposal } from "@/net/proposeEdit";
 import { queryClient } from "@/query/queryClient";
 import { makeStyles, radius, spacing, type, useTheme } from "@/theme";
 import { localDay } from "@/utils/format";
+import { goAheadDespiteTwins } from "@/ui/askAboutDuplicates";
+import { birdReceiptProbe } from "@/domain/duplicateProbes";
 
 type Props = NativeStackScreenProps<ModuleStackParams, "BirdSaleReceiptForm">;
 
@@ -248,6 +250,9 @@ export function BirdSaleReceiptFormScreen({ navigation, route }: Props) {
         }
         return;
       }
+      // The website warns when a receipt like this is already on the books; so does the phone.
+      const twins = rows.flatMap((r) => birdReceiptProbe(r, existing?.id ? Number(existing.id) : null));
+      if (!(await goAheadDespiteTwins(twins, "receipt"))) return;
       if (existing?.id) {
         await http.put(`/broiler/bird-sale-receipts/save/${existing.id}`, rows[0]);
       } else {

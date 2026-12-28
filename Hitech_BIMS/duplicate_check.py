@@ -144,9 +144,13 @@ def _medicine_entry(q):
 
 
 def _bird_sale(q):
-    from broiler.models import BirdSale
+    from broiler.models import BirdSale, BroilerFarm
     date, farm = q.d("date"), q.i("farm")
     customer, farmer = q.i("customer"), q.i("farmer")
+    # The phone does not carry a farmer on a farmer sale: the server reads it off the farm when it
+    # saves, so the check does the same when the phone says it is a farmer sale.
+    if not (customer or farmer) and farm and q.s("sale_type") == "farmer":
+        farmer = BroilerFarm.objects.filter(pk=farm).values_list("farmer_id", flat=True).first()
     if not (date and farm and (customer or farmer)):
         return None
     qs = (BirdSale.objects.filter(date=date, farm_id=farm)

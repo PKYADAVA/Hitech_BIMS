@@ -16,6 +16,8 @@ import { writeThrough } from "@/net/writeThrough";
 import { queryClient } from "@/query/queryClient";
 import { makeStyles, radius, spacing, type, useTheme, withAlpha } from "@/theme";
 import { localDay } from "@/utils/format";
+import { goAheadDespiteTwins } from "@/ui/askAboutDuplicates";
+import { generalPurchaseProbe } from "@/domain/duplicateProbes";
 
 type Props = NativeStackScreenProps<ModuleStackParams, "GeneralPurchaseForm">;
 
@@ -392,6 +394,7 @@ export function GeneralPurchaseFormScreen({ navigation, route }: Props) {
         }
         return;
       }
+      if (!(await goAheadDespiteTwins(generalPurchaseProbe(fields, editing ? Number(editing.id) : null), "purchase"))) return;
       const url = editing
         ? `/purchase/general-purchases/save/${editing.id}`
         : "/purchase/general-purchases/save";
