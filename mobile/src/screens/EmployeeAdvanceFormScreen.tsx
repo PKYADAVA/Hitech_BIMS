@@ -21,6 +21,8 @@ import { queryClient } from "@/query/queryClient";
 import { useTheme } from "@/theme";
 import { notify } from "@/ui/confirm";
 import { localDay } from "@/utils/format";
+import { goAheadDespiteTwins } from "@/ui/askAboutDuplicates";
+import { advanceProbe } from "@/domain/duplicateProbes";
 
 type Props = NativeStackScreenProps<ModuleStackParams, "EmployeeAdvanceForm">;
 
@@ -119,6 +121,7 @@ export function EmployeeAdvanceFormScreen({ navigation, route }: Props) {
         if (await submitEditProposal(RESOURCE_KEY, editing, advancePayload(form, true))) navigation.goBack();
         return;
       }
+      if (!(await goAheadDespiteTwins(advanceProbe({ ...form }, editing ? Number(editing.id) : null), "advance"))) return;
       const written = await writeThrough({
         label: "Employee Advance",
         method: editing ? "PUT" : "POST",

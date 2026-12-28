@@ -12,6 +12,8 @@ import { submitEditProposal } from "@/net/proposeEdit";
 import { queryClient } from "@/query/queryClient";
 import { makeStyles, radius, spacing, type, useTheme, withAlpha } from "@/theme";
 import { localDay } from "@/utils/format";
+import { goAheadDespiteTwins } from "@/ui/askAboutDuplicates";
+import { eggPurchaseProbe } from "@/domain/duplicateProbes";
 
 type Props = NativeStackScreenProps<ModuleStackParams, "EggPurchaseForm">;
 
@@ -212,6 +214,7 @@ export function EggPurchaseFormScreen({ navigation, route }: Props) {
         if (await submitEditProposal("hatchery-egg-purchases", editing, payload)) navigation.goBack();
         return;
       }
+      if (!(await goAheadDespiteTwins(eggPurchaseProbe(payload, editing ? Number(editing.id) : null), "egg purchase"))) return;
       if (editing) {
         await http.put(`/hatchery/egg-purchases/save/${editing.id}`, payload);
       } else {

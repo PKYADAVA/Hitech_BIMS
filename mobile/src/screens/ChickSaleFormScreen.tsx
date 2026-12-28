@@ -24,6 +24,8 @@ import { queryClient } from "@/query/queryClient";
 import { useTheme } from "@/theme";
 import { notify } from "@/ui/confirm";
 import { localDay } from "@/utils/format";
+import { goAheadDespiteTwins } from "@/ui/askAboutDuplicates";
+import { chickSaleProbe } from "@/domain/duplicateProbes";
 
 type Props = NativeStackScreenProps<ModuleStackParams, "ChickSaleForm">;
 
@@ -175,6 +177,9 @@ export function ChickSaleFormScreen({ navigation, route }: Props) {
         if (await submitEditProposal(RESOURCE_KEY, editing, payload)) navigation.goBack();
         return;
       }
+      if (!(await goAheadDespiteTwins(
+        chickSaleProbe(payload, chickTotals(lines, head).final, editing ? Number(editing.id) : null),
+        "chick sale"))) return;
       const written = await writeThrough({
         label: "Chick Sale",
         method: editing ? "PUT" : "POST",

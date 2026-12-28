@@ -26,6 +26,8 @@ import { isEmpty, localDay } from "@/utils/format";
 import { submitEditProposal } from "@/net/proposeEdit";
 import { writeThrough } from "@/net/writeThrough";
 import { confirm } from "@/ui/confirm";
+import { goAheadDespiteTwins } from "@/ui/askAboutDuplicates";
+import { birdSaleProbe } from "@/domain/duplicateProbes";
 
 type Props = NativeStackScreenProps<ModuleStackParams, "BirdSaleForm">;
 
@@ -621,6 +623,11 @@ export function BirdSaleFormScreen({ route, navigation }: Props) {
         cancelLabel: "Go back",
       });
       if (!proceed) return;
+    }
+    // The website warns when this lifting is already on the books; so does the phone, before it files it.
+    if (!propose) {
+      const twins = blocks.flatMap((b) => birdSaleProbe(payloadFor(b), editing ? Number((row as Row)?.id) : null));
+      if (!(await goAheadDespiteTwins(twins, "bird sale"))) return;
     }
     await save();
   };

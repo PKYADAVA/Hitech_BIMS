@@ -24,6 +24,8 @@ import { usePermissionsStore } from "@/store/permissionsStore";
 import { useTheme } from "@/theme";
 import { notify } from "@/ui/confirm";
 import { localDay } from "@/utils/format";
+import { goAheadDespiteTwins } from "@/ui/askAboutDuplicates";
+import { deliveryChallanProbe } from "@/domain/duplicateProbes";
 
 type Props = NativeStackScreenProps<ModuleStackParams, "DeliveryChallanForm">;
 
@@ -147,6 +149,7 @@ export function DeliveryChallanFormScreen({ navigation, route }: Props) {
         if (await submitEditProposal(RESOURCE_KEY, editing, payload)) navigation.goBack();
         return;
       }
+      if (!(await goAheadDespiteTwins(deliveryChallanProbe(payload, editing ? Number(editing.id) : null), "challan"))) return;
       const written = await writeThrough({
         label: "Delivery Challan",
         method: editing ? "PUT" : "POST",

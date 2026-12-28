@@ -25,6 +25,8 @@ import { usePermissionsStore } from "@/store/permissionsStore";
 import { useTheme } from "@/theme";
 import { notify } from "@/ui/confirm";
 import { localDay } from "@/utils/format";
+import { goAheadDespiteTwins } from "@/ui/askAboutDuplicates";
+import { salesInvoiceProbe } from "@/domain/duplicateProbes";
 
 type Props = NativeStackScreenProps<ModuleStackParams, "SalesInvoiceForm">;
 
@@ -165,6 +167,9 @@ export function SalesInvoiceFormScreen({ navigation, route }: Props) {
         if (await submitEditProposal(RESOURCE_KEY, editing, payload)) navigation.goBack();
         return;
       }
+      if (!(await goAheadDespiteTwins(
+        salesInvoiceProbe(payload, invoiceTotals(lines, head.other_charges_amount).grand, editing ? Number(editing.id) : null),
+        "invoice"))) return;
       const written = await writeThrough({
         label: "Sales Invoice",
         method: editing ? "PUT" : "POST",

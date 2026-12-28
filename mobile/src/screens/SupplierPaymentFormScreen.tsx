@@ -22,6 +22,8 @@ import { queryClient } from "@/query/queryClient";
 import { useTheme } from "@/theme";
 import { notify } from "@/ui/confirm";
 import { localDay } from "@/utils/format";
+import { goAheadDespiteTwins } from "@/ui/askAboutDuplicates";
+import { paymentProbes } from "@/domain/duplicateProbes";
 
 type Props = NativeStackScreenProps<ModuleStackParams, "SupplierPaymentForm" | "EmployeePaymentForm">;
 
@@ -140,6 +142,10 @@ function PaymentFormScreen({ navigation, route, config }: Props & { config: Paym
         if (await submitEditProposal(RESOURCE_KEY, editing, payload)) navigation.goBack();
         return;
       }
+      // The website warns when a payment like this is already on the books; so does the phone.
+      if (!(await goAheadDespiteTwins(
+        paymentProbes(payload, partyKey === "employee" ? "employee" : "supplier", editing ? Number(editing.id) : null),
+        noun.toLowerCase()))) return;
       const written = await writeThrough({
         label: noun,
         method: editing ? "PUT" : "POST",
