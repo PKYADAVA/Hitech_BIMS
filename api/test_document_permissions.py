@@ -32,6 +32,9 @@ OPEN_TO_ANY_LOGIN = {
     # Field work on one's own day: using the screen is what these are for, and
     # the views hold them to the person's own route and trip.
     "CheckInView", "CheckOutView", "StartTripView", "SupervisorTripWriteView",
+    # Saving the round the server suggested to a supervisor: their own farms, their own day,
+    # refused to any login that is not a supervisor.
+    "RoundSuggestionView",
     # Look the record up first, then apply their own rule to it.
     "ChangeRequestReviewView", "ChangeRequestCreateView",
     # Works out what a message would say; sends nothing.

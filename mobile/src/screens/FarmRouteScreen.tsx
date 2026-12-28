@@ -27,7 +27,16 @@ import React, { useMemo, useState } from "react";
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Text, View } from "react-native";
 import { WebView } from "react-native-webview";
 
-import { durationLabel, FarmRoute, RouteStop, useMyRoute, useRouteActions } from "@/api/farmRoute";
+import {
+  durationLabel,
+  FarmRoute,
+  RouteStop,
+  RoundSuggestion,
+  useAcceptSuggestion,
+  useMyRoute,
+  useRoundSuggestion,
+  useRouteActions,
+} from "@/api/farmRoute";
 import { AppIcon } from "@/components/AppIcon";
 import { Card, Screen } from "@/components/ui";
 import { TEARDROP_JS } from "@/domain/mapPin";
@@ -131,6 +140,9 @@ export function FarmRouteScreen() {
   const [busyFarm, setBusyFarm] = useState<number | null>(null);
 
   const route: FarmRoute | null = data?.route ?? null;
+  // Only ask for a suggestion once it is known there is no round for today.
+  const suggestionQuery = useRoundSuggestion(!isLoading && !route);
+  const accept = useAcceptSuggestion();
   const stops = route?.stops ?? [];
   const region = useMemo(() => regionFor(stops), [stops]);
   const line = useMemo(
@@ -203,17 +215,46 @@ export function FarmRouteScreen() {
   }
 
   if (!route) {
+    const suggestion = suggestionQuery.data?.suggestion ?? null;
+    if (suggestion) {
+      return (
+        <Screen>
+          <ScrollView contentContainerStyle={styles.body}>
+            <SuggestedRound
+              suggestion={suggestion}
+              saving={accept.isPending}
+              error={
+                accept.isError
+                  ? ((accept.error as { response?: { data?: { error?: string } } })?.response
+                      ?.data?.error ?? "The round could not be saved. Try again.")
+                  : null
+              }
+              onAccept={() => accept.mutate(suggestion.farms.map((f) => f.farm_id))}
+            />
+          </ScrollView>
+        </Screen>
+      );
+    }
     return (
       <Screen>
         <Card>
           <Text style={styles.emptyTitle}>No round planned</Text>
           <Text style={styles.emptyBody}>
-            {data?.message ??
-              "Nothing has been planned for you today. A route is laid out in Map & Route Planner and appears here once it is saved."}
+            {suggestionQuery.isLoading
+              ? "Looking for the farms that most need a visit…"
+              : suggestionQuery.data?.message ||
+                data?.message ||
+                "Nothing has been planned for you today. A route is laid out in Map & Route Planner and appears here once it is saved."}
           </Text>
-          <Pressable style={styles.secondary} onPress={() => void refetch()}>
+          <Pressable
+            style={styles.secondary}
+            onPress={() => {
+              void refetch();
+              void suggestionQuery.refetch();
+            }}
+          >
             <Text style={styles.secondaryText}>
-              {isRefetching ? "Checking…" : "Check again"}
+              {isRefetching || suggestionQuery.isRefetching ? "Checking…" : "Check again"}
             </Text>
           </Pressable>
         </Card>
@@ -361,6 +402,99 @@ export function FarmRouteScreen() {
   );
 }
 
+/**
+ * The round the server suggests for today: the farms most overdue for a visit that
+ * sit close together, in driving order, with the reason each is there. Nothing is
+ * saved until the supervisor accepts it; after that it is the day's round and the
+ * screen above takes over.
+ */
+function SuggestedRound({
+  suggestion,
+  saving,
+  error,
+  onAccept,
+}: {
+  suggestion: RoundSuggestion;
+  saving: boolean;
+  error: string | null;
+  onAccept: () => void;
+}) {
+  const styles = useStyles();
+  const stops = suggestion.stops.map((s) => ({
+    ...s,
+    farm_code: "",
+    priority: "",
+    leg_minutes: 0,
+    visited_at: null,
+    state: "pending" as const,
+  })) as RouteStop[];
+  const reasons = new Map(suggestion.farms.map((f) => [f.farm_id, f]));
+  return (
+    <>
+      <Text style={styles.sectionTitle}>Suggested for today</Text>
+      <Text style={styles.emptyBody}>
+        The farms that most need a visit and sit close together, in the order to drive
+        them. Nothing is saved until you use it.
+      </Text>
+      <View style={styles.stats}>
+        <Stat label="Farms" value={String(suggestion.farm_count)} />
+        <Stat label="Distance" value={`${suggestion.distance_km.toFixed(1)} km`} />
+        <Stat label="Est. time" value={suggestion.duration_label || durationLabel(suggestion.minutes)} />
+      </View>
+      {suggestion.estimated ? (
+        <View style={styles.warn}>
+          <Text style={styles.warnText}>
+            These distances are estimates, not road distances. Road routing is not
+            available right now.
+          </Text>
+        </View>
+      ) : null}
+      <View style={styles.mapWrap}>
+        <WebView
+          style={styles.map}
+          originWhitelist={["*"]}
+          source={{ html: mapHtml(stops) }}
+          javaScriptEnabled
+          scrollEnabled={false}
+          androidLayerType="hardware"
+        />
+      </View>
+      {suggestion.stops.map((stop) => {
+        const farm = stop.farm_id ? reasons.get(stop.farm_id) : undefined;
+        return (
+          <Card key={stop.sequence} style={styles.stop}>
+            <View style={styles.stopHead}>
+              <View style={[styles.seq, stop.kind !== "farm" && styles.seqEnd]}>
+                <Text style={styles.seqText}>{stop.sequence}</Text>
+              </View>
+              <View style={styles.stopBody}>
+                <Text style={styles.stopName}>{stop.label}</Text>
+                <Text style={styles.stopMeta}>
+                  {farm ? `${farm.reason} · ` : ""}
+                  {stop.leg_distance_km
+                    ? `${stop.leg_distance_km.toFixed(1)} km`
+                    : "start"}
+                </Text>
+              </View>
+            </View>
+          </Card>
+        );
+      })}
+      {suggestion.left_out > 0 ? (
+        <Text style={styles.emptyBody}>
+          {suggestion.left_out} more farm{suggestion.left_out === 1 ? "" : "s"} did not fit in
+          one day (up to {suggestion.max_farms} farms and {suggestion.max_km} km). They come
+          first tomorrow if they are still overdue.
+        </Text>
+      ) : null}
+      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      <Pressable style={styles.start} disabled={saving} onPress={onAccept}>
+        <Text style={styles.startText}>{saving ? "Saving…" : "Use this round"}</Text>
+      </Pressable>
+    </>
+  );
+}
+
 function Stat({ label, value }: { label: string; value: string }) {
   const styles = useStyles();
   return (
@@ -438,6 +572,7 @@ const useStyles = makeStyles((c) => ({
   secondaryText: { color: c.text },
   emptyTitle: { ...type.title, color: c.text, marginBottom: spacing.xs },
   emptyBody: { ...type.body, color: c.textMuted },
+  errorText: { ...type.caption, color: "#b91c1c" },
   footer: {
     position: "absolute",
     left: 0,
