@@ -1933,38 +1933,30 @@ def stock_transfer_farm_batches(request):
 
 @login_required
 def stock_transfer_farm_need(request):
-    """What a farm still needs of a feed, for the warning under a Stock Transfer
-    row. ``sent`` is what earlier rows of the same form already send, so a feed
-    split over two rows is judged together. Advice only: nothing refuses a save."""
+    """What a farm still needs of each feed, for the warning on the Stock
+    Transfer page. One answer per farm, day and batch covers every feed, and it
+    does not depend on the quantity typed, so the page asks once and does the
+    arithmetic itself as the quantities change. Advice only: nothing refuses a
+    save."""
     from broiler.services import feed_over_need as fon
     from .item_families import feed_items
 
     try:
         farm_id = int(request.GET.get("farm"))
-        item_id = int(request.GET.get("item"))
         on_date = timezone.datetime.fromisoformat(request.GET.get("date")).date()
-        quantity = Decimal(request.GET.get("quantity") or "0")
-        earlier = Decimal(request.GET.get("sent") or "0")
         batch_id = int(request.GET.get("batch")) if request.GET.get("batch") else None
-    except (TypeError, ValueError, ArithmeticError):
-        return JsonResponse({"applies": False})
-    if not feed_items().filter(pk=item_id).exists():
-        return JsonResponse({"applies": False})
-    found = fon.need_before(farm_id, item_id, on_date, batch_id, already_sent=-earlier)
-    if found is None:
-        return JsonResponse({"applies": False})
-    verdict = fon.judge(found["need"], quantity, bag=fon.bag_kg(item_id))
-    two = Decimal("0.01")
-    return JsonResponse({
-        "applies": True, "name": found["name"],
-        "need": str(verdict["need"].quantize(two)),
-        "over": str(verdict["over"].quantize(two)),
-        "over_percent": str(verdict["over_percent"].quantize(Decimal("0.1"))),
-        "margin_percent": str(verdict["margin_percent"].quantize(Decimal("0.1"))),
-        "room": str(verdict["room"].quantize(two)),
-        "bag_kg": str(verdict["bag_kg"].quantize(two)),
-        "above_need": verdict["above_need"], "beyond_margin": verdict["beyond_margin"],
-    })
+    except (TypeError, ValueError):
+        return JsonResponse({"items": {}})
+    lines = fon.feed_lines(farm_id, on_date, batch_id)
+    bags = dict(feed_items().filter(pk__in=lines).values_list("id", "kg_per_bag"))
+    items = {
+        str(item_id): {
+            "name": line["name"], "farm_to_feed": str(line["farm_to_feed"]),
+            "balance": str(line["balance"]), "bag_kg": str(bags.get(item_id) or 0),
+        }
+        for item_id, line in lines.items() if item_id in bags
+    }
+    return JsonResponse({"margin_percent": str(fon.margin_percent()), "items": items})
 
 
 # ---------------------------------------------------------------------------

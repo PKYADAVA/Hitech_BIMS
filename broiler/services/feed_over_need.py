@@ -30,31 +30,48 @@ def margin_percent():
     return min(values) if values else DEFAULT_MARGIN_PERCENT
 
 
-def need_before(farm_id, item_id, on_date, batch_id=None, already_sent=ZERO):
-    """What the farm still needed of this feed before ``already_sent`` arrived.
+def feed_lines(farm_id, on_date, batch_id=None):
+    """What the farm's feed programme says about each feed, by item id.
 
-    ``already_sent`` is stock in the farm store that the lookup counts but the
-    caller wants left out: a load that is saved (so it is in the balance) or
-    earlier rows of the same unsaved form.
-
-    Returns None when the feed is not one the farm's live batches are on a
-    programme for (nothing to compare against), else a dict of kilograms.
+    One heavy lookup (about two hundred queries) answers for every feed on the
+    farm, so callers that judge several feeds ask once and pick from it.
     """
     from broiler.views import daily_entry_lookup_payload
 
     payload = daily_entry_lookup_payload(farm_id, on_date.isoformat(), batch_id)
+    out = {}
     for line in payload.get("feed_plan") or []:
-        if line.get("item") != item_id:
-            continue
-        farm_to_feed = Decimal(line["to_feed_kg"]) + Decimal(line.get("sibling_to_feed_kg") or "0")
-        balance = Decimal(line["balance_kg"]) - Decimal(already_sent)
-        return {
-            "farm_to_feed": farm_to_feed,
-            "balance": balance,
-            "need": max(ZERO, farm_to_feed - balance),
+        out[line["item"]] = {
             "name": line.get("name") or "",
+            "farm_to_feed": Decimal(line["to_feed_kg"]) + Decimal(line.get("sibling_to_feed_kg") or "0"),
+            "balance": Decimal(line["balance_kg"]),
         }
-    return None
+    return out
+
+
+def need_before(farm_id, item_id, on_date, batch_id=None, already_sent=ZERO, lines=None):
+    """What the farm still needed of this feed before ``already_sent`` arrived.
+
+    ``already_sent`` is stock in the farm store that the lookup counts but the
+    caller wants left out: a load that is saved (so it is in the balance) or
+    earlier rows of the same unsaved form. ``lines`` is a result of
+    :func:`feed_lines` to reuse instead of asking again.
+
+    Returns None when the feed is not one the farm's live batches are on a
+    programme for (nothing to compare against), else a dict of kilograms.
+    """
+    if lines is None:
+        lines = feed_lines(farm_id, on_date, batch_id)
+    line = lines.get(item_id)
+    if line is None:
+        return None
+    balance = line["balance"] - Decimal(already_sent)
+    return {
+        "farm_to_feed": line["farm_to_feed"],
+        "balance": balance,
+        "need": max(ZERO, line["farm_to_feed"] - balance),
+        "name": line["name"],
+    }
 
 
 def bag_kg(item_id):
@@ -85,8 +102,12 @@ def judge(need, quantity, margin=None, bag=ZERO):
     }
 
 
-def check_saved_transfer(transfer):
-    """The judgement for a saved transfer, or None when it is not feed to a farm."""
+def check_saved_transfer(transfer, cache=None, also_in_store=ZERO):
+    """The judgement for a saved transfer, or None when it is not feed to a farm.
+
+    ``also_in_store`` is feed saved in the same go after this transfer, which the
+    farm's balance already holds. It is left out too, so each row is judged
+    against what the farm still needed when its turn came, as the page does."""
     from inventory.item_families import feed_items
 
     if (transfer.to_location_type != "farm" or not transfer.to_farm_id
@@ -94,8 +115,12 @@ def check_saved_transfer(transfer):
             or not feed_items().filter(pk=transfer.item_id).exists()):
         return None
     # The saved load is already in the farm's balance, so take it back out.
+    key = (transfer.to_farm_id, transfer.date, transfer.to_batch_id)
+    if cache is not None and key not in cache:
+        cache[key] = feed_lines(*key)
     found = need_before(transfer.to_farm_id, transfer.item_id, transfer.date,
-                        transfer.to_batch_id, already_sent=transfer.quantity)
+                        transfer.to_batch_id, already_sent=transfer.quantity + Decimal(also_in_store),
+                        lines=None if cache is None else cache[key])
     if found is None:
         return None
     return {"need": found["need"], "quantity": transfer.quantity, "name": found["name"],
@@ -115,9 +140,17 @@ def raise_over_need_alerts(transfer_ids):
         rules = list(AlertRule.objects.filter(rule_key=RULE_KEY, is_active=True))
         if not rules:
             return
-        for transfer in StockTransfer.objects.filter(pk__in=transfer_ids).select_related(
-                "item", "to_farm", "to_farm__branch", "to_batch"):
-            found = check_saved_transfer(transfer)
+        cache = {}      # one heavy lookup per farm, day and batch, however many feeds
+        batch = list(StockTransfer.objects.filter(pk__in=transfer_ids).select_related(
+            "item", "to_farm", "to_farm__branch", "to_batch").order_by("pk"))
+        for transfer in batch:
+            # Rows saved together are judged in order: a later row of the same
+            # feed to the same farm is in the store already, but it was not
+            # there when this row's turn came.
+            later = sum((t.quantity for t in batch
+                         if t.pk > transfer.pk and t.item_id == transfer.item_id
+                         and t.to_farm_id == transfer.to_farm_id and t.date <= transfer.date), ZERO)
+            found = check_saved_transfer(transfer, cache, also_in_store=later)
             if not found:
                 continue
             farm = transfer.to_farm
