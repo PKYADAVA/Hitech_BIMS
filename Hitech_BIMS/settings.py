@@ -500,6 +500,19 @@ ROUTING = {
     "BBOX": os.getenv("ROUTING_BBOX", "6.0,68.0,38.0,98.0"),
 }
 
+# The round the phone suggests to a supervisor each day (broiler/services/supervisor_round.py).
+# It fills the day with the farms most overdue for a visit that sit close together, up to
+# these limits, and the supervisor accepts or ignores it. Nothing is saved until accepted.
+SUPERVISOR_ROUND = {
+    "ENABLED": env_bool("SUPERVISOR_ROUND_ENABLED", True),
+    # The most farms in one suggested round.
+    "MAX_FARMS": int(os.getenv("SUPERVISOR_ROUND_MAX_FARMS", "6")),
+    # The longest day, in road kilometres including the drive home.
+    "MAX_KM": int(os.getenv("SUPERVISOR_ROUND_MAX_KM", "200")),
+    # Road distance over straight-line distance, used only to choose the farms.
+    "ROAD_FACTOR": float(os.getenv("SUPERVISOR_ROUND_ROAD_FACTOR", "1.35")),
+}
+
 # Address search and reverse geocoding for the Farm Distance Finder, read only
 # by broiler.services.geocoding.
 #   nominatim  no key. The public server is for light use (one request a

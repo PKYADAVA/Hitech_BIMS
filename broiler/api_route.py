@@ -26,7 +26,10 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from api.viewsets import V1ViewMixin
-from broiler.models import Branch, FarmRoute
+from broiler.models import Branch, FarmRoute, format_minutes
+from broiler.services.route_planner import PlannerError
+from broiler.services.routing import RoutingError
+from broiler.services.supervisor_round import accept_round, suggest_round
 from broiler.services.route_trip import TripError, check_in, check_out, create_trip, deviation
 
 
@@ -147,6 +150,78 @@ class MyRouteView(V1ViewMixin, APIView):
                          "deviation": deviation(route)})
 
 
+def _suggestion_payload(result):
+    plan = result["plan"]
+    if plan is None:
+        return None
+    return {
+        "farms": result["farms"],
+        "stops": plan["stops"],
+        "farm_count": plan["farm_count"],
+        "distance_km": plan["distance_km"],
+        "minutes": plan["minutes"],
+        "duration_label": format_minutes(plan["minutes"]),
+        # An estimate says so on the phone, as it does on a saved round.
+        "estimated": plan["estimated"],
+        "notes": plan["priority_notes"],
+        "left_out": result["left_out"],
+        "max_farms": result["max_farms"],
+        "max_km": result["max_km"],
+    }
+
+
+def _planned_today(supervisor):
+    return (FarmRoute.objects
+            .filter(supervisor=supervisor, date=timezone.localdate(), is_template=False)
+            .exclude(status=FarmRoute.STATUS_CANCELLED))
+
+
+class RoundSuggestionView(V1ViewMixin, APIView):
+    """GET /api/v1/broiler/my-route/suggestion: a round for today, chosen for the supervisor.
+
+    Only offered to a supervisor with nothing planned for today. The GET writes
+    nothing: the same farms are saved as the day's round by the POST, when the
+    supervisor says yes.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        supervisor = _my_supervisor(request.user)
+        if supervisor is None:
+            return Response({"suggestion": None, "message":
+                             "A suggested round is made for a supervisor's own login."})
+        if _planned_today(supervisor).exists():
+            return Response({"suggestion": None, "has_round": True,
+                             "message": "A round is already planned for today."})
+        result = suggest_round(supervisor)
+        return Response({"suggestion": _suggestion_payload(result),
+                         "message": result["message"],
+                         "gps_missing": result["gps_missing"]})
+
+    def post(self, request):
+        """Accept: save the chosen farms as today's round."""
+        supervisor = _my_supervisor(request.user)
+        if supervisor is None:
+            return Response({"error": "A suggested round is made for a supervisor's own login."},
+                            status=404)
+        if _planned_today(supervisor).exists():
+            return Response({"error": "A round is already planned for today."}, status=409)
+        ids = request.data.get("farm_ids")
+        if not isinstance(ids, list):
+            return Response({"error": "Choose the farms for the round."}, status=400)
+        try:
+            route = accept_round(supervisor, [int(i) for i in ids], user=request.user)
+        except (TypeError, ValueError):
+            return Response({"error": "Those farm ids are not numbers."}, status=400)
+        except PlannerError as exc:
+            return Response({"error": str(exc)}, status=400)
+        except RoutingError as exc:
+            return Response({"error": str(exc)}, status=503)
+        route = _visible_routes(request.user).get(pk=route.pk)
+        return Response({"route": _route_payload(route)}, status=201)
+
+
 class RouteActionView(V1ViewMixin, APIView):
     """Base for the three things a supervisor does to a round from the road."""
 
@@ -261,6 +336,8 @@ def route_urls() -> list:
 
     return [
         path("broiler/my-route", MyRouteView.as_view(), name="broiler-my-route"),
+        path("broiler/my-route/suggestion", RoundSuggestionView.as_view(),
+             name="broiler-my-route-suggestion"),
         path("broiler/routes/<int:pk>/start-trip", StartTripView.as_view(),
              name="broiler-route-start-trip"),
         path("broiler/routes/<int:pk>/check-in", CheckInView.as_view(),

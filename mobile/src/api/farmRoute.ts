@@ -51,7 +51,93 @@ export interface MyRouteResponse {
   message?: string;
 }
 
+/** One farm in the round the server suggests, and why it is there. */
+export interface SuggestedFarm {
+  farm_id: number;
+  name: string;
+  code: string;
+  /** "never visited", "last visited 12 days ago, critical priority". */
+  reason: string;
+  days_since_visit: number | null;
+  sequence: number;
+  leg_distance_km: number;
+  leg_minutes: number;
+}
+
+/** A stop in the suggested round, before it is saved (so no visit state yet). */
+export interface SuggestedStop {
+  sequence: number;
+  kind: "start" | "farm" | "end";
+  farm_id: number | null;
+  label: string;
+  latitude: number | null;
+  longitude: number | null;
+  leg_distance_km: number;
+  cumulative_distance_km: number;
+}
+
+export interface RoundSuggestion {
+  farms: SuggestedFarm[];
+  stops: SuggestedStop[];
+  farm_count: number;
+  distance_km: number;
+  minutes: number;
+  duration_label: string;
+  /** True when the kilometres are straight-line estimates, not road distances. */
+  estimated: boolean;
+  notes: string[];
+  /** Farms that need a visit but did not fit in one day. */
+  left_out: number;
+  max_farms: number;
+  max_km: number;
+}
+
+export interface SuggestionResponse {
+  suggestion: RoundSuggestion | null;
+  /** Why there is no suggestion, in words fit to show. */
+  message?: string;
+  has_round?: boolean;
+  gps_missing?: number;
+}
+
 const KEY = ["my-route"];
+const SUGGESTION_KEY = ["my-route", "suggestion"];
+
+/**
+ * The round the server would plan for this supervisor today. Nothing is saved
+ * by asking; it only becomes the day's round when it is accepted.
+ */
+export function useRoundSuggestion(enabled: boolean) {
+  return useQuery({
+    queryKey: SUGGESTION_KEY,
+    enabled,
+    // The server remembers a measured round, so a second look is free; this just
+    // stops the screen asking again every time it is focused.
+    staleTime: 5 * 60 * 1000,
+    queryFn: async (): Promise<SuggestionResponse> => {
+      const resp = await http.get<Envelope<SuggestionResponse>>("/broiler/my-route/suggestion");
+      return resp.data.data;
+    },
+  });
+}
+
+/** Say yes to the suggestion: save those farms as today's round. */
+export function useAcceptSuggestion() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (farmIds: number[]) => {
+      const resp = await http.post<Envelope<{ route: FarmRoute }>>(
+        "/broiler/my-route/suggestion",
+        { farm_ids: farmIds }
+      );
+      return resp.data.data;
+    },
+    onSuccess: (data) => {
+      client.setQueryData(KEY, { route: data.route });
+      void client.invalidateQueries({ queryKey: SUGGESTION_KEY });
+    },
+  });
+}
 
 /** The round this supervisor is driving today. */
 export function useMyRoute(enabled = true) {
