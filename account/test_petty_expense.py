@@ -13,6 +13,7 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
 from account.coa_seed import seed_coa_templates
 from account.models import (BankCashMaster, ChartOfAccount, CoATemplate,
@@ -26,7 +27,10 @@ from broiler.models import (Branch, BroilerBatch, BroilerFarm, BroilerFarmShed,
                             Farmer, Region, Supervisor)
 from inventory.models import Sector
 
-TODAY = datetime.date.today()
+# The server dates everything by the app's own time zone, not the machine's: a test host on
+# UTC is a day behind it for the hours after 18:30 UTC, and "today" here would then disagree
+# with the date the register defaults to.
+TODAY = timezone.localdate()
 
 
 class PettyExpenseTestCase(TestCase):
