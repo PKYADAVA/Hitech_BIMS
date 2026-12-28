@@ -5,6 +5,7 @@ the load is typed and an alert is raised once the transfer is saved.
 """
 from datetime import date, timedelta
 from decimal import Decimal
+from unittest import mock
 
 from django.contrib.auth.models import Group, User
 from django.test import TestCase
@@ -135,6 +136,27 @@ class FeedOverNeedTests(TestCase):
         fon.raise_over_need_alerts([t.pk])
         self.assertEqual(self.alerts().count(), 1)
 
+    def test_a_second_excess_after_a_first_one_alerts_again(self):
+        need = self.need()
+        first = self.send(need * Decimal("1.5"))             # well past the need
+        fon.raise_over_need_alerts([first.pk])
+        self.assertEqual(self.alerts().count(), 1)
+        # The farm now holds more than it needs, so any further load is all excess.
+        second = self.send(Decimal("300"))
+        fon.raise_over_need_alerts([second.pk])
+        self.assertEqual(self.alerts().count(), 2)
+        self.assertEqual(set(self.alerts().values_list("voucher_no", flat=True)),
+                         {first.trnum, second.trnum})
+        found = fon.check_saved_transfer(StockTransfer.objects.get(pk=second.pk))
+        self.assertEqual(found["need"], Decimal("0"))
+
+    def test_rows_saved_together_are_judged_in_order(self):
+        need = self.need()
+        first = self.send(need * Decimal("0.6"))       # fits
+        second = self.send(need * Decimal("1.8"))      # the whole excess is here
+        fon.raise_over_need_alerts([first.pk, second.pk])
+        self.assertEqual(list(self.alerts().values_list("voucher_no", flat=True)), [second.trnum])
+
     def test_a_rule_that_is_off_raises_nothing(self):
         self.rule.is_active = False
         self.rule.save()
@@ -175,19 +197,49 @@ class FeedOverNeedTests(TestCase):
         self.assertEqual(resp.status_code, 201, resp.content)
         self.assertEqual(self.alerts().count(), 1)
 
-    def test_the_page_lookup_reports_the_need_and_counts_earlier_rows(self):
+    def test_the_page_lookup_answers_once_for_every_feed_and_ignores_quantity(self):
         self.client.force_login(self.user)
-        need = self.need()
-        url = "/stock-transfer/farm-need/"
-        base = {"farm": self.farm.id, "item": self.starter.id, "date": self.today.isoformat(),
-                "batch": self.batch.id}
-        ok = self.client.get(url, {**base, "quantity": str(need)}).json()
-        self.assertTrue(ok["applies"])
-        self.assertFalse(ok["above_need"])
-        over = self.client.get(url, {**base, "quantity": str(need * Decimal("1.2"))}).json()
-        self.assertTrue(over["above_need"] and over["beyond_margin"])
-        # The same feed already on an earlier row of the form uses the need up.
-        later = self.client.get(url, {**base, "quantity": str(need), "sent": str(need)}).json()
-        self.assertTrue(later["beyond_margin"])
-        self.assertEqual(self.client.get(url, {**base, "item": self.chick.id, "quantity": "9"}).json(),
-                         {"applies": False})
+        resp = self.client.get("/stock-transfer/farm-need/", {
+            "farm": self.farm.id, "date": self.today.isoformat(), "batch": self.batch.id}).json()
+        self.assertEqual(Decimal(resp["margin_percent"]), Decimal("5"))
+        line = resp["items"][str(self.starter.id)]
+        self.assertEqual(line["name"], "Starter Feed")
+        # The page works the need out as farm_to_feed less the balance it holds.
+        self.assertEqual(max(Decimal("0"), Decimal(line["farm_to_feed"]) - Decimal(line["balance"])),
+                         self.need())
+        self.assertNotIn(str(self.chick.id), resp["items"])      # only feed is offered
+        self.assertEqual(self.client.get("/stock-transfer/farm-need/", {"farm": "x"}).json(),
+                         {"items": {}})
+
+    def test_several_feeds_to_one_farm_cost_one_lookup(self):
+        calls = []
+        real = fon.feed_lines
+        def counting(*a, **k):
+            calls.append(a)
+            return real(*a, **k)
+        a, b = self.send(10), self.send(20)
+        with mock.patch.object(fon, "feed_lines", counting):
+            fon.raise_over_need_alerts([a.pk, b.pk])
+        self.assertEqual(len(calls), 1)
+
+    def test_the_pages_arithmetic_matches_the_servers(self):
+        """The page works the judgement out itself; it must agree with judge()."""
+        import json, re, shutil, subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        text = open("inventory/templates/stock_transfer_form.html", encoding="utf-8").read()
+        body = re.search(r"OVER-NEED-JUDGE-BEGIN.*?\n(.*?)// OVER-NEED-JUDGE-END", text, re.S).group(1)
+        cases = [(100, 140, 5, 50), (100, 151, 5, 50), (2000, 2090, 5, 50), (2000, 2101, 5, 50),
+                 (0, 50, 5, 50), (0, 51, 5, 50), (1000, 1000, 5, 0), (1000, 1050, 5, 0),
+                 (1000, 1051, 5, 0), (500, 400, 5, 50), (978.44, 990, 5, 50), (934.26, 1200, 5, 50)]
+        script = body + "\nconsole.log(JSON.stringify(" + json.dumps(cases) + \
+            ".map(c => judgeOverNeed(c[0], c[1], c[2], c[3]))));"
+        out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout
+        for case, js in zip(cases, json.loads(out)):
+            need, qty, margin, bag = (Decimal(str(x)) for x in case)
+            py = fon.judge(need, qty, margin, bag)
+            self.assertEqual(js["beyondMargin"], py["beyond_margin"], case)
+            self.assertEqual(js["aboveNeed"], py["above_need"], case)
+            self.assertAlmostEqual(js["room"], float(py["room"]), places=6, msg=str(case))
+            self.assertAlmostEqual(js["over"], float(py["over"]), places=6, msg=str(case))

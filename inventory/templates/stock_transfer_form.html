@@ -60,6 +60,14 @@
   /* Rows that send a feed past the farm's need: amber inside the margin, red beyond it. */
   #row-table tbody tr.row-over-soft > td { background: #fff7e0; }
   #row-table tbody tr.row-over-hard > td { background: #fde8e8; }
+  /* The mark sits inside the Quantity box, on its left, so it cannot be mistaken for the Rate beside it. */
+  #row-table .qty-wrap { position: relative; }
+  #row-table .qty-wrap .quantity { padding-left: 28px; }
+  #row-table .qty-mark { position: absolute; left: 8px; top: 50%; transform: translateY(-50%);
+                         font-size: 1.05rem; line-height: 1; pointer-events: none; }
+  #row-table .qty-mark.ok { color: #198754; }
+  #row-table .qty-mark.near { color: #d99a00; }
+  #row-table .qty-mark.bad { color: #dc3545; }
   #row-table tbody tr.row-over-soft > td:first-child { box-shadow: inset 4px 0 0 #f0ad00; }
   #row-table tbody tr.row-over-hard > td:first-child { box-shadow: inset 4px 0 0 #dc3545; }
 </style>
@@ -111,7 +119,7 @@ function row() {
     <td><select class="form-select item" required>${itemOptions}</select></td>
     <td><input class="form-control bg-light uom" readonly></td>
     <td><input class="form-control bg-light stock" readonly placeholder="auto"></td>
-    <td><input class="form-control quantity" type="number" min="0" step=".01" value="0"></td>
+    <td><div class="qty-wrap"><input class="form-control quantity" type="number" min="0" step=".01" value="0"><span class="qty-mark d-none" aria-hidden="true"></span></div></td>
     <td><input class="form-control rate" type="number" min="0" step=".01" value="0"></td>
     <td><select class="form-select from-location" required>${locationOptions}</select></td>
     <td class="col-from-batch d-none"><select class="form-select from-batch"><option value="">select</option></select></td>
@@ -254,53 +262,124 @@ async function recomputeStockPreview() {
 let overNeedToken = 0, overNeedTimer = null;
 function scheduleOverNeed() {
   clearTimeout(overNeedTimer);
-  overNeedTimer = setTimeout(refreshOverNeed, 400);
+  overNeedTimer = setTimeout(refreshOverNeed, 250);
 }
+// What a farm needs does not change as quantities are typed, so it is asked once
+// per farm, day and batch and kept; everything after that is arithmetic here.
+const farmNeedCache = {}, farmNeedData = {};
+function farmNeed(farm, date, batch) {
+  const key = `${farm}|${date}|${batch}`;
+  if (!(key in farmNeedCache)) {
+    const q = new URLSearchParams({ farm, date, batch });
+    farmNeedCache[key] = fetch(`{% url 'stock_transfer_farm_need' %}?${q}`)
+      .then(r => r.json())
+      .then(d => { farmNeedData[key] = d; return d; })
+      .catch(() => { delete farmNeedCache[key]; return { items: {} }; });
+  }
+  return farmNeedCache[key];
+}
+// OVER-NEED-JUDGE-BEGIN  (the same rule as judge() in broiler/services/feed_over_need.py)
+function judgeOverNeed(need, quantity, marginPercent, bagKg) {
+  const room = Math.max(need * marginPercent / 100, bagKg);
+  const over = Math.max(0, quantity - need);
+  return {
+    room, over,
+    overPercent: need > 0 ? over / need * 100 : (over > 0 ? 100 : 0),
+    aboveNeed: over > 0,
+    beyondMargin: quantity > need + room,
+  };
+}
+// OVER-NEED-JUDGE-END
 async function refreshOverNeed() {
   const myToken = ++overNeedToken;
   const rows = [...document.querySelectorAll('#row-table tbody tr')];
-  const earlier = {};
-  const lines = [];
-  const marks = [];
-  for (const [i, tr] of rows.entries()) {
+  const box = get('over-need-box');
+  // Everything to be asked is asked together, so rows are not waited for one by one.
+  const wanted = rows.map(tr => {
     const to = parseLocation(tr.querySelector('.to-location').value);
     const itemId = tr.querySelector('.item').value;
     const qty = Number(tr.querySelector('.quantity').value) || 0;
-    if (!to || to.type !== 'farm' || !itemId || qty <= 0) continue;
-    const key = `${to.id}:${itemId}`;
-    const sent = earlier[key] || 0;
-    earlier[key] = sent + qty;
-    const q = new URLSearchParams({
-      farm: to.id, item: itemId, date: tr.querySelector('.date').value || '',
-      batch: tr.querySelector('.to-batch').value || '', quantity: qty, sent: sent });
-    try {
-      const resp = await fetch(`{% url 'stock_transfer_farm_need' %}?${q}`);
-      const d = await resp.json();
-      if (myToken !== overNeedToken) return;
-      if (!d.applies || !d.above_need) continue;
-      const farm = tr.querySelector('.to-location').selectedOptions[0].text.trim();
-      const needs = Number(d.need) > 0
-        ? `${farm} needs ${d.need} kg more of ${d.name}; this sends ${d.over} kg (${d.over_percent}%) extra`
-        : `${farm} needs no more ${d.name}; this sends ${d.over} kg extra`;
-      marks.push([tr, d.beyond_margin ? 'row-over-hard' : 'row-over-soft']);
-      const room = `the room allowed (${d.margin_percent}% or one ${d.bag_kg} kg bag, whichever is more: ${d.room} kg)`;
-      lines.push({ hard: d.beyond_margin, text: `Row ${i + 1}: ${needs} — ` + (d.beyond_margin
-        ? `beyond ${room}, so an alert will be raised when it is saved.`
-        : `within ${room}.`) });
-    } catch (err) { /* advice only; stay quiet if the lookup fails */ }
+    if (!to || to.type !== 'farm' || !itemId || qty <= 0) return null;
+    return { tr, to, itemId, qty, date: tr.querySelector('.date').value || '',
+             batch: tr.querySelector('.to-batch').value || '' };
+  });
+  const pending = wanted.filter(w => w && !(`${w.to.id}|${w.date}|${w.batch}` in farmNeedData));
+  if (pending.length) {
+    box.textContent = 'Checking what the farm needs…';
+    box.className = 'px-3 pb-3 small text-muted';
   }
+  const answers = await Promise.all(wanted.map(w => w ? farmNeed(w.to.id, w.date, w.batch) : null));
+  if (myToken !== overNeedToken) return;
+  const earlier = {};
+  const lines = [];
+  const marks = [];
+  const ticks = [];
+  const farmTotals = {};      // per farm: what it needs across all feeds, and what this form sends
+  wanted.forEach((w, i) => {
+    if (!w) return;
+    const info = (answers[i].items || {})[w.itemId];
+    const key = `${w.to.id}:${w.itemId}`;
+    const sent = earlier[key] || 0;
+    earlier[key] = sent + w.qty;
+    if (!info) return;
+    const ft = farmTotals[w.to.id] ||= {      // one line per farm, whatever the batch or day
+      farm: w.tr.querySelector('.to-location').selectedOptions[0].text.trim(), need: 0, sent: 0, rows: 0 };
+    if (ft.rows === 0) {
+      Object.values(answers[i].items || {}).forEach(it => {
+        ft.need += Math.max(0, Number(it.farm_to_feed) - Number(it.balance));
+      });
+    }
+    ft.rows += 1; ft.sent += w.qty;
+    // Earlier rows of this form for the same feed are stock the farm will already hold.
+    const need = Math.max(0, Number(info.farm_to_feed) - (Number(info.balance) + sent));
+    const margin = Number(answers[i].margin_percent);
+    const bag = Number(info.bag_kg) || 0;
+    const v = judgeOverNeed(need, w.qty, margin, bag);
+    // A tick when the load fits, an amber tick when it is over but allowed, a cross beyond that.
+    ticks.push([w.tr, v.beyondMargin ? 'bad' : (v.aboveNeed ? 'near' : 'ok')]);
+    if (!v.aboveNeed) return;
+    const farm = w.tr.querySelector('.to-location').selectedOptions[0].text.trim();
+    const needs = need > 0
+      ? `${farm} needs ${need.toFixed(2)} kg more of ${info.name}; this sends ${v.over.toFixed(2)} kg (${v.overPercent.toFixed(1)}%) extra`
+      : `${farm} needs no more ${info.name}; this sends ${v.over.toFixed(2)} kg extra`;
+    const room = `the room allowed (${margin.toFixed(1)}% or one ${bag.toFixed(2)} kg bag, whichever is more: ${v.room.toFixed(2)} kg)`;
+    marks.push([w.tr, v.beyondMargin ? 'row-over-hard' : 'row-over-soft']);
+    lines.push({ hard: v.beyondMargin, text: `Row ${i + 1}: ${needs} — ` + (v.beyondMargin
+      ? `beyond ${room}, so an alert will be raised when it is saved.`
+      : `within ${room}.`) });
+  });
   // Highlight only once every row has been judged, so the colours never flicker.
   rows.forEach(tr => tr.classList.remove('row-over-soft', 'row-over-hard'));
   marks.forEach(([tr, cls]) => tr.classList.add(cls));
-  const box = get('over-need-box');
+  rows.forEach(tr => tr.querySelector('.qty-mark').classList.add('d-none'));
+  const symbols = { ok: ['fa-check-circle', 'Fits what the farm needs'],
+                    near: ['fa-check-circle', 'Over the need, but within the room allowed'],
+                    bad: ['fa-times-circle', 'Beyond the room allowed'] };
+  ticks.forEach(([tr, kind]) => {
+    const m = tr.querySelector('.qty-mark');
+    m.className = `qty-mark ${kind}`;
+    m.innerHTML = `<i class="fas ${symbols[kind][0]}"></i>`;
+    m.title = symbols[kind][1];
+  });
   box.innerHTML = '';
+  box.className = 'px-3 pb-3 small';
   lines.forEach(l => {
     const div = document.createElement('div');
     div.className = l.hard ? 'text-danger fw-semibold' : 'text-warning';
     div.textContent = (l.hard ? '⚠ ' : 'ℹ ') + l.text;
     box.append(div);
   });
-  box.classList.toggle('d-none', !lines.length);
+  // Overall: what the farm still needs across every feed, against what this form sends it.
+  const totals = Object.values(farmTotals);
+  totals.forEach(t => {
+    const diff = t.sent - t.need;
+    const div = document.createElement('div');
+    div.className = 'text-muted border-top mt-2 pt-2';
+    div.textContent = `Farm total — ${t.farm} needs ${t.need.toFixed(2)} kg across all feeds; this form sends ${t.sent.toFixed(2)} kg`
+      + (diff > 0 ? ` (${diff.toFixed(2)} kg more than it needs).` : diff < 0 ? ` (${(-diff).toFixed(2)} kg still to send).` : ' (exactly what it needs).');
+    box.append(div);
+  });
+  box.classList.toggle('d-none', !lines.length && !totals.length);
 }
 
 get('row-table').addEventListener('change', e => {
