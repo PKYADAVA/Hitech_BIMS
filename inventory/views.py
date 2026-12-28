@@ -1639,6 +1639,17 @@ def _placement_refusal():
     return JsonResponse({"error": PLACEMENT_ONLY}, status=403)
 
 
+def _alert_feed_over_need(transfer_ids):
+    """Report feed sent to a farm past its need, once the save has committed.
+
+    After the commit so a failure here can never undo the transfer, and so the
+    farm's balance it is judged against is the saved one.
+    """
+    from broiler.services.feed_over_need import raise_over_need_alerts
+
+    transaction.on_commit(lambda: raise_over_need_alerts(list(transfer_ids)))
+
+
 @method_decorator(login_required, name="dispatch")
 class StockTransferAPI(View):
 
@@ -1770,6 +1781,7 @@ class StockTransferAPI(View):
         if not created:
             return JsonResponse(
                 {"error": "Add at least one row with Item, From Location and To Location selected"}, status=400)
+        _alert_feed_over_need(created)
         return JsonResponse({"message": "Stock transfer created", "ids": created}, status=201)
 
     @transaction.atomic
@@ -1804,6 +1816,7 @@ class StockTransferAPI(View):
         new_key = (instance.from_location_type, instance.from_warehouse_id or instance.from_farm_id)
         for location_type, location_id in {old_key, new_key}:
             _recompute_stock_transfer_chain(location_type, location_id, instance.item_id)
+        _alert_feed_over_need([instance.id])
         return JsonResponse({"message": "Stock transfer updated"})
 
     def delete(self, request, id):
@@ -1845,6 +1858,7 @@ class StockTransferAPI(View):
         for location_type, location_id in {old_key, new_key}:
             for item_id in {old_item_id, instance.item_id}:
                 _recompute_stock_transfer_chain(location_type, location_id, item_id)
+        _alert_feed_over_need([instance.id])
         return instance
 
     @staticmethod
@@ -1915,6 +1929,42 @@ def stock_transfer_farm_batches(request):
     """The Batch box on Stock Transfer and Chicks Placement, and the phone's
     farm batch list."""
     return _farm_batches(request)
+
+
+@login_required
+def stock_transfer_farm_need(request):
+    """What a farm still needs of a feed, for the warning under a Stock Transfer
+    row. ``sent`` is what earlier rows of the same form already send, so a feed
+    split over two rows is judged together. Advice only: nothing refuses a save."""
+    from broiler.services import feed_over_need as fon
+    from .item_families import feed_items
+
+    try:
+        farm_id = int(request.GET.get("farm"))
+        item_id = int(request.GET.get("item"))
+        on_date = timezone.datetime.fromisoformat(request.GET.get("date")).date()
+        quantity = Decimal(request.GET.get("quantity") or "0")
+        earlier = Decimal(request.GET.get("sent") or "0")
+        batch_id = int(request.GET.get("batch")) if request.GET.get("batch") else None
+    except (TypeError, ValueError, ArithmeticError):
+        return JsonResponse({"applies": False})
+    if not feed_items().filter(pk=item_id).exists():
+        return JsonResponse({"applies": False})
+    found = fon.need_before(farm_id, item_id, on_date, batch_id, already_sent=-earlier)
+    if found is None:
+        return JsonResponse({"applies": False})
+    verdict = fon.judge(found["need"], quantity, bag=fon.bag_kg(item_id))
+    two = Decimal("0.01")
+    return JsonResponse({
+        "applies": True, "name": found["name"],
+        "need": str(verdict["need"].quantize(two)),
+        "over": str(verdict["over"].quantize(two)),
+        "over_percent": str(verdict["over_percent"].quantize(Decimal("0.1"))),
+        "margin_percent": str(verdict["margin_percent"].quantize(Decimal("0.1"))),
+        "room": str(verdict["room"].quantize(two)),
+        "bag_kg": str(verdict["bag_kg"].quantize(two)),
+        "above_need": verdict["above_need"], "beyond_margin": verdict["beyond_margin"],
+    })
 
 
 # ---------------------------------------------------------------------------

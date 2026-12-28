@@ -56,6 +56,14 @@
           <tbody></tbody>
         </table>
       </div>
+      <style>
+  /* Rows that send a feed past the farm's need: amber inside the margin, red beyond it. */
+  #row-table tbody tr.row-over-soft > td { background: #fff7e0; }
+  #row-table tbody tr.row-over-hard > td { background: #fde8e8; }
+  #row-table tbody tr.row-over-soft > td:first-child { box-shadow: inset 4px 0 0 #f0ad00; }
+  #row-table tbody tr.row-over-hard > td:first-child { box-shadow: inset 4px 0 0 #dc3545; }
+</style>
+<div id="over-need-box" class="px-3 pb-3 small d-none"></div>
     </div>
   </div>
 
@@ -239,7 +247,64 @@ async function recomputeStockPreview() {
   }
 }
 
+// Feed sent to a farm past what it still needs: a line under the quantity says
+// so. Advice only — the transfer still saves — and the same figure raises an
+// alert once it has. Rows are judged in order, so one feed split over two rows
+// is compared as a whole.
+let overNeedToken = 0, overNeedTimer = null;
+function scheduleOverNeed() {
+  clearTimeout(overNeedTimer);
+  overNeedTimer = setTimeout(refreshOverNeed, 400);
+}
+async function refreshOverNeed() {
+  const myToken = ++overNeedToken;
+  const rows = [...document.querySelectorAll('#row-table tbody tr')];
+  const earlier = {};
+  const lines = [];
+  const marks = [];
+  for (const [i, tr] of rows.entries()) {
+    const to = parseLocation(tr.querySelector('.to-location').value);
+    const itemId = tr.querySelector('.item').value;
+    const qty = Number(tr.querySelector('.quantity').value) || 0;
+    if (!to || to.type !== 'farm' || !itemId || qty <= 0) continue;
+    const key = `${to.id}:${itemId}`;
+    const sent = earlier[key] || 0;
+    earlier[key] = sent + qty;
+    const q = new URLSearchParams({
+      farm: to.id, item: itemId, date: tr.querySelector('.date').value || '',
+      batch: tr.querySelector('.to-batch').value || '', quantity: qty, sent: sent });
+    try {
+      const resp = await fetch(`{% url 'stock_transfer_farm_need' %}?${q}`);
+      const d = await resp.json();
+      if (myToken !== overNeedToken) return;
+      if (!d.applies || !d.above_need) continue;
+      const farm = tr.querySelector('.to-location').selectedOptions[0].text.trim();
+      const needs = Number(d.need) > 0
+        ? `${farm} needs ${d.need} kg more of ${d.name}; this sends ${d.over} kg (${d.over_percent}%) extra`
+        : `${farm} needs no more ${d.name}; this sends ${d.over} kg extra`;
+      marks.push([tr, d.beyond_margin ? 'row-over-hard' : 'row-over-soft']);
+      const room = `the room allowed (${d.margin_percent}% or one ${d.bag_kg} kg bag, whichever is more: ${d.room} kg)`;
+      lines.push({ hard: d.beyond_margin, text: `Row ${i + 1}: ${needs} — ` + (d.beyond_margin
+        ? `beyond ${room}, so an alert will be raised when it is saved.`
+        : `within ${room}.`) });
+    } catch (err) { /* advice only; stay quiet if the lookup fails */ }
+  }
+  // Highlight only once every row has been judged, so the colours never flicker.
+  rows.forEach(tr => tr.classList.remove('row-over-soft', 'row-over-hard'));
+  marks.forEach(([tr, cls]) => tr.classList.add(cls));
+  const box = get('over-need-box');
+  box.innerHTML = '';
+  lines.forEach(l => {
+    const div = document.createElement('div');
+    div.className = l.hard ? 'text-danger fw-semibold' : 'text-warning';
+    div.textContent = (l.hard ? '⚠ ' : 'ℹ ') + l.text;
+    box.append(div);
+  });
+  box.classList.toggle('d-none', !lines.length);
+}
+
 get('row-table').addEventListener('change', e => {
+  scheduleOverNeed();
   if (e.target.classList.contains('item')) {
     const tr = e.target.closest('tr');
     const opt = e.target.selectedOptions[0];
@@ -261,13 +326,13 @@ get('row-table').addEventListener('change', e => {
 });
 
 get('row-table').addEventListener('input', e => {
-  if (e.target.classList.contains('quantity')) { recomputeStockPreview(); }
+  if (e.target.classList.contains('quantity')) { recomputeStockPreview(); scheduleOverNeed(); }
 });
 
 get('row-table').addEventListener('click', e => {
   if (e.target.closest('.remove') && !e.target.closest('.remove').disabled) {
     e.target.closest('tr').remove(); refreshRowAddButtons();
-    refreshBatchColumns(); recomputeStockPreview();
+    refreshBatchColumns(); recomputeStockPreview(); scheduleOverNeed();
   }
   if (e.target.closest('.add-row-inline')) { row(); recomputeStockPreview(); }
 });
