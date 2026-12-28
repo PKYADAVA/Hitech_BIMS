@@ -183,6 +183,14 @@ CATALOG: tuple[RuleSpec, ...] = (
         description="Closing feed stock at a farm has fallen to the limit.",
     ),
     RuleSpec(
+        "feed.sent_above_need", "Feed Sent Above Need", Module.FEED, Priority.MEDIUM,
+        _t("Margin allowed over the farm's need", "%", "5.00", Operator.GTE,
+           "Feed may go this far past what the farm still needs before it is reported."),
+        FARM,
+        description="A Stock Transfer sent a farm more of a feed than its live flocks "
+                    "still need, beyond the margin. Raised when the transfer is saved.",
+    ),
+    RuleSpec(
         "feed.consumption_above_standard", "Feed Consumption exceeds Standard",
         Module.FEED, Priority.MEDIUM,
         _t("Above breed standard", "%", "15.00", Operator.GTE),

@@ -272,3 +272,14 @@ def stock_coverage_days(rule):
                           "days_cover": str(days), "as_of": str(entry.date)},
                 **scope,
             )
+
+
+@detector("feed.sent_above_need")
+def sent_above_need(rule):
+    """Raised when a Stock Transfer is saved (inventory.views), not by the scan.
+
+    Nothing to look for here: a transfer that went past the farm's need is an
+    event, and a scan that re-judged old transfers would re-raise them every day
+    as stock moves. Registered so the catalogue has a detector for every rule.
+    """
+    return

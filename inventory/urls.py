@@ -65,6 +65,7 @@ urlpatterns = [
     path('stock-transfer/item-lookup/', views.stock_transfer_item_lookup, name='stock_transfer_item_lookup'),
     path('stock-transfer/stock-lookup/', views.stock_transfer_stock_lookup, name='stock_transfer_stock_lookup'),
     path('stock-transfer/farm-batches/', views.stock_transfer_farm_batches, name='stock_transfer_farm_batches'),
+    path('stock-transfer/farm-need/', views.stock_transfer_farm_need, name='stock_transfer_farm_need'),
 
     path('transfer-charges/', views.TransferChargeListTemplateView.as_view(), name='transfer_charge_list'),
     path('transfer-charges/add/', views.TransferChargeFormTemplateView.as_view(), name='transfer_charge_add'),
