@@ -63,8 +63,41 @@
   /* The mark sits inside the Quantity box, on its left, so it cannot be mistaken for the Rate beside it. */
   #row-table .qty-wrap { position: relative; }
   #row-table .qty-wrap .quantity { padding-left: 28px; }
+  #row-table .qty-wrap.has-view .quantity { padding-right: 34px; -moz-appearance: textfield; }
+  #row-table .qty-wrap.has-view .quantity::-webkit-outer-spin-button,
+  #row-table .qty-wrap.has-view .quantity::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
   #row-table .qty-mark { position: absolute; left: 8px; top: 50%; transform: translateY(-50%);
-                         font-size: 1.05rem; line-height: 1; pointer-events: none; }
+                         font-size: 1.05rem; line-height: 1; cursor: pointer; }
+  #row-table .qty-view { position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+                         width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px;
+                         background: #e7f0ff; color: #0d6efd; font-size: .75rem; line-height: 1; cursor: pointer; }
+  #row-table .qty-view:hover, #row-table .qty-view:focus-visible { background: #0d6efd; color: #fff; outline: none; }
+  .fig-overlay { position: fixed; inset: 0; z-index: 2000; background: rgba(0,0,0,.45);
+                 display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .fig-modal { background: #fff; border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,.35);
+               width: 940px; max-width: 100%; max-height: 92vh; overflow: auto; }
+  .fig-head { display: flex; justify-content: space-between; align-items: flex-start;
+              padding: 14px 20px; border-bottom: 1px solid #e5e7eb; }
+  .fig-head h4 { margin: 0; font-size: 1.05rem; }
+  .fig-head small { color: #6b7280; }
+  .fig-x { border: 0; background: none; font-size: 1.4rem; line-height: 1; color: #6b7280; cursor: pointer; }
+  .fig-body { padding: 14px 20px; }
+  .fig-verdict { border-left: 5px solid; border-radius: 6px; padding: 9px 12px; margin-bottom: 12px; font-weight: 600; font-size: .9rem; }
+  .fig-verdict.hard { border-color: #dc3545; background: #fde8e8; color: #b02a37; }
+  .fig-verdict.soft { border-color: #f0ad00; background: #fff7e0; color: #8a6100; }
+  .fig-verdict.ok { border-color: #198754; background: #e6f4ec; color: #146c43; }
+  table.fig-table { width: 100%; border-collapse: collapse; }
+  table.fig-table th { text-align: center; font-size: .72rem; text-transform: uppercase; letter-spacing: .3px;
+                       color: #374151; background: #f1f5f9; border-bottom: 2px solid #94a3b8; padding: 8px 6px; }
+  table.fig-table td { text-align: center; padding: 9px 6px; border-bottom: 1px solid #eef0f2; }
+  table.fig-table th:first-child, table.fig-table td:first-child { text-align: left; padding-left: 10px; }
+  table.fig-table .sep { border-left: 2px solid #cbd5e1; }
+  table.fig-table tr.this td { background: #fde8e8; font-weight: 700; }
+  table.fig-table tr.total td { font-weight: 700; border-top: 2px solid #94a3b8; background: #f8fafc; }
+  table.fig-table .sub { display: block; font-size: .68rem; color: #6b7280; font-weight: 400; }
+  .fig-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+              padding: 10px 20px 14px; border-top: 1px solid #e5e7eb; color: #6b7280; font-size: .8rem; }
+  #over-need-box a.fig-link { color: #0d6efd; text-decoration: underline; margin-left: 6px; font-weight: 400; cursor: pointer; }
   #row-table .qty-mark.ok { color: #198754; }
   #row-table .qty-mark.near { color: #d99a00; }
   #row-table .qty-mark.bad { color: #dc3545; }
@@ -119,7 +152,7 @@ function row() {
     <td><select class="form-select item" required>${itemOptions}</select></td>
     <td><input class="form-control bg-light uom" readonly></td>
     <td><input class="form-control bg-light stock" readonly placeholder="auto"></td>
-    <td><div class="qty-wrap"><input class="form-control quantity" type="number" min="0" step=".01" value="0"><span class="qty-mark d-none" aria-hidden="true"></span></div></td>
+    <td><div class="qty-wrap"><input class="form-control quantity" type="number" min="0" step=".01" value="0"><span class="qty-mark d-none"></span><button type="button" class="qty-view d-none" title="View feed figures" aria-label="View feed figures"><i class="fas fa-eye"></i></button></div></td>
     <td><input class="form-control rate" type="number" min="0" step=".01" value="0"></td>
     <td><select class="form-select from-location" required>${locationOptions}</select></td>
     <td class="col-from-batch d-none"><select class="form-select from-batch"><option value="">select</option></select></td>
@@ -314,6 +347,7 @@ async function refreshOverNeed() {
   const lines = [];
   const marks = [];
   const ticks = [];
+  const fig = { farms: {}, rows: {} };      // what the figures window reads
   const farmTotals = {};      // per farm: what it needs across all feeds, and what this form sends
   wanted.forEach((w, i) => {
     if (!w) return;
@@ -322,6 +356,11 @@ async function refreshOverNeed() {
     const sent = earlier[key] || 0;
     earlier[key] = sent + w.qty;
     if (!info) return;
+    const ff = fig.farms[w.to.id] ||= {
+      farm: w.tr.querySelector('.to-location').selectedOptions[0].text.trim(), date: w.date,
+      items: answers[i].items || {}, order: answers[i].order || Object.keys(answers[i].items || {}),
+      margin: Number(answers[i].margin_percent), sends: {} };
+    ff.sends[w.itemId] = (ff.sends[w.itemId] || 0) + w.qty;
     const ft = farmTotals[w.to.id] ||= {      // one line per farm, whatever the batch or day
       farm: w.tr.querySelector('.to-location').selectedOptions[0].text.trim(), need: 0, sent: 0, rows: 0 };
     if (ft.rows === 0) {
@@ -337,21 +376,30 @@ async function refreshOverNeed() {
     const v = judgeOverNeed(need, w.qty, margin, bag);
     // A tick when the load fits, an amber tick when it is over but allowed, a cross beyond that.
     ticks.push([w.tr, v.beyondMargin ? 'bad' : (v.aboveNeed ? 'near' : 'ok')]);
-    if (!v.aboveNeed) return;
+    fig.rows[i] = { farmId: w.to.id, itemId: w.itemId, row: i + 1, name: info.name, qty: w.qty, need,
+                    kind: v.beyondMargin ? 'hard' : (v.aboveNeed ? 'soft' : 'ok'), over: v.over,
+                    overPercent: v.overPercent, room: v.room, text: '' };
+    if (!v.aboveNeed) { fig.rows[i].text = `Row ${i + 1} sends ${w.qty.toFixed(2)} kg of ${info.name}; the farm needs ${need.toFixed(2)} kg. It fits.`; return; }
     const farm = w.tr.querySelector('.to-location').selectedOptions[0].text.trim();
     const needs = need > 0
       ? `${farm} needs ${need.toFixed(2)} kg more of ${info.name}; this sends ${v.over.toFixed(2)} kg (${v.overPercent.toFixed(1)}%) extra`
       : `${farm} needs no more ${info.name}; this sends ${v.over.toFixed(2)} kg extra`;
     const room = `the room allowed (${margin.toFixed(1)}% or one ${bag.toFixed(2)} kg bag, whichever is more: ${v.room.toFixed(2)} kg)`;
     marks.push([w.tr, v.beyondMargin ? 'row-over-hard' : 'row-over-soft']);
-    lines.push({ hard: v.beyondMargin, text: `Row ${i + 1}: ${needs} — ` + (v.beyondMargin
+    const said = `Row ${i + 1}: ${needs} — ` + (v.beyondMargin
       ? `beyond ${room}, so an alert will be raised when it is saved.`
-      : `within ${room}.`) });
+      : `within ${room}.`);
+    fig.rows[i].text = said;
+    lines.push({ hard: v.beyondMargin, text: said, row: i });
   });
   // Highlight only once every row has been judged, so the colours never flicker.
   rows.forEach(tr => tr.classList.remove('row-over-soft', 'row-over-hard'));
   marks.forEach(([tr, cls]) => tr.classList.add(cls));
-  rows.forEach(tr => tr.querySelector('.qty-mark').classList.add('d-none'));
+  rows.forEach(tr => {
+    tr.querySelector('.qty-mark').classList.add('d-none');
+    tr.querySelector('.qty-view').classList.add('d-none');
+    tr.querySelector('.qty-wrap').classList.remove('has-view');
+  });
   const symbols = { ok: ['fa-check-circle', 'Fits what the farm needs'],
                     near: ['fa-check-circle', 'Over the need, but within the room allowed'],
                     bad: ['fa-times-circle', 'Beyond the room allowed'] };
@@ -359,14 +407,21 @@ async function refreshOverNeed() {
     const m = tr.querySelector('.qty-mark');
     m.className = `qty-mark ${kind}`;
     m.innerHTML = `<i class="fas ${symbols[kind][0]}"></i>`;
-    m.title = symbols[kind][1];
+    m.title = symbols[kind][1] + ' — click for the figures';
+    tr.querySelector('.qty-view').classList.remove('d-none');
+    tr.querySelector('.qty-wrap').classList.add('has-view');
   });
+  figState = fig;
   box.innerHTML = '';
   box.className = 'px-3 pb-3 small';
   lines.forEach(l => {
     const div = document.createElement('div');
     div.className = l.hard ? 'text-danger fw-semibold' : 'text-warning';
     div.textContent = (l.hard ? '⚠ ' : 'ℹ ') + l.text;
+    const more = document.createElement('a');
+    more.className = 'fig-link'; more.textContent = 'View figures'; more.href = '#';
+    more.dataset.row = l.row;
+    div.append(more);
     box.append(div);
   });
   // Overall: what the farm still needs across every feed, against what this form sends it.
@@ -377,10 +432,99 @@ async function refreshOverNeed() {
     div.className = 'text-muted border-top mt-2 pt-2';
     div.textContent = `Farm total — ${t.farm} needs ${t.need.toFixed(2)} kg across all feeds; this form sends ${t.sent.toFixed(2)} kg`
       + (diff > 0 ? ` (${diff.toFixed(2)} kg more than it needs).` : diff < 0 ? ` (${(-diff).toFixed(2)} kg still to send).` : ' (exactly what it needs).');
+    const more = document.createElement('a');
+    more.className = 'fig-link'; more.textContent = 'View all feeds'; more.href = '#';
+    more.dataset.farm = Object.keys(fig.farms).find(k => fig.farms[k].farm === t.farm);
+    div.append(more);
     box.append(div);
   });
   box.classList.toggle('d-none', !lines.length && !totals.length);
 }
+
+let figState = { farms: {}, rows: {} };
+const kg = n => Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// The farm's whole feed position, with the row that was clicked picked out.
+function openFigures(farmId, rowIndex) {
+  const f = figState.farms[farmId];
+  if (!f) return;
+  const opener = document.activeElement;
+  const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
+  const row = rowIndex != null ? figState.rows[rowIndex] : null;
+  const overlay = el('div', 'fig-overlay');
+  const modal = el('div', 'fig-modal');
+  overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-modal', 'true');
+  const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); if (opener && opener.focus) opener.focus(); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+
+  const head = el('div', 'fig-head');
+  const title = el('div'); title.append(el('h4', null, `Feed position — ${f.farm}`),
+    el('small', null, `As on ${f.date} · figures in kg` + (row ? ` · row ${row.row} (${row.name}) is highlighted` : '')));
+  const x = el('button', 'fig-x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.onclick = close;
+  head.append(title, x);
+
+  const body = el('div', 'fig-body');
+  if (row) body.append(el('div', `fig-verdict ${row.kind}`, (row.kind === 'ok' ? '✔ ' : row.kind === 'soft' ? 'ℹ ' : '⚠ ') + row.text));
+
+  const table = el('table', 'fig-table');
+  const hr = el('tr');
+  [['Feed'], ['Required'], ['Consumed'], ['On the farm'], ['Still to feed'], ['Need'], ['This form sends', 'sep'], ['Over / short']]
+    .forEach(([h, c]) => hr.append(el('th', c || '', h)));
+  const thead = el('thead'); thead.append(hr); table.append(thead);
+  const tb = el('tbody');
+  const sum = { required: 0, consumed: 0, balance: 0, to_feed: 0, need: 0, sends: 0 };
+  let others = 0;
+  f.order.forEach(id => {
+    const it = f.items[id]; if (!it) return;
+    const need = Math.max(0, Number(it.farm_to_feed) - Number(it.balance));
+    const sends = f.sends[id] || 0;
+    const diff = sends - need;
+    const v = judgeOverNeed(need, sends, f.margin, Number(it.bag_kg) || 0);
+    const tr = el('tr', row && String(row.itemId) === String(id) ? 'this' : '');
+    const cell = (text, cls, sub) => { const td = el('td', cls || '', text); if (sub) td.append(el('span', 'sub', sub)); return td; };
+    const over = Number(it.consumed) - Number(it.required);
+    tr.append(el('td', '', it.name), cell(kg(it.required)),
+      cell(kg(it.consumed), '', over > 0.005 ? `${kg(over)} over-fed` : ''),
+      cell(kg(it.balance)),
+      cell(kg(it.to_feed), '', Number(it.carry_in) > 0 ? `after ${kg(it.carry_in)} taken off` : ''),
+      cell(kg(need), '', Number(it.other_batches) > 0 ? `incl. ${kg(it.other_batches)} other batches` : ''),
+      cell(kg(sends), 'sep'),
+      cell(sends === 0 && need === 0 ? '—' : (diff > 0 ? '+' : diff < 0 ? '−' : '') + kg(Math.abs(diff)),
+           sends === 0 ? '' : (v.beyondMargin ? 'text-danger' : v.aboveNeed ? 'text-warning' : 'text-success')));
+    tb.append(tr);
+    sum.required += Number(it.required); sum.consumed += Number(it.consumed); sum.balance += Number(it.balance);
+    sum.to_feed += Number(it.to_feed); sum.need += need; sum.sends += sends; others += Number(it.other_batches);
+  });
+  const tot = el('tr', 'total'); const d = sum.sends - sum.need;
+  tot.append(el('td', '', 'All feeds'), el('td', '', kg(sum.required)), el('td', '', kg(sum.consumed)), el('td', '', kg(sum.balance)),
+    el('td', '', kg(sum.to_feed)), el('td', '', kg(sum.need)), el('td', 'sep', kg(sum.sends)),
+    el('td', d > 0 ? 'text-danger' : '', (d > 0 ? '+' : d < 0 ? '−' : '') + kg(Math.abs(d))));
+  tb.append(tot); table.append(tb); body.append(table);
+  body.append(el('div', 'text-muted small mt-2', (others > 0 ? `Other live batches on this farm still need ${kg(others)} kg (counted in Need). ` : '')
+    + `Room allowed: ${f.margin.toFixed(1)}% or one bag, whichever is more.`));
+
+  const foot = el('div', 'fig-foot');
+  const ok = el('button', 'btn btn-success btn-sm', 'Close'); ok.type = 'button'; ok.onclick = close;
+  foot.append(el('span', null, 'Advice only — the transfer can still be saved.'), ok);
+  modal.append(head, body, foot); overlay.append(modal); document.body.append(overlay);
+  ok.focus();
+}
+get('row-table').addEventListener('click', e => {
+  const trigger = e.target.closest('.qty-view, .qty-mark');
+  if (!trigger || trigger.classList.contains('d-none')) return;
+  const tr = trigger.closest('tr');
+  const i = [...document.querySelectorAll('#row-table tbody tr')].indexOf(tr);
+  const r = figState.rows[i];
+  if (r) openFigures(r.farmId, i);
+});
+get('over-need-box').addEventListener('click', e => {
+  const a = e.target.closest('a.fig-link');
+  if (!a) return;
+  e.preventDefault();
+  if (a.dataset.row != null && a.dataset.row !== '') openFigures(figState.rows[a.dataset.row].farmId, Number(a.dataset.row));
+  else openFigures(a.dataset.farm, null);
+});
 
 get('row-table').addEventListener('change', e => {
   scheduleOverNeed();

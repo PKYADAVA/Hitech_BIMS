@@ -131,6 +131,9 @@ class FeedOverNeedTests(TestCase):
         note = self.alerts().get()
         self.assertEqual(note.farm_id, self.farm.id)
         self.assertIn(t.trnum, note.message)
+        # The figures behind the verdict are in the alert itself.
+        for part in ("Required", "Consumed", "On the farm", "Still to feed", "Other batches still need"):
+            self.assertIn(part, note.message)
         self.assertTrue(StockTransfer.objects.filter(pk=t.pk).exists())
         # Raised again for the same transfer, it is not a second alert.
         fon.raise_over_need_alerts([t.pk])
@@ -207,6 +210,9 @@ class FeedOverNeedTests(TestCase):
         # The page works the need out as farm_to_feed less the balance it holds.
         self.assertEqual(max(Decimal("0"), Decimal(line["farm_to_feed"]) - Decimal(line["balance"])),
                          self.need())
+        for key in ("required", "consumed", "to_feed", "carry_in", "other_batches"):
+            self.assertIn(key, line)                              # what the figures window shows
+        self.assertEqual(resp["order"], [str(self.starter.id)])  # in programme order
         self.assertNotIn(str(self.chick.id), resp["items"])      # only feed is offered
         self.assertEqual(self.client.get("/stock-transfer/farm-need/", {"farm": "x"}).json(),
                          {"items": {}})

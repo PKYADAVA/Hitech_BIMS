@@ -45,6 +45,12 @@ def feed_lines(farm_id, on_date, batch_id=None):
             "name": line.get("name") or "",
             "farm_to_feed": Decimal(line["to_feed_kg"]) + Decimal(line.get("sibling_to_feed_kg") or "0"),
             "balance": Decimal(line["balance_kg"]),
+            # What the figures window shows beside the need.
+            "required": Decimal(line["required_kg"]),
+            "consumed": Decimal(line["fed_kg"]),
+            "to_feed": Decimal(line["to_feed_kg"]),
+            "carry_in": Decimal(line.get("carry_in_kg") or "0"),
+            "other_batches": Decimal(line.get("sibling_to_feed_kg") or "0"),
         }
     return out
 
@@ -71,6 +77,9 @@ def need_before(farm_id, item_id, on_date, batch_id=None, already_sent=ZERO, lin
         "balance": balance,
         "need": max(ZERO, line["farm_to_feed"] - balance),
         "name": line["name"],
+        "required": line["required"], "consumed": line["consumed"],
+        "to_feed": line["to_feed"], "carry_in": line["carry_in"],
+        "other_batches": line["other_batches"],
     }
 
 
@@ -102,6 +111,17 @@ def judge(need, quantity, margin=None, bag=ZERO):
     }
 
 
+def figures_text(found, quantity):
+    """The figures behind a verdict, in one line, for the alert."""
+    two = Decimal("0.01")
+    on_farm = found["balance"]                           # the farm's store before this load
+    text = (f"Required {found['required'].quantize(two)} · Consumed {found['consumed'].quantize(two)} · "
+            f"On the farm {on_farm.quantize(two)} · Still to feed {found['to_feed'].quantize(two)}")
+    if found["carry_in"] > 0:
+        text += f" (after {found['carry_in'].quantize(two)} over-fed earlier was taken off)"
+    return text + f" · Other batches still need {found['other_batches'].quantize(two)}"
+
+
 def check_saved_transfer(transfer, cache=None, also_in_store=ZERO):
     """The judgement for a saved transfer, or None when it is not feed to a farm.
 
@@ -124,7 +144,7 @@ def check_saved_transfer(transfer, cache=None, also_in_store=ZERO):
     if found is None:
         return None
     return {"need": found["need"], "quantity": transfer.quantity, "name": found["name"],
-            "bag": bag_kg(transfer.item_id)}
+            "bag": bag_kg(transfer.item_id), "figures": figures_text(found, transfer.quantity)}
 
 
 def raise_over_need_alerts(transfer_ids):
@@ -167,7 +187,7 @@ def raise_over_need_alerts(transfer_ids):
                     message=(f"{transfer.quantity:.2f} kg of {found['name'] or transfer.item.description} "
                              f"was sent to {farm.farm_name} on {transfer.trnum}; the farm needed "
                              f"{verdict['need']:.2f} kg. That is {verdict['over']:.2f} kg "
-                             f"({verdict['over_percent']:.1f}%) over."),
+                             f"({verdict['over_percent']:.1f}%) over.\n{found['figures']}"),
                     dedupe_key=f"{rule.pk}:feed_over_need:{transfer.pk}",
                     branch=farm.branch, farm=farm,
                     object_label="inventory.StockTransfer", object_id=transfer.pk,
