@@ -10,15 +10,17 @@
 jest.mock("@/api/lookups", () => ({
   stockTransferItem: jest.fn(),
   stockTransferStock: jest.fn(),
+  stockTransferFarmNeed: jest.fn(),
   farmBatches: jest.fn(),
 }));
 
-import { stockTransferItem, stockTransferStock } from "@/api/lookups";
+import { stockTransferFarmNeed, stockTransferItem, stockTransferStock } from "@/api/lookups";
 import { DOCUMENTS } from "@/config/documents";
 
 const doc = DOCUMENTS["inventory-stock-transfers"];
 const item = stockTransferItem as jest.Mock;
 const stock = stockTransferStock as jest.Mock;
+const farmNeed = stockTransferFarmNeed as jest.Mock;
 
 /**
  * A row as the screen actually holds one.
@@ -124,5 +126,51 @@ describe("the batch box on a farm location", () => {
     expect(src).toContain('farmBatches(farmId, values[batchKey] ?? "")');
     expect(src).not.toContain("optionsPath: BATCH_OPTIONS_PATH");
     expect(typeof farmBatches).toBe("function");
+  });
+});
+
+describe("stock transfer row — the farm-need note", () => {
+  const TO_FARM = { item: "15", date: "2026-08-01", to_type: "farm", to_id: "7", to_batch: "3", quantity: "600" };
+  const NEED = {
+    margin_percent: "5.000",
+    items: { "15": { name: "Finisher Feed", farm_to_feed: "1018.44", balance: "40", bag_kg: "50" } },
+  };
+
+  beforeEach(() => farmNeed.mockResolvedValue(NEED));
+
+  it("follows the quantity, not just the item and the farm", () => {
+    expect(doc.advise!.on).toEqual(expect.arrayContaining(["item", "date", "quantity", "to_type", "to_id", "to_batch"]));
+    // And the lookups that cost a request each are not re-run by a quantity.
+    expect(doc.derive!.on).not.toContain("quantity");
+  });
+
+  it("asks the farm's need for the row's batch and date, and ticks a load that fits", async () => {
+    const out = await doc.advise!.run(TO_FARM, {});
+    expect(farmNeed).toHaveBeenCalledWith("7", "2026-08-01", "3");
+    expect(out.need_note).toBe("✔ Fits — the farm needs 978.44 kg more of Finisher Feed");
+  });
+
+  it("crosses a load past the room allowed", async () => {
+    const out = await doc.advise!.run({ ...TO_FARM, quantity: "1200" }, {});
+    expect(out.need_note.startsWith("✖ ")).toBe(true);
+  });
+
+  it("says nothing for a warehouse, a missing farm or a feed with no programme", async () => {
+    expect((await doc.advise!.run({ ...TO_FARM, to_type: "warehouse" }, {})).need_note).toBe("");
+    expect((await doc.advise!.run({ ...TO_FARM, to_id: "" }, {})).need_note).toBe("");
+    expect((await doc.advise!.run({ ...TO_FARM, item: "99" }, {})).need_note).toBe("");
+    expect(farmNeed).toHaveBeenCalledTimes(1);          // only the third one reached the server
+  });
+
+  it("uses the header date when the row has none, and clears the note when the lookup fails", async () => {
+    await doc.advise!.run({ ...TO_FARM, date: "" }, { date: "2026-09-09" });
+    expect(farmNeed).toHaveBeenCalledWith("7", "2026-09-09", "3");
+    farmNeed.mockRejectedValueOnce(new Error("offline"));
+    expect((await doc.advise!.run(TO_FARM, {})).need_note).toBe("");
+  });
+
+  it("has a Farm Need box in the row's item details", () => {
+    const names = doc.itemSections!.flatMap((sec) => sec.fields.map((f) => f.name));
+    expect(names).toContain("need_note");
   });
 });

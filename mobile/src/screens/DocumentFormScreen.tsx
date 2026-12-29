@@ -536,6 +536,7 @@ export function DocumentFormScreen({ route, navigation }: Props) {
     // what stopped any second document from having lookups at all. It is given
     // the whole patch, so it sees every value this edit changed.
     if (doc.derive?.on.some((k) => k in patch)) void refreshDerived(idx, patch);
+    if (doc.advise?.on.some((k) => k in patch)) void refreshAdvice(idx, patch);
   };
 
   const setItemKey = (idx: number, key: string, val: string) => {
@@ -594,6 +595,24 @@ export function DocumentFormScreen({ route, navigation }: Props) {
       const next = applyDerived(it, found);
       if (!next) return it;
       return doc.compute ? { ...next, ...doc.compute(next, header) } : next;
+    }));
+  };
+
+  /** The note that follows the row's figures (see `advise`). Advisory like the rest. */
+  const refreshAdvice = async (idx: number, patch: Dict) => {
+    if (!doc.advise) return;
+    const row = { ...(items[idx] ?? {}), ...patch };
+    let found: Dict;
+    try {
+      found = await doc.advise.run(row, header);
+    } catch {
+      return;
+    }
+    if (!Object.keys(found).length) return;
+    setItems((prev) => prev.map((it, i) => {
+      if (i !== idx) return it;
+      const next = applyDerived(it, found);
+      return next ?? it;
     }));
   };
 

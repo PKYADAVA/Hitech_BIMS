@@ -101,6 +101,23 @@ class StockTransferStockLookupView(V1ViewMixin, APIView):
         return Response(json.loads(stock_transfer_stock_lookup(request).content))
 
 
+class StockTransferFarmNeedView(V1ViewMixin, APIView):
+    """GET /api/v1/inventory/stock-transfer-farm-need?farm=<id>&date=<iso>&batch=<id>
+    — what the farm still needs of each feed, for the note under a Stock Transfer
+    row on the phone. Calls the website's own lookup, so the two cannot disagree.
+    Advice only.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        import json
+
+        from inventory.views import stock_transfer_farm_need
+
+        return Response(json.loads(stock_transfer_farm_need(request).content))
+
+
 class AdjustmentStockLookupView(V1ViewMixin, APIView):
     """GET /api/v1/inventory/adjustment-stock?location_type=&location_id=&item=
     &date=<iso> — the opening stock the Inventory Adjustment grid's Stock box

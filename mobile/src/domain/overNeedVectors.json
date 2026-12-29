@@ -1,0 +1,17 @@
+{
+  "_about": "Shared test vectors for the feed over-need judgement. The server (broiler/services/feed_over_need.py judge), the website (stock_transfer_form.html judgeOverNeed) and the phone (overNeed.ts judgeOverNeed) must return these figures. kg. The room allowed is the larger of the margin percentage of the need and one bag.",
+  "cases": [
+    {"in": {"need": 100, "quantity": 140, "margin": 5, "bag": 50}, "out": {"room": 50, "over": 40, "above_need": true, "beyond_margin": false}},
+    {"in": {"need": 100, "quantity": 151, "margin": 5, "bag": 50}, "out": {"room": 50, "over": 51, "above_need": true, "beyond_margin": true}},
+    {"in": {"need": 2000, "quantity": 2090, "margin": 5, "bag": 50}, "out": {"room": 100, "over": 90, "above_need": true, "beyond_margin": false}},
+    {"in": {"need": 2000, "quantity": 2101, "margin": 5, "bag": 50}, "out": {"room": 100, "over": 101, "above_need": true, "beyond_margin": true}},
+    {"in": {"need": 0, "quantity": 50, "margin": 5, "bag": 50}, "out": {"room": 50, "over": 50, "above_need": true, "beyond_margin": false}},
+    {"in": {"need": 0, "quantity": 51, "margin": 5, "bag": 50}, "out": {"room": 50, "over": 51, "above_need": true, "beyond_margin": true}},
+    {"in": {"need": 1000, "quantity": 1000, "margin": 5, "bag": 0}, "out": {"room": 50, "over": 0, "above_need": false, "beyond_margin": false}},
+    {"in": {"need": 1000, "quantity": 1050, "margin": 5, "bag": 0}, "out": {"room": 50, "over": 50, "above_need": true, "beyond_margin": false}},
+    {"in": {"need": 1000, "quantity": 1051, "margin": 5, "bag": 0}, "out": {"room": 50, "over": 51, "above_need": true, "beyond_margin": true}},
+    {"in": {"need": 500, "quantity": 400, "margin": 5, "bag": 50}, "out": {"room": 50, "over": 0, "above_need": false, "beyond_margin": false}},
+    {"in": {"need": 978.44, "quantity": 990, "margin": 5, "bag": 50}, "out": {"room": 50, "over": 11.56, "above_need": true, "beyond_margin": false}},
+    {"in": {"need": 934.26, "quantity": 1200, "margin": 5, "bag": 50}, "out": {"room": 50, "over": 265.74, "above_need": true, "beyond_margin": true}}
+  ]
+}

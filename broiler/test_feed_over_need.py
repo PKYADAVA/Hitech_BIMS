@@ -249,3 +249,34 @@ class FeedOverNeedTests(TestCase):
             self.assertEqual(js["aboveNeed"], py["above_need"], case)
             self.assertAlmostEqual(js["room"], float(py["room"]), places=6, msg=str(case))
             self.assertAlmostEqual(js["over"], float(py["over"]), places=6, msg=str(case))
+
+    def test_the_shared_vectors_hold_for_the_server(self):
+        """The phone and the page are held to the same figures (overNeedVectors.json)."""
+        import json
+        with open("mobile/src/domain/overNeedVectors.json", encoding="utf-8") as fh:
+            cases = json.load(fh)["cases"]
+        self.assertGreaterEqual(len(cases), 10)
+        for c in cases:
+            i, o = c["in"], c["out"]
+            got = fon.judge(Decimal(str(i["need"])), Decimal(str(i["quantity"])),
+                            Decimal(str(i["margin"])), Decimal(str(i["bag"])))
+            self.assertEqual(got["above_need"], o["above_need"], c)
+            self.assertEqual(got["beyond_margin"], o["beyond_margin"], c)
+            self.assertAlmostEqual(float(got["room"]), o["room"], places=6, msg=str(c))
+            self.assertAlmostEqual(float(got["over"]), o["over"], places=6, msg=str(c))
+
+    def test_the_phone_lookup_answers_like_the_page(self):
+        from rest_framework.test import APIClient
+        client = APIClient()
+        client.force_authenticate(self.user)
+        resp = client.get("/api/v1/inventory/stock-transfer-farm-need", {
+            "farm": self.farm.id, "date": self.today.isoformat(), "batch": self.batch.id})
+        self.assertEqual(resp.status_code, 200, resp.content)
+        data = resp.json()["data"]
+        line = data["items"][str(self.starter.id)]
+        self.assertEqual(max(Decimal("0"), Decimal(line["farm_to_feed"]) - Decimal(line["balance"])),
+                         self.need())
+        self.assertEqual(Decimal(data["margin_percent"]), Decimal("5"))
+        # Signed out, it is not offered.
+        self.assertIn(APIClient().get("/api/v1/inventory/stock-transfer-farm-need",
+                                      {"farm": self.farm.id}).status_code, (401, 403))
