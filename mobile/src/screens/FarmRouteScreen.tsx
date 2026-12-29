@@ -32,6 +32,7 @@ import {
   FarmRoute,
   RouteStop,
   RoundSuggestion,
+  SuggestionResponse,
   useAcceptSuggestion,
   useMyRoute,
   useRoundSuggestion,
@@ -138,10 +139,12 @@ export function FarmRouteScreen() {
   const { data, isLoading, refetch, isRefetching } = useMyRoute();
   const { startTrip, checkIn, checkOut } = useRouteActions();
   const [busyFarm, setBusyFarm] = useState<number | null>(null);
+  // An office login looks at one supervisor's suggested round at a time.
+  const [previewFor, setPreviewFor] = useState<number | null>(null);
 
   const route: FarmRoute | null = data?.route ?? null;
   // Only ask for a suggestion once it is known there is no round for today.
-  const suggestionQuery = useRoundSuggestion(!isLoading && !route);
+  const suggestionQuery = useRoundSuggestion(!isLoading && !route, previewFor);
   const accept = useAcceptSuggestion();
   const stops = route?.stops ?? [];
   const region = useMemo(() => regionFor(stops), [stops]);
@@ -216,6 +219,21 @@ export function FarmRouteScreen() {
 
   if (!route) {
     const suggestion = suggestionQuery.data?.suggestion ?? null;
+    if (suggestionQuery.data?.preview) {
+      return (
+        <Screen>
+          <ScrollView contentContainerStyle={styles.body}>
+            <OfficePreview
+              data={suggestionQuery.data}
+              chosen={previewFor}
+              loading={suggestionQuery.isFetching}
+              onChoose={setPreviewFor}
+              onRefresh={() => void suggestionQuery.refetch()}
+            />
+          </ScrollView>
+        </Screen>
+      );
+    }
     if (suggestion) {
       return (
         <Screen>
@@ -413,11 +431,16 @@ function SuggestedRound({
   saving,
   error,
   onAccept,
+  title = "Suggested for today",
+  intro = "The farms that most need a visit and sit close together, in the order to drive them. Nothing is saved until you use it.",
 }: {
   suggestion: RoundSuggestion;
   saving: boolean;
   error: string | null;
-  onAccept: () => void;
+  /** Left out when the round is only being looked at, not taken. */
+  onAccept?: () => void;
+  title?: string;
+  intro?: string;
 }) {
   const styles = useStyles();
   const stops = suggestion.stops.map((s) => ({
@@ -431,11 +454,8 @@ function SuggestedRound({
   const reasons = new Map(suggestion.farms.map((f) => [f.farm_id, f]));
   return (
     <>
-      <Text style={styles.sectionTitle}>Suggested for today</Text>
-      <Text style={styles.emptyBody}>
-        The farms that most need a visit and sit close together, in the order to drive
-        them. Nothing is saved until you use it.
-      </Text>
+      <Text style={styles.sectionTitle}>{title}</Text>
+      <Text style={styles.emptyBody}>{intro}</Text>
       <View style={styles.stats}>
         <Stat label="Farms" value={String(suggestion.farm_count)} />
         <Stat label="Distance" value={`${suggestion.distance_km.toFixed(1)} km`} />
@@ -488,9 +508,78 @@ function SuggestedRound({
         </Text>
       ) : null}
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
-      <Pressable style={styles.start} disabled={saving} onPress={onAccept}>
-        <Text style={styles.startText}>{saving ? "Saving…" : "Use this round"}</Text>
-      </Pressable>
+      {onAccept ? (
+        <Pressable style={styles.start} disabled={saving} onPress={onAccept}>
+          <Text style={styles.startText}>{saving ? "Saving…" : "Use this round"}</Text>
+        </Pressable>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * What the office sees where a supervisor would see their own suggestion: pick a
+ * supervisor, read the round the phone would offer them today. Look only; the
+ * supervisor takes it from their own login. When there is no round, the reason
+ * (no branch pin, no farm location, no birds) is shown so it can be put right.
+ */
+function OfficePreview({
+  data,
+  chosen,
+  loading,
+  onChoose,
+  onRefresh,
+}: {
+  data: SuggestionResponse;
+  chosen: number | null;
+  loading: boolean;
+  onChoose: (id: number) => void;
+  onRefresh: () => void;
+}) {
+  const styles = useStyles();
+  const people = data.supervisors ?? [];
+  const picked = data.supervisor ?? null;
+  return (
+    <>
+      <Text style={styles.sectionTitle}>Suggested round, by supervisor</Text>
+      <Text style={styles.emptyBody}>
+        Choose a supervisor to see the round their phone would suggest today. This is a
+        look only; they take it from their own login.
+      </Text>
+      <View style={styles.chips}>
+        {people.map((p) => {
+          const on = p.id === chosen;
+          return (
+            <Pressable
+              key={p.id}
+              style={[styles.chip, on ? styles.chipOn : null]}
+              onPress={() => onChoose(p.id)}
+            >
+              <Text style={[styles.chipText, on ? styles.chipTextOn : null]}>{p.name}</Text>
+              <Text style={[styles.chipSub, on ? styles.chipTextOn : null]}>{p.branch}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {chosen && loading ? <ActivityIndicator /> : null}
+      {data.suggestion && picked ? (
+        <SuggestedRound
+          suggestion={data.suggestion}
+          saving={false}
+          error={null}
+          title={`${picked.name} · ${picked.branch}`}
+          intro="The round their phone would suggest today. Nothing is saved."
+        />
+      ) : chosen && !loading ? (
+        <Card>
+          <Text style={styles.emptyBody}>{data.message || "Nothing to suggest."}</Text>
+          <Pressable style={styles.secondary} onPress={onRefresh}>
+            <Text style={styles.secondaryText}>Check again</Text>
+          </Pressable>
+        </Card>
+      ) : !chosen && people.length === 0 ? (
+        <Text style={styles.emptyBody}>{data.message}</Text>
+      ) : null}
     </>
   );
 }
@@ -595,4 +684,17 @@ const useStyles = makeStyles((c) => ({
     paddingHorizontal: spacing.lg,
   },
   startText: { color: "#fff", fontWeight: "800" },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
+  chip: {
+    borderWidth: 1,
+    borderColor: c.border,
+    backgroundColor: c.surface,
+    borderRadius: radius.md,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
+  },
+  chipOn: { backgroundColor: "#2563eb", borderColor: "#2563eb" },
+  chipText: { ...type.body, color: c.text, fontWeight: "600" },
+  chipSub: { ...type.caption, color: c.textMuted },
+  chipTextOn: { color: "#fff" },
 }));

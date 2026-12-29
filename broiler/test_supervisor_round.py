@@ -344,3 +344,74 @@ class PhoneApiTests(_World):
     def test_ids_that_are_not_numbers_are_refused_not_a_crash(self):
         response = self.client.post(self.url, {"farm_ids": ["x"]}, format="json")
         self.assertEqual(response.status_code, 400)
+
+
+class OfficePreviewTests(_World):
+    """A login with no supervisor behind it can look, but not save."""
+
+    def setUp(self):
+        super().setUp()
+        self.url = reverse("api:broiler-my-route-suggestion")
+        self.farm("Barabanki", BARABANKI)
+        self.office = get_user_model().objects.create_user("office", "o@x.com", "Str0ngPass!")
+        self.client = APIClient()
+        self.client.force_authenticate(self.office)
+
+    def body(self, response):
+        data = response.json()
+        return data.get("data", data)
+
+    def test_it_lists_the_supervisors_to_choose_from(self):
+        body = self.body(self.client.get(self.url))
+        self.assertTrue(body["preview"])
+        self.assertIsNone(body["suggestion"])
+        self.assertEqual([s["name"] for s in body["supervisors"]], ["A. Verma"])
+        self.assertEqual(body["supervisors"][0]["branch"], "Lucknow")
+
+    def test_choosing_one_shows_the_round_that_supervisor_would_be_offered(self):
+        body = self.body(self.client.get(self.url, {"supervisor": self.sup.id}))
+        self.assertEqual([f["name"] for f in body["suggestion"]["farms"]], ["Barabanki"])
+        self.assertEqual(body["supervisor"]["name"], "A. Verma")
+
+    def test_looking_writes_nothing(self):
+        self.client.get(self.url, {"supervisor": self.sup.id})
+        self.assertEqual(FarmRoute.objects.count(), 0)
+
+    def test_the_office_cannot_save_a_round_for_them(self):
+        response = self.client.post(self.url, {"farm_ids": [1]}, format="json")
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(FarmRoute.objects.count(), 0)
+
+    def test_a_supervisor_with_a_round_today_says_so(self):
+        FarmRoute.objects.create(date=self.today, branch=self.branch, supervisor=self.sup,
+                                 status=FarmRoute.STATUS_PLANNED)
+        body = self.body(self.client.get(self.url, {"supervisor": self.sup.id}))
+        self.assertIsNone(body["suggestion"])
+        self.assertTrue(body["has_round"])
+
+    def test_a_branch_with_no_pin_shows_the_reason_to_the_office(self):
+        self.branch.latitude = None
+        self.branch.longitude = None
+        self.branch.save()
+        body = self.body(self.client.get(self.url, {"supervisor": self.sup.id}))
+        self.assertIsNone(body["suggestion"])
+        self.assertIn("no pinned location", body["message"])
+
+    def test_a_supervisor_outside_the_login_s_branches_is_not_offered(self):
+        other = Branch.objects.create(branch_name="Kanpur", region=self.region, prefix="KNP",
+                                      latitude=UNNAO[0], longitude=UNNAO[1])
+        stranger = Supervisor.objects.create(branch=other, name="B. Singh")
+        with mock.patch("user.services.scoping.branches_for",
+                        return_value=Branch.objects.filter(pk=self.branch.pk)):
+            body = self.body(self.client.get(self.url))
+            self.assertEqual([s["name"] for s in body["supervisors"]], ["A. Verma"])
+            asked = self.body(self.client.get(self.url, {"supervisor": stranger.id}))
+        self.assertIsNone(asked["suggestion"])
+        self.assertIn("not in your branches", asked["message"])
+
+    def test_a_supervisor_login_still_gets_its_own_round(self):
+        client = APIClient()
+        client.force_authenticate(self.user)
+        body = self.body(client.get(self.url, {"supervisor": 999}))
+        self.assertNotIn("preview", body)
+        self.assertIsNotNone(body["suggestion"])
