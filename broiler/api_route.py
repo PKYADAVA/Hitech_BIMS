@@ -176,6 +176,16 @@ def _planned_today(supervisor):
             .exclude(status=FarmRoute.STATUS_CANCELLED))
 
 
+def _supervisors_in_scope(user):
+    """Supervisors in the branches this login may see, by name."""
+    from broiler.models import Supervisor
+    from user.services.scoping import branches_for
+
+    allowed = branches_for(user, Branch.objects.all()).values_list("id", flat=True)
+    return list(Supervisor.objects.filter(branch_id__in=list(allowed))
+                .select_related("branch").order_by("name"))
+
+
 class RoundSuggestionView(V1ViewMixin, APIView):
     """GET /api/v1/broiler/my-route/suggestion: a round for today, chosen for the supervisor.
 
@@ -189,8 +199,7 @@ class RoundSuggestionView(V1ViewMixin, APIView):
     def get(self, request):
         supervisor = _my_supervisor(request.user)
         if supervisor is None:
-            return Response({"suggestion": None, "message":
-                             "A suggested round is made for a supervisor's own login."})
+            return self._office_preview(request)
         if _planned_today(supervisor).exists():
             return Response({"suggestion": None, "has_round": True,
                              "message": "A round is already planned for today."})
@@ -198,6 +207,41 @@ class RoundSuggestionView(V1ViewMixin, APIView):
         return Response({"suggestion": _suggestion_payload(result),
                          "message": result["message"],
                          "gps_missing": result["gps_missing"]})
+
+    def _office_preview(self, request):
+        """A login with no supervisor behind it: look at a supervisor's suggestion.
+
+        Read-only. The office sees what the supervisor will be offered, so a
+        missing branch pin or farm location can be fixed before the morning.
+        Saving the round stays with the supervisor's own login.
+        """
+        choices = _supervisors_in_scope(request.user)
+        base = {"suggestion": None, "preview": True, "supervisors": [
+            {"id": s.id, "name": s.name, "branch": s.branch.branch_name}
+            for s in choices]}
+        wanted = (request.query_params.get("supervisor") or "").strip()
+        if not wanted:
+            base["message"] = ("Choose a supervisor to see the round the phone "
+                               "would suggest for them today."
+                               if choices else
+                               "There is no supervisor in your branches to show a round for.")
+            return Response(base)
+        try:
+            supervisor = next(s for s in choices if str(s.id) == wanted)
+        except StopIteration:
+            base["message"] = "That supervisor is not in your branches."
+            return Response(base)
+        base["supervisor"] = {"id": supervisor.id, "name": supervisor.name,
+                              "branch": supervisor.branch.branch_name}
+        if _planned_today(supervisor).exists():
+            base["has_round"] = True
+            base["message"] = f"{supervisor.name} already has a round planned for today."
+            return Response(base)
+        result = suggest_round(supervisor)
+        base.update({"suggestion": _suggestion_payload(result),
+                     "message": result["message"],
+                     "gps_missing": result["gps_missing"]})
+        return Response(base)
 
     def post(self, request):
         """Accept: save the chosen farms as today's round."""

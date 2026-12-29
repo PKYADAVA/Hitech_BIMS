@@ -21,12 +21,12 @@ const SUGGESTION = {
   notes: [], left_out: 3, max_farms: 6, max_km: 200,
 };
 
-async function open(opts: { route?: object | null; suggestion?: object | null; message?: string }) {
+async function open(opts: { route?: object | null; suggestion?: object | null; message?: string; data?: object }) {
   jest.resetModules();
   const mutate = jest.fn();
   const suggestionHook = jest.fn(() => ({
-    data: { suggestion: opts.suggestion ?? null, message: opts.message ?? "" },
-    isLoading: false, isRefetching: false, refetch: jest.fn(),
+    data: opts.data ?? { suggestion: opts.suggestion ?? null, message: opts.message ?? "" },
+    isLoading: false, isFetching: false, isRefetching: false, refetch: jest.fn(),
   }));
   jest.doMock("react-native-webview", () => ({ WebView: () => null }));
   jest.doMock("expo-location", () => ({}));
@@ -100,8 +100,58 @@ describe("My Route with a round planned", () => {
         leg_distance_km: 10, leg_minutes: 20, cumulative_distance_km: 10, priority: "", visited_at: null, state: "pending" }],
     };
     const h = await open({ route, suggestion: SUGGESTION });
-    expect(h.suggestionHook).toHaveBeenCalledWith(false);
+    expect(h.suggestionHook).toHaveBeenCalledWith(false, null);
     expect(h.text()).not.toContain("Suggested for today");
     expect(h.text()).toContain("Alpha Farm");
+  });
+});
+
+describe("My Route for a login with no supervisor behind it (the office)", () => {
+  const PEOPLE = [
+    { id: 5, name: "A. Verma", branch: "Lucknow" },
+    { id: 6, name: "B. Singh", branch: "Kanpur" },
+  ];
+  const preview = (extra: object = {}) => ({
+    suggestion: null, preview: true, supervisors: PEOPLE,
+    message: "Choose a supervisor to see the round the phone would suggest for them today.", ...extra,
+  });
+
+  it("lists the supervisors and asks the office to choose one", async () => {
+    const text = (await open({ data: preview() })).text();
+    expect(text).toContain("Suggested round, by supervisor");
+    expect(text).toContain("A. Verma");
+    expect(text).toContain("Kanpur");
+    expect(text).toContain("Choose a supervisor");
+    expect(text.split("Choose a supervisor").length - 1).toBe(1);
+    expect(text).not.toContain("Use this round");
+  });
+
+  it("says so when there is no supervisor to choose", async () => {
+    const text = (await open({ data: preview({ supervisors: [], message: "There is no supervisor in your branches to show a round for." }) })).text();
+    expect(text).toContain("no supervisor in your branches");
+  });
+
+  it("looks up the supervisor that was tapped", async () => {
+    const h = await open({ data: preview() });
+    await h.press("B. Singh");
+    expect(h.suggestionHook).toHaveBeenLastCalledWith(true, 6);
+  });
+
+  it("shows that supervisor's round as a look only, with no way to save it", async () => {
+    const h = await open({ data: preview({ suggestion: SUGGESTION, supervisor: PEOPLE[0] }) });
+    await h.press("A. Verma");
+    const text = h.text();
+    expect(text).toContain("A. Verma · Lucknow");
+    expect(text).toContain("Alpha Farm");
+    expect(text).toContain("never visited");
+    expect(text).not.toContain("Use this round");
+    expect(h.mutate).not.toHaveBeenCalled();
+  });
+
+  it("shows why there is no round, so the office can put it right", async () => {
+    const h = await open({ data: preview({ supervisor: PEOPLE[0],
+      message: "Your branch has no pinned location, so a round cannot be started from it." }) });
+    await h.press("A. Verma");
+    expect(h.text()).toContain("no pinned location");
   });
 });

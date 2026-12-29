@@ -92,8 +92,23 @@ export interface RoundSuggestion {
   max_km: number;
 }
 
+export interface PreviewSupervisor {
+  id: number;
+  name: string;
+  branch: string;
+}
+
 export interface SuggestionResponse {
   suggestion: RoundSuggestion | null;
+  /**
+   * True for a login with no supervisor behind it (the office). It can look at a
+   * supervisor's suggestion, never save one.
+   */
+  preview?: boolean;
+  /** The supervisors this login may look at, when it is a preview. */
+  supervisors?: PreviewSupervisor[];
+  /** The supervisor the suggestion above is for, when one was chosen. */
+  supervisor?: PreviewSupervisor;
   /** Why there is no suggestion, in words fit to show. */
   message?: string;
   has_round?: boolean;
@@ -103,19 +118,28 @@ export interface SuggestionResponse {
 const KEY = ["my-route"];
 const SUGGESTION_KEY = ["my-route", "suggestion"];
 
+/** The query string for looking at a supervisor's round; empty for your own. */
+export function suggestionParams(supervisorId?: number | null): Record<string, number> {
+  return supervisorId ? { supervisor: supervisorId } : {};
+}
+
 /**
  * The round the server would plan for this supervisor today. Nothing is saved
  * by asking; it only becomes the day's round when it is accepted.
  */
-export function useRoundSuggestion(enabled: boolean) {
+export function useRoundSuggestion(enabled: boolean, supervisorId?: number | null) {
   return useQuery({
-    queryKey: SUGGESTION_KEY,
+    queryKey: [...SUGGESTION_KEY, supervisorId ?? null],
     enabled,
+    // Switching supervisor keeps the list on screen while the next one loads.
+    placeholderData: (previous) => previous,
     // The server remembers a measured round, so a second look is free; this just
     // stops the screen asking again every time it is focused.
     staleTime: 5 * 60 * 1000,
     queryFn: async (): Promise<SuggestionResponse> => {
-      const resp = await http.get<Envelope<SuggestionResponse>>("/broiler/my-route/suggestion");
+      const resp = await http.get<Envelope<SuggestionResponse>>("/broiler/my-route/suggestion", {
+        params: suggestionParams(supervisorId),
+      });
       return resp.data.data;
     },
   });
