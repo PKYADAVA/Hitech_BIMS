@@ -37,6 +37,7 @@ from .models import (
 )
 from account.models import ChartOfAccount
 from .services import gc_posting
+from .services import feed_requirement as fr_engine
 from .services.open_batches import entry_farms, farm_ids_with_open_batch
 from .services.entry_diseases import clean_diseases, disease_details
 from .services.entry_geofence import (
@@ -9736,6 +9737,12 @@ def batch_wise_feed_scheduling_report(request):
     batch but absent from its programme also get a row (with no schedule), so
     nothing is dropped.
 
+    "Total Required Feed" is the feed engine's lifetime requirement
+    (``broiler.services.feed_requirement``) - birds placed x phase cap, less
+    what each departed bird will never eat - so it agrees with the Daily Entry
+    feed summary. Only feed items count here; a medicine moved to a batch by
+    Stock Transfer does not become a feed row.
+
     Feed quantities are in Kg and per-bird feed in grams. Per-bird figures are
     against birds still alive (placed - mortality - culls - sold), falling back
     to birds placed before any are lost, matching how Live Flock Summary reads
@@ -9824,14 +9831,18 @@ def batch_wise_feed_scheduling_report(request):
             for r in (StockTransfer.objects.filter(to_batch_id__in=batch_ids).filter(is_chick)
                       .values("to_batch_id").annotate(t=Sum("quantity"), d=Min("date")))
         }
+        # Feed items only. Excluding chicks alone let anything else moved to a
+        # batch by Stock Transfer (a medicine, a vaccine) turn up as a "feed"
+        # with its own stock, sent and farm-stock figures.
+        feed_ids = feed_items().values("id")
         feed_in = {
             (r["to_batch_id"], r["item_id"]): r["t"] or Decimal("0")
-            for r in (StockTransfer.objects.filter(to_batch_id__in=batch_ids).exclude(is_chick)
+            for r in (StockTransfer.objects.filter(to_batch_id__in=batch_ids, item__in=feed_ids)
                       .values("to_batch_id", "item_id").annotate(t=Sum("quantity")))
         }
         feed_out = {
             (r["from_batch_id"], r["item_id"]): r["t"] or Decimal("0")
-            for r in (StockTransfer.objects.filter(from_batch_id__in=batch_ids).exclude(is_chick)
+            for r in (StockTransfer.objects.filter(from_batch_id__in=batch_ids, item__in=feed_ids)
                       .values("from_batch_id", "item_id").annotate(t=Sum("quantity")))
         }
         consumed = {}
@@ -9841,17 +9852,14 @@ def batch_wise_feed_scheduling_report(request):
                 key = (r["batch_id"], r[slot_item])
                 consumed[key] = consumed.get(key, Decimal("0")) + (r["t"] or Decimal("0"))
 
-        # Birds lost, so per-bird figures run on the flock that's still eating.
+        # Birds lost, for the mortality note. The flock still eating is worked
+        # out per batch below from the engine's own departure list.
         losses_by_batch = {
             r["batch_id"]: (r["m"] or 0) + (r["c"] or 0)
             for r in (DailyEntry.objects.filter(batch_id__in=batch_ids)
                       .values("batch_id").annotate(m=Sum("mortality"), c=Sum("culls")))
         }
-        sold_by_batch = {
-            r["batch_id"]: r["b"] or 0
-            for r in (BirdSale.objects.filter(batch_id__in=batch_ids)
-                      .values("batch_id").annotate(b=Sum("birds")))
-        }
+        std_by_breed = {}
         last_entry_by_batch = {
             r["batch_id"]: r["d"]
             for r in (DailyEntry.objects.filter(batch_id__in=batch_ids)
@@ -9914,12 +9922,35 @@ def batch_wise_feed_scheduling_report(request):
             placed, placed_on = placement.get(batch.id, (Decimal("0"), None))
             start = batch.start_date or placed_on
             age = (as_of - start).days if start else None
-            alive = placed - losses_by_batch.get(batch.id, 0) - sold_by_batch.get(batch.id, 0)
+            # Every bird that has left, by the age it left at - deaths, culls,
+            # sales and lifted birds not yet billed, each once. The same list
+            # the Daily Entry's feed summary reads, so the two agree.
+            departures = _departures_by_age(batch, as_of + timedelta(days=1), start) if start else {}
+            alive = placed - sum(departures.values())
             # Before any bird is lost the two are the same; once a flock is
             # fully sold out, fall back to placed so the phase figures stay
             # readable instead of collapsing to zero.
             birds = alive if alive > 0 else placed
             master = _feed_phase_master_for(batch, as_of, masters)
+            # Required is the feed engine's lifetime requirement: birds placed
+            # x phase cap, less what each departed bird will never eat. Live
+            # birds x cap gave the dead birds' share back in full (they had
+            # eaten theirs) and, for a flock sold out, fell back to birds
+            # placed and counted nothing back at all.
+            required_by_feed = {}
+            if master and placed:
+                if batch.breed_id not in std_by_breed:
+                    std_by_breed[batch.breed_id] = {
+                        a: Decimal(str(x)) for a, x in BreedStandard.objects
+                        .filter(breed_id=batch.breed_id).values_list("age", "feed_intake")}
+                daily_std = std_by_breed[batch.breed_id]
+                engine_lines = [{"item": x.feed_item_id, "from_age": x.from_age,
+                                 "to_age": x.to_age, "cap": str(x.max_feed_qty)}
+                                for x in sorted(master.lines.all(), key=lambda x: x.from_age)
+                                if x.feed_item_id]
+                required_by_feed, _ledger, _unresolved = fr_engine.required_by_item(
+                    engine_lines, placed, departures, daily_std,
+                    max(daily_std) if daily_std else None)
             curve = curves.get(batch.breed_id) or []
             last_entry = last_entry_by_batch.get(batch.id)
             gap_days = (as_of - last_entry).days if last_entry else None
@@ -9993,7 +10024,8 @@ def batch_wise_feed_scheduling_report(request):
                     "cap_bird": cap_bird.quantize(q2) if cap_bird else None,
                     # The whole phase's requirement for this flock, against
                     # which Scheduled to Date is the part due so far.
-                    "req_qty": (cap_bird / 1000 * birds).quantize(q2) if cap_bird else None,
+                    "req_qty": (required_by_feed[item_id].quantize(q2)
+                                if cap_bird and item_id in required_by_feed else None),
                     # What a standard bird of this breed eats on today's day of
                     # age, and what that comes to across the flock — the day's
                     # requirement, shown against the phase actually being fed

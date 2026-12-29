@@ -159,3 +159,76 @@ class HorizonTests(TestCase):
         header = res.content.decode().splitlines()[0]
         self.assertIn("Next 14 Days", header)
         self.assertNotIn("Next N Days", header)
+
+
+class RequirementMatchesFeedEngineTests(TestCase):
+    """Total Required Feed is the feed engine's figure, and only feed counts.
+
+    The report used birds still alive x phase cap, which gave a dead bird's
+    whole allowance back although it had eaten part of it, and counted a
+    medicine moved to a batch by Stock Transfer as a feed.
+    """
+
+    def setUp(self):
+        from broiler.models import DailyEntry, FeedPhaseLine
+        from inventory.models import Item, ItemCategory, StockTransfer, Warehouse
+        self.today = timezone.localdate()
+        region = Region.objects.create(description="East")
+        branch = Branch.objects.create(branch_name="Akbarpur", region=region, prefix="AKB")
+        self.sup = Supervisor.objects.create(branch=branch, name="R. Verma")
+        farmer = Farmer.objects.create(farmer_name="S. Yadav")
+        self.farm = BroilerFarm.objects.create(
+            branch=branch, supervisor=self.sup, farmer=farmer, region=region,
+            line="L1", farm_name="Yadav Farm", farm_capacity=5000)
+        feed_cat = ItemCategory.objects.create(name="Broiler Feed")
+        chick_cat = ItemCategory.objects.create(name="Day Old Chicks")
+        med_cat = ItemCategory.objects.create(name="Medicine")
+        self.feed = Item.objects.create(item_code="F1", description="Starter Feed",
+                                        category=feed_cat, standard_cost_per_unit=0)
+        chick = Item.objects.create(item_code="C1", description="Day Old Chick",
+                                    category=chick_cat, standard_cost_per_unit=0)
+        self.tonic = Item.objects.create(item_code="M1", description="Uronex 1 Ltr",
+                                         category=med_cat, standard_cost_per_unit=0)
+        breed = Breed.objects.create(description="Broiler COBB 430")
+        master = FeedPhaseMaster.objects.create(program="Std", breed=breed, status="active")
+        FeedPhaseLine.objects.create(master=master, seq_no=1, from_age=1, to_age=40,
+                                     feed_item=self.feed, phase_code="ST",
+                                     max_feed_qty=Decimal("2.000"), status="active")
+        self.batch = BroilerBatch.objects.create(
+            broiler_farm=self.farm, batch_name="B-1", breed=breed,
+            start_date=self.today - timedelta(days=10))
+        wh = Warehouse.objects.create(name="Akbarpur Store")
+        for item, qty in ((chick, 1000), (self.tonic, 6)):
+            StockTransfer.objects.create(
+                date=self.today - timedelta(days=10), item=item, quantity=qty,
+                from_location_type="warehouse", from_warehouse=wh,
+                to_location_type="farm", to_farm=self.farm, to_batch=self.batch)
+        # 100 birds die on day 5: a bird that leaves on day 5 hands back the 35
+        # of the phase's 40 days still to come, 2.0 kg x 35/40 = 1.75 kg each.
+        DailyEntry.objects.create(farm=self.farm, batch=self.batch, supervisor=self.sup,
+                                  date=self.today - timedelta(days=5), mortality=100)
+        User = get_user_model()
+        self.client.force_login(User.objects.create_superuser("fe", "fe@x.com", "Str0ngPass!"))
+
+    def rows(self):
+        res = self.client.get(reverse("batch_wise_feed_scheduling_report"),
+                              {"submit": "1", "status": "live"})
+        return res.context["rows"]
+
+    def test_required_hands_back_only_what_the_departed_birds_never_ate(self):
+        row = next(r for r in self.rows() if r["item"] == "Starter Feed")
+        # 1000 x 2.0 - 100 x 1.75 = 1825. Live birds x cap would say 1800.
+        self.assertEqual(row["req_qty"], Decimal("1825.00"))
+
+    def test_it_is_the_figure_the_engine_gives(self):
+        from broiler.services import feed_requirement as fr
+        want, _l, _u = fr.required_by_item(
+            [{"item": self.feed.id, "from_age": 1, "to_age": 40, "cap": "2.000"}],
+            1000, {5: 100}, {}, None)
+        row = next(r for r in self.rows() if r["item"] == "Starter Feed")
+        self.assertEqual(row["req_qty"], want[self.feed.id].quantize(Decimal("0.01")))
+
+    def test_a_medicine_moved_to_the_batch_is_not_a_feed(self):
+        items = [r["item"] for r in self.rows()]
+        self.assertIn("Starter Feed", items)
+        self.assertNotIn("Uronex 1 Ltr", items)
