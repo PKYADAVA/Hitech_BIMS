@@ -17,8 +17,9 @@ from account.api import register as register_account
 from account.api_write import write_urls as account_write_urls
 from account.models import ChartOfAccount
 from api.serializers import serializer_factory
-from inventory.api import (AdjustmentStockLookupView, FarmBatchListView, StockTransferHistoryView,
-                           StockTransferItemLookupView, StockTransferStockLookupView)
+from inventory.api import (AdjustmentStockLookupView, FarmBatchListView, StockTransferFarmNeedView,
+                           StockTransferHistoryView, StockTransferItemLookupView,
+                           StockTransferStockLookupView)
 from broiler.api import BirdReceiptFilesView, BirdReceiptFiltersView, BirdSaleFiltersView, LiftingFiltersView
 from broiler.api import ChicksPlacementFilesView, ChicksPlacementFiltersView
 from hatchery.api import FILE_VIEWS as HATCHERY_FILE_VIEWS
@@ -293,6 +294,8 @@ urlpatterns = [
     # actually at the source location on the row's date.
     path("inventory/stock-transfer-item", StockTransferItemLookupView.as_view(),
          name="inventory-stock-transfer-item"),
+    path("inventory/stock-transfer-farm-need", StockTransferFarmNeedView.as_view(),
+         name="inventory-stock-transfer-farm-need"),
     path("inventory/stock-transfer-stock", StockTransferStockLookupView.as_view(),
          name="inventory-stock-transfer-stock"),
     path("inventory/stock-transfers/<int:pk>/history", StockTransferHistoryView.as_view(),

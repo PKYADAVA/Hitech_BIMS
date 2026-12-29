@@ -12,7 +12,8 @@ import { http } from "@/api/client";
 import { accountsForMode, PaymentChoices } from "@/domain/gcPayment";
 import { queryClient } from "@/query/queryClient";
 import { Envelope } from "@/api/types";
-import { adjustmentStock, farmBatches, stockTransferItem, stockTransferStock } from "@/api/lookups";
+import { adjustmentStock, farmBatches, stockTransferFarmNeed, stockTransferItem, stockTransferStock } from "@/api/lookups";
+import { overNeedNote } from "@/domain/overNeed";
 import type { RowInfoSpec } from "./rowInfo";
 
 export type DocFieldType =
@@ -124,6 +125,16 @@ export interface DocConfig {
    * them. Advisory: a failure leaves the row usable and the save re-checks.
    */
   derive?: {
+    on: string[];
+    run: (row: Dict, header: Dict) => Promise<Dict>;
+  };
+  /**
+   * A note that follows the row's figures as they are typed — kept apart from
+   * `derive` because it changes on every keystroke of a quantity, and `derive`
+   * asks the server for price and stock. Same contract: advisory, fills boxes the
+   * person has not typed in, and a failure leaves the row usable.
+   */
+  advise?: {
     on: string[];
     run: (row: Dict, header: Dict) => Promise<Dict>;
   };
@@ -474,6 +485,8 @@ export const DOCUMENTS: Record<string, DocConfig> = {
           { name: "stock_label", label: "Available Stock", type: "readonly", placeholder: "auto", third: true },
           { ...fQty(), third: true },
           { ...fRate(), third: true },
+          // Feed going to a farm: whether the quantity fits what the farm still needs.
+          { name: "need_note", label: "Farm Need", type: "readonly", placeholder: "—" },
         ],
       },
       {
@@ -507,6 +520,24 @@ export const DOCUMENTS: Record<string, DocConfig> = {
      * The source may be a farm as well as a warehouse, so the stock is asked
      * for by the location's own type rather than assuming a warehouse.
      */
+    advise: {
+      // The same note the website shows under a row: feed sent to a farm past what
+      // it still needs. Each row is judged on its own here; the server judges the
+      // rows of a sheet in order when it saves, and raises the alert.
+      on: ["item", "date", "quantity", "to_type", "to_id", "to_batch"],
+      run: async (row, header) => {
+        const blank = { need_note: "" };
+        const on = row.date || header?.date || "";
+        if (!row.item || !on || (row.to_type || "warehouse") !== "farm" || !row.to_id) return blank;
+        try {
+          const need = await stockTransferFarmNeed(row.to_id, on, row.to_batch || null);
+          return { need_note: overNeedNote(need.items?.[row.item], Number(need.margin_percent) || 0,
+                                           Number(row.quantity) || 0) };
+        } catch {
+          return blank;               // advisory; the save and the alert do not depend on it
+        }
+      },
+    },
     derive: {
       // The date belongs here as much as the item does: the rate is the Item
       // Price Master entry effective on the row's date, and the stock is what

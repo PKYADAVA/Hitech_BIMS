@@ -9,6 +9,7 @@
  */
 import { http } from "@/api/client";
 import { Envelope } from "@/api/types";
+import type { FarmNeedLine } from "@/domain/overNeed";
 
 export interface ItemLookup {
   unit: string;
@@ -25,6 +26,35 @@ export const stockTransferItem = async (
   (await http.get<Envelope<ItemLookup>>("/inventory/stock-transfer-item", {
     params: { item: itemId, ...(date ? { date } : {}) },
   })).data.data;
+
+/** What a farm still needs of each feed, as the server works it out. */
+export interface FarmNeed {
+  margin_percent: string;
+  items: Record<string, FarmNeedLine>;
+}
+
+// A sheet of transfers to one farm asks the same question for every row and every
+// keystroke of a quantity; what a farm needs does not change in the meantime.
+const needAsked = new Map<string, { at: number; answer: Promise<FarmNeed> }>();
+const NEED_KEPT_MS = 60_000;
+
+export const stockTransferFarmNeed = (
+  farm: string,
+  date: string,
+  batch?: string | null
+): Promise<FarmNeed> => {
+  const key = `${farm}|${date}|${batch ?? ""}`;
+  const kept = needAsked.get(key);
+  if (kept && Date.now() - kept.at < NEED_KEPT_MS) return kept.answer;
+  const answer = http
+    .get<Envelope<FarmNeed>>("/inventory/stock-transfer-farm-need", {
+      params: { farm, date, ...(batch ? { batch } : {}) },
+    })
+    .then((r) => r.data.data);
+  needAsked.set(key, { at: Date.now(), answer });
+  answer.catch(() => needAsked.delete(key));      // a failure is not worth remembering
+  return answer;
+};
 
 /** What is actually at a location on a date — the figure the save enforces. */
 export const stockTransferStock = async (
