@@ -1953,10 +1953,14 @@ def stock_transfer_farm_need(request):
         str(item_id): {
             "name": line["name"], "farm_to_feed": str(line["farm_to_feed"]),
             "balance": str(line["balance"]), "bag_kg": str(bags.get(item_id) or 0),
+            "required": str(line["required"]), "consumed": str(line["consumed"]),
+            "to_feed": str(line["to_feed"]), "carry_in": str(line["carry_in"]),
+            "other_batches": str(line["other_batches"]),
         }
         for item_id, line in lines.items() if item_id in bags
     }
-    return JsonResponse({"margin_percent": str(fon.margin_percent()), "items": items})
+    return JsonResponse({"margin_percent": str(fon.margin_percent()), "items": items,
+                         "order": [str(i) for i in lines if i in bags]})
 
 
 # ---------------------------------------------------------------------------
