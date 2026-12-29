@@ -7,6 +7,8 @@
 {% include '_inventory_transaction_subnavbar.html' with active_tab='stock_transfer' %}
 
 <style>
+  /* Quantity column is left-aligned like the other columns, header and numbers together. */
+  #transfer-table th.ds-num.w-qty, #transfer-table td.ds-num { text-align:left !important; }
   .bsr-thumbs { position:relative; display:inline-flex; padding:0; border:0;
                background:none; vertical-align:middle; cursor:zoom-in; }
   .bsr-thumbs img, .bsr-thumbs .bsr-thumb-pdf { width:28px; height:28px; object-fit:cover; border-radius:4px;
