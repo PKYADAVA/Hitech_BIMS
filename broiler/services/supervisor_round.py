@@ -177,6 +177,21 @@ def _plan(start, farms, today, service):
     return plan
 
 
+#: What the round starts from when the branch has no pin: the middle of the farms.
+CENTRE_LABEL = "Centre of your farms"
+CENTRE_NOTE = ("This branch has no pinned location, so the round starts and ends at the "
+               "middle of your farms. The drive from the branch to the first farm and "
+               "back is not counted. Ask the office to pin the branch for the full figure.")
+
+
+def _centre_of(farms):
+    """The middle of these farms' pins, as a start point, when the branch has none."""
+    points = [farm_point(f) for f in farms]
+    return (CENTRE_LABEL,
+            sum(p[0] for p in points) / len(points),
+            sum(p[1] for p in points) / len(points))
+
+
 def _start_for(supervisor):
     branch = supervisor.branch if supervisor.branch_id else None
     if branch and branch.latitude is not None and branch.longitude is not None:
@@ -184,7 +199,58 @@ def _start_for(supervisor):
     return None
 
 
-def suggest_round(supervisor, *, today=None, service=None):
+#: The places a round can start from, by the key the phone sends.
+START_BRANCH, START_CENTRE, START_HERE = "branch", "centre", "here"
+HERE_LABEL = "Your location"
+CENTRE_CHOSEN_NOTE = ("This round starts and ends at the middle of your farms, not at the "
+                      "branch. The drive from the branch to the first farm and back is "
+                      "not counted.")
+HERE_NOTE = ("This round starts and ends where this phone is now. The drive from the "
+             "branch is not counted.")
+
+
+def clean_here(here):
+    """``(lat, lng)`` as floats when it is a real place on the map, else None."""
+    try:
+        lat, lng = float(here[0]), float(here[1])
+    except (TypeError, ValueError, IndexError):
+        return None
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180) or (lat == 0 and lng == 0):
+        return None
+    return (lat, lng)
+
+
+def resolve_start(supervisor, routable, choice=None, here=None):
+    """``(start, key, note)``: where the round starts, which choice that is, and what to say.
+
+    The branch is the default. A branch with no pin falls back to the middle of
+    the farms, and the note says so. A choice that cannot be honoured (the phone
+    gave no usable position) falls back to the default rather than failing.
+    """
+    pinned = _start_for(supervisor)
+    here = clean_here(here) if here else None
+    if choice == START_HERE and here:
+        return (HERE_LABEL, here[0], here[1]), START_HERE, HERE_NOTE
+    if pinned is None:
+        return _centre_of(routable), START_CENTRE, CENTRE_NOTE
+    if choice == START_CENTRE:
+        return _centre_of(routable), START_CENTRE, CENTRE_CHOSEN_NOTE
+    return pinned, START_BRANCH, ""
+
+
+def start_options(supervisor, *, allow_here=True):
+    """What the supervisor may pick from, in the order shown."""
+    options = []
+    pinned = _start_for(supervisor)
+    if pinned:
+        options.append({"key": START_BRANCH, "label": f"Branch · {pinned[0]}"})
+    options.append({"key": START_CENTRE, "label": "Middle of my farms"})
+    if allow_here:
+        options.append({"key": START_HERE, "label": "Where I am now"})
+    return options
+
+
+def suggest_round(supervisor, *, today=None, service=None, start_choice=None, here=None):
     """The suggestion for ``supervisor``: ``{"plan", "farms", "message", ...}``.
 
     ``plan`` is None, with a ``message`` fit to show, whenever there is nothing
@@ -198,12 +264,6 @@ def suggest_round(supervisor, *, today=None, service=None):
         base["message"] = "Suggested rounds are switched off."
         return base
 
-    start = _start_for(supervisor)
-    if start is None:
-        base["message"] = ("Your branch has no pinned location, so a round cannot be "
-                           "started from it. Ask the office to set the branch location.")
-        return base
-
     today = today or timezone.localdate()
     farms = list(candidate_farms(supervisor))
     routable, missing = split_by_gps(farms)
@@ -212,6 +272,11 @@ def suggest_round(supervisor, *, today=None, service=None):
         base["message"] = ("None of your farms with birds has a location on the map yet."
                            if farms else "None of your farms has birds in it right now.")
         return base
+
+    # The branch is where a supervisor starts and finishes the day. A branch with
+    # no pin used to mean no round at all; the middle of the farms stands in for
+    # it instead, and the round says so.
+    start, start_key, start_note = resolve_start(supervisor, routable, start_choice, here)
 
     ranked = rank(routable, today)
     chosen = choose((start[1], start[2]), ranked, max_farms=conf["max_farms"],
@@ -233,6 +298,9 @@ def suggest_round(supervisor, *, today=None, service=None):
         chosen.remove(min(chosen[1:], key=lambda c: c["score"]))
 
     plan["start"] = {"label": start[0], "latitude": start[1], "longitude": start[2]}
+    plan["start_derived"] = start_key != START_BRANCH
+    plan["start_note"] = start_note
+    plan["start_choice"] = start_key
     by_id = {c["farm"].id: c for c in chosen}
     farm_rows = []
     for stop in plan["stops"]:
@@ -250,7 +318,8 @@ def suggest_round(supervisor, *, today=None, service=None):
     return base
 
 
-def accept_round(supervisor, farm_ids, *, user=None, today=None, service=None):
+def accept_round(supervisor, farm_ids, *, user=None, today=None, service=None,
+                 start_choice=None, here=None):
     """Save the round for ``farm_ids`` as today's route for ``supervisor``.
 
     The farms are measured again here rather than taking the phone's word for
@@ -259,9 +328,6 @@ def accept_round(supervisor, farm_ids, *, user=None, today=None, service=None):
     Returns the saved route, or raises PlannerError with a message to show.
     """
     conf = limits()
-    start = _start_for(supervisor)
-    if start is None:
-        raise PlannerError("Your branch has no pinned location.")
     wanted = [int(i) for i in dict.fromkeys(farm_ids or [])]
     if not wanted:
         raise PlannerError("Choose at least one farm for the round.")
@@ -272,6 +338,7 @@ def accept_round(supervisor, farm_ids, *, user=None, today=None, service=None):
     if len(routable) != len(wanted):
         raise PlannerError("Some of those farms are no longer on your list. "
                            "Open the suggestion again.")
+    start, _key, _note = resolve_start(supervisor, routable, start_choice, here)
     day = today or timezone.localdate()
     plan = _plan(start, routable, day, service)
     return save_route(plan, name="Suggested round", date=day,

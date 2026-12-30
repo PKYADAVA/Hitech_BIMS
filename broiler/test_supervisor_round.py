@@ -226,13 +226,35 @@ class WhatTheRoadServiceIsAskedTests(_World):
 
 
 class WhenThereIsNothingToSuggestTests(_World):
-    def test_a_branch_with_no_pin_says_so(self):
+    def test_a_branch_with_no_pin_still_gets_a_round_from_the_middle_of_its_farms(self):
         self.branch.latitude = self.branch.longitude = None
         self.branch.save()
+        self.farm("Malihabad", MALIHABAD)
+        self.farm("Barabanki", BARABANKI)
+        result = self.suggest()
+        self.assertIsNotNone(result["plan"])
+        self.assertEqual(sorted(self.names(result)), ["Barabanki", "Malihabad"])
+        start = result["plan"]["start"]
+        self.assertEqual(start["label"], sr.CENTRE_LABEL)
+        self.assertAlmostEqual(start["latitude"], (MALIHABAD[0] + BARABANKI[0]) / 2, places=4)
+        self.assertAlmostEqual(start["longitude"], (MALIHABAD[1] + BARABANKI[1]) / 2, places=4)
+        self.assertTrue(result["plan"]["start_derived"])
+        self.assertIn("no pinned location", result["plan"]["start_note"])
+
+    def test_a_pinned_branch_is_not_told_its_start_was_worked_out(self):
         self.farm("Unnao", UNNAO)
+        plan = self.suggest()["plan"]
+        self.assertFalse(plan["start_derived"])
+        self.assertEqual(plan["start_note"], "")
+        self.assertEqual(plan["start"]["label"], "Lucknow")
+
+    def test_no_pin_on_the_branch_or_on_any_farm_says_the_farms_need_one(self):
+        self.branch.latitude = self.branch.longitude = None
+        self.branch.save()
+        self.farm("Unpinned", None)
         result = self.suggest()
         self.assertIsNone(result["plan"])
-        self.assertIn("no pinned location", result["message"])
+        self.assertIn("location on the map", result["message"])
 
     def test_no_farm_with_birds_says_so(self):
         self.farm("Empty", UNNAO, birds=False)
@@ -389,13 +411,15 @@ class OfficePreviewTests(_World):
         self.assertIsNone(body["suggestion"])
         self.assertTrue(body["has_round"])
 
-    def test_a_branch_with_no_pin_shows_the_reason_to_the_office(self):
+    def test_a_branch_with_no_pin_shows_a_round_and_says_where_it_starts(self):
         self.branch.latitude = None
         self.branch.longitude = None
         self.branch.save()
         body = self.body(self.client.get(self.url, {"supervisor": self.sup.id}))
-        self.assertIsNone(body["suggestion"])
-        self.assertIn("no pinned location", body["message"])
+        suggestion = body["suggestion"]
+        self.assertTrue(suggestion["start_derived"])
+        self.assertIn("no pinned location", suggestion["start_note"])
+        self.assertEqual(suggestion["stops"][0]["label"], sr.CENTRE_LABEL)
 
     def test_a_supervisor_outside_the_login_s_branches_is_not_offered(self):
         other = Branch.objects.create(branch_name="Kanpur", region=self.region, prefix="KNP",
@@ -415,3 +439,116 @@ class OfficePreviewTests(_World):
         body = self.body(client.get(self.url, {"supervisor": 999}))
         self.assertNotIn("preview", body)
         self.assertIsNotNone(body["suggestion"])
+
+    def test_the_office_preview_can_choose_branch_or_middle_but_not_a_position(self):
+        self.farm("Malihabad", MALIHABAD)
+        client = self.client
+        body = self.body(client.get(self.url, {"supervisor": self.sup.id, "start": "centre"}))
+        self.assertEqual(body["suggestion"]["start_choice"], "centre")
+        self.assertEqual([o["key"] for o in body["start_options"]], ["branch", "centre"])
+        body = self.body(client.get(self.url, {"supervisor": self.sup.id, "start": "here",
+                                               "lat": 26.9, "lng": 80.9}))
+        self.assertEqual(body["suggestion"]["start_choice"], "branch")
+
+
+@override_settings(ROUTING=STRAIGHT)
+class NoBranchPinTests(_World):
+    """A supervisor whose branch has no pin can still take the suggested round."""
+
+    def setUp(self):
+        super().setUp()
+        self.branch.latitude = self.branch.longitude = None
+        self.branch.save()
+        self.a = self.farm("Barabanki", BARABANKI)
+        self.b = self.farm("Malihabad", MALIHABAD)
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.url = reverse("api:broiler-my-route-suggestion")
+
+    def body(self, response):
+        data = response.json()
+        return data.get("data", data)
+
+    def test_the_phone_is_offered_a_round_with_the_note(self):
+        suggestion = self.body(self.client.get(self.url))["suggestion"]
+        self.assertTrue(suggestion["start_derived"])
+        self.assertEqual(len(suggestion["farms"]), 2)
+
+    def test_accepting_saves_a_round_that_starts_from_the_middle_of_the_farms(self):
+        response = self.client.post(self.url, {"farm_ids": [self.a.id, self.b.id]}, format="json")
+        self.assertEqual(response.status_code, 201)
+        route = FarmRoute.objects.get()
+        self.assertEqual(route.start_label, sr.CENTRE_LABEL)
+        self.assertEqual(route.stops.filter(farm__isnull=False).count(), 2)
+
+
+@override_settings(ROUTING=STRAIGHT)
+class ChoosingTheStartTests(_World):
+    """The supervisor may start from the branch, the middle of the farms, or where they are."""
+
+    def setUp(self):
+        super().setUp()
+        self.a = self.farm("Barabanki", BARABANKI)
+        self.b = self.farm("Malihabad", MALIHABAD)
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.url = reverse("api:broiler-my-route-suggestion")
+
+    def body(self, response):
+        data = response.json()
+        return data.get("data", data)
+
+    def test_the_branch_is_the_default_and_is_offered(self):
+        body = self.body(self.client.get(self.url))
+        self.assertEqual(body["suggestion"]["start_choice"], "branch")
+        self.assertEqual([o["key"] for o in body["start_options"]], ["branch", "centre", "here"])
+
+    def test_a_branch_with_no_pin_does_not_offer_the_branch(self):
+        self.branch.latitude = self.branch.longitude = None
+        self.branch.save()
+        body = self.body(self.client.get(self.url))
+        self.assertEqual([o["key"] for o in body["start_options"]], ["centre", "here"])
+
+    def test_the_middle_of_the_farms_can_be_chosen_when_the_branch_is_pinned(self):
+        plan = self.suggest(start_choice="centre")["plan"]
+        self.assertEqual(plan["start_choice"], "centre")
+        self.assertEqual(plan["start"]["label"], sr.CENTRE_LABEL)
+        self.assertTrue(plan["start_derived"])
+        self.assertIn("not at the branch", plan["start_note"])
+
+    def test_where_i_am_starts_the_round_from_the_phone_s_position(self):
+        plan = self.suggest(start_choice="here", here=(26.9, 80.9))["plan"]
+        self.assertEqual(plan["start_choice"], "here")
+        self.assertEqual(plan["start"]["label"], sr.HERE_LABEL)
+        self.assertAlmostEqual(plan["start"]["latitude"], 26.9)
+        self.assertAlmostEqual(plan["start"]["longitude"], 80.9)
+        self.assertIn("where this phone is now", plan["start_note"])
+
+    def test_a_position_that_is_not_usable_falls_back_to_the_branch(self):
+        for bad in [None, ("x", "y"), (0, 0), (91, 10), (10, 181), ("", "")]:
+            plan = self.suggest(start_choice="here", here=bad)["plan"]
+            self.assertEqual(plan["start_choice"], "branch", bad)
+
+    def test_an_unknown_choice_falls_back_to_the_branch(self):
+        self.assertEqual(self.suggest(start_choice="moon")["plan"]["start_choice"], "branch")
+
+    def test_the_choice_travels_through_the_phone_api(self):
+        body = self.body(self.client.get(self.url, {"start": "here", "lat": "26.9", "lng": "80.9"}))
+        self.assertEqual(body["suggestion"]["start_choice"], "here")
+        self.assertEqual(body["suggestion"]["stops"][0]["label"], sr.HERE_LABEL)
+
+    def test_accepting_saves_the_chosen_start(self):
+        response = self.client.post(
+            self.url, {"farm_ids": [self.a.id, self.b.id], "start": "here",
+                       "lat": 26.9, "lng": 80.9}, format="json")
+        self.assertEqual(response.status_code, 201)
+        route = FarmRoute.objects.get()
+        self.assertEqual(route.start_label, sr.HERE_LABEL)
+        self.assertAlmostEqual(float(route.start_latitude), 26.9, places=4)
+
+    def test_accepting_with_junk_in_the_start_fields_does_not_crash(self):
+        response = self.client.post(
+            self.url, {"farm_ids": [self.a.id], "start": 5, "lat": "abc", "lng": []},
+            format="json")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(FarmRoute.objects.get().start_label, "Lucknow")
