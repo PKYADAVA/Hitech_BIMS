@@ -85,11 +85,32 @@ export interface RoundSuggestion {
   duration_label: string;
   /** True when the kilometres are straight-line estimates, not road distances. */
   estimated: boolean;
+  /** True when the branch has no pin and the middle of the farms is the start. */
+  start_derived?: boolean;
+  /** Said to the reader when `start_derived`; empty otherwise. */
+  start_note?: string;
+  /** Which starting point this round was made from. */
+  start_choice?: StartChoice;
   notes: string[];
   /** Farms that need a visit but did not fit in one day. */
   left_out: number;
   max_farms: number;
   max_km: number;
+}
+
+/** Where the day starts and ends: the branch, the middle of the farms, or this phone. */
+export type StartChoice = "branch" | "centre" | "here";
+
+export interface StartOption {
+  key: StartChoice;
+  label: string;
+}
+
+/** A starting point asked for; `here` carries the phone's own position. */
+export interface StartPick {
+  key: StartChoice;
+  latitude?: number;
+  longitude?: number;
 }
 
 export interface PreviewSupervisor {
@@ -109,6 +130,8 @@ export interface SuggestionResponse {
   supervisors?: PreviewSupervisor[];
   /** The supervisor the suggestion above is for, when one was chosen. */
   supervisor?: PreviewSupervisor;
+  /** The starting points to choose from, in the order to show. */
+  start_options?: StartOption[];
   /** Why there is no suggestion, in words fit to show. */
   message?: string;
   has_round?: boolean;
@@ -118,18 +141,38 @@ export interface SuggestionResponse {
 const KEY = ["my-route"];
 const SUGGESTION_KEY = ["my-route", "suggestion"];
 
-/** The query string for looking at a supervisor's round; empty for your own. */
-export function suggestionParams(supervisorId?: number | null): Record<string, number> {
-  return supervisorId ? { supervisor: supervisorId } : {};
+/** The start asked for, as the fields the server reads (query string or body). */
+export function startParams(start?: StartPick | null): Record<string, string | number> {
+  if (!start) return {};
+  const out: Record<string, string | number> = { start: start.key };
+  if (start.key === "here" && start.latitude != null && start.longitude != null) {
+    // Four decimals is about eleven metres: close enough for the day's start, and
+    // it keeps two looks from the same spot the same request.
+    out.lat = Number(start.latitude.toFixed(4));
+    out.lng = Number(start.longitude.toFixed(4));
+  }
+  return out;
+}
+
+/** The query string for looking at a round: a supervisor (office only) and a start. */
+export function suggestionParams(
+  supervisorId?: number | null,
+  start?: StartPick | null
+): Record<string, string | number> {
+  return { ...(supervisorId ? { supervisor: supervisorId } : {}), ...startParams(start) };
 }
 
 /**
  * The round the server would plan for this supervisor today. Nothing is saved
  * by asking; it only becomes the day's round when it is accepted.
  */
-export function useRoundSuggestion(enabled: boolean, supervisorId?: number | null) {
+export function useRoundSuggestion(
+  enabled: boolean,
+  supervisorId?: number | null,
+  start?: StartPick | null
+) {
   return useQuery({
-    queryKey: [...SUGGESTION_KEY, supervisorId ?? null],
+    queryKey: [...SUGGESTION_KEY, supervisorId ?? null, suggestionParams(null, start)],
     enabled,
     // Switching supervisor keeps the list on screen while the next one loads.
     placeholderData: (previous) => previous,
@@ -138,7 +181,7 @@ export function useRoundSuggestion(enabled: boolean, supervisorId?: number | nul
     staleTime: 5 * 60 * 1000,
     queryFn: async (): Promise<SuggestionResponse> => {
       const resp = await http.get<Envelope<SuggestionResponse>>("/broiler/my-route/suggestion", {
-        params: suggestionParams(supervisorId),
+        params: suggestionParams(supervisorId, start),
       });
       return resp.data.data;
     },
@@ -149,10 +192,10 @@ export function useRoundSuggestion(enabled: boolean, supervisorId?: number | nul
 export function useAcceptSuggestion() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (farmIds: number[]) => {
+    mutationFn: async ({ farmIds, start }: { farmIds: number[]; start?: StartPick | null }) => {
       const resp = await http.post<Envelope<{ route: FarmRoute }>>(
         "/broiler/my-route/suggestion",
-        { farm_ids: farmIds }
+        { farm_ids: farmIds, ...startParams(start) }
       );
       return resp.data.data;
     },

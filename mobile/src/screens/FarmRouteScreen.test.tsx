@@ -21,7 +21,7 @@ const SUGGESTION = {
   notes: [], left_out: 3, max_farms: 6, max_km: 200,
 };
 
-async function open(opts: { route?: object | null; suggestion?: object | null; message?: string; data?: object }) {
+async function open(opts: { route?: object | null; suggestion?: object | null; message?: string; data?: object; location?: object }) {
   jest.resetModules();
   const mutate = jest.fn();
   const suggestionHook = jest.fn(() => ({
@@ -29,7 +29,20 @@ async function open(opts: { route?: object | null; suggestion?: object | null; m
     isLoading: false, isFetching: false, isRefetching: false, refetch: jest.fn(),
   }));
   jest.doMock("react-native-webview", () => ({ WebView: () => null }));
-  jest.doMock("expo-location", () => ({}));
+  jest.doMock("expo-location", () => opts.location ?? {});
+  // The drop-down is the form's own; here it is a list of tappable options, which is
+  // all these tests need to choose one.
+  jest.doMock("@/components/form", () => {
+    const R = require("react");
+    return {
+      FormControl: ({ field, onChange }: any) =>
+        R.createElement("View", null,
+          R.createElement("Text", null, field.label),
+          ...field.options.map((o: any) =>
+            R.createElement("Pressable", { key: o.value, onPress: () => onChange(o.value) },
+              R.createElement("Text", null, o.label)))),
+    };
+  });
   jest.doMock("@/api/farmRoute", () => ({
     durationLabel: (m: number) => `${m}m`,
     useMyRoute: () => ({ data: { route: opts.route ?? null, message: "No round is planned for this day." },
@@ -74,7 +87,18 @@ describe("My Route with nothing planned", () => {
     const h = await open({ suggestion: SUGGESTION });
     expect(h.mutate).not.toHaveBeenCalled();
     await h.press("Use this round");
-    expect(h.mutate).toHaveBeenCalledWith([11, 12]);
+    expect(h.mutate).toHaveBeenCalledWith({ farmIds: [11, 12], start: null });
+  });
+
+  it("says where the round starts when the branch has no pin", async () => {
+    const note = "This branch has no pinned location, so the round starts and ends at the middle of your farms.";
+    const text = (await open({ suggestion: { ...SUGGESTION, start_derived: true, start_note: note } })).text();
+    expect(text).toContain("middle of your farms");
+  });
+
+  it("says nothing about the start when the branch is pinned", async () => {
+    const text = (await open({ suggestion: { ...SUGGESTION, start_derived: false, start_note: "" } })).text();
+    expect(text).not.toContain("middle of your farms");
   });
 
   it("labels straight-line figures as estimates", async () => {
@@ -90,6 +114,77 @@ describe("My Route with nothing planned", () => {
   });
 });
 
+const OPTIONS = [
+  { key: "branch", label: "Branch · Lucknow" },
+  { key: "centre", label: "Middle of my farms" },
+  { key: "here", label: "Where I am now" },
+];
+const GRANTED = {
+  Accuracy: { Balanced: 3 },
+  requestForegroundPermissionsAsync: async () => ({ status: "granted" }),
+  getCurrentPositionAsync: async () => ({ coords: { latitude: 26.91234, longitude: 80.95678 } }),
+};
+const DENIED = { ...GRANTED, requestForegroundPermissionsAsync: async () => ({ status: "denied" }) };
+
+describe("Choosing where the round starts", () => {
+  const data = (extra: object = {}) => ({
+    suggestion: { ...SUGGESTION, start_choice: "branch" }, start_options: OPTIONS, message: "", ...extra,
+  });
+
+  it("offers the starting points the server lists", async () => {
+    const text = (await open({ data: data() })).text();
+    expect(text).toContain("Start the round from");
+    expect(text).toContain("Branch · Lucknow");
+    expect(text).toContain("Middle of my farms");
+    expect(text).toContain("Where I am now");
+  });
+
+  it("offers no choice when there is only one start", async () => {
+    const text = (await open({ data: data({ start_options: [OPTIONS[1]] }) })).text();
+    expect(text).not.toContain("Start the round from");
+  });
+
+  it("asks for the round again from the middle of the farms", async () => {
+    const h = await open({ data: data() });
+    await h.press("Middle of my farms");
+    expect(h.suggestionHook).toHaveBeenLastCalledWith(true, null, { key: "centre" });
+  });
+
+  it("takes the phone's position for where I am now", async () => {
+    const h = await open({ data: data(), location: GRANTED });
+    await h.press("Where I am now");
+    expect(h.suggestionHook).toHaveBeenLastCalledWith(true, null, {
+      key: "here", latitude: 26.91234, longitude: 80.95678,
+    });
+  });
+
+  it("says so and keeps the start when the phone gives no position", async () => {
+    const h = await open({ data: data(), location: DENIED });
+    // After open(): the screen reads the module registry that open() just reset.
+    const { Alert } = require("react-native");
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    await h.press("Where I am now");
+    expect(alert).toHaveBeenCalledWith("Location not available", expect.stringContaining("position"));
+    expect(h.suggestionHook).toHaveBeenLastCalledWith(true, null, null);
+    alert.mockRestore();
+  });
+
+  it("saves the round with the start that was chosen", async () => {
+    const h = await open({ data: data(), location: GRANTED });
+    await h.press("Middle of my farms");
+    await h.press("Use this round");
+    expect(h.mutate).toHaveBeenCalledWith({ farmIds: [11, 12], start: { key: "centre" } });
+  });
+
+  it("goes back to the default start when the office changes supervisor", async () => {
+    const PEOPLE = [{ id: 5, name: "A. Verma", branch: "Lucknow" }, { id: 6, name: "B. Singh", branch: "Kanpur" }];
+    const h = await open({ data: { ...data(), preview: true, supervisors: PEOPLE, supervisor: PEOPLE[0] } });
+    await h.press("Middle of my farms");
+    await h.press("B. Singh");
+    expect(h.suggestionHook).toHaveBeenLastCalledWith(true, 6, null);
+  });
+});
+
 describe("My Route with a round planned", () => {
   it("does not ask for a suggestion and shows the round", async () => {
     const route = {
@@ -100,7 +195,7 @@ describe("My Route with a round planned", () => {
         leg_distance_km: 10, leg_minutes: 20, cumulative_distance_km: 10, priority: "", visited_at: null, state: "pending" }],
     };
     const h = await open({ route, suggestion: SUGGESTION });
-    expect(h.suggestionHook).toHaveBeenCalledWith(false, null);
+    expect(h.suggestionHook).toHaveBeenCalledWith(false, null, null);
     expect(h.text()).not.toContain("Suggested for today");
     expect(h.text()).toContain("Alpha Farm");
   });
@@ -134,7 +229,7 @@ describe("My Route for a login with no supervisor behind it (the office)", () =>
   it("looks up the supervisor that was tapped", async () => {
     const h = await open({ data: preview() });
     await h.press("B. Singh");
-    expect(h.suggestionHook).toHaveBeenLastCalledWith(true, 6);
+    expect(h.suggestionHook).toHaveBeenLastCalledWith(true, 6, null);
   });
 
   it("shows that supervisor's round as a look only, with no way to save it", async () => {

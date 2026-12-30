@@ -32,6 +32,9 @@ import {
   FarmRoute,
   RouteStop,
   RoundSuggestion,
+  StartChoice,
+  StartOption,
+  StartPick,
   SuggestionResponse,
   useAcceptSuggestion,
   useMyRoute,
@@ -39,6 +42,7 @@ import {
   useRouteActions,
 } from "@/api/farmRoute";
 import { AppIcon } from "@/components/AppIcon";
+import { FormControl } from "@/components/form";
 import { Card, Screen } from "@/components/ui";
 import { TEARDROP_JS } from "@/domain/mapPin";
 import { makeStyles, radius, spacing, type } from "@/theme";
@@ -141,10 +145,12 @@ export function FarmRouteScreen() {
   const [busyFarm, setBusyFarm] = useState<number | null>(null);
   // An office login looks at one supervisor's suggested round at a time.
   const [previewFor, setPreviewFor] = useState<number | null>(null);
+  // Where the day starts, when the supervisor has changed it from the default.
+  const [start, setStart] = useState<StartPick | null>(null);
 
   const route: FarmRoute | null = data?.route ?? null;
   // Only ask for a suggestion once it is known there is no round for today.
-  const suggestionQuery = useRoundSuggestion(!isLoading && !route, previewFor);
+  const suggestionQuery = useRoundSuggestion(!isLoading && !route, previewFor, start);
   const accept = useAcceptSuggestion();
   const stops = route?.stops ?? [];
   const region = useMemo(() => regionFor(stops), [stops]);
@@ -188,6 +194,22 @@ export function FarmRouteScreen() {
     }
   }
 
+  async function onPickStart(key: StartChoice) {
+    if (key !== "here") {
+      setStart({ key });
+      return;
+    }
+    const fix = await currentFix();
+    if (!fix) {
+      Alert.alert(
+        "Location not available",
+        "The phone would not give its position. Allow location for this app, or choose another start."
+      );
+      return;
+    }
+    setStart({ key, latitude: fix.latitude, longitude: fix.longitude });
+  }
+
   async function onStart() {
     if (!route) return;
     try {
@@ -219,6 +241,13 @@ export function FarmRouteScreen() {
 
   if (!route) {
     const suggestion = suggestionQuery.data?.suggestion ?? null;
+    const picker = suggestion ? (
+      <StartPicker
+        options={suggestionQuery.data?.start_options ?? []}
+        value={suggestion.start_choice ?? "branch"}
+        onPick={(key) => void onPickStart(key)}
+      />
+    ) : null;
     if (suggestionQuery.data?.preview) {
       return (
         <Screen>
@@ -227,7 +256,11 @@ export function FarmRouteScreen() {
               data={suggestionQuery.data}
               chosen={previewFor}
               loading={suggestionQuery.isFetching}
-              onChoose={setPreviewFor}
+              onChoose={(id) => {
+                setPreviewFor(id);
+                setStart(null);
+              }}
+              startPicker={picker}
               onRefresh={() => void suggestionQuery.refetch()}
             />
           </ScrollView>
@@ -238,6 +271,7 @@ export function FarmRouteScreen() {
       return (
         <Screen>
           <ScrollView contentContainerStyle={styles.body}>
+            {picker}
             <SuggestedRound
               suggestion={suggestion}
               saving={accept.isPending}
@@ -247,7 +281,7 @@ export function FarmRouteScreen() {
                       ?.data?.error ?? "The round could not be saved. Try again.")
                   : null
               }
-              onAccept={() => accept.mutate(suggestion.farms.map((f) => f.farm_id))}
+              onAccept={() => accept.mutate({ farmIds: suggestion.farms.map((f) => f.farm_id), start })}
             />
           </ScrollView>
         </Screen>
@@ -461,6 +495,11 @@ function SuggestedRound({
         <Stat label="Distance" value={`${suggestion.distance_km.toFixed(1)} km`} />
         <Stat label="Est. time" value={suggestion.duration_label || durationLabel(suggestion.minutes)} />
       </View>
+      {suggestion.start_derived && suggestion.start_note ? (
+        <View style={styles.warn}>
+          <Text style={styles.warnText}>{suggestion.start_note}</Text>
+        </View>
+      ) : null}
       {suggestion.estimated ? (
         <View style={styles.warn}>
           <Text style={styles.warnText}>
@@ -518,6 +557,39 @@ function SuggestedRound({
 }
 
 /**
+ * Where the day starts and ends. The server lists what can be chosen (the branch only
+ * when it is pinned); choosing "where I am now" asks the phone for its position first.
+ */
+function StartPicker({
+  options,
+  value,
+  onPick,
+}: {
+  options: StartOption[];
+  value: StartChoice;
+  onPick: (key: StartChoice) => void;
+}) {
+  if (options.length < 2) return null;
+  return (
+    <FormControl
+      field={{
+        name: "start",
+        label: "Start the round from",
+        type: "select",
+        // Always has a start, so no "— None —" entry in the list.
+        required: true,
+        placeholder: "Choose a start",
+        options: options.map((o) => ({ value: o.key, label: o.label })),
+      }}
+      value={value}
+      onChange={(v) => {
+        if (v && v !== value) onPick(v as StartChoice);
+      }}
+    />
+  );
+}
+
+/**
  * What the office sees where a supervisor would see their own suggestion: pick a
  * supervisor, read the round the phone would offer them today. Look only; the
  * supervisor takes it from their own login. When there is no round, the reason
@@ -529,12 +601,14 @@ function OfficePreview({
   loading,
   onChoose,
   onRefresh,
+  startPicker,
 }: {
   data: SuggestionResponse;
   chosen: number | null;
   loading: boolean;
-  onChoose: (id: number) => void;
+  onChoose: (id: number | null) => void;
   onRefresh: () => void;
+  startPicker?: React.ReactNode;
 }) {
   const styles = useStyles();
   const people = data.supervisors ?? [];
@@ -546,22 +620,22 @@ function OfficePreview({
         Choose a supervisor to see the round their phone would suggest today. This is a
         look only; they take it from their own login.
       </Text>
-      <View style={styles.chips}>
-        {people.map((p) => {
-          const on = p.id === chosen;
-          return (
-            <Pressable
-              key={p.id}
-              style={[styles.chip, on ? styles.chipOn : null]}
-              onPress={() => onChoose(p.id)}
-            >
-              <Text style={[styles.chipText, on ? styles.chipTextOn : null]}>{p.name}</Text>
-              <Text style={[styles.chipSub, on ? styles.chipTextOn : null]}>{p.branch}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      {people.length ? (
+        <FormControl
+          field={{
+            name: "supervisor",
+            label: "Supervisor",
+            type: "select",
+            placeholder: "Choose a supervisor",
+            clearLabel: "— None —",
+            options: people.map((p) => ({ value: String(p.id), label: `${p.name} · ${p.branch}` })),
+          }}
+          value={chosen ? String(chosen) : ""}
+          onChange={(v) => onChoose(v ? Number(v) : null)}
+        />
+      ) : null}
       {chosen && loading ? <ActivityIndicator /> : null}
+      {data.suggestion && picked ? startPicker : null}
       {data.suggestion && picked ? (
         <SuggestedRound
           suggestion={data.suggestion}
@@ -684,17 +758,4 @@ const useStyles = makeStyles((c) => ({
     paddingHorizontal: spacing.lg,
   },
   startText: { color: "#fff", fontWeight: "800" },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
-  chip: {
-    borderWidth: 1,
-    borderColor: c.border,
-    backgroundColor: c.surface,
-    borderRadius: radius.md,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.sm,
-  },
-  chipOn: { backgroundColor: "#2563eb", borderColor: "#2563eb" },
-  chipText: { ...type.body, color: c.text, fontWeight: "600" },
-  chipSub: { ...type.caption, color: c.textMuted },
-  chipTextOn: { color: "#fff" },
 }));

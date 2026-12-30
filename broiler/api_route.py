@@ -29,7 +29,8 @@ from api.viewsets import V1ViewMixin
 from broiler.models import Branch, FarmRoute, format_minutes
 from broiler.services.route_planner import PlannerError
 from broiler.services.routing import RoutingError
-from broiler.services.supervisor_round import accept_round, suggest_round
+from broiler.services.supervisor_round import (accept_round, start_options,
+                                               suggest_round)
 from broiler.services.route_trip import TripError, check_in, check_out, create_trip, deviation
 
 
@@ -163,11 +164,24 @@ def _suggestion_payload(result):
         "duration_label": format_minutes(plan["minutes"]),
         # An estimate says so on the phone, as it does on a saved round.
         "estimated": plan["estimated"],
+        # True when the branch has no pin and the middle of the farms stood in for it.
+        "start_derived": plan.get("start_derived", False),
+        "start_note": plan.get("start_note", ""),
+        # Which starting point this is (branch, centre or here).
+        "start_choice": plan.get("start_choice", "branch"),
         "notes": plan["priority_notes"],
         "left_out": result["left_out"],
         "max_farms": result["max_farms"],
         "max_km": result["max_km"],
     }
+
+
+def _start_args(data):
+    """The starting point asked for: ``(choice, (lat, lng) or None)``."""
+    choice = str(data.get("start") or "").strip() or None
+    lat, lng = data.get("lat"), data.get("lng")
+    here = (lat, lng) if lat not in (None, "") and lng not in (None, "") else None
+    return choice, here
 
 
 def _planned_today(supervisor):
@@ -203,8 +217,10 @@ class RoundSuggestionView(V1ViewMixin, APIView):
         if _planned_today(supervisor).exists():
             return Response({"suggestion": None, "has_round": True,
                              "message": "A round is already planned for today."})
-        result = suggest_round(supervisor)
+        choice, here = _start_args(request.query_params)
+        result = suggest_round(supervisor, start_choice=choice, here=here)
         return Response({"suggestion": _suggestion_payload(result),
+                         "start_options": start_options(supervisor),
                          "message": result["message"],
                          "gps_missing": result["gps_missing"]})
 
@@ -237,8 +253,11 @@ class RoundSuggestionView(V1ViewMixin, APIView):
             base["has_round"] = True
             base["message"] = f"{supervisor.name} already has a round planned for today."
             return Response(base)
-        result = suggest_round(supervisor)
+        # The office has no position that means anything for a supervisor's day.
+        choice, _here = _start_args(request.query_params)
+        result = suggest_round(supervisor, start_choice=choice)
         base.update({"suggestion": _suggestion_payload(result),
+                     "start_options": start_options(supervisor, allow_here=False),
                      "message": result["message"],
                      "gps_missing": result["gps_missing"]})
         return Response(base)
@@ -254,8 +273,10 @@ class RoundSuggestionView(V1ViewMixin, APIView):
         ids = request.data.get("farm_ids")
         if not isinstance(ids, list):
             return Response({"error": "Choose the farms for the round."}, status=400)
+        choice, here = _start_args(request.data)
         try:
-            route = accept_round(supervisor, [int(i) for i in ids], user=request.user)
+            route = accept_round(supervisor, [int(i) for i in ids], user=request.user,
+                                 start_choice=choice, here=here)
         except (TypeError, ValueError):
             return Response({"error": "Those farm ids are not numbers."}, status=400)
         except PlannerError as exc:
