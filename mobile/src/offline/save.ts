@@ -2,6 +2,7 @@ import { onlineManager } from "@tanstack/react-query";
 import { Platform } from "react-native";
 
 import { http } from "@/api/client";
+import { answerData } from "@/api/serverAnswer";
 import { shareOnce } from "@/api/singleFlight";
 import { EVIDENCE_HEADER, FileEvidence, buildEvidenceHeader } from "./evidence";
 import { fingerprint, persistForOffline } from "./files";
@@ -199,7 +200,7 @@ async function sendNow(spec: SaveSpec, localId: string): Promise<unknown> {
     "X-Offline-Created-At": new Date().toISOString(),
   };
   if (spec.method === "DELETE") {
-    return (await http.delete(spec.path, { headers })).data?.data;
+    return answerData(await http.delete(spec.path, { headers }));
   }
   const hasFiles = !!spec.body?.files?.length;
   let body: unknown = spec.body?.fields ?? {};
@@ -228,5 +229,5 @@ async function sendNow(spec: SaveSpec, localId: string): Promise<unknown> {
     if (evidenceHeader) headers[EVIDENCE_HEADER] = evidenceHeader;
   }
   const method = spec.method.toLowerCase() as "post" | "put" | "patch";
-  return (await http[method](spec.path, body, { headers })).data?.data;
+  return answerData(await http[method](spec.path, body, { headers }));
 }
