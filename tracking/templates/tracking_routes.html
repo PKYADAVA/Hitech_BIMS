@@ -258,14 +258,27 @@
     return points;
   }
 
-  function chips(route, gaps) {
+  // Phone points the server refused that day. Weak GPS is the one that leaves a
+  // hole in the route; the rest are in the tooltip.
+  function refusedChip(refused) {
+    if (!refused) return "";
+    const total = refused.accuracy + refused.outside_shift + refused.mock + refused.invalid;
+    if (!total) return "";
+    const detail = "Weak GPS " + refused.accuracy + ", outside the shift " + refused.outside_shift +
+      ", mock location " + refused.mock + ", unreadable " + refused.invalid;
+    return '<div class="trk-chip' + (refused.accuracy ? " border-warning" : "") + '" title="' + detail +
+      '"><div class="trk-num">' + refused.accuracy + '</div><div class="trk-lbl">Weak GPS refused</div></div>';
+  }
+
+  function chips(route, gaps, refused) {
     const container = document.getElementById("route-chips");
     const off = gaps.filter(gap => gap.channel === "gps");
     const offChip = off.length
       ? '<div class="trk-chip border-danger"><div class="trk-num text-danger">' +
         hm(off.reduce((sum, gap) => sum + gap.minutes, 0)) + '</div><div class="trk-lbl">Location off</div></div>'
       : "";
-    if (!route) { container.innerHTML = offChip || '<span class="text-muted small">No route data for this day.</span>'; return; }
+    const extra = offChip + refusedChip(refused);
+    if (!route) { container.innerHTML = extra || '<span class="text-muted small">No route data for this day.</span>'; return; }
     const items = [
       [route.distance_km.toFixed(1) + " km", "Distance"],
       [hm(route.travel_time_min), "Travel"],
@@ -423,7 +436,7 @@
     fetch(API + "?" + params, { credentials: "same-origin" })
       .then(response => response.json())
       .then(data => {
-        chips(data.route, data.gaps || []);
+        chips(data.route, data.gaps || [], data.refused);
         timeline(data.timeline);
         drawMap(data);
         nearestLocation(data.last_location);

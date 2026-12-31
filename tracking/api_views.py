@@ -41,6 +41,7 @@ from sales.models import Customer
 
 from .exceptions import TrackingConfigurationError, TrackingProviderError
 from .models import (
+    AppPointsRefused,
     AppTrackingSettings,
     EmployeeCustomerVisit,
     EmployeeExpenseClaim,
@@ -661,6 +662,7 @@ class RouteAPI(View):
             "timeline": self._timeline(employee, day, route),
             "gaps": self._gaps(employee, day),
             "last_location": last,
+            "refused": self._refused(employee, day),
         }
         if route:
             payload["route"] = {
@@ -684,6 +686,15 @@ class RouteAPI(View):
                 "is_finalized": route.is_finalized,
             }
         return JsonResponse(payload)
+
+    @staticmethod
+    def _refused(employee, day):
+        """Phone points the server did not keep that day, by reason; None when none."""
+        row = AppPointsRefused.objects.filter(employee=employee, date=day).first()
+        if row is None:
+            return None
+        counts = {key: getattr(row, key) for key in ("accuracy", "outside_shift", "mock", "invalid")}
+        return counts if any(counts.values()) else None
 
     @staticmethod
     def _segments(employee, day):
