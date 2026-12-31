@@ -8,7 +8,7 @@ at request time.
 """
 
 import logging
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from datetime import datetime, time as dt_time, timedelta
 
 from django.db import transaction
@@ -70,6 +70,29 @@ def travelled_pings(pings):
                 break
         kept.append(ping)
     return kept
+
+
+def leg_km(prev, current):
+    """Kilometres from one ping to the next, or 0 for a jump no vehicle could make."""
+    km = haversine_km(prev.latitude, prev.longitude, current.latitude, current.longitude)
+    seconds = (current.recorded_at - prev.recorded_at).total_seconds()
+    if seconds > 0 and km / (seconds / 3600) <= MAX_PLAUSIBLE_SPEED_KMH:
+        return km
+    return 0.0
+
+
+def path_km(path, start, end):
+    """Kilometres driven between two moments, measured along the path ``travelled_pings`` kept.
+
+    The same legs the day's Distance adds up, so the timeline's Travelled rows add up to it too. With
+    no recorded ping in between there is no path to follow, so the straight line is all there is.
+    """
+    times = [ping.recorded_at for ping in path]
+    low = bisect_left(times, start.recorded_at)
+    high = bisect_right(times, end.recorded_at) - 1
+    if high <= low:
+        return haversine_km(start.latitude, start.longitude, end.latitude, end.longitude)
+    return sum(leg_km(a, b) for a, b in zip(path[low:high], path[low + 1:high + 1]))
 
 
 class RouteBuilder:
@@ -167,14 +190,9 @@ class RouteBuilder:
         self._close_cluster(stops, cluster_start, cluster_last, idle_threshold)
         runs[-1][1].extend(stops[before:])
 
-        for run_pings, _stops in runs:
-            path = travelled_pings(run_pings)
-            for prev, current in zip(path, path[1:]):
-                leg_km = haversine_km(prev.latitude, prev.longitude,
-                                      current.latitude, current.longitude)
-                leg_time = (current.recorded_at - prev.recorded_at).total_seconds()
-                if leg_time > 0 and leg_km / (leg_time / 3600) <= MAX_PLAUSIBLE_SPEED_KMH:
-                    total_km += leg_km
+        paths = [travelled_pings(run_pings) for run_pings, _stops in runs]
+        for path in paths:
+            total_km += sum(leg_km(prev, current) for prev, current in zip(path, path[1:]))
 
         first, last = pings[0], pings[-1]
         elapsed = last.recorded_at - first.recorded_at
@@ -195,7 +213,7 @@ class RouteBuilder:
         route.polyline = encode_polyline((p.latitude, p.longitude) for p in pings)
         route.stops_count = len(stops)
 
-        self._write_points(route, runs)
+        self._write_points(route, runs, paths)
 
     @staticmethod
     def _break_midpoints(employee_id, pings):
@@ -214,19 +232,21 @@ class RouteBuilder:
             stops.append((cluster_start, cluster_last))
 
     @staticmethod
-    def _write_points(route, runs):
+    def _write_points(route, runs, paths):
         """Alternating leg sequence: a travel leg for every gap, then each stop.
 
         Unlike the day's two bookend pings (which have no duration of their
         own), every travel leg between two stops gets its own started_at/
         ended_at/duration/distance so the timeline can render it as a
         distinct "Travelled X km, HH:MM:SS-HH:MM:SS" row, matching how the
-        stop rows already carry a start/end/duration/address.
+        stop rows already carry a start/end/duration/address. The distance
+        is measured along the route driven, not as the crow flies between
+        the leg's two ends, so a loop or a detour is not lost.
         """
         points = []
         sequence = 0
 
-        def add_travel_leg(start_ping, end_ping):
+        def add_travel_leg(start_ping, end_ping, path):
             nonlocal sequence
             if end_ping.recorded_at <= start_ping.recorded_at:
                 return
@@ -236,15 +256,13 @@ class RouteBuilder:
                 latitude=end_ping.latitude, longitude=end_ping.longitude,
                 started_at=start_ping.recorded_at, ended_at=end_ping.recorded_at,
                 duration=end_ping.recorded_at - start_ping.recorded_at,
-                distance_from_previous_km=round(haversine_km(
-                    start_ping.latitude, start_ping.longitude,
-                    end_ping.latitude, end_ping.longitude), 2),
+                distance_from_previous_km=round(path_km(path, start_ping, end_ping), 2),
             ))
 
-        for pings, stops in runs:
+        for (pings, stops), path in zip(runs, paths):
             previous_ping, last = pings[0], pings[-1]
             for stop_start, stop_end in stops:
-                add_travel_leg(previous_ping, stop_start)
+                add_travel_leg(previous_ping, stop_start, path)
                 sequence += 1
                 points.append(EmployeeRoutePoint(
                     route=route, sequence=sequence, point_type="stop",
@@ -256,5 +274,5 @@ class RouteBuilder:
                 previous_ping = stop_end
 
             if last is not previous_ping:
-                add_travel_leg(previous_ping, last)
+                add_travel_leg(previous_ping, last, path)
         EmployeeRoutePoint.objects.bulk_create(points)

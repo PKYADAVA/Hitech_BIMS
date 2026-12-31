@@ -15,11 +15,13 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from ..models import (
     AppPhoneStatus,
+    AppPointsRefused,
     AppTrackingSettings,
     EmployeeGeofence,
     EmployeeGpsAttendance,
@@ -209,32 +211,46 @@ def _shift_windows(employee, now):
     return windows
 
 
-def _screen(points, windows):
-    """Clean the phone's points and count why any were refused."""
+def _screen(points, windows, by_day=None):
+    """Clean the phone's points and count why any were refused.
+
+    When ``by_day`` is a dict it is also filled with the same counts a day at a
+    time ({date: {reason: n}}), by the day the point was recorded; a point whose
+    time cannot be read counts against today.
+    """
     rejected = {"mock": 0, "accuracy": 0, "invalid": 0, "outside_shift": 0}
     clean = {}
+
+    def refuse(reason, at=None):
+        rejected[reason] += 1
+        if by_day is not None:
+            day = timezone.localtime(at).date() if at is not None and timezone.is_aware(at) \
+                else timezone.localdate()
+            counts = by_day.setdefault(day, dict.fromkeys(rejected, 0))
+            counts[reason] += 1
+
     for point in points:
         if not isinstance(point, dict):
-            rejected["invalid"] += 1
-            continue
-        if point.get("is_mock") in (True, "true", 1):
-            rejected["mock"] += 1
+            refuse("invalid")
             continue
         try:
             at = parse_datetime(str(point.get("recorded_at") or ""))
         except ValueError:
             at = None
+        if point.get("is_mock") in (True, "true", 1):
+            refuse("mock", at)
+            continue
         lat = _number(point.get("latitude"), -90, 90)
         lng = _number(point.get("longitude"), -180, 180)
         if at is None or timezone.is_naive(at) or lat is None or lng is None:
-            rejected["invalid"] += 1
+            refuse("invalid", at)
             continue
         if not any(start <= at <= end for start, end in windows):
-            rejected["outside_shift"] += 1
+            refuse("outside_shift", at)
             continue
         accuracy = _number(point.get("accuracy_m"), 0, 100000)
         if accuracy is None or accuracy > MAX_ACCURACY_M:
-            rejected["accuracy"] += 1
+            refuse("accuracy", at)
             continue
         battery = _number(point.get("battery_pct"), 0, 100)
         clean[at] = SimpleNamespace(
@@ -336,6 +352,15 @@ def _update_live(employee, points, checked_in):
     EmployeeLiveLocation.objects.update_or_create(employee=employee, defaults=values)
 
 
+def _note_refused(employee, by_day):
+    """Add this batch's refusals to the day's running count (counts only)."""
+    for day, counts in by_day.items():
+        row, _created = AppPointsRefused.objects.get_or_create(employee=employee, date=day)
+        AppPointsRefused.objects.filter(pk=row.pk).update(**{
+            reason: F(reason) + n for reason, n in counts.items() if n
+        })
+
+
 def accept_points(employee, points):
     """Store a batch from the phone. Returns None when the person is not tracked."""
     allowed, _reason = eligibility(employee)
@@ -343,9 +368,11 @@ def accept_points(employee, points):
         return None
 
     now = timezone.now()
-    clean, rejected = _screen(points, _shift_windows(employee, now))
+    refused_days = {}
+    clean, rejected = _screen(points, _shift_windows(employee, now), refused_days)
     created = 0
     with transaction.atomic():
+        _note_refused(employee, refused_days)
         if clean:
             stored = set(
                 EmployeeLocationHistory.objects

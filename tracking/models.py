@@ -1201,6 +1201,30 @@ class AppPhoneStatus(models.Model):
         verbose_name = "App Phone Status"
 
 
+class AppPointsRefused(models.Model):
+    """How many of a person's phone points the server refused, a day at a time.
+
+    A refused point is not stored, and the phone forgets it once the server has
+    answered, so without this nothing says why a stretch of a route is empty.
+    Counts only: no position is kept.
+    """
+
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="app_points_refused")
+    date = models.DateField(help_text="The day the refused points were recorded on the phone.")
+    accuracy = models.PositiveIntegerField(default=0, help_text="Too weak a GPS fix.")
+    outside_shift = models.PositiveIntegerField(default=0)
+    mock = models.PositiveIntegerField(default=0)
+    invalid = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "employee_app_points_refused"
+        verbose_name = "App Points Refused"
+        constraints = [
+            models.UniqueConstraint(fields=["employee", "date"], name="uq_points_refused_employee_date"),
+        ]
+
+
 class PunchPlaceRule(models.Model):
     """Where one employee may Punch In and Punch Out. No row, no check.
 
