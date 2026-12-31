@@ -30,7 +30,7 @@ jest.mock("@/store/authStore", () => ({
   useAuthStore: (pick: (s: object) => unknown) => pick({ user: { id: 5 } }),
 }));
 jest.mock("@/tracking/routeRecording", () => ({
-  allowRouteRecording: jest.fn(), offerAlwaysAllow: jest.fn(), refreshRouteRecording: jest.fn(),
+  allowRouteRecording: jest.fn(), offerAlwaysAllow: jest.fn(), offerBatteryUnrestricted: jest.fn(), refreshRouteRecording: jest.fn(),
   stopRouteRecording: jest.fn(async () => {}), useRouteStore: { getState: () => ({ state: "off" }) },
 }));
 jest.mock("expo-file-system/legacy", () => ({
@@ -290,4 +290,12 @@ it("cannot get round the punch place rule when the refusal is lost on the way ba
   await expect(retryRefused(held)).resolves.toMatchObject({ state: "refused" });
   expect(requests).toHaveLength(sent);
   expect(records.size).toBe(0);
+});
+
+it("asks about the battery after a Punch In, once and for anyone, but not after a Punch Out", async () => {
+  const { offerBatteryUnrestricted } = jest.requireMock("@/tracking/routeRecording");
+  await press("check_out");
+  expect(offerBatteryUnrestricted).not.toHaveBeenCalled();
+  await press("check_in");
+  expect(offerBatteryUnrestricted).toHaveBeenCalledTimes(1);
 });

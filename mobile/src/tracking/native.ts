@@ -4,7 +4,7 @@
  * unless the phone actually carries it.
  */
 import { requireOptionalNativeModule } from "expo";
-import { Platform } from "react-native";
+import { Linking, Platform } from "react-native";
 
 export const ROUTE_TASK = "bims-route-recording";
 
@@ -24,6 +24,22 @@ export async function batteryRestricted(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * The phone's own list of apps Android may stop to save battery: one screen from
+ * the switch (Don't optimize / Unrestricted). It needs no permission and no new
+ * build. A phone without that page gets the app's general settings instead.
+ */
+export async function openBatterySettings(): Promise<void> {
+  try {
+    const IntentLauncher = await import("expo-intent-launcher");
+    await IntentLauncher.startActivityAsync("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS");
+    return;
+  } catch {
+    // An older install without the launcher, or a phone without that page.
+  }
+  await Linking.openSettings();
 }
 
 export async function batteryPercent(): Promise<number | null> {
