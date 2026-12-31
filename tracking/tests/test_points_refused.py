@@ -43,10 +43,14 @@ class RefusedCountTests(TestCase):
         config.enabled = True
         config.save()
         config.employees.set([self.employee])
-        self.start = timezone.now() - timedelta(minutes=30)
+        # A fixed hour of yesterday, never "now minus a bit": a test that ran late in the evening
+        # put a point two hours on into the next day and the count was rightly written to two days.
+        # The shift closes an hour in, so a point at +2 h is outside it whatever the time of day.
+        day = timezone.localdate() - timedelta(days=1)
+        self.start = timezone.make_aware(datetime.combine(day, dt_time(10, 0)))
         EmployeeGpsAttendance.objects.create(
-            employee=self.employee, date=timezone.localtime(self.start).date(),
-            check_in_at=self.start, check_out_at=None)
+            employee=self.employee, date=day,
+            check_in_at=self.start, check_out_at=self.start + timedelta(hours=1))
 
     def send(self, points):
         body = {"user": str(self.user.pk), "points": points}
@@ -74,9 +78,15 @@ class RefusedCountTests(TestCase):
         self.send([self.point(60), self.point(90, is_mock=True), self.point(7200),
                    self.point(120, accuracy=500), {"recorded_at": "nonsense"}])
         self.send([self.point(150, accuracy=999)])
-        row = self.row()
-        self.assertEqual((row.mock, row.outside_shift, row.accuracy, row.invalid), (1, 1, 2, 1))
-        self.assertEqual(AppPointsRefused.objects.count(), 1)
+        # Everything with a readable time counts on the day it was recorded; the one whose time
+        # cannot be read has no day of its own, so it counts against today.
+        shift_day = timezone.localtime(self.start).date()
+        row = AppPointsRefused.objects.get(employee=self.employee, date=shift_day)
+        self.assertEqual((row.mock, row.outside_shift, row.accuracy, row.invalid), (1, 1, 2, 0))
+        unreadable = AppPointsRefused.objects.get(employee=self.employee, date=timezone.localdate())
+        self.assertEqual((unreadable.mock, unreadable.outside_shift, unreadable.accuracy, unreadable.invalid),
+                         (0, 0, 0, 1))
+        self.assertEqual(AppPointsRefused.objects.count(), 2)
 
     def test_nothing_is_kept_when_nothing_was_refused(self):
         self.send([self.point(60), self.point(90)])
