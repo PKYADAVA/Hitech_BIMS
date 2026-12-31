@@ -15,9 +15,11 @@ import { tokenStore } from "@/api/tokenStore";
 import { sendPendingPunch } from "@/attendance/pendingPunch";
 import { Envelope } from "@/api/types";
 import { withPrivilegedUI } from "@/lockSuppress";
-import { confirm, notify } from "@/ui/confirm";
+import { confirm, notify, proceed } from "@/ui/confirm";
 
-import { batteryPercent, batteryRestricted, ROUTE_TASK, taskManager, TRACKING_SUPPORTED } from "./native";
+import {
+  batteryPercent, batteryRestricted, openBatterySettings, ROUTE_TASK, taskManager, TRACKING_SUPPORTED,
+} from "./native";
 import { drainEvents } from "./events";
 import { askForMotion } from "./motion";
 import { reportPhone } from "./phoneStatus";
@@ -500,4 +502,27 @@ export async function offerAlwaysAllow(): Promise<void> {
  */
 export async function allowAlways(): Promise<void> {
   await withPrivilegedUI(() => Linking.openSettings());
+}
+
+const ASKED_BATTERY_KEY = "bims.route.offeredBattery";
+
+/**
+ * Asked once, after any Punch In, when Android may still stop this app to save
+ * battery. It is asked of everyone and says nothing about why, so it tells no
+ * one whether they are recorded. Keep the wording that way.
+ */
+export async function offerBatteryUnrestricted(): Promise<void> {
+  if (!(await batteryRestricted()) || (await AsyncStorage.getItem(ASKED_BATTERY_KEY))) return;
+  await AsyncStorage.setItem(ASKED_BATTERY_KEY, "1");
+  await proceed({
+    title: "Allow unrestricted battery use?",
+    message: "Tap Turn on, choose All apps, pick this app, then Don't optimize.",
+    label: "Turn on",
+  });
+  await allowBattery();
+}
+
+/** Opens the phone's battery list for this app. */
+export async function allowBattery(): Promise<void> {
+  await withPrivilegedUI(() => openBatterySettings());
 }

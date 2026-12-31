@@ -7,7 +7,8 @@ import { CapturedImage, LocationUnavailableError, requireLocation } from "@/capt
 import { queryClient } from "@/query/queryClient";
 import { useAuthStore } from "@/store/authStore";
 import {
-  allowRouteRecording, offerAlwaysAllow, refreshRouteRecording, stopRouteRecording, useRouteStore,
+  allowRouteRecording, offerAlwaysAllow, offerBatteryUnrestricted, refreshRouteRecording, stopRouteRecording,
+  useRouteStore,
 } from "@/tracking/routeRecording";
 import { confirm, notify } from "@/ui/confirm";
 
@@ -90,6 +91,8 @@ export function usePunch(data: MyAttendance | undefined, reload: () => Promise<u
       await refreshRouteRecording(userId);
       if (useRouteStore.getState().state === "needs_permission") await allowRouteRecording(userId);
       else await offerAlwaysAllow();
+      // Asked of everyone, once, after a Punch In: it says nothing about why.
+      if (event === "check_in") await offerBatteryUnrestricted();
     } catch (e) {
       if (e instanceof LocationUnavailableError) {
         notify("Location needed", "Turn on location and allow this app to use it, then try again.");

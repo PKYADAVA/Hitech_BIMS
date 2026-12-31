@@ -52,6 +52,24 @@ export function confirm({
 }
 
 /**
+ * A box with one button and no way out but that button: no Cancel, and neither
+ * a tap outside nor Back closes it. Resolves once the button is pressed.
+ */
+export function proceed({ title, message, label }: {
+  title: string; message?: string; label: string;
+}): Promise<void> {
+  if (Platform.OS === "web") {
+    if (typeof window !== "undefined" && typeof window.alert === "function") {
+      window.alert(message ? `${title}\n\n${message}` : title);
+    }
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    Alert.alert(title, message, [{ text: label, onPress: () => resolve() }], { cancelable: false });
+  });
+}
+
+/**
  * Tell someone something, on a phone or in a browser.
  *
  * Same gap as `confirm`: a one-button Alert shows nothing on web, so a message

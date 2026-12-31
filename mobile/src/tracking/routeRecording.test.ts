@@ -6,18 +6,21 @@ import { http } from "@/api/client";
 import { tokenStore } from "@/api/tokenStore";
 
 import {
-  allowAlways, allowRouteRecording, offerAlwaysAllow, refreshRouteRecording, sendRoute, stopRouteRecording, useRouteStore,
+  allowAlways, allowRouteRecording, offerAlwaysAllow, offerBatteryUnrestricted, refreshRouteRecording, sendRoute, stopRouteRecording, useRouteStore,
 } from "./routeRecording";
 import { reportPhone } from "./phoneStatus";
 import { addToQueue, waitingFor } from "./queue";
 import type { RoutePoint } from "./queue";
 
 let mockTask: (body: { data?: unknown; error?: unknown }) => Promise<void>;
+const mockOpenBattery = jest.fn(async () => {});
+const mockRestricted = { value: true };
 jest.mock("./native", () => ({
   ROUTE_TASK: "route",
   TRACKING_SUPPORTED: true,
   batteryPercent: async () => 55,
-  batteryRestricted: async () => true,
+  batteryRestricted: async () => mockRestricted.value,
+  openBatterySettings: () => mockOpenBattery(),
   taskManager: () => ({ defineTask: (_name: string, fn: typeof mockTask) => { mockTask = fn; } }),
 }));
 
@@ -35,7 +38,7 @@ jest.mock("expo-location", () => {
   };
 });
 jest.mock("./phoneStatus", () => ({ reportPhone: jest.fn(async () => {}) }));
-jest.mock("@/ui/confirm", () => ({ confirm: jest.fn(async () => true), notify: jest.fn() }));
+jest.mock("@/ui/confirm", () => ({ confirm: jest.fn(async () => true), notify: jest.fn(), proceed: jest.fn(async () => {}) }));
 jest.mock("@/lockSuppress", () => ({ withPrivilegedUI: (work: () => unknown) => work() }));
 
 const get = http.get as jest.Mock;
@@ -79,6 +82,7 @@ beforeEach(async () => {
   await stopRouteRecording();
   await AsyncStorage.clear();
   jest.clearAllMocks();
+  mockRestricted.value = true;
   (Location.getBackgroundPermissionsAsync as jest.Mock).mockResolvedValue({ granted: true });
   (Location.getForegroundPermissionsAsync as jest.Mock).mockResolvedValue({ granted: true });
   jest.spyOn(tokenStore, "getAccess").mockReturnValue("token");
@@ -276,6 +280,31 @@ it("records with only While using the app, and offers Allow all the time once", 
   await offerAlwaysAllow();
   await offerAlwaysAllow();
   expect(settings).toHaveBeenCalledTimes(1); // "Turn on" goes where the card's button goes
+});
+
+it("asks about the battery once, with one button and no way out, without saying why", async () => {
+  server({ track: false }); // nothing is being recorded for this person
+  await refresh("5");
+  const { proceed } = jest.requireMock("@/ui/confirm");
+  proceed.mockClear();
+  mockOpenBattery.mockClear();
+  await offerBatteryUnrestricted();
+  await offerBatteryUnrestricted();
+  expect(proceed).toHaveBeenCalledTimes(1);            // asked once, not on every punch
+  expect(mockOpenBattery).toHaveBeenCalledTimes(1);    // the one button opens the phone's list
+  const asked = proceed.mock.calls[0][0];
+  expect(Object.keys(asked).sort()).toEqual(["label", "message", "title"]); // no Cancel to pick
+  for (const word of ["track", "record", "route", "location", "gps", "gap", "shift"]) {
+    expect(JSON.stringify(asked).toLowerCase()).not.toContain(word); // nothing hints anyone is followed
+  }
+});
+
+it("does not ask about the battery when it is not restricted", async () => {
+  const { proceed } = jest.requireMock("@/ui/confirm");
+  mockRestricted.value = false;
+  proceed.mockClear();
+  await offerBatteryUnrestricted();
+  expect(proceed).not.toHaveBeenCalled();
 });
 
 it("leaves a running recording alone while the server cannot be reached", async () => {
