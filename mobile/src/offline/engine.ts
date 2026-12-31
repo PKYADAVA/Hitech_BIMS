@@ -2,6 +2,7 @@ import { onlineManager } from "@tanstack/react-query";
 import { Platform } from "react-native";
 
 import { http } from "@/api/client";
+import { answerData } from "@/api/serverAnswer";
 import { reportSyncFailure } from "@/monitoring";
 import { EVIDENCE_HEADER, buildEvidenceHeader } from "./evidence";
 import { discardOfflineFile } from "./files";
@@ -150,10 +151,10 @@ async function send(entry: OfflineEntry, ids: Resolved): Promise<unknown> {
   const path = substitute(entry.path, ids);
   const { body, headers } = await buildBody(entry, ids);
   if (entry.method === "DELETE") {
-    return (await http.delete(path, { headers })).data?.data;
+    return answerData(await http.delete(path, { headers }));
   }
   const method = entry.method.toLowerCase() as "post" | "put" | "patch";
-  return (await http[method](path, body, { headers })).data?.data;
+  return answerData(await http[method](path, body, { headers }));
 }
 
 /** What the ERP said it could not do, if it accepted the write with a warning. */

@@ -287,6 +287,45 @@ describe("syncing", () => {
   });
 });
 
+describe("an answer that did not come from the server", () => {
+  // A Wi-Fi sign-in page answers 200 with HTML. It is not "saved": the entry and
+  // its photos must stay on the phone and be sent again.
+  const signInPage = { status: 200, headers: { "content-type": "text/html" }, data: "<html>Sign in to Wi-Fi</html>" };
+
+  it("keeps a waiting entry and its photos, and sends it again later", async () => {
+    onlineManager.setOnline(false);
+    await save();
+    onlineManager.setOnline(true);
+    const { discardOfflineFile } = jest.requireMock("./files");
+    post.mockResolvedValueOnce(signInPage);
+    const first = await runSync();
+    expect(first.sent).toBe(0);
+    expect((await listEntries())[0].sync_status).not.toBe("synced");
+    expect(discardOfflineFile).not.toHaveBeenCalled();
+    post.mockResolvedValue({ data: { data: { id: 42 } } });
+    const entry = (await listEntries())[0];
+    await retryEntry(entry.local_id);
+    expect((await runSync()).sent).toBe(1);
+    expect((await listEntries())[0].sync_status).toBe("synced");
+  });
+
+  it("is not taken as saved when a signal is thought to be there: it is filed to send later", async () => {
+    post.mockResolvedValueOnce(signInPage);
+    const result = await save();
+    expect(result.queued).toBe(true);
+    expect(await listEntries()).toHaveLength(1);
+  });
+
+  it("still accepts the server's own answers, including an empty one for a delete", async () => {
+    post.mockResolvedValueOnce({ status: 200, headers: { "content-type": "application/json" }, data: { data: { id: 7 } } });
+    expect(await save()).toEqual({ queued: false, data: { id: 7 } });
+    const remove = http.delete as jest.Mock;
+    remove.mockResolvedValueOnce({ status: 204, headers: {}, data: "" });
+    const result = await save({ method: "DELETE", path: "/broiler/daily-entries/9/" });
+    expect(result).toEqual({ queued: false, data: undefined });
+  });
+});
+
 describe("an entry the ERP took with a warning", () => {
   const queueAndSend = async (warnings?: string[]) => {
     onlineManager.setOnline(false);
