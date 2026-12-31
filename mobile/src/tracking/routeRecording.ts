@@ -516,7 +516,7 @@ export async function offerBatteryUnrestricted(): Promise<void> {
   await AsyncStorage.setItem(ASKED_BATTERY_KEY, "1");
   await proceed({
     title: "Allow unrestricted battery use?",
-    message: "Tap Turn on, choose All apps, pick this app, then Don't optimize.",
+    message: "Tap Turn on, then find this app and turn battery optimisation off.",
     label: "Turn on",
   });
   await allowBattery();
