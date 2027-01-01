@@ -2,6 +2,7 @@
 """Route recording from our own phone app: who, when, and what is left alone."""
 import json
 from datetime import timedelta
+from unittest import mock
 
 from django.contrib.auth.models import Group, User
 from django.forms.models import model_to_dict
@@ -43,6 +44,23 @@ class PhoneTests(TestCase):
         self.start = timezone.now() - timedelta(minutes=30)
 
     # -- helpers
+
+    def pin_clock(self, hour=12):
+        """Make the clock read the middle of the local day, and keep it ticking from there.
+
+        Several tests build a shift from "now minus a few hours" and then punch in or out "now" through
+        the real routes. Run in the small hours (local time is IST), that start falls on the previous
+        calendar day, so the second punch opens a new day's record instead of continuing the first and
+        the test fails for a reason that has nothing to do with the code. With the clock pinned at midday
+        the whole shift always sits inside one local day, whatever time the suite runs. The clock still
+        moves forward in real time, so a later punch is still later than an earlier one.
+        """
+        real_now = timezone.now
+        noon = timezone.localtime(real_now()).replace(hour=hour, minute=0, second=0, microsecond=0)
+        shift = noon - real_now()
+        patcher = mock.patch.object(timezone, "now", lambda: real_now() + shift)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def select(self, *employees, enabled=True):
         config = AppTrackingSettings.get_solo()
@@ -200,6 +218,7 @@ class PhoneTests(TestCase):
     # -- what is stored
 
     def test_points_become_history_route_and_live_position(self):
+        self.pin_clock()  # the few minutes of points below must not straddle local midnight
         self.start = timezone.now() - timedelta(minutes=6)  # recent enough to be "online"
         self.select()
         self.check_in()
