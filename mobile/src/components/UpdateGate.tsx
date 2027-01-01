@@ -3,6 +3,7 @@ import { Alert, Linking, Modal, Pressable, Text, View } from "react-native";
 
 import { useAppVersion } from "@/api/appVersion";
 import { APP_VERSION_CODE } from "@/config";
+import { canInstallInApp, downloadAndInstall } from "@/updates/installApk";
 import { AppIcon } from "./AppIcon";
 import { makeStyles, radius, spacing, type, useTheme } from "@/theme";
 
@@ -20,6 +21,8 @@ import { makeStyles, radius, spacing, type, useTheme } from "@/theme";
 export function UpdateGate() {
   const { data } = useAppVersion();
   const [dismissed, setDismissed] = useState(false);
+  // null while idle; -1 while downloading with the size not yet known; 0..1 once it is.
+  const [progress, setProgress] = useState<number | null>(null);
   const styles = useStyles();
   const { colors } = useTheme();
 
@@ -44,6 +47,26 @@ export function UpdateGate() {
     });
   };
 
+  // A build that can install by itself downloads here and opens Android's
+  // installer; any failure, and every older build, uses the browser as before.
+  const updateNow = async () => {
+    if (progress !== null) return;
+    if (data.download_url && (await canInstallInApp())) {
+      setProgress(-1);
+      try {
+        await downloadAndInstall(data.download_url, setProgress);
+        return;
+      } catch {
+        // Fall through to the browser link.
+      } finally {
+        setProgress(null);
+      }
+    }
+    openDownload();
+  };
+
+  const busy = progress !== null;
+
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent>
       <View style={styles.overlay}>
@@ -58,11 +81,22 @@ export function UpdateGate() {
               : `Version ${data.latest_version} is available.`}
           </Text>
           {data.notes ? <Text style={styles.notes}>{data.notes}</Text> : null}
-          <Pressable style={styles.button} onPress={openDownload} accessibilityRole="button">
+          <Pressable
+            style={[styles.button, busy && styles.buttonBusy]}
+            onPress={updateNow}
+            disabled={busy}
+            accessibilityRole="button"
+          >
             <AppIcon name="download-outline" size={18} color={colors.onDark} />
-            <Text style={styles.buttonText}>Update Now</Text>
+            <Text style={styles.buttonText}>
+              {busy
+                ? progress !== null && progress >= 0
+                  ? `Downloading… ${Math.round(progress * 100)}%`
+                  : "Downloading…"
+                : "Update Now"}
+            </Text>
           </Pressable>
-          {!data.force_update ? (
+          {!data.force_update && !busy ? (
             <Pressable onPress={() => setDismissed(true)} accessibilityRole="button">
               <Text style={styles.later}>Later</Text>
             </Pressable>
@@ -90,6 +124,7 @@ const useStyles = makeStyles((colors) => ({
     backgroundColor: colors.tint, borderRadius: radius.md,
     paddingVertical: spacing.sm, paddingHorizontal: spacing.lg, marginTop: spacing.sm,
   },
+  buttonBusy: { opacity: 0.7 },
   buttonText: { ...type.title, color: colors.onDark },
   later: { ...type.body, color: colors.textMuted, marginTop: spacing.xs, padding: spacing.xs },
 }));
