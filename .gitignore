@@ -76,3 +76,9 @@ full_test_settings.py
 # DATABASES["default"]["TEST"] and breaking every run with KeyError: 'MIRROR'.
 quick_test_settings.py
 full_test_settings.py
+
+# A data dump once committed here held password hashes, GPS history and credentials.
+# Never commit database dumps or fixtures exported from a real database.
+initial_data.json
+*_dump.json
+dumpdata*.json
