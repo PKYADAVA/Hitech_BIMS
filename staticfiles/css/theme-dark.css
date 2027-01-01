@@ -130,7 +130,6 @@ html[data-theme="dark"] .table-light > :not(caption) > * > * {
 }
 html[data-theme="dark"] .table {
   --bs-table-color: var(--text);
-  --bs-table-bg: transparent;
   --bs-table-border-color: var(--border);
   --bs-table-striped-color: var(--text);
   --bs-table-striped-bg: rgba(255,255,255,.03);
@@ -1287,3 +1286,285 @@ html[data-theme="dark"] .acct-btn-save { background: #15803d !important; border-
 html[data-theme="dark"] .acct-btn-save:hover { background: #16a34a !important; border-color: #16a34a !important; }
 html[data-theme="dark"] .acct-btn-ghost { border-color: var(--border-strong) !important; color: var(--text-secondary) !important; }
 html[data-theme="dark"] .acct-btn-ghost:hover { background: var(--surface-hover) !important; color: var(--text) !important; }
+
+/* ---- Sweep (generated from a dark-mode crawl of every page; refine by hand) ---- */
+html[data-theme="dark"] .ar-btn { background-color: #141619 !important; color: var(--text) !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .ar-btn.ok { background-color: #142e1c !important; color: #84ebab !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .ah-sev-item.critical { background-color: #2f1313 !important; color: #82aded !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .ah-sev-item.high { background-color: #141619 !important; color: var(--text) !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .ah-sev-item.medium { background-color: #141619 !important; color: var(--text) !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .ah-sev-item.low { background-color: #141619 !important; color: var(--text) !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .ah-signal { background-color: #1b2028 !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .home-trk-emp-label.home-trk-emp-label-group { background-color: #141619 !important; color: var(--text) !important; }
+html[data-theme="dark"] .home-trk-emp-label { background-color: #141619 !important; color: var(--text) !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .al-kpi-icon { }
+html[data-theme="dark"] .al-pill { background-color: #192a21 !important; color: #82edbc !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .al-pill b { background-color: #141619 !important; color: var(--text) !important; }
+html[data-theme="dark"] .ah-check { background-color: #141619 !important; color: var(--text) !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .ac-card { background-color: #141619 !important; }
+html[data-theme="dark"] .ac-item.unread { background-color: #121d30 !important; }
+html[data-theme="dark"] .ac-changes { background-color: #1a2029 !important; color: #94b1db !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .ac-chip { background-color: #1d2125 !important; color: #94b1db !important; }
+html[data-theme="dark"] .bf-pill { background-color: #131f2f !important; color: #829eed !important; }
+html[data-theme="dark"] .bf-status.on { background-color: #192920 !important; color: #82edc0 !important; }
+html[data-theme="dark"] .bf-act.view.bf-view-farmer { background-color: #131f2f !important; color: #82afed !important; }
+html[data-theme="dark"] .bf-act.edit.edit-farmer { background-color: #302412 !important; color: #eda982 !important; }
+html[data-theme="dark"] .bf-act.del.delete-farmer { background-color: #2f1313 !important; color: #e5938a !important; }
+html[data-theme="dark"] .bf-act.tog.toggle-farmer { background-color: #192920 !important; color: #82edc0 !important; }
+html[data-theme="dark"] .report-doc-title { background-color: #141619 !important; color: var(--text) !important; }
+html[data-theme="dark"] .disc-opt { background-color: #141619 !important; color: var(--text) !important; }
+html[data-theme="dark"] .paste-drop-panel { background-color: #1b2128 !important; }
+html[data-theme="dark"] .paste-drop-panel-main { color: #94b3db !important; }
+html[data-theme="dark"] .paste-drop-panel-main u { color: #94b3db !important; }
+html[data-theme="dark"] .paste-drop-panel-sub { color: #94b3db !important; }
+html[data-theme="dark"] .cb-kpi.k-cust { background-color: #141619 !important; }
+html[data-theme="dark"] .cb-kpi.k-am { background-color: #141619 !important; }
+html[data-theme="dark"] .cb-kpi.k-rc { background-color: #141619 !important; }
+html[data-theme="dark"] .cb-kpi.k-dr { background-color: #141619 !important; }
+html[data-theme="dark"] .cb-kpi.k-cr { background-color: #141619 !important; }
+html[data-theme="dark"] .frz.frz-name.name { background-color: #141619 !important; }
+html[data-theme="dark"] .gps-avatar { background-color: #121930 !important; color: #9591df !important; }
+html[data-theme="dark"] .gf-radius-text.gps-inherit { color: var(--text) !important; }
+html[data-theme="dark"] .gf-mode-text.gps-inherit { color: var(--text) !important; }
+html[data-theme="dark"] .gf-farm-text.gps-inherit { color: var(--text) !important; }
+html[data-theme="dark"] .gf-dist-text.gps-inherit { color: var(--text) !important; }
+html[data-theme="dark"] .gps-badge.gf-status.inherited { background-color: #121f30 !important; color: #859dea !important; }
+html[data-theme="dark"] .dupw-band { background-color: #1b2027 !important; }
+html[data-theme="dark"] .dupw-find-count { background-color: #2f1313 !important; color: #ed8a83 !important; }
+html[data-theme="dark"] .dup-tile-icon { }
+html[data-theme="dark"] .dup-num { background-color: #2f1313 !important; color: #ed8a83 !important; }
+html[data-theme="dark"] .dup-card-title { color: #94a9db !important; }
+html[data-theme="dark"] .dup-badge.found { background-color: #2f1313 !important; color: #ed8a83 !important; }
+html[data-theme="dark"] .dup-badge.review { background-color: #302412 !important; color: #eda982 !important; }
+html[data-theme="dark"] .dup-matched { background-color: #1b2128 !important; color: #94a9db !important; }
+html[data-theme="dark"] .dup-keep { background-color: #142e1c !important; color: #84ebab !important; }
+html[data-theme="dark"] .dup-table td { color: #94a9db !important; }
+html[data-theme="dark"] .oa-notyet { background-color: #302912 !important; color: #edd282 !important; }
+html[data-theme="dark"] .badge.badge-priority-normal { background-color: #1c2026 !important; color: #94b1db !important; }
+html[data-theme="dark"] .va-stat { background-color: #141619 !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .va-chart-card { background-color: #141619 !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .sr.text-center.gcp-fz-sr { background-color: #141619 !important; }
+html[data-theme="dark"] .gcp-fz-no.ds-mid { background-color: #141619 !important; }
+html[data-theme="dark"] .ar-empty p { color: #94b2db !important; }
+html[data-theme="dark"] .ar-we { background-color: #1d2026 !important; }
+html[data-theme="dark"] .em-kpi { background-color: #141619 !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .ipl-act.view { background-color: #131f2f !important; color: #82afed !important; }
+html[data-theme="dark"] .ipl-act.edit { background-color: #302412 !important; color: #eda982 !important; }
+html[data-theme="dark"] .ipl-act.copy { background-color: #1d2125 !important; color: #94b1db !important; }
+html[data-theme="dark"] .ipl-act.del { background-color: #2f1313 !important; color: #e5938a !important; }
+html[data-theme="dark"] .ipl-act.tog { background-color: #192920 !important; color: #82edc0 !important; }
+html[data-theme="dark"] .itl-pill { background-color: #131f2f !important; color: #829eed !important; }
+html[data-theme="dark"] .itl-usage.sales { background-color: #192920 !important; color: #82edc0 !important; }
+html[data-theme="dark"] .itl-status.on { background-color: #192920 !important; color: #82edc0 !important; }
+html[data-theme="dark"] .itl-act.edit.edit-item { background-color: #302412 !important; color: #eda982 !important; }
+html[data-theme="dark"] .itl-act.copy.copy-item { background-color: #1d2125 !important; color: #94b1db !important; }
+html[data-theme="dark"] .itl-act.tog.toggle-item-active { background-color: #192920 !important; color: #82edc0 !important; }
+html[data-theme="dark"] .itl-act.del.delete-item { background-color: #2f1313 !important; color: #e5938a !important; }
+html[data-theme="dark"] .itl-usage.produced { background-color: #302412 !important; color: #eda982 !important; }
+html[data-theme="dark"] .lm-pill.pill-leased { background-color: #302712 !important; color: #edcc82 !important; }
+html[data-theme="dark"] .lm-pill.pill-own { background-color: #192a1d !important; color: #88e7b6 !important; }
+html[data-theme="dark"] .ac-group { background-color: #121e30 !important; }
+html[data-theme="dark"] .ac-tag.admin { background-color: #1d1230 !important; color: #b48fe0 !important; }
+html[data-theme="dark"] .rbl-no { background-color: #141619 !important; color: var(--text) !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .rbl-badge.draft { background-color: #302a12 !important; color: #edab82 !important; }
+html[data-theme="dark"] .rbl-card { background-color: #141619 !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .rbl .hd { background-color: #1c1f27 !important; color: #8daee2 !important; }
+html[data-theme="dark"] .rbl-stockstrip { background-color: #142f1f !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .rbl .v { color: var(--text-secondary) !important; }
+html[data-theme="dark"] .rbl-card.mb-0 { background-color: #141619 !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .rbl-totals span { background-color: #171e2b !important; color: #8daee2 !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .rbl .sl { background-color: #142e1c !important; color: var(--text) !important; }
+html[data-theme="dark"] .rbl .num { background-color: #142e1c !important; }
+html[data-theme="dark"] .rbl .new td { background-color: #142e1c !important; }
+html[data-theme="dark"] .src.manual { background-color: #121f30 !important; color: #859dea !important; }
+html[data-theme="dark"] .rbl-grid td { color: var(--text-secondary) !important; }
+html[data-theme="dark"] .rbl .c { color: var(--text-secondary) !important; background-color: #1c1f27 !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] #gt-note { color: var(--text-secondary) !important; }
+html[data-theme="dark"] #sc-state { color: #94b3db !important; }
+html[data-theme="dark"] .rbl-reading.off { background-color: #1f2024 !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] #sm-n { color: var(--text-secondary) !important; }
+html[data-theme="dark"] #sm-birds { color: var(--text-secondary) !important; }
+html[data-theme="dark"] #sm-weight { color: var(--text-secondary) !important; }
+html[data-theme="dark"] #sm-avg { color: #94b3db !important; }
+html[data-theme="dark"] .rbl-kv td { color: #94b3db !important; }
+html[data-theme="dark"] #st-avail { color: #94b3db !important; }
+html[data-theme="dark"] #st-lift { color: #94b3db !important; }
+html[data-theme="dark"] .rbl .close td { background-color: #132f1d !important; color: #8ce3af !important; }
+html[data-theme="dark"] #st-close { background-color: #132f1d !important; color: #8ce3af !important; }
+html[data-theme="dark"] #st-feed { color: #94b3db !important; }
+html[data-theme="dark"] .sigbox { background-color: #141619 !important; }
+html[data-theme="dark"] .rbl-bar { background-color: #141619 !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .vb.vb-critical { background-color: #2f1613 !important; color: #e5938a !important; }
+html[data-theme="dark"] .vb.vb-behind { background-color: #301e12 !important; color: #edae82 !important; }
+html[data-theme="dark"] .vb.vb-watch { background-color: #302912 !important; color: #edd782 !important; }
+html[data-theme="dark"] .st-pill { background-color: #141619 !important; color: var(--text) !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .ah-count.critical { background-color: #141619 !important; color: var(--text) !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .ah-count-n { color: var(--text-secondary) !important; }
+html[data-theme="dark"] .ah-count.high { background-color: #141619 !important; color: var(--text) !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .ah-count.medium { background-color: #141619 !important; color: var(--text) !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .ah-count.low { background-color: #141619 !important; color: var(--text) !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .ah-note.info.mt-3 { background-color: #302a12 !important; color: #859dea !important; }
+html[data-theme="dark"] .px-kpi-icon { }
+html[data-theme="dark"] .pcs-tile-icon { }
+html[data-theme="dark"] .per-tile-icon { }
+html[data-theme="dark"] .si-bottom-card { background-color: #141619 !important; color: var(--text) !important; }
+html[data-theme="dark"] .sb-kpi.k-sup { background-color: #141619 !important; }
+html[data-theme="dark"] .sb-kpi.k-am { background-color: #141619 !important; }
+html[data-theme="dark"] .sb-kpi.k-rc { background-color: #141619 !important; }
+html[data-theme="dark"] .sb-kpi.k-cr { background-color: #141619 !important; }
+html[data-theme="dark"] .sb-kpi.k-dr { background-color: #141619 !important; }
+html[data-theme="dark"] .trk-emp-label.trk-emp-label-group { background-color: #141619 !important; color: var(--text) !important; }
+html[data-theme="dark"] .trk-emp-label { background-color: #141619 !important; color: var(--text) !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .ui-layout-option { background-color: #141619 !important; color: var(--text) !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .ui-layout-preview { background-color: #1b2128 !important; color: var(--text) !important; border-color: var(--border-strong) !important; }
+html[data-theme="dark"] .ui-lp-block { background-color: #1d2126 !important; color: var(--text) !important; }
+html[data-theme="dark"] .ui-lp-block.short { background-color: #1d2126 !important; color: var(--text) !important; }
+html[data-theme="dark"] .jv-kpi-icon { }
+
+/* Bootstrap's own pale utilities, which pages use straight: subtle badges,
+   the light/secondary alerts and badges, and a progress track. */
+html[data-theme="dark"] .badge.bg-success-subtle { background-color: #10281f !important; color: #6ee7b7 !important; }
+html[data-theme="dark"] .badge.bg-primary-subtle { background-color: #15202f !important; color: #93c5fd !important; }
+html[data-theme="dark"] .badge.bg-warning-subtle { background-color: #2a2113 !important; color: #fcd34d !important; }
+html[data-theme="dark"] .badge.bg-danger-subtle  { background-color: #2c1719 !important; color: #fca5a5 !important; }
+html[data-theme="dark"] .badge.bg-info-subtle    { background-color: #10242e !important; color: #7dd3fc !important; }
+html[data-theme="dark"] .badge.bg-secondary-subtle, html[data-theme="dark"] .badge.text-bg-light,
+html[data-theme="dark"] .badge.bg-light { background-color: #1e2127 !important; color: #a9b7c9 !important; }
+html[data-theme="dark"] .badge.bg-dark { background-color: #2a2f37 !important; color: #e8eaed !important; }
+html[data-theme="dark"] .alert-light, html[data-theme="dark"] .alert-secondary {
+  background-color: #17191d !important; color: var(--text-secondary) !important; border-color: var(--border) !important;
+}
+html[data-theme="dark"] .progress { background-color: #1e2127 !important; }
+
+/* ---- Sweep, second pass: text that sat on a ground the first pass darkened ---- */
+html[data-theme="dark"] .ah-signal b, html[data-theme="dark"] .ac-item-title,
+html[data-theme="dark"] .ac-changes b, html[data-theme="dark"] .va-chart-card h6,
+html[data-theme="dark"] .sigcol .nm, html[data-theme="dark"] .rbl-tools .count,
+html[data-theme="dark"] .si-bottom-title, html[data-theme="dark"] .si-bottom-copy,
+html[data-theme="dark"] .si-bank-row span, html[data-theme="dark"] #t-qty,
+html[data-theme="dark"] #p-before, html[data-theme="dark"] #p-taxable,
+html[data-theme="dark"] #p-gst, html[data-theme="dark"] #p-grand {
+  color: var(--text) !important;
+}
+html[data-theme="dark"] .rbl-stockstrip .k, html[data-theme="dark"] .si-bottom-copy { color: var(--text-secondary) !important; }
+html[data-theme="dark"] .ah-sev-item.critical { color: var(--text) !important; }
+html[data-theme="dark"] .ah-sev-item.critical .ah-sev-n { color: #f87171 !important; }
+html[data-theme="dark"] .ah-sev-item.high .ah-sev-n { color: #fb923c !important; }
+html[data-theme="dark"] .ah-sev-item.medium .ah-sev-n { color: #fbbf24 !important; }
+html[data-theme="dark"] .ah-sev-item.low .ah-sev-n { color: #60a5fa !important; }
+
+/* Scoped stand-ins for class names too common to darken globally. */
+html[data-theme="dark"] td.name { background-color: #141619 !important; }
+html[data-theme="dark"] .ac-group .name { color: var(--text-secondary) !important; }
+html[data-theme="dark"] .pa-tabs a.on, html[data-theme="dark"] .ra-tabs a.on { background: #4c2a8c !important; color: #fff !important; }
+html[data-theme="dark"] .ra-sub a.on { background: #1f162d !important; color: #c4b5fd !important; border-color: #7c5cd6 !important; }
+
+/* A round/square icon chip whose tint follows its own glyph colour. The pages
+   paint these in a pale wash of the glyph's hue; the wash is rebuilt as a dark
+   mix of the same hue so every tile keeps its own colour (a fixed dark value
+   per class would flatten six tile colours into one). */
+html[data-theme="dark"] .k-ico, html[data-theme="dark"] .al-kpi-icon,
+html[data-theme="dark"] .px-kpi-icon, html[data-theme="dark"] .pcs-tile-icon,
+html[data-theme="dark"] .per-tile-icon, html[data-theme="dark"] .jv-kpi-icon,
+html[data-theme="dark"] .dup-tile-icon, html[data-theme="dark"] .fmp-chip .ic,
+html[data-theme="dark"] .fmp-stat .ic {
+  background-color: color-mix(in srgb, currentColor 16%, #141619) !important;
+  filter: brightness(1.45);
+}
+html[data-theme="dark"] .ar-title i, html[data-theme="dark"] .ah-widget-title i {
+  background-color: #2a2113 !important; color: #f0a03a !important;
+}
+
+/* A badge that a template colours inline (style="background:#eff6ff;color:...")
+   keeps its own hue: the wash is rebuilt dark from the text colour. */
+html[data-theme="dark"] .badge[style*="background"] {
+  background-color: color-mix(in srgb, currentColor 18%, #141619) !important;
+  filter: brightness(2.2);
+}
+html[data-theme="dark"] .px-3.py-2.fw-semibold { background-color: #1b2127 !important; color: var(--text) !important; }
+html[data-theme="dark"] #acPrev, html[data-theme="dark"] #acNext {
+  background-color: var(--surface) !important; color: var(--text) !important; border-color: var(--border-strong) !important;
+}
+html[data-theme="dark"] #acPrev:disabled, html[data-theme="dark"] #acNext:disabled { color: var(--text-muted) !important; }
+html[data-theme="dark"] .va-stat .ic {
+  background-color: color-mix(in srgb, currentColor 16%, #141619) !important; filter: brightness(1.45);
+}
+html[data-theme="dark"] .page-item.disabled .page-link { color: var(--text-muted) !important; background-color: var(--surface) !important; }
+
+/* Bootstrap's own surface variables, which a page reads directly
+   (var(--bs-card-bg, var(--bs-body-bg))) to pin a cell to the card behind it. */
+html[data-theme="dark"] { --bs-body-bg: #0b0d10; --bs-card-bg: #141619; --bs-body-color: #e8eaed; }
+html[data-theme="dark"] .sec-actions th:last-child, html[data-theme="dark"] .sec-actions td:last-child {
+  background-color: #141619 !important; box-shadow: -6px 0 6px -6px rgba(0,0,0,.6);
+}
+
+/* ---- Sweep, edit/detail screens ---- */
+html[data-theme="dark"] .sa-wiz-step .dot { background-color: #1e2127 !important; color: var(--text-secondary) !important; }
+html[data-theme="dark"] .sa-wiz-step.active .dot, html[data-theme="dark"] .sa-wiz-step.is-active .dot { background-color: var(--primary) !important; color: #fff !important; }
+html[data-theme="dark"] .btn-light, html[data-theme="dark"] .btn.btn-sm.btn-light {
+  background-color: #1e2127 !important; border-color: var(--border-strong) !important; color: var(--text) !important;
+}
+html[data-theme="dark"] .btn-light:hover { background-color: #262c34 !important; }
+html[data-theme="dark"] .up-switch, html[data-theme="dark"] .da-also-item, html[data-theme="dark"] .ma-also-item,
+html[data-theme="dark"] .ma-pending-item {
+  background-color: #17191d !important; border-color: var(--border) !important; color: var(--text-secondary) !important;
+}
+html[data-theme="dark"] .form-check-label strong, html[data-theme="dark"] .up-switch strong { color: var(--text) !important; }
+html[data-theme="dark"] .da-move, html[data-theme="dark"] .ma-move, html[data-theme="dark"] .da-move.at-move, html[data-theme="dark"] .ma-move.at-move {
+  background-color: #1e2127 !important; border-color: var(--border-strong) !important; color: var(--text-secondary) !important;
+}
+html[data-theme="dark"] .da-name, html[data-theme="dark"] .ma-modname, html[data-theme="dark"] .wa-name { color: var(--text) !important; }
+html[data-theme="dark"] .wa-editor { background-color: #141619 !important; border-color: var(--border) !important; color: var(--text) !important; }
+html[data-theme="dark"] .ma-tag { background-color: color-mix(in srgb, currentColor 18%, #141619) !important; filter: brightness(1.5); }
+html[data-theme="dark"] .da-icon {
+  background-color: color-mix(in srgb, currentColor 16%, #141619) !important; filter: brightness(1.45);
+}
+html[data-theme="dark"] .btn-close { filter: invert(1) grayscale(100%) brightness(200%); }
+
+/* Ready Bird Lifting: its field labels are a fixed mid-grey in the page's own
+   style block, which is below reading level on the dark card. */
+html[data-theme="dark"] .rbl label.l, html[data-theme="dark"] .rbl-top .fld label { color: var(--text-secondary) !important; }
+
+/* ---- Sidebar layout: the buttons on the top bar keep a white ground ---- */
+html[data-theme="dark"] .ds-topbar .ds-topbar-burger,
+html[data-theme="dark"] .ds-topbar .ds-attendance-btn.btn,
+html[data-theme="dark"] .ds-topbar .ah-bell-btn.btn,
+html[data-theme="dark"] .ds-topbar .ds-user-btn.btn {
+  background-color: #171a1f !important; border-color: var(--border-strong) !important;
+  color: var(--text-secondary) !important;
+}
+html[data-theme="dark"] .ds-topbar .ds-topbar-burger { color: var(--text) !important; }
+html[data-theme="dark"] .ds-topbar .ah-bell-btn.btn { color: #fbbf24 !important; }
+html[data-theme="dark"] .ds-topbar .ds-user-btn.btn { color: var(--text) !important; }
+html[data-theme="dark"] .ds-topbar .ds-topbar-burger:hover,
+html[data-theme="dark"] .ds-topbar .ds-attendance-btn.btn:hover:not(:disabled),
+html[data-theme="dark"] .ds-topbar .ah-bell-btn.btn:hover,
+html[data-theme="dark"] .ds-topbar .ds-user-btn.btn:hover {
+  background-color: #1f242b !important; color: var(--text) !important;
+}
+
+/* ---- Access screens: the tab bar over Web / Mobile / Dashboard / Organisation ---- */
+html[data-theme="dark"] .ra-tabs, html[data-theme="dark"] .pa-tabs { border-bottom-color: #3b2d63 !important; }
+html[data-theme="dark"] .ra-tabs a, html[data-theme="dark"] .pa-tabs a { color: #c4b5fd !important; }
+html[data-theme="dark"] .ra-tabs a:hover, html[data-theme="dark"] .pa-tabs a:hover { background: #1f162d !important; color: #e9e0ff !important; }
+html[data-theme="dark"] .ra-tabs a.on, html[data-theme="dark"] .pa-tabs a.on { background: #4c2a8c !important; color: #fff !important; }
+html[data-theme="dark"] .ra-role, html[data-theme="dark"] .pa-who { color: var(--text-secondary) !important; }
+html[data-theme="dark"] .ra-sub a { color: #c4b5fd !important; border-color: #3b2d63 !important; background: transparent !important; }
+html[data-theme="dark"] .ra-sub a:hover { background: #1f162d !important; }
+html[data-theme="dark"] .ra-sub a.on { color: #e9e0ff !important; }
+/* The heading on these pages sat on a lighter band than the page. */
+html[data-theme="dark"] .page-header, html[data-theme="dark"] .page-header-main,
+html[data-theme="dark"] .page-header-title { background-color: transparent !important; }
+html[data-theme="dark"] .oa-list label, html[data-theme="dark"] .oa-panel label { color: var(--text-secondary); }
+html[data-theme="dark"] .page-header:not(.card-header):not(.modal-header),
+html[data-theme="dark"] .page-header-main:not(.card-header):not(.modal-header),
+html[data-theme="dark"] .page-header-title:not(.card-header):not(.modal-header),
+html[data-theme="dark"] .page-header-subtitle:not(.card-header):not(.modal-header) {
+  background-color: transparent !important;
+}
+
+/* Employee Organization Access: the "nothing mapped" notes that only appear
+   once a mode is chosen, which the earlier sweeps could not see. */
+html[data-theme="dark"] .oa-empty {
+  background-color: #2a2113 !important; color: #fcd34d !important; border-color: #4a3a18 !important;
+}
