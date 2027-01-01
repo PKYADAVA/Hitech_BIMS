@@ -818,6 +818,7 @@ class EmployeeLeaveDashboard(View):
             )
 
 
+@method_decorator(login_required(login_url="login"), name="dispatch")
 class EmployeeAttendanceListAPIView(View):
     """Class-based view to handle employee attendance using API."""
 
@@ -1721,6 +1722,7 @@ class LeaveTypeAPI(View):
             return self.handle_exception(e)
 
 
+@method_decorator(login_required(login_url="login"), name="dispatch")
 class EmployeeGroupTemplateView(View):
     """Renders the employee group master page (HR > Employee Management)."""
 

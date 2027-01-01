@@ -1855,8 +1855,14 @@ def user_attendance_data(request):
     } for b in rows], safe=False)
 
 
+@login_required
 def user_analytics_data(request):
-    """Return analytics data as JSON for jQuery AJAX"""
+    """Return analytics data as JSON for jQuery AJAX.
+
+    Signed-in only. It lists every user's username, email and last login, and
+    was once answered to anybody who asked, signed in or not; the User
+    Analytics tab's own rights apply on top of this (see ``derive_tab``).
+    """
 
     # User Registrations Per Day (Last 30 Days)
     today = localtime().date()
