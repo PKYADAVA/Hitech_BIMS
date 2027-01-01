@@ -144,3 +144,16 @@ To undo: redeploy the previous version. The new tables can stay; nothing else re
 
     python manage.py test security          # server
     cd mobile && npx tsc --noEmit && npx jest
+
+## Password-guessing limit (website)
+
+`security/login_guard.py` refuses the next password try on `/login/` and `/admin/login/` (answer 429, `Retry-After`) once the failed website sign-ins already recorded in `LoginHistory` reach a limit inside a window. It reads that table rather than keeping counters, so the count is the same on every worker and instance.
+
+| Setting (env var of the same name) | Default | Meaning |
+|---|---|---|
+| `LOGIN_GUARD_ENABLED` | True | Master switch |
+| `LOGIN_GUARD_WINDOW_MINUTES` | 15 | How far back failures count |
+| `LOGIN_GUARD_PER_IP` | 5 | Failures for one username from one address (0 = off) |
+| `LOGIN_GUARD_PER_USERNAME` | 15 | Failures for one username from anywhere, the cap on an attacker who changes address each try (0 = off) |
+
+Only website failures count, so guessing against the phone cannot lock the office out of the website (the phone has its own limit in `api/auth.py`). The recorded address is the left-most `X-Forwarded-For` entry, which a client can write itself, so the per-username cap is the limit that holds if the address is faked. A refused try is not recorded as a failure, so the block lifts as old failures leave the window.

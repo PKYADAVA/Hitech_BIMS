@@ -65,8 +65,10 @@ def login(request):
         return redirect(_safe_next(request) or "dashboard")
 
     if request.method == "POST":
-        username = request.POST["username"]
-        password = request.POST["password"]
+        # .get, not []: a POST without the fields (a bot, a broken client) is a failed
+        # sign-in, not a server error.
+        username = request.POST.get("username", "")
+        password = request.POST.get("password", "")
         user = authenticate(request, username=username, password=password)
 
         if user is not None:
@@ -893,6 +895,7 @@ def save_preferences(request):
     return redirect(next_url)
 
 
+@login_required
 def toggle_theme(request):
     """Light or dark, from the account menu, without leaving the page.
 
@@ -918,6 +921,7 @@ def toggle_theme(request):
     return redirect(next_url)
 
 
+@login_required
 def toggle_nav_layout(request):
     """One-click flip of the same choice `ui_settings` saves, from a button
     that lives in the navbar itself rather than a page someone has to visit.

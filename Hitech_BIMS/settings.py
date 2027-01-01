@@ -137,6 +137,9 @@ MIDDLEWARE = [
     # request.user is populated. See alerts/middleware.py.
     "alerts.middleware.AlertContextMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # Refuses the next password try on /login/ and /admin/login/ after too many
+    # failures (security/login_guard.py). After Messages, which it writes to.
+    "security.login_guard.LoginGuardMiddleware",
     # Each signed-in browser is a session an administrator can end (security app).
     "security.middleware.SecuritySessionMiddleware",
     # Holds the pause on entries while a backup runs (databackup/pause.py). Inside
@@ -250,6 +253,14 @@ LOGOUT_REDIRECT_URL = '/login/'
 SESSION_COOKIE_AGE = int(os.getenv("SESSION_COOKIE_AGE", str(8 * 60 * 60)))  # 8 hours
 SESSION_EXPIRE_AT_BROWSER_CLOSE = env_bool("SESSION_EXPIRE_AT_BROWSER_CLOSE", True)
 SESSION_SAVE_EVERY_REQUEST = True
+
+# Brute-force protection for the website's password forms (security/login_guard.py).
+# Failures within the window: this many for one username from one address, or this
+# many for one username from anywhere. Set either to 0 to switch that limit off.
+LOGIN_GUARD_ENABLED = env_bool("LOGIN_GUARD_ENABLED", True)
+LOGIN_GUARD_WINDOW_MINUTES = int(os.getenv("LOGIN_GUARD_WINDOW_MINUTES", "15"))
+LOGIN_GUARD_PER_IP = int(os.getenv("LOGIN_GUARD_PER_IP", "5"))
+LOGIN_GUARD_PER_USERNAME = int(os.getenv("LOGIN_GUARD_PER_USERNAME", "15"))
 CSRF_COOKIE_HTTPONLY = True
 
 # The Web-Access matrix posts one checkbox per tab x action (currently ~1100
