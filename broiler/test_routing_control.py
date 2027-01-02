@@ -271,7 +271,9 @@ class TimeoutTests(TestCase):
 
     @routing()
     def test_quota_and_validation_answers_are_never_retried(self):
-        for status in (429, 400, 404):
+        # (A 404 is retried once on purpose: see the routing server tests in
+        # test_osrm_integration. It is a server not ready, never a bad question.)
+        for status in (429, 400, 403):
             with self.subTest(status=status):
                 RoutingCacheEntry.objects.all().delete()  # a 429 cools the provider down
                 with mock.patch("requests.get", return_value=answer(status, {"code": "x"})) as get:

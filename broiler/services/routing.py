@@ -167,11 +167,11 @@ def _send(provider, method, url, units=1, timeout=None, **kwargs):
 
     Order: provider paused? -> a routing slot on this worker -> units reserved
     (the login's, and the day's) -> the call, with a connect timeout, a read
-    timeout and at most one retry of a connection failure or a 502-504 -> the
+    timeout and at most one retry of a connection failure, a 404 or a 502-504 -> the
     units handed back if no answer ever came.
 
     Returns the ``requests`` response; the caller reads what it means. Quota and
-    validation answers (429, 4xx) are never retried, and are not refunded: the
+    validation answers (429 and other 4xx) are never retried, and are not refunded: the
     provider did answer.
     """
     import requests
@@ -205,6 +205,11 @@ def _send(provider, method, url, units=1, timeout=None, **kwargs):
                 else:
                     if response.status_code in (502, 503, 504):
                         failure = "The routing service is having trouble right now."
+                    elif response.status_code == 404:
+                        # OSRM itself never answers 404 to a route request, so this is the
+                        # server or proxy in front of it not being ready (a restart, a
+                        # deploy): worth one more try before the answer becomes an estimate.
+                        failure = "The routing service refused the request (404)."
                     else:
                         control.record_success(provider)
                         return response

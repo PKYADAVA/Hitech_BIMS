@@ -427,9 +427,10 @@ class ErrorCodeTests(TestCase):
 class StandIn:
     """A tiny OSRM-shaped server on 127.0.0.1 with a delay and a snap distance to order."""
 
-    def __init__(self, delay=0.0, snap=0, status=200):
+    def __init__(self, delay=0.0, snap=0, status=200, fail_first=0, fail_status=404):
         outer = self
         self.delay, self.snap, self.status, self.requests = delay, snap, status, 0
+        self.fail_first, self.fail_status = fail_first, fail_status   # the first few answers fail
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *a):
@@ -442,7 +443,8 @@ class StandIn:
                 coords = [tuple(float(v) for v in c.split(",")) for c in path.split("/")[4].split(";")]
                 points = [(lat, lng) for lng, lat in coords]
                 body = route_body(points, outer.snap)
-                self.send_response(outer.status)
+                self.send_response(outer.fail_status if outer.requests <= outer.fail_first
+                                   else outer.status)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 self.wfile.write(json.dumps(body).encode())
@@ -498,6 +500,19 @@ class OutageTests(TestCase):
         with routing(BASE_URL=dead_url(), ALLOW_STRAIGHT_LINE_FALLBACK=False):
             with self.assertRaises(RoutingUnavailableError):
                 RouteService().calculate([AKBARPUR, AYODHYA])
+
+    def test_one_404_from_the_service_is_retried_and_the_road_is_still_used(self):
+        server = self.standin(fail_first=1, fail_status=404)
+        with routing(BASE_URL=server.url, RETRIES=1, BACKOFF_SECONDS=0.01):
+            result = RouteService().calculate([AKBARPUR, AYODHYA])
+        self.assertEqual(("road", 2), (result.basis, server.requests))
+
+    def test_a_service_that_keeps_answering_404_ends_as_a_labelled_estimate(self):
+        server = self.standin(fail_first=99, fail_status=404)
+        with routing(BASE_URL=server.url, RETRIES=1, BACKOFF_SECONDS=0.01, BREAKER_FAILURES=50):
+            result = RouteService().calculate([AKBARPUR, AYODHYA])
+        self.assertEqual(("straight", 2), (result.basis, server.requests))   # asked twice, not more
+        self.assertIn("404", result.note)
 
     def test_a_slow_service_times_out_and_is_not_retried(self):
         server = self.standin(delay=2.0)
