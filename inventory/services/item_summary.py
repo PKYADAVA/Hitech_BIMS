@@ -140,6 +140,11 @@ def _collect(from_date=None, to_date=None, category_id=None, item_id=None,
 
     # Farm consumption: feed fed on a daily entry, and medicine/vaccine issued.
     daily = DailyEntry.objects.all()
+    if item_id:
+        # Only entries that fed this item can add a movement for it; the loop
+        # below skips the rest one by one, after loading every daily entry.
+        from django.db.models import Q
+        daily = daily.filter(Q(feed_1_id=item_id) | Q(feed_2_id=item_id))
     for r in daily:
         for item_pk, qty in ((r.feed_1_id, r.feed_1_qty), (r.feed_2_id, r.feed_2_qty)):
             if not item_pk:
