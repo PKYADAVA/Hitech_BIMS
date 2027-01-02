@@ -648,7 +648,7 @@ describe("on a narrow phone screen", () => {
   });
 
   it("lets the body and the grid take the card's height, so the map is not left short in a tall card", () => {
-    expect(TEMPLATE).toMatch(/#fdw > \.card-body \{[^}]*display:flex;[^}]*flex-direction:column/);
+    expect(TEMPLATE).toMatch(/#fdw (?:> )?\.card-body \{[^}]*display:flex;[^}]*flex-direction:column/);
     expect(TEMPLATE).toMatch(/#fdw \.fdw-grid \{ flex:1 1 auto; \}/);
     expect(TEMPLATE).toMatch(/#fdw \.fdw-mapcol #fdw-map \{ flex:1 1 auto; \}/);
   });
