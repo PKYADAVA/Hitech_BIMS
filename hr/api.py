@@ -59,7 +59,10 @@ class SupervisorTripSerializer(serializer_factory(SupervisorTrip)):
         return obj.employee.full_name if obj.employee_id else ""
 
 
-class EmployeeVehicleSerializer(serializer_factory(EmployeeVehicle)):
+_EmployeeVehicleBase = serializer_factory(EmployeeVehicle)
+
+
+class EmployeeVehicleSerializer(_EmployeeVehicleBase):
     """A vehicle as the picker shows it: "UP53 XX 9876 (Bike)"."""
 
     label = serializers.SerializerMethodField()
@@ -72,6 +75,13 @@ class EmployeeVehicleSerializer(serializer_factory(EmployeeVehicle)):
 
     def get_label(self, obj) -> str:
         return str(obj)
+
+    class Meta(_EmployeeVehicleBase.Meta):
+        # Newer REST framework builds a uniqueness check from the model's
+        # (employee, registration) constraint and demands both fields in the
+        # payload, which defeats the optional owner above. The view already turns
+        # the database's duplicate error into a field message (_save_unique).
+        validators = []
 
 
 class EmployeeVehicleViewSet(BaseModelViewSet):
