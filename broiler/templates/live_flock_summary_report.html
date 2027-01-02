@@ -152,7 +152,7 @@
           <td class="num">{{ r.act_feed_bird_live|floatformat:2 }}</td>
           <td class="num">{% if r.actual_current_day_feed_bird is not None %}{{ r.actual_current_day_feed_bird|floatformat:2 }}{% else %}-{% endif %}</td>
           <td class="txt">{{ r.feed_phase|default:"-" }}{% if r.next_phase %}<br><small class="text-muted">next: {{ r.next_phase }}</small>{% endif %}</td>
-          <td class="num">{% if r.phase_cap %}<span class="{% if r.phase_cum_bird and r.phase_cum_bird >= r.phase_cap %}warn{% endif %}">{{ r.phase_cum_bird|floatformat:3 }} / {{ r.phase_cap|floatformat:3 }}</span>{% else %}<span class="text-muted">-</span>{% endif %}</td>
+          <td class="num">{% if r.phase_cap %}<span class="{% if r.phase_cap_reached %}warn{% endif %}" title="Feed eaten per bird owed this phase's cap: the flock's requirement, not just the birds left">{{ r.phase_cum_bird|floatformat:3 }} / {{ r.phase_cap|floatformat:3 }}</span>{% else %}<span class="text-muted">-</span>{% endif %}</td>
           <td class="num">{% if r.std_feed_at_bwt is not None %}{{ r.std_feed_at_bwt|floatformat:2 }}{% else %}-{% endif %}</td>
           <td class="num">{% if r.std_feed_at_bwt_bird is not None %}{{ r.std_feed_at_bwt_bird|floatformat:2 }}{% else %}-{% endif %}</td>
           <td class="num">{{ r.transfer_out_farms|floatformat:2 }}</td>

@@ -309,3 +309,65 @@ def carry_in_by_item(order, required, fed):
         net = _dec(required.get(item)) - carry
         carry = max(ZERO, _dec(fed.get(item)) - net)
     return out
+
+
+def standard_intake_to_date(daily_std, placed, departures, age):
+    """kg the breed's own daily standard says the flock should have eaten by
+    ``age`` (inclusive): each day's standard intake for the birds eligible that
+    day, from day 1. ``None`` when the standard is missing or has a hole in
+    1..age - the caller keeps whatever it used before rather than invent a day.
+
+    Unlike ``scheduled_by_item`` this is the breed benchmark itself, not the
+    feed programme's phase caps, so it is not scaled to a cap; it is
+    mortality-adjusted the same way.
+    """
+    if not daily_std or age is None:
+        return None
+    if age < 1:
+        return ZERO
+    days = range(1, age + 1)
+    if any(_dec(daily_std.get(a)) <= 0 for a in days):
+        return None
+    return sum((_dec(daily_std[a]) * eligible_birds(placed, departures, a) for a in days), ZERO) / 1000
+
+
+def flock_figures(lines, placed, departures, daily_std, age, fed):
+    """Everything the feed engine says about one flock on one day, in one call.
+
+    ``lines`` are the phase lines (item, from_age, to_age, cap), ``fed`` maps
+    item -> kg fed. Returns ``required`` (lifetime requirement), ``carry`` (feed
+    already eaten past an earlier feed's requirement, handed to the next),
+    ``net`` (required less carry), ``sched``/``basis`` (see
+    ``scheduled_by_item``) and ``unresolved``. Every report that works out a
+    flock's requirement, schedule or cap calls this, so they cannot disagree.
+    """
+    last_age = max(daily_std) if daily_std else None
+    required, _ledger, unresolved = required_by_item(lines, placed, departures, daily_std, last_age)
+    sched, basis = ({}, {})
+    if age is not None and age >= 0:
+        sched, basis = scheduled_by_item(lines, placed, departures, daily_std, last_age, age)
+    first_age = {}
+    for ln in lines:
+        first_age[ln["item"]] = min(first_age.get(ln["item"], 10**6), ln["from_age"] or 0)
+    order = sorted(required, key=lambda i: (first_age.get(i, 10**6), i))
+    carry = carry_in_by_item(order, required, {i: _dec(fed.get(i)) for i in order})
+    net = {i: max(ZERO, required[i] - carry.get(i, ZERO)) for i in required}
+    return {"required": required, "carry": carry, "net": net, "sched": sched,
+            "basis": basis, "unresolved": unresolved, "last_std_age": last_age}
+
+
+def cap_position(fed, required, carry=ZERO):
+    """Where a flock stands against a feed's phase cap: ``(reached, ratio)``.
+
+    The cap is a kg-per-bird allowance, so for a flock that has lost birds the
+    honest total is the engine's requirement (each departed bird owed only what
+    it would have eaten). Feed eaten past an earlier feed's requirement counts
+    towards this one. ``reached`` is exactly ``fed + carry >= required`` - the
+    point the engine's To Feed hits zero; ``ratio`` is fed + carry over
+    required, or ``None`` when nothing is required.
+    """
+    required = _dec(required)
+    eaten = _dec(fed) + _dec(carry)
+    if required <= 0:
+        return False, None
+    return eaten >= required, eaten / required
