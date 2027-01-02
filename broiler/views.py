@@ -38,6 +38,7 @@ from .models import (
 from account.models import ChartOfAccount
 from .services import gc_posting
 from .services import feed_requirement as fr_engine
+from .services import feed_schedule as fs_bulk
 from .services.open_batches import entry_farms, farm_ids_with_open_batch
 from .services.entry_diseases import clean_diseases, disease_details
 from .services.entry_geofence import (
@@ -9834,17 +9835,38 @@ def batch_wise_feed_scheduling_report(request):
         # Feed items only. Excluding chicks alone let anything else moved to a
         # batch by Stock Transfer (a medicine, a vaccine) turn up as a "feed"
         # with its own stock, sent and farm-stock figures.
-        feed_ids = feed_items().values("id")
-        feed_in = {
-            (r["to_batch_id"], r["item_id"]): r["t"] or Decimal("0")
-            for r in (StockTransfer.objects.filter(to_batch_id__in=batch_ids, item__in=feed_ids)
-                      .values("to_batch_id", "item_id").annotate(t=Sum("quantity")))
-        }
-        feed_out = {
-            (r["from_batch_id"], r["item_id"]): r["t"] or Decimal("0")
-            for r in (StockTransfer.objects.filter(from_batch_id__in=batch_ids, item__in=feed_ids)
-                      .values("from_batch_id", "item_id").annotate(t=Sum("quantity")))
-        }
+        feed_id_list = list(feed_items().values_list("id", flat=True))
+        start_by_batch = {b.id: (b.start_date or placement.get(b.id, (None, None))[1]) for b in batches}
+        # Every bird that has left each flock, for all flocks at once (three
+        # queries, not three per batch), from the same sources the Daily Entry
+        # reads.
+        departures_all = fs_bulk.departures_by_age_bulk(
+            [(b.id, start_by_batch[b.id], as_of_by_batch[b.id]) for b in batches])
+        # What each farm holds and what was booked to each batch, from the same
+        # movement replay the Daily Entry feed summary uses - replayed once per
+        # feed item rather than once per farm and feed.
+        positions = fs_bulk.farm_feed_positions(
+            {(b.broiler_farm_id, as_of_by_batch[b.id]) for b in batches}, feed_id_list)
+        open_flocks = {}
+        for fid in (BroilerBatch.objects
+                    .filter(broiler_farm_id__in={b.broiler_farm_id for b in batches},
+                            end_date__isnull=True, is_closed=False)
+                    .values_list("broiler_farm_id", flat=True)):
+            open_flocks[fid] = open_flocks.get(fid, 0) + 1
+        zero = Decimal("0")
+        feed_in, feed_out = {}, {}
+        for b in batches:
+            # Feed booked to no batch is a lone open flock's own; with two
+            # flocks open nobody can say whose it is, so it is left out of both.
+            single = live_flag[b.id] and open_flocks.get(b.broiler_farm_id, 0) <= 1
+            for item_id in feed_id_list:
+                cell = positions.get((b.broiler_farm_id, as_of_by_batch[b.id], item_id))
+                if not cell:
+                    continue
+                for bucket, target in ((cell["in"], feed_in), (cell["out"], feed_out)):
+                    qty = bucket.get(b.id, zero) + (bucket.get(None, zero) if single else zero)
+                    if qty:
+                        target[(b.id, item_id)] = qty
         consumed = {}
         for slot_item, slot_qty in (("feed_1_id", "feed_1_qty"), ("feed_2_id", "feed_2_qty")):
             for r in (DailyEntry.objects.filter(batch_id__in=batch_ids, **{f"{slot_item}__isnull": False})
@@ -9915,6 +9937,7 @@ def batch_wise_feed_scheduling_report(request):
         }
 
         groups = []
+        farm_rate = {}
         for batch in batches:
             farm = batch.broiler_farm
             as_of = as_of_by_batch.get(batch.id, today)
@@ -9925,7 +9948,7 @@ def batch_wise_feed_scheduling_report(request):
             # Every bird that has left, by the age it left at - deaths, culls,
             # sales and lifted birds not yet billed, each once. The same list
             # the Daily Entry's feed summary reads, so the two agree.
-            departures = _departures_by_age(batch, as_of + timedelta(days=1), start) if start else {}
+            departures = departures_all.get(batch.id, {})
             alive = placed - sum(departures.values())
             # Before any bird is lost the two are the same; once a flock is
             # fully sold out, fall back to placed so the phase figures stay
@@ -9937,7 +9960,7 @@ def batch_wise_feed_scheduling_report(request):
             # birds x cap gave the dead birds' share back in full (they had
             # eaten theirs) and, for a flock sold out, fell back to birds
             # placed and counted nothing back at all.
-            required_by_feed = {}
+            required_by_feed, sched, sched_basis, carry_map = {}, {}, {}, {}
             if master and placed:
                 if batch.breed_id not in std_by_breed:
                     std_by_breed[batch.breed_id] = {
@@ -9948,9 +9971,24 @@ def batch_wise_feed_scheduling_report(request):
                                  "to_age": x.to_age, "cap": str(x.max_feed_qty)}
                                 for x in sorted(master.lines.all(), key=lambda x: x.from_age)
                                 if x.feed_item_id]
+                last_std_age = max(daily_std) if daily_std else None
                 required_by_feed, _ledger, _unresolved = fr_engine.required_by_item(
-                    engine_lines, placed, departures, daily_std,
-                    max(daily_std) if daily_std else None)
+                    engine_lines, placed, departures, daily_std, last_std_age)
+                # Scheduled to date and the day's intake: the same daily
+                # standard and the same eligible birds as the requirement, read
+                # up to today's age instead of to the end of the programme.
+                if age is not None and age >= 0:
+                    sched, sched_basis = fr_engine.scheduled_by_item(
+                        engine_lines, placed, departures, daily_std, last_std_age, age)
+                # Feed eaten past its own requirement is feed already eaten
+                # for the next one: taken off it, once, in programme order.
+                first_age = {}
+                for ln in engine_lines:
+                    first_age[ln["item"]] = min(first_age.get(ln["item"], 10**6), ln["from_age"] or 0)
+                carry_map = fr_engine.carry_in_by_item(
+                    sorted(required_by_feed, key=lambda i: (first_age.get(i, 10**6), i)),
+                    required_by_feed,
+                    {i: consumed.get((batch.id, i), Decimal("0")) for i in required_by_feed})
             curve = curves.get(batch.breed_id) or []
             last_entry = last_entry_by_batch.get(batch.id)
             gap_days = (as_of - last_entry).days if last_entry else None
@@ -9990,10 +10028,27 @@ def batch_wise_feed_scheduling_report(request):
                 in_qty = feed_in.get((batch.id, item_id), Decimal("0"))
                 cons_qty = consumed.get((batch.id, item_id), Decimal("0"))
                 out_qty = feed_out.get((batch.id, item_id), Decimal("0"))
-                due_bird, basis = _phase_feed_due(curve, pl, age)
-                due_qty = (due_bird / 1000 * birds) if due_bird is not None else None
+                s_row = sched.get(item_id) if pl is not None else None
+                due_qty = s_row["to_date"] if s_row else None
+                # Per bird placed, so it can never read above the phase cap: the
+                # feed birds that have since left ate belongs to the flock's
+                # schedule, not to the survivors alone.
+                due_bird = (_div(due_qty, placed) * 1000) if (due_qty is not None and placed) else None
+                basis = ({"standard": "std", "even_spread": "even"}.get(sched_basis.get(item_id), "")
+                         if s_row else "")
                 cons_bird = _div(cons_qty, birds) * 1000
-                avail_qty = in_qty - cons_qty - out_qty
+                # One pile per farm, shared by every flock on it, as in the
+                # Daily Entry: what arrived, less what left, less what every
+                # flock there has fed. Never clamped - a farm that fed more
+                # than it was sent reads negative, and says so.
+                pool = (positions.get((batch.broiler_farm_id, as_of, item_id)) or {}).get("pool", Decimal("0"))
+                avail_qty = pool
+                sent_qty = in_qty - out_qty
+                req_raw = required_by_feed.get(item_id) if (pl is not None and pl.max_feed_qty) else None
+                carry_in = carry_map.get(item_id, Decimal("0"))
+                net_req = max(Decimal("0"), req_raw - carry_in) if req_raw is not None else None
+                pending_qty = max(Decimal("0"), net_req - sent_qty) if net_req is not None else None
+                excess_qty = max(Decimal("0"), sent_qty - net_req) if net_req is not None else None
                 is_current = pl is not None and item_id == current_item
                 rate = daily_rate.get((batch.id, item_id), Decimal("0"))
                 # With no entries to average, the phase the flock is on can
@@ -10001,8 +10056,8 @@ def batch_wise_feed_scheduling_report(request):
                 # which is exactly when cover matters most. Finished phases get
                 # no such fallback; they aren't being eaten any more.
                 rate_basis = "actual" if rate > 0 else ""
-                if rate <= 0 and is_current and std_intake:
-                    rate = _div(Decimal(str(std_intake)) * birds, 1000)
+                if rate <= 0 and is_current and s_row:
+                    rate = s_row["day"]
                     rate_basis = "std" if rate > 0 else ""
                 cap_bird = ((pl.max_feed_qty or Decimal("0")) * 1000) if pl else None
                 batch_rows.append({
@@ -10030,24 +10085,30 @@ def batch_wise_feed_scheduling_report(request):
                     # age, and what that comes to across the flock — the day's
                     # requirement, shown against the phase actually being fed
                     # since that is the feed the intake applies to.
-                    "intake_bird": (Decimal(str(std_intake)).quantize(q2)
-                                    if is_current and std_intake else None),
-                    "intake_qty": (_div(Decimal(str(std_intake)) * birds, 1000).quantize(q2)
-                                   if is_current and std_intake else None),
+                    "intake_bird": ((s_row["day_per_bird"] * 1000).quantize(q2)
+                                    if is_current and s_row else None),
+                    "intake_qty": (s_row["day"].quantize(q2) if is_current and s_row else None),
                     "due_bird": due_bird.quantize(q2) if due_bird is not None else None,
                     "due_qty": due_qty.quantize(q2) if due_qty is not None else None,
                     "basis": basis,
                     "feed_in": in_qty.quantize(q2),
+                    "sent_qty": sent_qty.quantize(q2),
+                    "carry_in": carry_in.quantize(q2) if req_raw is not None else None,
+                    "pending_qty": pending_qty.quantize(q2) if pending_qty is not None else None,
+                    "excess_qty": excess_qty.quantize(q2) if excess_qty is not None else None,
                     "cons_bird": cons_bird.quantize(q2), "cons_qty": cons_qty.quantize(q2),
                     "out_qty": out_qty.quantize(q2),
                     "avail_qty": avail_qty.quantize(q2),
                     "bags": _div(avail_qty, kg_per_bag).quantize(q2) if kg_per_bag else None,
-                    "diff_bird": (due_bird - cons_bird).quantize(q2) if due_bird is not None else None,
+                    "diff_bird": ((_div(due_qty - cons_qty, birds) * 1000).quantize(q2)
+                                  if due_qty is not None else None),
                     "diff_kgs": (due_qty - cons_qty).quantize(q2) if due_qty is not None else None,
                     "daily_rate": rate.quantize(q2), "rate_basis": rate_basis,
                     # No rate at all means no honest projection — a finished
                     # phase with no standard to fall back on, not "0 days".
-                    "days_cover": _div(avail_qty, rate).quantize(q2) if rate > 0 else None,
+                    # Cover is the farm's one pile over every live flock's
+                    # rate; it is filled in once every flock has been read.
+                    "days_cover": None, "rate_raw": rate,
                     "next_days": (rate * horizon).quantize(q2),
                     "is_current": is_current, "next_phase": next_phase,
                     "bag_kg": kg_per_bag,
@@ -10055,6 +10116,11 @@ def batch_wise_feed_scheduling_report(request):
                     # the way the programme runs rather than alphabetically.
                     "sort_age": pl.from_age if pl else 9999,
                 })
+
+            for r in batch_rows:
+                if r["item_id"] is not None:
+                    key = (farm.id, r["item_id"]) if is_live else ("batch", batch.id, r["item_id"])
+                    farm_rate[key] = farm_rate.get(key, Decimal("0")) + r["rate_raw"]
 
             if excess_only:
                 # Excess is measured against the phase cap, not against the
@@ -10070,7 +10136,9 @@ def batch_wise_feed_scheduling_report(request):
                                "cap_bird": None, "req_qty": None,
                                "intake_bird": None, "intake_qty": None,
                                "due_bird": None, "due_qty": None, "basis": "",
-                               "feed_in": Decimal("0.00"), "cons_bird": Decimal("0.00"),
+                               "feed_in": Decimal("0.00"), "sent_qty": Decimal("0.00"),
+                               "carry_in": None, "pending_qty": None, "excess_qty": None,
+                               "rate_raw": Decimal("0"), "cons_bird": Decimal("0.00"),
                                "cons_qty": Decimal("0.00"), "out_qty": Decimal("0.00"),
                                "avail_qty": Decimal("0.00"), "bags": None,
                                "diff_bird": None, "diff_kgs": None,
@@ -10101,21 +10169,35 @@ def batch_wise_feed_scheduling_report(request):
             batch_actions = _feed_batch_actions(
                 is_live=is_live, gap_days=gap_days, no_programme=programme_gap,
                 mort_pct=mort_pct, avg_bwt=avg_bwt, std_bwt=std_bwt)
-            for r in batch_rows:
+            groups.append({
+                "batch": batch, "farm": farm, "rows": batch_rows, "flags": flags,
+                "batch_actions": batch_actions, "is_live": is_live,
+                "age": age, "placed": placed, "birds": birds, "as_of": as_of,
+                "last_entry": last_entry, "gap_days": gap_days,
+                "start": start, "min_cover": None,
+                "programme_gap": programme_gap,
+            })
+
+        # Days cover: the farm's one pile against every live flock's rate on it
+        # (a closed flock is read against its own), then the actions that
+        # depend on it.
+        for g in groups:
+            for r in g["rows"]:
+                if r["item_id"] is None:
+                    continue
+                key = ((g["farm"].id, r["item_id"]) if g["is_live"]
+                       else ("batch", g["batch"].id, r["item_id"]))
+                total_rate = farm_rate.get(key, Decimal("0"))
+                r["days_cover"] = (_div(r["avail_qty"], total_rate).quantize(q2)
+                                   if total_rate > 0 else None)
+            for r in g["rows"]:
                 r["actions"] = _feed_row_actions(
                     r, is_current=r["is_current"], next_phase=r["next_phase"],
                     bag_kg=r["bag_kg"])
-            if batch_rows:
-                batch_rows[0]["actions"] = batch_actions + batch_rows[0]["actions"]
-
-            covers = [r["days_cover"] for r in batch_rows if r["days_cover"] is not None]
-            groups.append({
-                "batch": batch, "farm": farm, "rows": batch_rows, "flags": flags,
-                "age": age, "placed": placed, "birds": birds, "as_of": as_of,
-                "last_entry": last_entry, "gap_days": gap_days,
-                "start": start, "min_cover": min(covers) if covers else None,
-                "programme_gap": programme_gap,
-            })
+            if g["rows"]:
+                g["rows"][0]["actions"] = g["batch_actions"] + g["rows"][0]["actions"]
+            covers = [r["days_cover"] for r in g["rows"] if r["days_cover"] is not None]
+            g["min_cover"] = min(covers) if covers else None
 
         # Urgency ordering is what makes this a dispatch list rather than a
         # register; flocks with no rate to project from sort last either way.
@@ -10127,6 +10209,16 @@ def batch_wise_feed_scheduling_report(request):
         t_rate = t_next3 = t_bags = Decimal("0")
         t_low_cover = t_negative = t_no_prog = t_urgent = 0
         t_has_req = False
+        # A farm's stock is one pile however many flocks share it, so it is
+        # added to a total once, not once per flock.
+        pool_users, seen_pool, latest_asof = {}, set(), {}
+        for g in groups:
+            for r in g["rows"]:
+                if r["item_id"] is not None:
+                    k = (g["farm"].id, r["item_id"], g["as_of"])
+                    pool_users[k] = pool_users.get(k, 0) + 1
+                    fk = (g["farm"].id, r["item_id"])
+                    latest_asof[fk] = max(latest_asof.get(fk, g["as_of"]), g["as_of"])
         for sl_no, g in enumerate(groups, start=1):
             batch, farm = g["batch"], g["farm"]
             search_key = " ".join([farm.farm_name or "", farm.farm_code or "", batch.batch_name or "",
@@ -10160,14 +10252,25 @@ def batch_wise_feed_scheduling_report(request):
                     t_has_req = True
                 t_intake += r["intake_qty"] or Decimal("0")
                 t_due += r["due_qty"] or Decimal("0")
+                pool_key = (farm.id, r["item_id"])
+                # One pile per farm and feed. A finished flock's row shows the
+                # pile as it stood the day it ended; only the latest reading of
+                # a farm's pile goes into a total, or the same feed would be
+                # counted once for every date it was read.
+                r["stock_first"] = (r["item_id"] is not None and pool_key not in seen_pool
+                                    and g["as_of"] == latest_asof.get(pool_key))
+                r["stock_shared"] = pool_users.get((farm.id, r["item_id"], g["as_of"]), 0) > 1
                 t_in += r["feed_in"]; t_cons += r["cons_qty"]
-                t_out += r["out_qty"]; t_avail += r["avail_qty"]
-                t_bags += r["bags"] or Decimal("0")
+                t_out += r["out_qty"]
+                if r["stock_first"]:
+                    seen_pool.add(pool_key)
+                    t_avail += r["avail_qty"]
+                    t_bags += r["bags"] or Decimal("0")
+                    if r["avail_qty"] < 0:
+                        t_negative += 1
                 t_rate += r["daily_rate"]; t_next3 += r["next_days"]
                 if r["days_cover"] is not None and r["days_cover"] < 3:
                     t_low_cover += 1
-                if r["avail_qty"] < 0:
-                    t_negative += 1
                 # Flat text so the same actions survive into CSV/Excel.
                 r["action_text"] = "; ".join(t for _lvl, t in r["actions"])
                 if any(lvl == "urgent" for lvl, _t in r["actions"]):
@@ -10185,7 +10288,8 @@ def batch_wise_feed_scheduling_report(request):
                 "batches": set(), "bag_kg": r["bag_kg"],
                 "req_qty": Decimal("0"), "intake_qty": Decimal("0"), "next_days": Decimal("0"),
                 "feed_in": Decimal("0"), "cons_qty": Decimal("0"), "avail_qty": Decimal("0"),
-                "bags": Decimal("0"),
+                "bags": Decimal("0"), "sent_qty": Decimal("0"),
+                "pending_qty": Decimal("0"), "excess_qty": Decimal("0"),
                 # Whether any flock eating this feed has a programme to be
                 # measured against. Without one there is no requirement, and
                 # every figure derived from it is guesswork dressed as a total.
@@ -10195,8 +10299,12 @@ def batch_wise_feed_scheduling_report(request):
             b["sort_age"] = min(b["sort_age"], r["sort_age"])
             b["batches"].add(r["group"])
             b["bag_kg"] = b["bag_kg"] or r["bag_kg"]
-            for k in ("req_qty", "intake_qty", "next_days", "feed_in", "cons_qty", "avail_qty", "bags"):
+            for k in ("req_qty", "intake_qty", "next_days", "feed_in", "cons_qty", "sent_qty",
+                      "pending_qty", "excess_qty"):
                 b[k] += r[k] or Decimal("0")
+            if r["stock_first"]:
+                b["avail_qty"] += r["avail_qty"]
+                b["bags"] += r["bags"] or Decimal("0")
         feed_summary = sorted(by_feed.values(), key=lambda b: (b["sort_age"], b["item"]))
         # What the branch warehouses could actually dispatch against that. A
         # Warehouse reaches its Branch through inventory.Mapping, the same hop
@@ -10217,7 +10325,9 @@ def batch_wise_feed_scheduling_report(request):
             # "3 tonnes over-delivered" — for a requirement nobody had worked
             # out, which is the one number on this page a buyer must not be
             # given wrongly.
-            b["to_send"] = (b["req_qty"] - b["feed_in"]) if b["has_req"] else None
+            # Summed row by row: feed over-sent to one farm does not cover
+            # what another still needs. The over-sent feed is shown apart.
+            b["to_send"] = b["pending_qty"] if b["has_req"] else None
             b["next_bags"] = (b["next_days"] / b["bag_kg"]).quantize(q2) if b["bag_kg"] else None
             b["wh_stock"] = wh_stock.get(b["item_id"], Decimal("0"))
             # Nothing can be dispatched out of a negative balance, so the
@@ -10239,6 +10349,8 @@ def batch_wise_feed_scheduling_report(request):
                   "has_req": t_has_req,
                   "intake_qty": t_intake,
                   "due_qty": t_due, "feed_in": t_in, "cons_qty": t_cons,
+                  "sent_qty": sum((b["sent_qty"] for b in feed_summary), Decimal("0")),
+                  "excess_qty": sum((b["excess_qty"] for b in feed_summary), Decimal("0")),
                   "out_qty": t_out, "avail_qty": t_avail, "bags": t_bags,
                   "diff_kgs": t_due - t_cons, "daily_rate": t_rate, "next_days": t_next3,
                   "low_cover": t_low_cover, "negative": t_negative, "no_programme": t_no_prog,
@@ -10272,10 +10384,12 @@ FEED_SCHEDULING_COLUMNS = [
     ("due_bird", "Scheduled to Date (Cumulative Intake)/Bird (gm)"),
     ("due_qty", "Scheduled to Date (Cumulative Intake) Qty (Kg)"),
     ("basis", "Schedule Basis"),
-    ("feed_in", "Feed In Qty (Kg)"),
+    ("feed_in", "Feed In Qty (Kg)"), ("out_qty", "Transferred Out Qty (Kg)"),
+    ("carry_in", "Carried In From Earlier Feed (Kg)"),
+    ("pending_qty", "Still To Send (Kg)"), ("excess_qty", "Excess Sent (Kg)"),
     ("cons_bird", "Consumption Feed/Bird (gm)"), ("cons_qty", "Consumed Qty (Kg)"),
-    ("out_qty", "Transferred Out Qty (Kg)"), ("avail_qty", "Available Qty (Kg)"),
-    ("bags", "Available Bags"),
+    ("avail_qty", "Farm Stock (Kg) - shared by the farm's flocks"),
+    ("bags", "Farm Stock (Bags)"),
     ("diff_bird", "Difference Feed/Bird (gm)"), ("diff_kgs", "Difference Feed (Kg)"),
     ("daily_rate", "Daily Rate (Kg)"), ("rate_basis", "Rate Basis"), ("days_cover", "Days Cover"),
     ("next_days", "Next N Days Req. (Kg)"), ("action_text", "Action Required"),
@@ -10284,8 +10398,8 @@ FEED_SCHEDULING_COLUMNS = [
 
 FEED_SUMMARY_COLUMNS = [
     ("item", "Feed Item"), ("batches", "Batches"),
-    ("req_qty", "Total Required (Kg)"), ("feed_in", "Already Sent (Kg)"),
-    ("to_send", "Still To Send (Kg)"),
+    ("req_qty", "Total Required (Kg)"), ("sent_qty", "Already Sent (Kg)"),
+    ("to_send", "Still To Send (Kg)"), ("excess_qty", "Excess Sent (Kg)"),
     ("wh_stock", "Branch Warehouse Stock (Kg)"), ("short_by", "Short By (Kg)"),
     ("cons_qty", "Consumed (Kg)"),
     ("avail_qty", "Farm Stock (Kg)"), ("bags", "Farm Stock (Bags)"),

@@ -154,6 +154,7 @@
           <th class="ds-num num">Total Required <span class="unit">(Kg)</span></th>
           <th class="num">Already Sent <span class="unit">(Kg)</span></th>
           <th class="num">Still To Send <span class="unit">(Kg)</span></th>
+          <th class="num">Excess Sent <span class="unit">(Kg)</span></th>
           <th class="ds-num num">Branch Warehouse Stock <span class="unit">(Kg)</span></th>
           <th class="num">Short By <span class="unit">(Kg)</span></th>
           <th class="num">Consumed <span class="unit">(Kg)</span></th>
@@ -174,8 +175,9 @@
             figure derived from it is withheld rather than guessed at.
           {% endcomment %}
           <td class="num">{% if b.has_req %}{{ b.req_qty|floatformat:2 }}{% else %}<span class="text-muted" title="No feed programme applies to the flocks eating this feed">-</span>{% endif %}</td>
-          <td class="num">{{ b.feed_in|floatformat:2 }}</td>
+          <td class="num">{{ b.sent_qty|floatformat:2 }}</td>
           <td class="num {% if b.to_send > 0 %}gap-warn{% endif %}">{% if b.to_send != None %}{{ b.to_send|floatformat:2 }}{% else %}<span class="text-muted" title="Unknown until a feed programme applies">-</span>{% endif %}</td>
+          <td class="num">{% if b.has_req %}{{ b.excess_qty|floatformat:2 }}{% else %}<span class="text-muted">-</span>{% endif %}</td>
           <td class="num {% if b.wh_stock < 0 %}neg{% endif %}"
               {% if b.wh_stock < 0 %}title="Warehouse books have gone negative — more dispatched than ever received"{% endif %}>{{ b.wh_stock|floatformat:2 }}</td>
           <td class="num {% if b.short_by > 0 %}neg{% endif %}">{% if b.short_by != None %}{{ b.short_by|floatformat:2 }}{% else %}<span class="text-muted" title="Unknown until a feed programme applies">-</span>{% endif %}</td>
@@ -192,8 +194,9 @@
         <td class="text-center">Total</td>
         <td class="num">{{ totals.batches }}</td>
         <td class="num">{% if totals.has_req %}{{ totals.req_qty|floatformat:2 }}{% else %}<span class="text-muted">-</span>{% endif %}</td>
-        <td class="num">{{ totals.feed_in|floatformat:2 }}</td>
+        <td class="num">{{ totals.sent_qty|floatformat:2 }}</td>
         <td></td>
+        <td class="num">{% if totals.has_req %}{{ totals.excess_qty|floatformat:2 }}{% else %}<span class="text-muted">-</span>{% endif %}</td>
         <td class="num">{{ totals.wh_stock|floatformat:2 }}</td>
         <td class="num {% if totals.short_by > 0 %}neg{% endif %}">{% if totals.has_req %}{{ totals.short_by|floatformat:2 }}{% else %}<span class="text-muted">-</span>{% endif %}</td>
         <td class="num">{{ totals.cons_qty|floatformat:2 }}</td>
@@ -297,13 +300,13 @@
           <td class="num">{% if r.req_qty != None %}{{ r.req_qty|floatformat:2 }}{% else %}<span class="text-muted">-</span>{% endif %}</td>
           <td class="num">{% if r.intake_bird != None %}{{ r.intake_bird|floatformat:2 }}{% else %}<span class="text-muted">-</span>{% endif %}</td>
           <td class="num">{% if r.intake_qty != None %}{{ r.intake_qty|floatformat:2 }}{% else %}<span class="text-muted">-</span>{% endif %}</td>
-          <td class="num">{% if r.due_bird != None %}{{ r.due_bird|floatformat:2 }}{% if r.basis and r.basis != 'std' %}<sup class="basis" title="{% if r.basis == 'pro' %}Pro-rated from the phase cap — this breed has no standard curve{% else %}Whole phase cap — open-ended phase with no standard curve{% endif %}">{{ r.basis }}</sup>{% endif %}{% else %}<span class="text-muted">-</span>{% endif %}</td>
+          <td class="num">{% if r.due_bird != None %}{{ r.due_bird|floatformat:2 }}{% if r.basis == 'even' %}<sup class="basis" title="Spread evenly over the phase's days - this breed has no daily standard">even</sup>{% endif %}{% else %}<span class="text-muted">-</span>{% endif %}</td>
           <td class="num">{% if r.due_qty != None %}{{ r.due_qty|floatformat:2 }}{% else %}<span class="text-muted">-</span>{% endif %}</td>
           <td class="num">{{ r.feed_in|floatformat:2 }}</td>
           <td class="num">{{ r.cons_bird|floatformat:2 }}</td>
           <td class="num">{{ r.cons_qty|floatformat:2 }}</td>
           <td class="num">{{ r.out_qty|floatformat:2 }}</td>
-          <td class="num {% if r.avail_qty < 0 %}neg{% endif %}">{{ r.avail_qty|floatformat:2 }}</td>
+          <td class="num {% if r.avail_qty < 0 %}neg{% endif %}">{{ r.avail_qty|floatformat:2 }}{% if r.stock_shared %}<sup class="basis" title="One pile for every flock on this farm - counted once in the totals{% if not r.stock_first %} (already counted on the flock above){% endif %}">farm</sup>{% endif %}</td>
           <td class="num">{% if r.bags != None %}{{ r.bags|floatformat:2 }}{% else %}<span class="text-muted">-</span>{% endif %}</td>
           <td class="num {% if r.diff_bird < 0 %}neg{% endif %}">{% if r.diff_bird != None %}{{ r.diff_bird|floatformat:2 }}{% else %}<span class="text-muted">-</span>{% endif %}</td>
           <td class="num {% if r.diff_kgs < 0 %}neg{% endif %}">{% if r.diff_kgs != None %}{{ r.diff_kgs|floatformat:2 }}{% else %}<span class="text-muted">-</span>{% endif %}</td>
@@ -348,11 +351,17 @@
     Every phase of a flock's programme is listed whatever its age, tagged
     <span class="ph ph-current">current</span><span class="ph ph-done">done</span><span class="ph ph-upcoming">upcoming</span>
     in the Phase column — an upcoming phase has nothing due yet but carries a Total Required Feed to procure against.
-    Scheduled to Date (cumulative intake) is feed due by today — the breed standard's intake accumulated across each
-    phase's age band, where Day's Intake is that same curve read for today alone.
-    <sup class="basis">pro</sup> marks a figure pro-rated from the phase cap where the breed has no standard curve,
-    <sup class="basis">cap</sup> the whole cap on an open-ended final phase. Difference is that cumulative figure less
-    Consumed — positive means the flock is behind its curve, negative means ahead of it.
+    Total Required Feed, Scheduled to Date and Day's Intake all come from the feed engine: each phase's cap is spread over
+    its days in proportion to the breed's daily standard, for the birds actually there on each day (a bird that has left
+    is not fed after the day it left). Scheduled to Date is that accumulated up to today, Day's Intake is today alone,
+    and at the end of the programme Scheduled to Date equals Total Required (per bird, it is per bird placed).
+    <sup class="basis">even</sup> marks a figure spread evenly over the phase because the breed has no daily standard;
+    a dash means the standard has a gap inside the phase, so nothing is invented. Difference is that cumulative figure
+    less Consumed — positive means the flock is behind its schedule, negative means ahead of it.
+    Still To Send is the requirement, less feed already eaten past an earlier feed's own requirement, less what has been
+    sent; Excess Sent is the other way round, and neither offsets the other row by row.
+    Farm Stock is the farm's one pile, shared by every flock on it (<sup class="basis">farm</sup>), counted once in the
+    totals, and shown negative when the farm has fed more than it was ever sent.
     Feed Outlook is built on what the flock is actually eating — the mean of its last three entries for that feed.
     A <sup class="basis">std</sup> on Daily Rate, Days Cover or Next {{ horizon }} Days means there were no recent entries to
     average and the figure is projected from the breed standard's daily intake instead.
